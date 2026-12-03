@@ -211,6 +211,8 @@ export const I18N_MESSAGES_EN_US = Object.freeze({
   'quota.snapshotMinsAgo': '{m}m ago',
   'quota.snapshotHoursAgo': '{h}h ago',
   'quota.snapshotDaysAgo': '{d}d ago',
+  'quota.otherAccountsTitle': 'Other Account Snapshots',
+  'quota.otherWeeklyShort': 'Wk',
   'quota.ratePopPoolFallback': 'Pool average',
   'quota.ratePopEq5hLabel': '5h full',
   'quota.ratePopEqWkLabel': 'Weekly full',

@@ -22,12 +22,6 @@ import {
 import { createSvgIcon } from '../../icons/SvgIcon.js';
 import { getEffectiveLocale, t } from '../../i18n/index.js';
 import { normalizeQuotaDisplayMode } from '../../../shared/settings-normalization.mjs';
-import {
-  normalizeClientQuotaAccount,
-  selectQuotaAccount,
-  telemetryStore,
-} from '../../store/telemetryStore.js';
-import { CustomSelect } from '../ui/CustomSelect.js';
 
 function formatSnapshotAge(fetchedAtMs) {
   const ts = Number(fetchedAtMs || 0);
@@ -38,6 +32,125 @@ function formatSnapshotAge(fetchedAtMs) {
   const diffHours = Math.floor(diffMin / 60);
   if (diffHours < 24) return t('quota.snapshotHoursAgo', { h: diffHours });
   return t('quota.snapshotDaysAgo', { d: Math.floor(diffHours / 24) });
+}
+
+function isClaudeQuotaPool(pool) {
+  return /claude/i.test(`${pool?.family || ''} ${pool?.poolKey || ''} ${pool?.poolLabel || ''}`);
+}
+
+function resolveQuotaPctPair(usedRaw, remainingRaw) {
+  const hasUsed = Number.isFinite(Number(usedRaw));
+  const hasRem = Number.isFinite(Number(remainingRaw));
+  if (!hasUsed && !hasRem) return null;
+  const used = hasUsed ? Math.max(0, Math.min(100, Number(usedRaw))) : Math.max(0, Math.min(100, 100 - Number(remainingRaw)));
+  const remaining = hasRem ? Math.max(0, Math.min(100, Number(remainingRaw))) : Math.max(0, Math.min(100, 100 - used));
+  return { used, remaining };
+}
+
+function buildOtherAccountCards(snapshots, activeEmailLower, quotaDisplayMode, minuteTick) {
+  if (!Array.isArray(snapshots) || snapshots.length === 0) return [];
+  const out = [];
+  const seen = new Set([activeEmailLower].filter(Boolean));
+  for (const snap of snapshots) {
+    const email = String(snap?.email || '').trim();
+    const lower = email.toLowerCase();
+    if (!lower || seen.has(lower)) continue;
+    seen.add(lower);
+    const rawPools = Array.isArray(snap?.pools) ? snap.pools : [];
+    const pools = [];
+    for (const p of rawPools) {
+      if (!p || isClaudeQuotaPool(p)) continue;
+      const p5h = resolveQuotaPctPair(p.usedPct, p.remainingPct);
+      const pWk = resolveQuotaPctPair(p.weeklyUsedPct, p.weeklyRemainingPct);
+      if (!p5h && !pWk) continue;
+      pools.push({
+        poolKey: p.poolKey || p.family || p.poolLabel || 'Pool',
+        poolLabel: p.poolLabel || p.poolKey || p.family || 'Pool',
+        p5h,
+        resetTime: p.resetTime || '',
+        pWk,
+        weeklyResetTime: p.weeklyResetTime || '',
+      });
+    }
+    if (pools.length === 0) continue;
+    out.push({
+      key: lower,
+      email,
+      fetchedAtMs: Number(snap?.fetchedAtMs || 0),
+      pools,
+      quotaDisplayMode,
+      minuteTick,
+    });
+  }
+  return out;
+}
+
+function otherAccountCardSig(item) {
+  const poolSig = item.pools
+    .map(
+      (p) =>
+        `${p.poolKey}:${p.poolLabel}:${p.p5h?.used ?? ''}:${p.p5h?.remaining ?? ''}:${p.resetTime}:${p.pWk?.used ?? ''}:${p.pWk?.remaining ?? ''}:${p.weeklyResetTime}`
+    )
+    .join('|');
+  return `${getEffectiveLocale()}:${item.email}:${item.fetchedAtMs}:${item.quotaDisplayMode}:${item.minuteTick}:${poolSig}`;
+}
+
+function createOtherMetricBlock(labelText, pctPair, resetIso, quotaDisplayMode) {
+  const isRem = quotaDisplayMode === 'remaining';
+  const displayPct = isRem ? pctPair.remaining : pctPair.used;
+  const toneClass =
+    pctPair.used >= 90 ? 'is-danger' : pctPair.used >= 75 ? 'is-warn' : 'is-ok';
+  const resetText = resetIso ? formatCountdown(resetIso) : '';
+  const pctWidth = Math.max(0, Math.min(100, displayPct));
+  return h('div', { className: 'quota-other-metric' }, [
+    h('div', { className: 'quota-other-metric-row' }, [
+      h('span', { className: 'quota-other-metric-label', text: labelText }),
+      h('span', { className: 'quota-other-metric-val', text: `${formatPctNumber(displayPct)}%` }),
+      ...(resetText ? [h('span', { className: 'quota-other-reset', text: resetText })] : []),
+    ]),
+    h('div', { className: 'quota-other-bar' }, [
+      h('div', {
+        className: `quota-other-bar-fill ${toneClass}`,
+        style: `width: ${pctWidth}%;`,
+      }),
+    ]),
+  ]);
+}
+
+function createOtherAccountCard(item) {
+  const emailEl = h('span', { className: 'quota-other-email', text: item.email, title: item.email });
+  const ageEl = h('span', { className: 'quota-other-age' });
+  const poolsEl = h('div', { className: 'quota-other-pools' });
+  const rootEl = h('div', { className: 'quota-other-account-card' }, [
+    h('div', { className: 'quota-other-card-head' }, [emailEl, ageEl]),
+    poolsEl,
+  ]);
+  const refs = { emailEl, ageEl, poolsEl };
+  syncOtherAccountCard(refs, item);
+  return { el: rootEl, refs };
+}
+
+function syncOtherAccountCard(refs, item) {
+  patchText(refs.emailEl, item.email);
+  patchAttr(refs.emailEl, 'title', item.email);
+  patchText(refs.ageEl, formatSnapshotAge(item.fetchedAtMs));
+  const poolsEl = refs.poolsEl;
+  while (poolsEl.firstChild) {
+    poolsEl.removeChild(poolsEl.firstChild);
+  }
+  const weeklyLabel = t('quota.otherWeeklyShort');
+  for (const pool of item.pools) {
+    const children = [h('div', { className: 'quota-other-pool-name', text: pool.poolLabel })];
+    if (pool.p5h) {
+      children.push(createOtherMetricBlock('5h', pool.p5h, pool.resetTime, item.quotaDisplayMode));
+    }
+    if (pool.pWk) {
+      children.push(
+        createOtherMetricBlock(weeklyLabel, pool.pWk, pool.weeklyResetTime, item.quotaDisplayMode)
+      );
+    }
+    poolsEl.appendChild(h('div', { className: 'quota-other-pool-item' }, children));
+  }
 }
 
 /**
@@ -566,8 +679,7 @@ export const QuotaPoolsWidget = defineComponent({
   setup({ props, onCleanup }) {
     const compactHover = Boolean(props.compactHover);
     const preview = Boolean(props.preview);
-    const enableAccountSwitcher = !compactHover && !preview;
-    let latestUpdateArgs = null;
+    const showOtherAccounts = !compactHover && !preview;
     const titleTextEl = h('span', { text: t('module.quotas') });
     const tierBadge = h('span', { className: 'panel-meta', text: 'Google AI · Pro' });
 
@@ -662,40 +774,21 @@ export const QuotaPoolsWidget = defineComponent({
 
     ratePopoverEl.addEventListener?.('mouseenter', openRatePop);
     ratePopoverEl.addEventListener?.('mouseleave', scheduleRatePopClose);
-    const accountSelect = enableAccountSwitcher
-      ? CustomSelect({
-          icon: 'user',
-          className: 'quota-account-select',
-          ariaLabel: t('quota.accountAria'),
-          modelValue: normalizeClientQuotaAccount(telemetryStore.getState().selectedQuotaAccount),
-          options: [],
-          onUpdateModelValue: (val) => {
-            selectQuotaAccount(val);
-          },
-        })
+    const otherAccountsTitleEl = showOtherAccounts
+      ? h('div', { className: 'quota-other-accounts-title', text: t('quota.otherAccountsTitle') })
       : null;
-    const accountRowEl = enableAccountSwitcher
-      ? h('div', { className: 'quota-account-row', hidden: true }, [accountSelect.el])
+    const otherAccountsGridEl = showOtherAccounts
+      ? h('div', { className: 'quota-other-accounts-grid' })
       : null;
-    const snapshotNoticeEl = enableAccountSwitcher
-      ? h('div', { className: 'quota-snapshot-notice', hidden: true, text: '' })
-      : null;
-
-    const unsubQuotaAccount = enableAccountSwitcher
-      ? telemetryStore.subscribe(
-          (st) => normalizeClientQuotaAccount(st.selectedQuotaAccount),
-          () => {
-            if (latestUpdateArgs) {
-              update(latestUpdateArgs);
-            }
-          }
-        )
+    const otherAccountsSectionEl = showOtherAccounts
+      ? h('div', { className: 'quota-other-accounts-section', hidden: true }, [
+          otherAccountsTitleEl,
+          otherAccountsGridEl,
+        ])
       : null;
 
     onCleanup?.(() => {
       cancelRatePopClose();
-      unsubQuotaAccount?.();
-      accountSelect?.destroy();
     });
 
     function syncRatePopoverContent(data) {
@@ -820,17 +913,15 @@ export const QuotaPoolsWidget = defineComponent({
         ]),
         tierBadge,
       ]),
-      ...(accountRowEl ? [accountRowEl] : []),
-      ...(snapshotNoticeEl ? [snapshotNoticeEl] : []),
       poolsListEl,
       reserveLegendEl,
+      ...(otherAccountsSectionEl ? [otherAccountsSectionEl] : []),
       ratePopoverEl,
     ]);
 
     syncRatePopoverContent(null);
 
     function update({ data, minuteTick } = {}) {
-      latestUpdateArgs = { data, minuteTick };
       const quotaDisplayMode = normalizeQuotaDisplayMode(data?.settings?.quotaDisplayMode);
       patchText(titleTextEl, t('module.quotas'));
       patchText(
@@ -840,8 +931,7 @@ export const QuotaPoolsWidget = defineComponent({
       patchText(legendReservedTextEl, t('quota.legendReserved'));
       syncRatePopoverContent(data);
       if (!data) {
-        if (accountRowEl) patchAttr(accountRowEl, 'hidden', true);
-        if (snapshotNoticeEl) patchAttr(snapshotNoticeEl, 'hidden', true);
+        if (otherAccountsSectionEl) patchAttr(otherAccountsSectionEl, 'hidden', true);
         reserveLegendEl.hidden = true;
         if (compactHover) {
           patchKeyedList(poolsListEl, buildQuotaPoolItems(null, 0, { isPending: true }), {
@@ -854,89 +944,14 @@ export const QuotaPoolsWidget = defineComponent({
         return;
       }
 
-      const activeEmail =
-        data.account?.status === 'signedIn'
-          ? String(data.account?.email || data.account?.name || '').trim()
-          : '';
-      const activeEmailLower = activeEmail.toLowerCase();
-      const snapshots = Array.isArray(data.quotas?.accountSnapshots)
-        ? data.quotas.accountSnapshots
-        : [];
-      const selectedAcct = enableAccountSwitcher
-        ? normalizeClientQuotaAccount(telemetryStore.getState().selectedQuotaAccount)
-        : 'current';
-
-      if (enableAccountSwitcher && accountSelect && accountRowEl) {
-        const options = [];
-        if (activeEmail) {
-          options.push({
-            value: 'current',
-            label: `${t('quota.accountCurrent')} · ${activeEmail}`,
-            meta: t('quota.accountCurrentMeta'),
-          });
-        }
-        const seen = new Set(['current', activeEmailLower].filter(Boolean));
-        for (const snap of snapshots) {
-          const email = String(snap?.email || '').trim();
-          const lower = email.toLowerCase();
-          if (!lower || seen.has(lower)) continue;
-          seen.add(lower);
-          options.push({
-            value: lower,
-            label: email,
-            meta: formatSnapshotAge(snap.fetchedAtMs),
-          });
-        }
-        const hasOtherSnapshots = snapshots.some(
-          (s) => String(s?.email || '').trim().toLowerCase() !== activeEmailLower
-        );
-        patchAttr(accountRowEl, 'hidden', options.length === 0 || (!hasOtherSnapshots && !activeEmail));
-        accountSelect.setProps({
-          ariaLabel: t('quota.accountAria'),
-          modelValue: seen.has(selectedAcct) ? selectedAcct : 'current',
-          options,
-        });
-      }
-
-      const viewedSnapshot =
-        enableAccountSwitcher &&
-        selectedAcct !== 'current' &&
-        selectedAcct !== activeEmailLower
-          ? snapshots.find((s) => String(s?.email || '').trim().toLowerCase() === selectedAcct) || null
-          : null;
-
-      const effQuotas = viewedSnapshot
-        ? { pools: viewedSnapshot.pools, weekly: viewedSnapshot.weekly, meta: data.quotas?.meta }
-        : data.quotas || {};
-      const effAccount = viewedSnapshot
-        ? {
-            status: 'signedIn',
-            email: viewedSnapshot.email,
-            tierName: viewedSnapshot.tierName,
-            planName: viewedSnapshot.planName,
-          }
-        : data.account;
-
-      if (snapshotNoticeEl) {
-        if (viewedSnapshot) {
-          patchText(
-            snapshotNoticeEl,
-            t('quota.snapshotBanner', { time: formatSnapshotAge(viewedSnapshot.fetchedAtMs) })
-          );
-          patchAttr(snapshotNoticeEl, 'hidden', false);
-        } else {
-          patchAttr(snapshotNoticeEl, 'hidden', true);
-        }
-      }
-
-      const showReserved =
-        !viewedSnapshot && data.settings?.experimentalQuotaReservation !== false;
+      const quotas = data.quotas || {};
+      const showReserved = data.settings?.experimentalQuotaReservation !== false;
       reserveLegendEl.hidden = !showReserved;
       const effTick = Number.isFinite(minuteTick) ? minuteTick : Math.floor(Date.now() / 30000);
-      patchText(tierBadge, formatAccountTierBadge(effAccount));
+      patchText(tierBadge, formatAccountTierBadge(data.account));
       patchKeyedList(
         poolsListEl,
-        buildQuotaPoolItems(effQuotas, effTick, { showReserved, quotaDisplayMode }),
+        buildQuotaPoolItems(quotas, effTick, { showReserved, quotaDisplayMode }),
         {
           keyFn: (item) => item.key,
           sigFn: quotaPoolRowSig,
@@ -944,11 +959,39 @@ export const QuotaPoolsWidget = defineComponent({
           updateRow: syncPoolQuotaRow,
         }
       );
+
+      if (showOtherAccounts && otherAccountsSectionEl && otherAccountsGridEl) {
+        patchText(otherAccountsTitleEl, t('quota.otherAccountsTitle'));
+        const activeEmailLower =
+          data.account?.status === 'signedIn'
+            ? String(data.account?.email || data.account?.name || '').trim().toLowerCase()
+            : '';
+        const otherCards = buildOtherAccountCards(
+          quotas.accountSnapshots,
+          activeEmailLower,
+          quotaDisplayMode,
+          effTick
+        );
+        patchAttr(otherAccountsSectionEl, 'hidden', otherCards.length === 0);
+        patchKeyedList(otherAccountsGridEl, otherCards, {
+          keyFn: (item) => item.key,
+          sigFn: otherAccountCardSig,
+          createRow: createOtherAccountCard,
+          updateRow: syncOtherAccountCard,
+        });
+      }
     }
 
     return {
       el: quotaPanel,
-      refs: { update, poolsListEl, rateHelpBtn, ratePopoverEl },
+      refs: {
+        update,
+        poolsListEl,
+        rateHelpBtn,
+        ratePopoverEl,
+        otherAccountsSectionEl,
+        otherAccountsGridEl,
+      },
     };
   },
 });

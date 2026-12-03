@@ -211,6 +211,8 @@ export const I18N_MESSAGES_ZH_CN = Object.freeze({
   'quota.snapshotMinsAgo': '{m} 分钟前',
   'quota.snapshotHoursAgo': '{h} 小时前',
   'quota.snapshotDaysAgo': '{d} 天前',
+  'quota.otherAccountsTitle': '其他账号额度快照',
+  'quota.otherWeeklyShort': '周',
   'quota.ratePopPoolFallback': '池综合均值',
   'quota.ratePopEq5hLabel': '5h 满池',
   'quota.ratePopEqWkLabel': '周限满池',
