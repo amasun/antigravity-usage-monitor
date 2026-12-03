@@ -123,6 +123,7 @@
 
 .wm-multi-btn[hidden],
 .wm-update-btn[hidden],
+.wm-compact-btn[hidden],
 .wm-cap-slot[hidden],
 .wm-sep[hidden] {
   display: none !important;
@@ -482,6 +483,61 @@
 
 .wm-update-btn.is-updating .svg-icon {
   animation: wm-spin-icon 0.9s linear infinite;
+}
+
+.wm-compact-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 3px;
+  height: 20px;
+  padding: 0 6px 0 5px;
+  margin: 0;
+  background: color-mix(in srgb, var(--status-warn, #f59e0b) 14%, transparent);
+  color: var(--status-warn, #f59e0b);
+  border: 1px solid color-mix(in srgb, var(--status-warn, #f59e0b) 34%, transparent);
+  border-radius: var(--radius-pill);
+  font-family: inherit;
+  font-size: 11px;
+  font-weight: 500;
+  line-height: 18px;
+  white-space: nowrap;
+  flex-shrink: 0;
+  cursor: pointer;
+  -webkit-app-region: no-drag;
+  transition:
+    background-color var(--dur-instant) var(--ease-fast),
+    border-color var(--dur-instant) var(--ease-fast),
+    transform var(--dur-instant) var(--ease-fast);
+}
+
+.wm-compact-btn.is-danger {
+  background: color-mix(in srgb, var(--status-danger, #ef4444) 16%, transparent);
+  color: var(--status-danger, #ef4444);
+  border-color: color-mix(in srgb, var(--status-danger, #ef4444) 40%, transparent);
+}
+
+.wm-compact-btn.is-sent {
+  background: color-mix(in srgb, var(--status-ok, #22c55e) 15%, transparent);
+  color: var(--status-ok, #22c55e);
+  border-color: color-mix(in srgb, var(--status-ok, #22c55e) 38%, transparent);
+}
+
+.wm-compact-btn:hover:not(:disabled) {
+  filter: brightness(1.08);
+}
+
+.wm-compact-btn:active:not(:disabled) {
+  transform: scale(0.96);
+}
+
+.wm-compact-btn:disabled {
+  opacity: 0.7;
+  cursor: default;
+}
+
+:host(.wm-capsule-host[data-layout="ring-only"]) .wm-compact-btn {
+  display: none;
 }
 
 :host(.wm-capsule-host[data-layout="minimal"]) .wm-update-label {

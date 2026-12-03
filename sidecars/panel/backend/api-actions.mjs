@@ -89,6 +89,7 @@ import {
   notifyWindowOverlaySetting,
   resolveDevToolsPortCandidates,
   startDefaultWindowBridge,
+  triggerCompactOnActiveTarget,
 } from './window-bridge.mjs';
 import {
   handleHostI18nGetRequest,
@@ -1356,6 +1357,29 @@ export function executeSessionsRevealAction(data = undefined, opts = {}) {
   };
 }
 
+export async function executeTriggerCompactAction(data, opts = undefined) {
+  const cascadeId = String(data?.cascadeId || '').trim();
+  let result;
+  if (typeof opts?.triggerCompactOverride === 'function') {
+    result = await opts.triggerCompactOverride({ cascadeId });
+  } else {
+    result = await triggerCompactOnActiveTarget({ cascadeId });
+  }
+  const safeRes =
+    result && typeof result === 'object'
+      ? result
+      : { ok: false, reason: 'composer_not_found' };
+  return {
+    status: 200,
+    contentType: 'application/json',
+    headers: { 'Cache-Control': 'no-store' },
+    body: JSON.stringify({
+      ...safeRes,
+      fallbackCommand: '/compact',
+    }),
+  };
+}
+
 const BRIDGE_ROUTE_LOOKUP = new Map(
   BRIDGE_API_ROUTE_DEFS.map((r) => [`${r.method}:${r.path}`, r.action])
 );
@@ -1417,6 +1441,9 @@ export async function dispatchBridgeApiRequest(pathname, method, data, opts = un
       if (isPlainObject(data) && data.__fxAction === 'sync') {
         return executeFxSyncAction(opts);
       }
+      if (isPlainObject(data) && data.__compactAction === 'trigger') {
+        return executeTriggerCompactAction(data.payload || data, opts);
+      }
       if (isPlainObject(data) && data.__hostThemeAction === 'cache') {
         const saved = recordPreloadHostTheme(data.payload);
         return {
@@ -1472,6 +1499,8 @@ export async function dispatchBridgeApiRequest(pathname, method, data, opts = un
       return executeSessionsRedactLedgerAction(data, opts);
     case 'sessions_reveal':
       return executeSessionsRevealAction(data, opts);
+    case 'trigger_compact':
+      return executeTriggerCompactAction(data, opts);
     default:
       return {
         status: 404,

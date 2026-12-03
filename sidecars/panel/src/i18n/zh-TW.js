@@ -1368,4 +1368,12 @@ export const I18N_MESSAGES_ZH_TW = Object.freeze({
   'settings.gen.viewUpstreamBtn': '查看上游 v{ver}',
   'settings.gen.upstreamFoundMsg': '偵測到上游新版本 v{ver}（自訂 Fork 僅提示，請手動合併上游程式碼）',
   'settings.gen.upstreamOpenedMsg': '已開啟上游 v{ver} 發布頁（自訂 Fork 僅提示，不覆蓋本地改動）',
+  "ctx.compactBtn": "壓縮",
+  "ctx.compactTitle": "一鍵發送 /compact 壓縮目前會話上下文",
+  "ctx.compactRunningHint": "會話執行中，請等待目前回覆完成後再壓縮",
+  "ctx.compactSending": "發送中...",
+  "ctx.compactSent": "已發送 /compact",
+  "ctx.compactDraftCopied": "輸入框有草稿，已複製 /compact",
+  "ctx.compactCopied": "已複製 /compact",
+  "ctx.compactFailed": "請手動輸入 /compact",
 });

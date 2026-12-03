@@ -1391,4 +1391,12 @@ export const I18N_MESSAGES_RU_RU = Object.freeze({
   'settings.gen.viewUpstreamBtn': 'View Upstream v{ver}',
   'settings.gen.upstreamFoundMsg': 'Upstream v{ver} detected (Custom fork notify-only — merge manually)',
   'settings.gen.upstreamOpenedMsg': 'Opened upstream v{ver} release page (Custom fork notify-only)',
+  "ctx.compactBtn": "Сжать",
+  "ctx.compactTitle": "Отправить /compact в один клик для сжатия контекста",
+  "ctx.compactRunningHint": "Сессия активна; дождитесь завершения ответа",
+  "ctx.compactSending": "Отправка...",
+  "ctx.compactSent": "/compact отправлен",
+  "ctx.compactDraftCopied": "Есть черновик; /compact скопирован",
+  "ctx.compactCopied": "/compact скопирован",
+  "ctx.compactFailed": "Введите /compact вручную",
 });

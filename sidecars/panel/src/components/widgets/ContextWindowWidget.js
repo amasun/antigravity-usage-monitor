@@ -21,6 +21,7 @@ import {
   formatAgentLabel,
   getAgentBadgeClass,
   resolveScopedConversation,
+  triggerCompactCommandAction,
 } from '../../store/telemetryStore.js';
 import { uiStore } from '../../store/uiStore.js';
 import { ContextSegmentMeter } from '../ui/ContextSegmentMeter.js';
@@ -197,6 +198,74 @@ export const ContextWindowWidget = defineComponent({
       text: t('fmt.mainAgent'),
     });
     const ctxSummaryText = h('span', { className: 'text-mono', text: '0 / 256.0k (0%)' });
+    const ctxCompactLabelEl = interactiveInspector
+      ? h('span', { className: 'ctx-compact-label', text: t('ctx.compactBtn') })
+      : null;
+    let isCompactSending = false;
+    let compactFeedbackTimer = null;
+    let compactFeedbackKey = '';
+
+    const ctxCompactBtn = interactiveInspector
+      ? h(
+          'button',
+          {
+            type: 'button',
+            className: 'ctx-compact-btn',
+            title: t('ctx.compactTitle'),
+            'aria-label': t('ctx.compactTitle'),
+            onClick: async (e) => {
+              e.stopPropagation();
+              if (isCompactSending) return;
+              isCompactSending = true;
+              compactFeedbackKey = '';
+              if (compactFeedbackTimer) {
+                clearTimeout(compactFeedbackTimer);
+                compactFeedbackTimer = null;
+              }
+              patchAttr(ctxCompactBtn, 'disabled', true);
+              patchText(ctxCompactLabelEl, t('ctx.compactSending'));
+              try {
+                const cascadeId = String(latestData?.activeConversation?.cascadeId || '').trim();
+                const res = await triggerCompactCommandAction({ cascadeId });
+                if (res?.ok) {
+                  compactFeedbackKey = 'ctx.compactSent';
+                } else if (res?.reason === 'composer_not_empty') {
+                  compactFeedbackKey = res.copiedToClipboard
+                    ? 'ctx.compactDraftCopied'
+                    : 'ctx.compactFailed';
+                } else {
+                  compactFeedbackKey = res?.copiedToClipboard
+                    ? 'ctx.compactCopied'
+                    : 'ctx.compactFailed';
+                }
+                patchClasses(ctxCompactBtn, {
+                  'is-sent': Boolean(res?.ok),
+                  'is-copied': !res?.ok && Boolean(res?.copiedToClipboard),
+                });
+                patchText(ctxCompactLabelEl, t(compactFeedbackKey));
+              } finally {
+                isCompactSending = false;
+                if (latestData) {
+                  const activeRun = Boolean(
+                    latestData.activeConversation?.isRunning ||
+                      latestData.activeConversation?.status === 'running'
+                  );
+                  patchAttr(ctxCompactBtn, 'disabled', activeRun);
+                } else {
+                  patchAttr(ctxCompactBtn, 'disabled', false);
+                }
+                compactFeedbackTimer = setTimeout(() => {
+                  compactFeedbackTimer = null;
+                  compactFeedbackKey = '';
+                  patchClasses(ctxCompactBtn, { 'is-sent': false, 'is-copied': false });
+                  patchText(ctxCompactLabelEl, t('ctx.compactBtn'));
+                }, 2600);
+              }
+            },
+          },
+          [createSvgIcon('compress', { size: 11 }), ctxCompactLabelEl]
+        )
+      : null;
     const ctxSegmentBar = ContextSegmentMeter({ context: {} });
 
     const ctxPillGroup = h('div', { className: 'ctx-pill-group' });
@@ -233,7 +302,10 @@ export const ContextWindowWidget = defineComponent({
           titleTextEl,
           ctxAgentBadge,
         ]),
-        h('span', { className: 'panel-meta' }, [ctxSummaryText]),
+        h('span', { className: 'panel-meta' }, [
+          ctxSummaryText,
+          ...(ctxCompactBtn ? [ctxCompactBtn] : []),
+        ]),
       ]),
     ];
     if (interactiveInspector) {
@@ -566,6 +638,27 @@ export const ContextWindowWidget = defineComponent({
       );
       ctxSegmentBar.setProps({ context: { ...ctx, limitTokens, usedPct } });
 
+      if (ctxCompactBtn && ctxCompactLabelEl) {
+        const isConvRunning = Boolean(
+          data.activeConversation?.isRunning || data.activeConversation?.status === 'running'
+        );
+        patchClasses(ctxCompactBtn, {
+          'is-warn': usedPct >= 75 && usedPct < 88,
+          'is-danger': usedPct >= 88,
+        });
+        if (!isCompactSending) {
+          patchAttr(ctxCompactBtn, 'disabled', isConvRunning);
+          const hintKey = isConvRunning ? 'ctx.compactRunningHint' : 'ctx.compactTitle';
+          patchAttr(ctxCompactBtn, 'title', t(hintKey));
+          patchAttr(ctxCompactBtn, 'aria-label', t(hintKey));
+          if (!compactFeedbackKey) {
+            patchText(ctxCompactLabelEl, t('ctx.compactBtn'));
+          } else {
+            patchText(ctxCompactLabelEl, t(compactFeedbackKey));
+          }
+        }
+      }
+
       if (interactiveInspector) {
         const localeChanged = curLocale !== lastLocale;
         lastLocale = curLocale;
@@ -623,6 +716,10 @@ export const ContextWindowWidget = defineComponent({
 
     onCleanup(() => {
       clearCtxExpandAnim();
+      if (compactFeedbackTimer) {
+        clearTimeout(compactFeedbackTimer);
+        compactFeedbackTimer = null;
+      }
       if (ro) ro.disconnect();
       ctxSegmentBar.destroy();
     });

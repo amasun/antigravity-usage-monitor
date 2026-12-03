@@ -1342,4 +1342,12 @@ export const I18N_MESSAGES_JA_JP = Object.freeze({
   'settings.gen.viewUpstreamBtn': 'View Upstream v{ver}',
   'settings.gen.upstreamFoundMsg': 'Upstream v{ver} detected (Custom fork notify-only — merge manually)',
   'settings.gen.upstreamOpenedMsg': 'Opened upstream v{ver} release page (Custom fork notify-only)',
+  "ctx.compactBtn": "圧縮",
+  "ctx.compactTitle": "ワンクリックで /compact を送信してコンテキストを圧縮",
+  "ctx.compactRunningHint": "実行中のため、応答完了後に圧縮してください",
+  "ctx.compactSending": "送信中...",
+  "ctx.compactSent": "/compact 送信済み",
+  "ctx.compactDraftCopied": "下書きあり・/compact をコピーしました",
+  "ctx.compactCopied": "/compact をコピーしました",
+  "ctx.compactFailed": "手動で /compact を入力してください",
 });

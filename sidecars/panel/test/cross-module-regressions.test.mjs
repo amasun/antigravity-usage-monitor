@@ -1165,7 +1165,7 @@ test('P1 audit fixes: shared third-party pool & route single-source, pure frozen
 
   assert.equal(normalizeI18nLanguage('system'), 'auto');
   assert.equal(typeof isEquivalentTelemetry, 'function');
-  assert.equal(BRIDGE_API_ROUTE_DEFS.length, 23);
+  assert.equal(BRIDGE_API_ROUTE_DEFS.length, 24);
   assert.ok(BRIDGE_API_ROUTE_DEFS.some((r) => r.path === '/api/fx-sync' && r.method === 'POST'));
   assert.ok(BRIDGE_API_ROUTE_DEFS.some((r) => r.path === '/api/bridge/relaunch'));
   assert.ok(BRIDGE_API_ROUTE_DEFS.some((r) => r.path === '/api/session-migration/catalog'));
@@ -1180,6 +1180,7 @@ test('P1 audit fixes: shared third-party pool & route single-source, pure frozen
   assert.ok(BRIDGE_API_ROUTE_DEFS.some((r) => r.path === '/api/sessions/delete' && r.method === 'POST'));
   assert.ok(BRIDGE_API_ROUTE_DEFS.some((r) => r.path === '/api/sessions/redact-ledger' && r.method === 'POST'));
   assert.ok(BRIDGE_API_ROUTE_DEFS.some((r) => r.path === '/api/sessions/reveal' && r.method === 'POST'));
+  assert.ok(BRIDGE_API_ROUTE_DEFS.some((r) => r.path === '/api/compact' && r.method === 'POST'));
 
   // 1. Third-party pool parity across backend, CLI statusline, and frontend metricRegistry
   const h = backendHarness();

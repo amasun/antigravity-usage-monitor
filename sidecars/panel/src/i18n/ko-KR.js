@@ -1342,4 +1342,12 @@ export const I18N_MESSAGES_KO_KR = Object.freeze({
   'settings.gen.viewUpstreamBtn': 'View Upstream v{ver}',
   'settings.gen.upstreamFoundMsg': 'Upstream v{ver} detected (Custom fork notify-only — merge manually)',
   'settings.gen.upstreamOpenedMsg': 'Opened upstream v{ver} release page (Custom fork notify-only)',
+  "ctx.compactBtn": "압축",
+  "ctx.compactTitle": "원클릭으로 /compact 를 전송하여 컨텍스트 압축",
+  "ctx.compactRunningHint": "대화 실행 중입니다. 응답 완료 후 압축하세요",
+  "ctx.compactSending": "전송 중...",
+  "ctx.compactSent": "/compact 전송됨",
+  "ctx.compactDraftCopied": "초안 있음, /compact 복사됨",
+  "ctx.compactCopied": "/compact 복사됨",
+  "ctx.compactFailed": "직접 /compact 를 입력하세요",
 });

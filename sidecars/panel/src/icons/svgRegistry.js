@@ -168,4 +168,8 @@ export const SVG_ICON_DEFS = Object.freeze({
     { tag: 'path', attrs: { d: 'M3 4v8c0 1 2.24 1.8 5 1.8s5-.8 5-1.8V4' } },
     { tag: 'path', attrs: { d: 'M3 8c0 1 2.24 1.8 5 1.8s5-.8 5-1.8' } },
   ],
+  compress: [
+    { tag: 'path', attrs: { d: 'M14 2L9.5 6.5M9.5 6.5H13M9.5 6.5V3' } },
+    { tag: 'path', attrs: { d: 'M2 14l4.5-4.5M6.5 9.5H3M6.5 9.5V13' } },
+  ],
 });

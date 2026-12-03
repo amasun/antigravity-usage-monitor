@@ -1389,4 +1389,12 @@ export const I18N_MESSAGES_ZH_CN = Object.freeze({
   'report.mdHeaderTopSteps': '| 步骤 | 时间 | 模型 | 速率 | 首字延迟 | 上下文 | 费用 |',
   'report.mdHeaderProjects': '| 项目 | 会话数 | 调用次数 | 总 Token | 缓存命中率 | 预估费用 |',
   'report.mdHeaderSessions': '| 会话 | 调用次数 | 总 Token | 缓存命中率 | 预估费用 |',
+  "ctx.compactBtn": "压缩",
+  "ctx.compactTitle": "一键发送 /compact 压缩当前会话上下文",
+  "ctx.compactRunningHint": "会话运行中，请等待当前回复完成后再压缩",
+  "ctx.compactSending": "发送中...",
+  "ctx.compactSent": "已发送 /compact",
+  "ctx.compactDraftCopied": "输入框有草稿，已复制 /compact",
+  "ctx.compactCopied": "已复制 /compact",
+  "ctx.compactFailed": "请手动输入 /compact",
 });

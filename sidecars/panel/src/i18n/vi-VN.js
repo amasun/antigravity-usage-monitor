@@ -1391,4 +1391,12 @@ export const I18N_MESSAGES_VI_VN = Object.freeze({
   'settings.gen.viewUpstreamBtn': 'View Upstream v{ver}',
   'settings.gen.upstreamFoundMsg': 'Upstream v{ver} detected (Custom fork notify-only — merge manually)',
   'settings.gen.upstreamOpenedMsg': 'Opened upstream v{ver} release page (Custom fork notify-only)',
+  "ctx.compactBtn": "Nén",
+  "ctx.compactTitle": "Gửi nhanh /compact để nén ngữ cảnh hội thoại",
+  "ctx.compactRunningHint": "Hội thoại đang chạy; hãy đợi hoàn tất trước khi nén",
+  "ctx.compactSending": "Đang gửi...",
+  "ctx.compactSent": "Đã gửi /compact",
+  "ctx.compactDraftCopied": "Ô nhập có bản nháp; đã sao chép /compact",
+  "ctx.compactCopied": "Đã sao chép /compact",
+  "ctx.compactFailed": "Hãy nhập /compact thủ công",
 });

@@ -1535,6 +1535,7 @@ method: 'POST',
 action: 'sessions_redact_ledger',
 }),
 Object.freeze({path: '/api/sessions/reveal',method: 'POST',action: 'sessions_reveal'}),
+Object.freeze({path: '/api/compact',method: 'POST',action: 'trigger_compact'}),
 ]);
 const BRIDGE_API_PATHS = Object.freeze(BRIDGE_API_ROUTE_DEFS.map((r)=> r.path));
 function readInjectedWindowBridge(){
@@ -1957,6 +1958,10 @@ database:[
 {tag: 'ellipse',attrs:{cx: '8',cy: '4',rx: '5',ry: '1.8'}},
 {tag: 'path',attrs:{d: 'M3 4v8c0 1 2.24 1.8 5 1.8s5-.8 5-1.8V4'}},
 {tag: 'path',attrs:{d: 'M3 8c0 1 2.24 1.8 5 1.8s5-.8 5-1.8'}},
+],
+compress:[
+{tag: 'path',attrs:{d: 'M14 2L9.5 6.5M9.5 6.5H13M9.5 6.5V3'}},
+{tag: 'path',attrs:{d: 'M2 14l4.5-4.5M6.5 9.5H3M6.5 9.5V13'}},
 ],
 });
 return { SVG_ICON_DEFS };
@@ -3475,6 +3480,14 @@ const I18N_MESSAGES_ZH_CN = Object.freeze({
 'report.mdHeaderTopSteps': '| 步骤 | 时间 | 模型 | 速率 | 首字延迟 | 上下文 | 费用 |',
 'report.mdHeaderProjects': '| 项目 | 会话数 | 调用次数 | 总 Token | 缓存命中率 | 预估费用 |',
 'report.mdHeaderSessions': '| 会话 | 调用次数 | 总 Token | 缓存命中率 | 预估费用 |',
+"ctx.compactBtn": "压缩",
+"ctx.compactTitle": "一键发送 /compact 压缩当前会话上下文",
+"ctx.compactRunningHint": "会话运行中，请等待当前回复完成后再压缩",
+"ctx.compactSending": "发送中...",
+"ctx.compactSent": "已发送 /compact",
+"ctx.compactDraftCopied": "输入框有草稿，已复制 /compact",
+"ctx.compactCopied": "已复制 /compact",
+"ctx.compactFailed": "请手动输入 /compact",
 });
 return { I18N_MESSAGES_ZH_CN };
 })();
@@ -4844,6 +4857,14 @@ const I18N_MESSAGES_ZH_TW = Object.freeze({
 'settings.gen.viewUpstreamBtn': '查看上游 v{ver}',
 'settings.gen.upstreamFoundMsg': '偵測到上游新版本 v{ver}（自訂 Fork 僅提示，請手動合併上游程式碼）',
 'settings.gen.upstreamOpenedMsg': '已開啟上游 v{ver} 發布頁（自訂 Fork 僅提示，不覆蓋本地改動）',
+"ctx.compactBtn": "壓縮",
+"ctx.compactTitle": "一鍵發送 /compact 壓縮目前會話上下文",
+"ctx.compactRunningHint": "會話執行中，請等待目前回覆完成後再壓縮",
+"ctx.compactSending": "發送中...",
+"ctx.compactSent": "已發送 /compact",
+"ctx.compactDraftCopied": "輸入框有草稿，已複製 /compact",
+"ctx.compactCopied": "已複製 /compact",
+"ctx.compactFailed": "請手動輸入 /compact",
 });
 return { I18N_MESSAGES_ZH_TW };
 })();
@@ -6212,6 +6233,14 @@ const I18N_MESSAGES_EN_US = Object.freeze({
 'report.mdHeaderTopSteps': '| Step | Time | Model | Speed | TTFT | Context | Cost |',
 'report.mdHeaderProjects': '| Project | Sessions | Calls | Tokens | Cache Hit | Est. Cost |',
 'report.mdHeaderSessions': '| Session | Calls | Tokens | Cache Hit | Est. Cost |',
+"ctx.compactBtn": "Compact",
+"ctx.compactTitle": "One-click send /compact to compress context",
+"ctx.compactRunningHint": "Conversation is running; wait until idle to compact",
+"ctx.compactSending": "Sending...",
+"ctx.compactSent": "Sent /compact",
+"ctx.compactDraftCopied": "Draft detected; copied /compact",
+"ctx.compactCopied": "Copied /compact",
+"ctx.compactFailed": "Enter /compact manually",
 });
 return { I18N_MESSAGES_EN_US };
 })();
@@ -7556,6 +7585,14 @@ const I18N_MESSAGES_JA_JP = Object.freeze({
 'settings.gen.viewUpstreamBtn': 'View Upstream v{ver}',
 'settings.gen.upstreamFoundMsg': 'Upstream v{ver} detected (Custom fork notify-only — merge manually)',
 'settings.gen.upstreamOpenedMsg': 'Opened upstream v{ver} release page (Custom fork notify-only)',
+"ctx.compactBtn": "圧縮",
+"ctx.compactTitle": "ワンクリックで /compact を送信してコンテキストを圧縮",
+"ctx.compactRunningHint": "実行中のため、応答完了後に圧縮してください",
+"ctx.compactSending": "送信中...",
+"ctx.compactSent": "/compact 送信済み",
+"ctx.compactDraftCopied": "下書きあり・/compact をコピーしました",
+"ctx.compactCopied": "/compact をコピーしました",
+"ctx.compactFailed": "手動で /compact を入力してください",
 });
 return { I18N_MESSAGES_JA_JP };
 })();
@@ -8900,6 +8937,14 @@ const I18N_MESSAGES_KO_KR = Object.freeze({
 'settings.gen.viewUpstreamBtn': 'View Upstream v{ver}',
 'settings.gen.upstreamFoundMsg': 'Upstream v{ver} detected (Custom fork notify-only — merge manually)',
 'settings.gen.upstreamOpenedMsg': 'Opened upstream v{ver} release page (Custom fork notify-only)',
+"ctx.compactBtn": "압축",
+"ctx.compactTitle": "원클릭으로 /compact 를 전송하여 컨텍스트 압축",
+"ctx.compactRunningHint": "대화 실행 중입니다. 응답 완료 후 압축하세요",
+"ctx.compactSending": "전송 중...",
+"ctx.compactSent": "/compact 전송됨",
+"ctx.compactDraftCopied": "초안 있음, /compact 복사됨",
+"ctx.compactCopied": "/compact 복사됨",
+"ctx.compactFailed": "직접 /compact 를 입력하세요",
 });
 return { I18N_MESSAGES_KO_KR };
 })();
@@ -10244,6 +10289,14 @@ const I18N_MESSAGES_DE_DE = Object.freeze({
 'settings.gen.viewUpstreamBtn': 'View Upstream v{ver}',
 'settings.gen.upstreamFoundMsg': 'Upstream v{ver} detected (Custom fork notify-only — merge manually)',
 'settings.gen.upstreamOpenedMsg': 'Opened upstream v{ver} release page (Custom fork notify-only)',
+"ctx.compactBtn": "Komprimieren",
+"ctx.compactTitle": "/compact per Klick senden, um Kontext zu komprimieren",
+"ctx.compactRunningHint": "Sitzung läuft; bitte nach Abschluss komprimieren",
+"ctx.compactSending": "Wird gesendet...",
+"ctx.compactSent": "/compact gesendet",
+"ctx.compactDraftCopied": "Entwurf erkannt; /compact kopiert",
+"ctx.compactCopied": "/compact kopiert",
+"ctx.compactFailed": "/compact manuell eingeben",
 });
 return { I18N_MESSAGES_DE_DE };
 })();
@@ -11588,6 +11641,14 @@ const I18N_MESSAGES_FR_FR = Object.freeze({
 'settings.gen.viewUpstreamBtn': 'View Upstream v{ver}',
 'settings.gen.upstreamFoundMsg': 'Upstream v{ver} detected (Custom fork notify-only — merge manually)',
 'settings.gen.upstreamOpenedMsg': 'Opened upstream v{ver} release page (Custom fork notify-only)',
+"ctx.compactBtn": "Compacter",
+"ctx.compactTitle": "Envoyer /compact en un clic pour compacter le contexte",
+"ctx.compactRunningHint": "Session en cours ; attendez la fin pour compacter",
+"ctx.compactSending": "Envoi...",
+"ctx.compactSent": "/compact envoyé",
+"ctx.compactDraftCopied": "Brouillon détecté ; /compact copié",
+"ctx.compactCopied": "/compact copié",
+"ctx.compactFailed": "Saisissez /compact manuellement",
 });
 return { I18N_MESSAGES_FR_FR };
 })();
@@ -12957,6 +13018,14 @@ const I18N_MESSAGES_VI_VN = Object.freeze({
 'settings.gen.viewUpstreamBtn': 'View Upstream v{ver}',
 'settings.gen.upstreamFoundMsg': 'Upstream v{ver} detected (Custom fork notify-only — merge manually)',
 'settings.gen.upstreamOpenedMsg': 'Opened upstream v{ver} release page (Custom fork notify-only)',
+"ctx.compactBtn": "Nén",
+"ctx.compactTitle": "Gửi nhanh /compact để nén ngữ cảnh hội thoại",
+"ctx.compactRunningHint": "Hội thoại đang chạy; hãy đợi hoàn tất trước khi nén",
+"ctx.compactSending": "Đang gửi...",
+"ctx.compactSent": "Đã gửi /compact",
+"ctx.compactDraftCopied": "Ô nhập có bản nháp; đã sao chép /compact",
+"ctx.compactCopied": "Đã sao chép /compact",
+"ctx.compactFailed": "Hãy nhập /compact thủ công",
 });
 return { I18N_MESSAGES_VI_VN };
 })();
@@ -14326,6 +14395,14 @@ const I18N_MESSAGES_RU_RU = Object.freeze({
 'settings.gen.viewUpstreamBtn': 'View Upstream v{ver}',
 'settings.gen.upstreamFoundMsg': 'Upstream v{ver} detected (Custom fork notify-only — merge manually)',
 'settings.gen.upstreamOpenedMsg': 'Opened upstream v{ver} release page (Custom fork notify-only)',
+"ctx.compactBtn": "Сжать",
+"ctx.compactTitle": "Отправить /compact в один клик для сжатия контекста",
+"ctx.compactRunningHint": "Сессия активна; дождитесь завершения ответа",
+"ctx.compactSending": "Отправка...",
+"ctx.compactSent": "/compact отправлен",
+"ctx.compactDraftCopied": "Есть черновик; /compact скопирован",
+"ctx.compactCopied": "/compact скопирован",
+"ctx.compactFailed": "Введите /compact вручную",
 });
 return { I18N_MESSAGES_RU_RU };
 })();
@@ -21046,7 +21123,7 @@ return { fetchHostI18nStatus, refreshHostI18nManifest, selectHostI18nLanguage, u
 })();
 
 // --- src/store/telemetryStore.js ---
-const { extractHostRouteCascadeId, telemetryStore, normalizeClientConsumptionAccountFilter, normalizeClientQuotaAccount, selectQuotaAccount, clearConsumptionRangeCache, clearConversationViewCache, CLIENT_TOPBAR_SLOT_KEYS, DEFAULT_CLIENT_TOPBAR_SLOTS, CLIENT_TOPBAR_MULTI_SESSION_MODES, DEFAULT_CLIENT_TOPBAR_MULTI_SESSION_MODE, DEFAULT_CLIENT_CONTEXT_AGENT_MODE, DEFAULT_CLIENT_QUOTA_DISPLAY_MODE, CLIENT_CLI_STATUSLINE_PRESETS, DEFAULT_CLIENT_CLI_STATUSLINE_SLOTS, CLIENT_OVERVIEW_MODULE_KEYS, DEFAULT_CLIENT_OVERVIEW_MODULES, DEFAULT_CLIENT_HOVER_MODULES, DEFAULT_CLIENT_HOVER_SYNC_OVERVIEW_METRICS, DEFAULT_CLIENT_HOVER_METRIC_STYLE, DEFAULT_CLIENT_HOVER_METRIC_ROWS, DEFAULT_CLIENT_HOVER_METRIC_SIZES, DEFAULT_CLIENT_HOVER_METRIC_TEXT_MODE, DEFAULT_CLIENT_HOVER_METRICS, DEFAULT_CLIENT_OVERVIEW_METRIC_STYLE, DEFAULT_CLIENT_OVERVIEW_METRIC_ROWS, DEFAULT_CLIENT_OVERVIEW_METRIC_SIZES, DEFAULT_CLIENT_OVERVIEW_METRIC_TEXT_MODE, DEFAULT_CLIENT_METRIC_ROWS, DEFAULT_CLIENT_METRIC_TEXT_MODE, CLIENT_METRIC_GRID_COLS, CLIENT_METRIC_GRID_ROWS, CLIENT_METRIC_CARD_SIZES, CLIENT_METRIC_TEXT_MODES, MAX_CLIENT_OVERVIEW_METRICS, MAX_CLIENT_LARGE_METRIC_SLOTS, CLIENT_OVERVIEW_METRIC_KEYS, DEFAULT_CLIENT_OVERVIEW_METRICS, CLIENT_STEP_COLUMN_KEYS, DEFAULT_CLIENT_STEP_COLUMNS, DEFAULT_CLIENT_STEP_TOKEN_COMBO_FORMAT, MIN_CLIENT_POPOVER_WIDTH, MAX_CLIENT_POPOVER_WIDTH, DEFAULT_CLIENT_POPOVER_WIDTH, parseClientStepTokenComboSegments, normalizeClientStepTokenComboFormat, normalizeClientPopoverWidthMode, normalizeClientPopoverWidth, normalizeClientModelDisplayMode, normalizeClientTopbarSlots, normalizeClientTopbarMultiSessionMode, isClientTopbarMultiSessionVisible, normalizeClientContextAgentMode, normalizeClientQuotaDisplayMode, normalizeClientExperimentalQuotaReservation, normalizeClientAccountQuotaRefreshMinutes, normalizeClientCliStatusLineSlots, getDefaultCtxInspectorAgentId, resolveOverlayCtxInspectorAgentId, resolveEffectiveClientCliStatusLineSlots, normalizeClientHoverModules, normalizeClientHoverSyncOverviewMetrics, normalizeClientHoverMetricStyle, normalizeClientHoverMetricRows, normalizeClientHoverMetricSizes, normalizeClientHoverMetricTextMode, normalizeClientHoverMetrics, normalizeClientOverviewModules, normalizeClientOverviewMetricStyle, normalizeClientOverviewMetricRows, normalizeClientOverviewMetricSizes, normalizeClientOverviewMetricTextMode, normalizeClientOverviewMetrics, normalizeClientMetricCardSize, normalizeClientMetricCardSizes, normalizeClientMetricGridRows, normalizeClientMetricTextMode, deriveClientMetricCardStyle, packClientMetricBentoLayout, resolveEffectiveClientMetricMatrixConfig, normalizeClientStepColumns, normalizeClientUpdateMode, normalizeClientWindowMountMode, normalizeClientVsCodeMountMode, normalizeClientDisplayCurrency, isEquivalentTelemetry, resetTelemetryForEndpointSwitch, fetchTelemetry, selectConversation, selectConsumptionTimeRange, selectConsumptionCyclePool, selectConsumptionAccount, prefetchConsumptionPresets, saveSettingsPatch, saveModelContextWindow, resetAllSettings, rebuildTrajectoryCache, triggerCloudSync, triggerFxSync, normalizeClientAutoConfigureLaunch, normalizeClientEnableRemoteSshTelemetry, triggerBridgeHostRelaunch, triggerCliStatusLineAction, fetchSessionMigrationCatalog, fetchQuotaReservationLog, executeSessionMigration, fetchLocalSessionsList, fetchSessionCleanupPreview, deleteLocalSessionsAction, redactLocalLedgerPrivacy, revealLocalSessionPathAction, triggerPluginUpdate, startAsyncTelemetryLoop, stopAsyncTelemetryLoop, resolveHostRouteMatch, resolveScopedConversation, isMacHostPlatform } = (() => {
+const { extractHostRouteCascadeId, telemetryStore, normalizeClientConsumptionAccountFilter, normalizeClientQuotaAccount, selectQuotaAccount, clearConsumptionRangeCache, clearConversationViewCache, CLIENT_TOPBAR_SLOT_KEYS, DEFAULT_CLIENT_TOPBAR_SLOTS, CLIENT_TOPBAR_MULTI_SESSION_MODES, DEFAULT_CLIENT_TOPBAR_MULTI_SESSION_MODE, DEFAULT_CLIENT_CONTEXT_AGENT_MODE, DEFAULT_CLIENT_QUOTA_DISPLAY_MODE, CLIENT_CLI_STATUSLINE_PRESETS, DEFAULT_CLIENT_CLI_STATUSLINE_SLOTS, CLIENT_OVERVIEW_MODULE_KEYS, DEFAULT_CLIENT_OVERVIEW_MODULES, DEFAULT_CLIENT_HOVER_MODULES, DEFAULT_CLIENT_HOVER_SYNC_OVERVIEW_METRICS, DEFAULT_CLIENT_HOVER_METRIC_STYLE, DEFAULT_CLIENT_HOVER_METRIC_ROWS, DEFAULT_CLIENT_HOVER_METRIC_SIZES, DEFAULT_CLIENT_HOVER_METRIC_TEXT_MODE, DEFAULT_CLIENT_HOVER_METRICS, DEFAULT_CLIENT_OVERVIEW_METRIC_STYLE, DEFAULT_CLIENT_OVERVIEW_METRIC_ROWS, DEFAULT_CLIENT_OVERVIEW_METRIC_SIZES, DEFAULT_CLIENT_OVERVIEW_METRIC_TEXT_MODE, DEFAULT_CLIENT_METRIC_ROWS, DEFAULT_CLIENT_METRIC_TEXT_MODE, CLIENT_METRIC_GRID_COLS, CLIENT_METRIC_GRID_ROWS, CLIENT_METRIC_CARD_SIZES, CLIENT_METRIC_TEXT_MODES, MAX_CLIENT_OVERVIEW_METRICS, MAX_CLIENT_LARGE_METRIC_SLOTS, CLIENT_OVERVIEW_METRIC_KEYS, DEFAULT_CLIENT_OVERVIEW_METRICS, CLIENT_STEP_COLUMN_KEYS, DEFAULT_CLIENT_STEP_COLUMNS, DEFAULT_CLIENT_STEP_TOKEN_COMBO_FORMAT, MIN_CLIENT_POPOVER_WIDTH, MAX_CLIENT_POPOVER_WIDTH, DEFAULT_CLIENT_POPOVER_WIDTH, parseClientStepTokenComboSegments, normalizeClientStepTokenComboFormat, normalizeClientPopoverWidthMode, normalizeClientPopoverWidth, normalizeClientModelDisplayMode, normalizeClientTopbarSlots, normalizeClientTopbarMultiSessionMode, isClientTopbarMultiSessionVisible, normalizeClientContextAgentMode, normalizeClientQuotaDisplayMode, normalizeClientExperimentalQuotaReservation, normalizeClientAccountQuotaRefreshMinutes, normalizeClientCliStatusLineSlots, getDefaultCtxInspectorAgentId, resolveOverlayCtxInspectorAgentId, resolveEffectiveClientCliStatusLineSlots, normalizeClientHoverModules, normalizeClientHoverSyncOverviewMetrics, normalizeClientHoverMetricStyle, normalizeClientHoverMetricRows, normalizeClientHoverMetricSizes, normalizeClientHoverMetricTextMode, normalizeClientHoverMetrics, normalizeClientOverviewModules, normalizeClientOverviewMetricStyle, normalizeClientOverviewMetricRows, normalizeClientOverviewMetricSizes, normalizeClientOverviewMetricTextMode, normalizeClientOverviewMetrics, normalizeClientMetricCardSize, normalizeClientMetricCardSizes, normalizeClientMetricGridRows, normalizeClientMetricTextMode, deriveClientMetricCardStyle, packClientMetricBentoLayout, resolveEffectiveClientMetricMatrixConfig, normalizeClientStepColumns, normalizeClientUpdateMode, normalizeClientWindowMountMode, normalizeClientVsCodeMountMode, normalizeClientDisplayCurrency, isEquivalentTelemetry, resetTelemetryForEndpointSwitch, fetchTelemetry, selectConversation, selectConsumptionTimeRange, selectConsumptionCyclePool, selectConsumptionAccount, prefetchConsumptionPresets, saveSettingsPatch, saveModelContextWindow, resetAllSettings, rebuildTrajectoryCache, triggerCloudSync, triggerFxSync, normalizeClientAutoConfigureLaunch, normalizeClientEnableRemoteSshTelemetry, triggerBridgeHostRelaunch, triggerCliStatusLineAction, fetchSessionMigrationCatalog, fetchQuotaReservationLog, executeSessionMigration, fetchLocalSessionsList, fetchSessionCleanupPreview, deleteLocalSessionsAction, redactLocalLedgerPrivacy, revealLocalSessionPathAction, triggerPluginUpdate, startAsyncTelemetryLoop, stopAsyncTelemetryLoop, resolveHostRouteMatch, resolveScopedConversation, isMacHostPlatform, triggerCompactCommandAction } = (() => {
 const CASCADE_UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
 function extractHostRouteCascadeId(){
@@ -24118,7 +24195,56 @@ return /\b(?:mac|darwin)\b|macintosh|mac\s*os/i.test(ua);
 }
 return false;
 }
-return { extractHostRouteCascadeId, telemetryStore, normalizeClientConsumptionAccountFilter, normalizeClientQuotaAccount, selectQuotaAccount, clearConsumptionRangeCache, clearConversationViewCache, CLIENT_TOPBAR_SLOT_KEYS, DEFAULT_CLIENT_TOPBAR_SLOTS, CLIENT_TOPBAR_MULTI_SESSION_MODES, DEFAULT_CLIENT_TOPBAR_MULTI_SESSION_MODE, DEFAULT_CLIENT_CONTEXT_AGENT_MODE, DEFAULT_CLIENT_QUOTA_DISPLAY_MODE, CLIENT_CLI_STATUSLINE_PRESETS, DEFAULT_CLIENT_CLI_STATUSLINE_SLOTS, CLIENT_OVERVIEW_MODULE_KEYS, DEFAULT_CLIENT_OVERVIEW_MODULES, DEFAULT_CLIENT_HOVER_MODULES, DEFAULT_CLIENT_HOVER_SYNC_OVERVIEW_METRICS, DEFAULT_CLIENT_HOVER_METRIC_STYLE, DEFAULT_CLIENT_HOVER_METRIC_ROWS, DEFAULT_CLIENT_HOVER_METRIC_SIZES, DEFAULT_CLIENT_HOVER_METRIC_TEXT_MODE, DEFAULT_CLIENT_HOVER_METRICS, DEFAULT_CLIENT_OVERVIEW_METRIC_STYLE, DEFAULT_CLIENT_OVERVIEW_METRIC_ROWS, DEFAULT_CLIENT_OVERVIEW_METRIC_SIZES, DEFAULT_CLIENT_OVERVIEW_METRIC_TEXT_MODE, DEFAULT_CLIENT_METRIC_ROWS, DEFAULT_CLIENT_METRIC_TEXT_MODE, CLIENT_METRIC_GRID_COLS, CLIENT_METRIC_GRID_ROWS, CLIENT_METRIC_CARD_SIZES, CLIENT_METRIC_TEXT_MODES, MAX_CLIENT_OVERVIEW_METRICS, MAX_CLIENT_LARGE_METRIC_SLOTS, CLIENT_OVERVIEW_METRIC_KEYS, DEFAULT_CLIENT_OVERVIEW_METRICS, CLIENT_STEP_COLUMN_KEYS, DEFAULT_CLIENT_STEP_COLUMNS, DEFAULT_CLIENT_STEP_TOKEN_COMBO_FORMAT, MIN_CLIENT_POPOVER_WIDTH, MAX_CLIENT_POPOVER_WIDTH, DEFAULT_CLIENT_POPOVER_WIDTH, parseClientStepTokenComboSegments, normalizeClientStepTokenComboFormat, normalizeClientPopoverWidthMode, normalizeClientPopoverWidth, normalizeClientModelDisplayMode, normalizeClientTopbarSlots, normalizeClientTopbarMultiSessionMode, isClientTopbarMultiSessionVisible, normalizeClientContextAgentMode, normalizeClientQuotaDisplayMode, normalizeClientExperimentalQuotaReservation, normalizeClientAccountQuotaRefreshMinutes, normalizeClientCliStatusLineSlots, getDefaultCtxInspectorAgentId, resolveOverlayCtxInspectorAgentId, resolveEffectiveClientCliStatusLineSlots, normalizeClientHoverModules, normalizeClientHoverSyncOverviewMetrics, normalizeClientHoverMetricStyle, normalizeClientHoverMetricRows, normalizeClientHoverMetricSizes, normalizeClientHoverMetricTextMode, normalizeClientHoverMetrics, normalizeClientOverviewModules, normalizeClientOverviewMetricStyle, normalizeClientOverviewMetricRows, normalizeClientOverviewMetricSizes, normalizeClientOverviewMetricTextMode, normalizeClientOverviewMetrics, normalizeClientMetricCardSize, normalizeClientMetricCardSizes, normalizeClientMetricGridRows, normalizeClientMetricTextMode, deriveClientMetricCardStyle, packClientMetricBentoLayout, resolveEffectiveClientMetricMatrixConfig, normalizeClientStepColumns, normalizeClientUpdateMode, normalizeClientWindowMountMode, normalizeClientVsCodeMountMode, normalizeClientDisplayCurrency, isEquivalentTelemetry, resetTelemetryForEndpointSwitch, fetchTelemetry, selectConversation, selectConsumptionTimeRange, selectConsumptionCyclePool, selectConsumptionAccount, prefetchConsumptionPresets, saveSettingsPatch, saveModelContextWindow, resetAllSettings, rebuildTrajectoryCache, triggerCloudSync, triggerFxSync, normalizeClientAutoConfigureLaunch, normalizeClientEnableRemoteSshTelemetry, triggerBridgeHostRelaunch, triggerCliStatusLineAction, fetchSessionMigrationCatalog, fetchQuotaReservationLog, executeSessionMigration, fetchLocalSessionsList, fetchSessionCleanupPreview, deleteLocalSessionsAction, redactLocalLedgerPrivacy, revealLocalSessionPathAction, triggerPluginUpdate, startAsyncTelemetryLoop, stopAsyncTelemetryLoop, resolveHostRouteMatch, resolveScopedConversation, isMacHostPlatform };
+
+async function triggerCompactCommandAction({cascadeId = ''} ={}){
+const payload ={cascadeId: String(cascadeId || '').trim()};
+let res;
+try{
+res = await callSidecarApi('/api/compact',{
+method: 'POST',
+body: payload,
+});
+} catch(err){
+if(!isUnregisteredSessionRouteError(err)){
+res =
+err?.data && typeof err.data === 'object'
+? err.data
+:{ok: false,reason: 'request_failed',error: String(err?.message || err)};
+} else{
+try{
+res = await callSidecarApi('/api/settings',{
+method: 'POST',
+body:{__compactAction: 'trigger',payload},
+});
+} catch(fallbackErr){
+res =
+fallbackErr?.data && typeof fallbackErr.data === 'object'
+? fallbackErr.data
+:{ok: false,reason: 'request_failed',error: String(fallbackErr?.message || fallbackErr)};
+}
+}
+}
+const out = res && typeof res === 'object' ?{...res} :{ok: false,reason: 'unknown'};
+if(out.ok){
+setTimeout(()=>{
+void fetchTelemetry({force: true}).catch(()=>{});
+},1500);
+return out;
+}
+let copiedToClipboard = false;
+try{
+const clip = globalThis.navigator?.clipboard;
+if(clip && typeof clip.writeText === 'function'){
+await clip.writeText(String(out.fallbackCommand || '/compact'));
+copiedToClipboard = true;
+}
+} catch{
+copiedToClipboard = false;
+}
+out.copiedToClipboard = copiedToClipboard;
+return out;
+}
+return { extractHostRouteCascadeId, telemetryStore, normalizeClientConsumptionAccountFilter, normalizeClientQuotaAccount, selectQuotaAccount, clearConsumptionRangeCache, clearConversationViewCache, CLIENT_TOPBAR_SLOT_KEYS, DEFAULT_CLIENT_TOPBAR_SLOTS, CLIENT_TOPBAR_MULTI_SESSION_MODES, DEFAULT_CLIENT_TOPBAR_MULTI_SESSION_MODE, DEFAULT_CLIENT_CONTEXT_AGENT_MODE, DEFAULT_CLIENT_QUOTA_DISPLAY_MODE, CLIENT_CLI_STATUSLINE_PRESETS, DEFAULT_CLIENT_CLI_STATUSLINE_SLOTS, CLIENT_OVERVIEW_MODULE_KEYS, DEFAULT_CLIENT_OVERVIEW_MODULES, DEFAULT_CLIENT_HOVER_MODULES, DEFAULT_CLIENT_HOVER_SYNC_OVERVIEW_METRICS, DEFAULT_CLIENT_HOVER_METRIC_STYLE, DEFAULT_CLIENT_HOVER_METRIC_ROWS, DEFAULT_CLIENT_HOVER_METRIC_SIZES, DEFAULT_CLIENT_HOVER_METRIC_TEXT_MODE, DEFAULT_CLIENT_HOVER_METRICS, DEFAULT_CLIENT_OVERVIEW_METRIC_STYLE, DEFAULT_CLIENT_OVERVIEW_METRIC_ROWS, DEFAULT_CLIENT_OVERVIEW_METRIC_SIZES, DEFAULT_CLIENT_OVERVIEW_METRIC_TEXT_MODE, DEFAULT_CLIENT_METRIC_ROWS, DEFAULT_CLIENT_METRIC_TEXT_MODE, CLIENT_METRIC_GRID_COLS, CLIENT_METRIC_GRID_ROWS, CLIENT_METRIC_CARD_SIZES, CLIENT_METRIC_TEXT_MODES, MAX_CLIENT_OVERVIEW_METRICS, MAX_CLIENT_LARGE_METRIC_SLOTS, CLIENT_OVERVIEW_METRIC_KEYS, DEFAULT_CLIENT_OVERVIEW_METRICS, CLIENT_STEP_COLUMN_KEYS, DEFAULT_CLIENT_STEP_COLUMNS, DEFAULT_CLIENT_STEP_TOKEN_COMBO_FORMAT, MIN_CLIENT_POPOVER_WIDTH, MAX_CLIENT_POPOVER_WIDTH, DEFAULT_CLIENT_POPOVER_WIDTH, parseClientStepTokenComboSegments, normalizeClientStepTokenComboFormat, normalizeClientPopoverWidthMode, normalizeClientPopoverWidth, normalizeClientModelDisplayMode, normalizeClientTopbarSlots, normalizeClientTopbarMultiSessionMode, isClientTopbarMultiSessionVisible, normalizeClientContextAgentMode, normalizeClientQuotaDisplayMode, normalizeClientExperimentalQuotaReservation, normalizeClientAccountQuotaRefreshMinutes, normalizeClientCliStatusLineSlots, getDefaultCtxInspectorAgentId, resolveOverlayCtxInspectorAgentId, resolveEffectiveClientCliStatusLineSlots, normalizeClientHoverModules, normalizeClientHoverSyncOverviewMetrics, normalizeClientHoverMetricStyle, normalizeClientHoverMetricRows, normalizeClientHoverMetricSizes, normalizeClientHoverMetricTextMode, normalizeClientHoverMetrics, normalizeClientOverviewModules, normalizeClientOverviewMetricStyle, normalizeClientOverviewMetricRows, normalizeClientOverviewMetricSizes, normalizeClientOverviewMetricTextMode, normalizeClientOverviewMetrics, normalizeClientMetricCardSize, normalizeClientMetricCardSizes, normalizeClientMetricGridRows, normalizeClientMetricTextMode, deriveClientMetricCardStyle, packClientMetricBentoLayout, resolveEffectiveClientMetricMatrixConfig, normalizeClientStepColumns, normalizeClientUpdateMode, normalizeClientWindowMountMode, normalizeClientVsCodeMountMode, normalizeClientDisplayCurrency, isEquivalentTelemetry, resetTelemetryForEndpointSwitch, fetchTelemetry, selectConversation, selectConsumptionTimeRange, selectConsumptionCyclePool, selectConsumptionAccount, prefetchConsumptionPresets, saveSettingsPatch, saveModelContextWindow, resetAllSettings, rebuildTrajectoryCache, triggerCloudSync, triggerFxSync, normalizeClientAutoConfigureLaunch, normalizeClientEnableRemoteSshTelemetry, triggerBridgeHostRelaunch, triggerCliStatusLineAction, fetchSessionMigrationCatalog, fetchQuotaReservationLog, executeSessionMigration, fetchLocalSessionsList, fetchSessionCleanupPreview, deleteLocalSessionsAction, redactLocalLedgerPrivacy, revealLocalSessionPathAction, triggerPluginUpdate, startAsyncTelemetryLoop, stopAsyncTelemetryLoop, resolveHostRouteMatch, resolveScopedConversation, isMacHostPlatform, triggerCompactCommandAction };
 })();
 
 // --- src/components/ui/TopLongPillNav.js ---
@@ -34161,6 +34287,73 @@ hidden: true,
 text: t('fmt.mainAgent'),
 });
 const ctxSummaryText = h('span',{className: 'text-mono',text: '0 / 256.0k (0%)'});
+const ctxCompactLabelEl = interactiveInspector
+? h('span',{className: 'ctx-compact-label',text: t('ctx.compactBtn')})
+: null;
+let isCompactSending = false;
+let compactFeedbackTimer = null;
+let compactFeedbackKey = '';
+const ctxCompactBtn = interactiveInspector
+? h(
+'button',
+{
+type: 'button',
+className: 'ctx-compact-btn',
+title: t('ctx.compactTitle'),
+'aria-label': t('ctx.compactTitle'),
+onClick: async(e)=>{
+e.stopPropagation();
+if(isCompactSending)return;
+isCompactSending = true;
+compactFeedbackKey = '';
+if(compactFeedbackTimer){
+clearTimeout(compactFeedbackTimer);
+compactFeedbackTimer = null;
+}
+patchAttr(ctxCompactBtn,'disabled',true);
+patchText(ctxCompactLabelEl,t('ctx.compactSending'));
+try{
+const cascadeId = String(latestData?.activeConversation?.cascadeId || '').trim();
+const res = await triggerCompactCommandAction({cascadeId});
+if(res?.ok){
+compactFeedbackKey = 'ctx.compactSent';
+} else if(res?.reason === 'composer_not_empty'){
+compactFeedbackKey = res.copiedToClipboard
+? 'ctx.compactDraftCopied'
+: 'ctx.compactFailed';
+} else{
+compactFeedbackKey = res?.copiedToClipboard
+? 'ctx.compactCopied'
+: 'ctx.compactFailed';
+}
+patchClasses(ctxCompactBtn,{
+'is-sent': Boolean(res?.ok),
+'is-copied': !res?.ok && Boolean(res?.copiedToClipboard),
+});
+patchText(ctxCompactLabelEl,t(compactFeedbackKey));
+} finally{
+isCompactSending = false;
+if(latestData){
+const activeRun = Boolean(
+latestData.activeConversation?.isRunning ||
+latestData.activeConversation?.status === 'running'
+);
+patchAttr(ctxCompactBtn,'disabled',activeRun);
+} else{
+patchAttr(ctxCompactBtn,'disabled',false);
+}
+compactFeedbackTimer = setTimeout(()=>{
+compactFeedbackTimer = null;
+compactFeedbackKey = '';
+patchClasses(ctxCompactBtn,{'is-sent': false,'is-copied': false});
+patchText(ctxCompactLabelEl,t('ctx.compactBtn'));
+},2600);
+}
+},
+},
+[createSvgIcon('compress',{size: 11}),ctxCompactLabelEl]
+)
+: null;
 const ctxSegmentBar = ContextSegmentMeter({context:{}});
 const ctxPillGroup = h('div',{className: 'ctx-pill-group'});
 const ctxInspectorBar = h(
@@ -34193,7 +34386,10 @@ createSvgIcon('layers',{size: 13}),
 titleTextEl,
 ctxAgentBadge,
 ]),
-h('span',{className: 'panel-meta'},[ctxSummaryText]),
+h('span',{className: 'panel-meta'},[
+ctxSummaryText,
+...(ctxCompactBtn ?[ctxCompactBtn]:[]),
+]),
 ]),
 ];
 if(interactiveInspector){
@@ -34507,6 +34703,26 @@ ctxSummaryText,
 `${formatTokens(totalTokens)} / ${formatTokens(limitTokens)} (${usedPct}%)`
 );
 ctxSegmentBar.setProps({context:{...ctx,limitTokens,usedPct}});
+if(ctxCompactBtn && ctxCompactLabelEl){
+const isConvRunning = Boolean(
+data.activeConversation?.isRunning || data.activeConversation?.status === 'running'
+);
+patchClasses(ctxCompactBtn,{
+'is-warn': usedPct >= 75 && usedPct < 88,
+'is-danger': usedPct >= 88,
+});
+if(!isCompactSending){
+patchAttr(ctxCompactBtn,'disabled',isConvRunning);
+const hintKey = isConvRunning ? 'ctx.compactRunningHint' : 'ctx.compactTitle';
+patchAttr(ctxCompactBtn,'title',t(hintKey));
+patchAttr(ctxCompactBtn,'aria-label',t(hintKey));
+if(!compactFeedbackKey){
+patchText(ctxCompactLabelEl,t('ctx.compactBtn'));
+} else{
+patchText(ctxCompactLabelEl,t(compactFeedbackKey));
+}
+}
+}
 if(interactiveInspector){
 const localeChanged = curLocale !== lastLocale;
 lastLocale = curLocale;
@@ -34562,6 +34778,10 @@ ro.observe(ctxPanel);
 }
 onCleanup(()=>{
 clearCtxExpandAnim();
+if(compactFeedbackTimer){
+clearTimeout(compactFeedbackTimer);
+compactFeedbackTimer = null;
+}
 if(ro)ro.disconnect();
 ctxSegmentBar.destroy();
 });
@@ -59250,6 +59470,9 @@ let lastShowMulti = true;
 let lastRunningCount = 0;
 let lastShowUpdate = false;
 let isTopbarUpdating = false;
+let isTopbarCompacting = false;
+let topbarCompactFeedbackTimer = null;
+let topbarCompactFeedbackKey = '';
 function resolveEffectiveShowMulti(telemetry,runningCountOverride = null){
 const mode = normalizeClientTopbarMultiSessionMode(
 telemetry?.settings?.topbarMultiSessionMode,
@@ -59421,6 +59644,63 @@ updateDot,
 capsuleShadow.appendChild(multiBtn);
 capsuleShadow.appendChild(capsuleBtn);
 capsuleShadow.appendChild(topbarUpdateBtn);
+const topbarCompactLabel = h('span',{
+className: 'wm-compact-label',
+text: t('ctx.compactBtn'),
+});
+const topbarCompactBtn = h(
+'button',
+{
+type: 'button',
+className: 'wm-compact-btn',
+hidden: true,
+title: t('ctx.compactTitle'),
+'aria-label': t('ctx.compactTitle'),
+onClick: async(e)=>{
+e.stopPropagation();
+e.preventDefault();
+if(isTopbarCompacting)return;
+isTopbarCompacting = true;
+topbarCompactFeedbackKey = '';
+if(topbarCompactFeedbackTimer){
+clearTimeout(topbarCompactFeedbackTimer);
+topbarCompactFeedbackTimer = null;
+}
+patchAttr(topbarCompactBtn,'disabled',true);
+patchText(topbarCompactLabel,t('ctx.compactSending'));
+try{
+const cid = String(
+telemetryStore.getState().telemetry?.activeConversation?.cascadeId || ''
+).trim();
+const res = await triggerCompactCommandAction({cascadeId: cid});
+if(res?.ok){
+topbarCompactFeedbackKey = 'ctx.compactSent';
+} else if(res?.reason === 'composer_not_empty'){
+topbarCompactFeedbackKey = res.copiedToClipboard
+? 'ctx.compactDraftCopied'
+: 'ctx.compactFailed';
+} else{
+topbarCompactFeedbackKey = res?.copiedToClipboard
+? 'ctx.compactCopied'
+: 'ctx.compactFailed';
+}
+patchClasses(topbarCompactBtn,{'is-sent': Boolean(res?.ok)});
+patchText(topbarCompactLabel,t(topbarCompactFeedbackKey));
+} finally{
+isTopbarCompacting = false;
+patchAttr(topbarCompactBtn,'disabled',false);
+topbarCompactFeedbackTimer = setTimeout(()=>{
+topbarCompactFeedbackTimer = null;
+topbarCompactFeedbackKey = '';
+patchClasses(topbarCompactBtn,{'is-sent': false});
+patchText(topbarCompactLabel,t('ctx.compactBtn'));
+},2600);
+}
+},
+},
+[createSvgIcon('compress',{size: 10}),topbarCompactLabel]
+);
+capsuleShadow.appendChild(topbarCompactBtn);
 
 const portalHost = document.createElement('div');
 portalHost.id = PORTAL_HOST_ID;
@@ -60669,6 +60949,22 @@ latestVer
 if(showUpdatePrompt !== lastShowUpdate){
 lastShowUpdate = showUpdatePrompt;
 updateResponsiveLayout();
+}
+const showQuickCompact =
+(slotCtx.usedPct >= 75 && !slotCtx.isRunning)||
+isTopbarCompacting ||
+Boolean(topbarCompactFeedbackKey);
+patchAttr(topbarCompactBtn,'hidden',!showQuickCompact);
+if(showQuickCompact){
+patchClasses(topbarCompactBtn,{'is-danger': slotCtx.usedPct >= 88});
+patchAttr(topbarCompactBtn,'title',t('ctx.compactTitle'));
+patchAttr(topbarCompactBtn,'aria-label',t('ctx.compactTitle'));
+if(!isTopbarCompacting){
+patchText(
+topbarCompactLabel,
+t(topbarCompactFeedbackKey || 'ctx.compactBtn')
+);
+}
 }
 
 const hoverModuleKeys = normalizeClientHoverModules(telemetry.settings?.hoverModules);

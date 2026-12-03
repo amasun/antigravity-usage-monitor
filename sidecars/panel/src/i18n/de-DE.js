@@ -1342,4 +1342,12 @@ export const I18N_MESSAGES_DE_DE = Object.freeze({
   'settings.gen.viewUpstreamBtn': 'View Upstream v{ver}',
   'settings.gen.upstreamFoundMsg': 'Upstream v{ver} detected (Custom fork notify-only — merge manually)',
   'settings.gen.upstreamOpenedMsg': 'Opened upstream v{ver} release page (Custom fork notify-only)',
+  "ctx.compactBtn": "Komprimieren",
+  "ctx.compactTitle": "/compact per Klick senden, um Kontext zu komprimieren",
+  "ctx.compactRunningHint": "Sitzung läuft; bitte nach Abschluss komprimieren",
+  "ctx.compactSending": "Wird gesendet...",
+  "ctx.compactSent": "/compact gesendet",
+  "ctx.compactDraftCopied": "Entwurf erkannt; /compact kopiert",
+  "ctx.compactCopied": "/compact kopiert",
+  "ctx.compactFailed": "/compact manuell eingeben",
 });

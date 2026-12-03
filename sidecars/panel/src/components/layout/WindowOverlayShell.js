@@ -70,6 +70,7 @@ import {
   startAsyncTelemetryLoop,
   stopAsyncTelemetryLoop,
   telemetryStore,
+  triggerCompactCommandAction,
   triggerPluginUpdate,
 } from '../../store/telemetryStore.js';
 import { uiStore } from '../../store/uiStore.js';
@@ -351,6 +352,9 @@ export function mountWindowOverlay() {
   let lastRunningCount = 0;
   let lastShowUpdate = false;
   let isTopbarUpdating = false;
+  let isTopbarCompacting = false;
+  let topbarCompactFeedbackTimer = null;
+  let topbarCompactFeedbackKey = '';
 
   function resolveEffectiveShowMulti(telemetry, runningCountOverride = null) {
     const mode = normalizeClientTopbarMultiSessionMode(
@@ -525,6 +529,64 @@ export function mountWindowOverlay() {
   capsuleShadow.appendChild(multiBtn);
   capsuleShadow.appendChild(capsuleBtn);
   capsuleShadow.appendChild(topbarUpdateBtn);
+
+  const topbarCompactLabel = h('span', {
+    className: 'wm-compact-label',
+    text: t('ctx.compactBtn'),
+  });
+  const topbarCompactBtn = h(
+    'button',
+    {
+      type: 'button',
+      className: 'wm-compact-btn',
+      hidden: true,
+      title: t('ctx.compactTitle'),
+      'aria-label': t('ctx.compactTitle'),
+      onClick: async (e) => {
+        e.stopPropagation();
+        e.preventDefault();
+        if (isTopbarCompacting) return;
+        isTopbarCompacting = true;
+        topbarCompactFeedbackKey = '';
+        if (topbarCompactFeedbackTimer) {
+          clearTimeout(topbarCompactFeedbackTimer);
+          topbarCompactFeedbackTimer = null;
+        }
+        patchAttr(topbarCompactBtn, 'disabled', true);
+        patchText(topbarCompactLabel, t('ctx.compactSending'));
+        try {
+          const cid = String(
+            telemetryStore.getState().telemetry?.activeConversation?.cascadeId || ''
+          ).trim();
+          const res = await triggerCompactCommandAction({ cascadeId: cid });
+          if (res?.ok) {
+            topbarCompactFeedbackKey = 'ctx.compactSent';
+          } else if (res?.reason === 'composer_not_empty') {
+            topbarCompactFeedbackKey = res.copiedToClipboard
+              ? 'ctx.compactDraftCopied'
+              : 'ctx.compactFailed';
+          } else {
+            topbarCompactFeedbackKey = res?.copiedToClipboard
+              ? 'ctx.compactCopied'
+              : 'ctx.compactFailed';
+          }
+          patchClasses(topbarCompactBtn, { 'is-sent': Boolean(res?.ok) });
+          patchText(topbarCompactLabel, t(topbarCompactFeedbackKey));
+        } finally {
+          isTopbarCompacting = false;
+          patchAttr(topbarCompactBtn, 'disabled', false);
+          topbarCompactFeedbackTimer = setTimeout(() => {
+            topbarCompactFeedbackTimer = null;
+            topbarCompactFeedbackKey = '';
+            patchClasses(topbarCompactBtn, { 'is-sent': false });
+            patchText(topbarCompactLabel, t('ctx.compactBtn'));
+          }, 2600);
+        }
+      },
+    },
+    [createSvgIcon('compress', { size: 10 }), topbarCompactLabel]
+  );
+  capsuleShadow.appendChild(topbarCompactBtn);
 
   // --- 2. 创建 Body 顶层浮层 Portal Shadow Host ---
   const portalHost = document.createElement('div');
@@ -1844,6 +1906,23 @@ export function mountWindowOverlay() {
     if (showUpdatePrompt !== lastShowUpdate) {
       lastShowUpdate = showUpdatePrompt;
       updateResponsiveLayout();
+    }
+
+    const showQuickCompact =
+      (slotCtx.usedPct >= 75 && !slotCtx.isRunning) ||
+      isTopbarCompacting ||
+      Boolean(topbarCompactFeedbackKey);
+    patchAttr(topbarCompactBtn, 'hidden', !showQuickCompact);
+    if (showQuickCompact) {
+      patchClasses(topbarCompactBtn, { 'is-danger': slotCtx.usedPct >= 88 });
+      patchAttr(topbarCompactBtn, 'title', t('ctx.compactTitle'));
+      patchAttr(topbarCompactBtn, 'aria-label', t('ctx.compactTitle'));
+      if (!isTopbarCompacting) {
+        patchText(
+          topbarCompactLabel,
+          t(topbarCompactFeedbackKey || 'ctx.compactBtn')
+        );
+      }
     }
 
     // --- 同步动态悬停组件宿主（0 项且无更新提示时自动关闭悬停窗，点击完整浮窗不受影响） ---

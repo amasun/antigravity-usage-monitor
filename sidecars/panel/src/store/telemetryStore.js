@@ -3399,3 +3399,60 @@ export function isMacHostPlatform(telemetry) {
   }
   return false;
 }
+
+/**
+ * 触发一键 `/compact` 上下文压缩：优先通过桥接 CDP 向宿主输入框注入 `/compact` 并提交，
+ * 若宿主不可达或输入框存在草稿则降级复制到剪贴板。
+ *
+ * @param {{ cascadeId?: string }} [options]
+ */
+export async function triggerCompactCommandAction({ cascadeId = '' } = {}) {
+  const payload = { cascadeId: String(cascadeId || '').trim() };
+  let res;
+  try {
+    res = await callSidecarApi('/api/compact', {
+      method: 'POST',
+      body: payload,
+    });
+  } catch (err) {
+    if (!isUnregisteredSessionRouteError(err)) {
+      res =
+        err?.data && typeof err.data === 'object'
+          ? err.data
+          : { ok: false, reason: 'request_failed', error: String(err?.message || err) };
+    } else {
+      try {
+        res = await callSidecarApi('/api/settings', {
+          method: 'POST',
+          body: { __compactAction: 'trigger', payload },
+        });
+      } catch (fallbackErr) {
+        res =
+          fallbackErr?.data && typeof fallbackErr.data === 'object'
+            ? fallbackErr.data
+            : { ok: false, reason: 'request_failed', error: String(fallbackErr?.message || fallbackErr) };
+      }
+    }
+  }
+
+  const out = res && typeof res === 'object' ? { ...res } : { ok: false, reason: 'unknown' };
+  if (out.ok) {
+    setTimeout(() => {
+      void fetchTelemetry({ force: true }).catch(() => {});
+    }, 1500);
+    return out;
+  }
+
+  let copiedToClipboard = false;
+  try {
+    const clip = globalThis.navigator?.clipboard;
+    if (clip && typeof clip.writeText === 'function') {
+      await clip.writeText(String(out.fallbackCommand || '/compact'));
+      copiedToClipboard = true;
+    }
+  } catch {
+    copiedToClipboard = false;
+  }
+  out.copiedToClipboard = copiedToClipboard;
+  return out;
+}

@@ -1389,4 +1389,12 @@ export const I18N_MESSAGES_EN_US = Object.freeze({
   'report.mdHeaderTopSteps': '| Step | Time | Model | Speed | TTFT | Context | Cost |',
   'report.mdHeaderProjects': '| Project | Sessions | Calls | Tokens | Cache Hit | Est. Cost |',
   'report.mdHeaderSessions': '| Session | Calls | Tokens | Cache Hit | Est. Cost |',
+  "ctx.compactBtn": "Compact",
+  "ctx.compactTitle": "One-click send /compact to compress context",
+  "ctx.compactRunningHint": "Conversation is running; wait until idle to compact",
+  "ctx.compactSending": "Sending...",
+  "ctx.compactSent": "Sent /compact",
+  "ctx.compactDraftCopied": "Draft detected; copied /compact",
+  "ctx.compactCopied": "Copied /compact",
+  "ctx.compactFailed": "Enter /compact manually",
 });

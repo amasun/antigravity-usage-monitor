@@ -1342,4 +1342,12 @@ export const I18N_MESSAGES_FR_FR = Object.freeze({
   'settings.gen.viewUpstreamBtn': 'View Upstream v{ver}',
   'settings.gen.upstreamFoundMsg': 'Upstream v{ver} detected (Custom fork notify-only — merge manually)',
   'settings.gen.upstreamOpenedMsg': 'Opened upstream v{ver} release page (Custom fork notify-only)',
+  "ctx.compactBtn": "Compacter",
+  "ctx.compactTitle": "Envoyer /compact en un clic pour compacter le contexte",
+  "ctx.compactRunningHint": "Session en cours ; attendez la fin pour compacter",
+  "ctx.compactSending": "Envoi...",
+  "ctx.compactSent": "/compact envoyé",
+  "ctx.compactDraftCopied": "Brouillon détecté ; /compact copié",
+  "ctx.compactCopied": "/compact copié",
+  "ctx.compactFailed": "Saisissez /compact manuellement",
 });
