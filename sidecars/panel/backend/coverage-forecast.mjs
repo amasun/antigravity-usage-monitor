@@ -30,6 +30,11 @@ function parseIsoMs(raw) {
   return Number.isFinite(ms) && ms > 0 ? ms : null;
 }
 
+function isClaudeOrThirdPartyPool(pool) {
+  const tag = `${pool?.poolKey || ''} ${pool?.family || ''} ${pool?.poolLabel || ''} ${pool?.poolName || ''}`.toLowerCase();
+  return /\b(claude|gpt|third[-_\s]?party)\b/.test(tag);
+}
+
 function resolveTierWeight(tierName = '', planName = '') {
   const combined = `${tierName} ${planName}`.toLowerCase();
   if (/ultra.*20|20x|g1-ultra-tier/.test(combined)) return 4;
@@ -402,12 +407,16 @@ export function buildMultiAccountCoverageForecast({
     const planName = String(snap?.planName || '');
     const tierWeight = resolveTierWeight(tierName, planName);
     const pools = Array.isArray(snap?.pools) ? snap.pools : [];
+    const availablePools = pools.filter(
+      (pool) =>
+        pool &&
+        pool.isAvailable !== false &&
+        (pool.hasWeekly || pool.has5h || pool.weeklyRemainingPct != null || pool.remainingPct != null)
+    );
+    const nonClaudePools = availablePools.filter((pool) => !isClaudeOrThirdPartyPool(pool));
+    const targetPools = nonClaudePools.length > 0 ? nonClaudePools : availablePools;
 
-    for (const pool of pools) {
-      if (!pool || pool.isAvailable === false) continue;
-      if (!pool.hasWeekly && !pool.has5h && pool.weeklyRemainingPct == null && pool.remainingPct == null) {
-        continue;
-      }
+    for (const pool of targetPools) {
       const rawFull = resolvePoolRawFullTokens(pool);
       const cycleDays = resolveCycleDays(pool, tierName, planName, nowMs);
       if (rawFull > 0) {

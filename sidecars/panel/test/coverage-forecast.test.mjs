@@ -279,3 +279,47 @@ test('buildMultiAccountCoverageForecast simulates today 5h intraday blocks with 
   assert.equal(forecast.intraday.slots[3].status, 'safe'); // resets at 17:00 inside 15-20
   assert.ok(forecast.intraday.slots[3].resets.some((r) => r.kind === '5h'));
 });
+
+test('buildMultiAccountCoverageForecast excludes Claude & GPT pool when non-Claude pool exists so reset and capacity stay accurate', () => {
+  const nowMs = new Date('2026-12-03T16:00:00+08:00').getTime();
+  const geminiResetIso = new Date(nowMs + 6 * DAY_MS).toISOString();
+  const claudeResetIso = new Date(nowMs + 2 * DAY_MS).toISOString();
+
+  const forecast = buildMultiAccountCoverageForecast({
+    nowMs,
+    recentDailyTokens: makeRecentUsage(nowMs, 20_000_000),
+    accountSnapshots: [
+      {
+        email: 'user@example.com',
+        tierName: 'Google AI Pro',
+        planName: 'Pro',
+        pools: [
+          {
+            poolKey: 'Gemini',
+            poolLabel: 'Gemini',
+            hasWeekly: true,
+            has5h: true,
+            remainingFraction: 0.3,
+            weeklyRemainingFraction: 0.8,
+            weeklyResetTime: geminiResetIso,
+            rateEstimate: { eqFullWeeklyTokens: 300_000_000, eqFull5hTokens: 80_000_000 },
+          },
+          {
+            poolKey: 'Claude & GPT',
+            poolLabel: 'Claude & GPT',
+            hasWeekly: true,
+            has5h: true,
+            remainingFraction: 1,
+            weeklyRemainingFraction: 0.5,
+            weeklyResetTime: claudeResetIso,
+          },
+        ],
+      },
+    ],
+  });
+
+  assert.equal(forecast.accounts.length, 1);
+  assert.equal(forecast.accounts[0].fullCycleTokens, 300_000_000);
+  assert.equal(forecast.accounts[0].nextResetMs, Date.parse(geminiResetIso));
+  assert.equal(forecast.days[2].resets.length, 0);
+});
