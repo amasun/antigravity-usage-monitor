@@ -1374,4 +1374,9 @@ export const I18N_MESSAGES_KO_KR = Object.freeze({
   "cons.forecastFri": "Fri",
   "cons.forecastSat": "Sat",
   "cons.forecastSun": "Sun",
+  "cons.forecastToday5hTitle": "오늘 구간 (5시간 단위)",
+  "cons.forecastToday5hSafe": "오늘 공백 없음",
+  "cons.forecastToday5hRisk": "오늘 {count}개 구간 위험",
+  "cons.forecastNow": "현재",
+  "cons.forecastPast": "지남",
 });

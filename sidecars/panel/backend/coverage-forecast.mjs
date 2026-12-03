@@ -96,6 +96,212 @@ function resolvePoolRemainingFraction(pool) {
   return 1;
 }
 
+function resolvePoolRaw5hTokens(pool, fullWeeklyTokens) {
+  const est = pool?.rateEstimate && typeof pool.rateEstimate === 'object' ? pool.rateEstimate : null;
+  if (Number.isFinite(est?.eqFull5hTokens) && est.eqFull5hTokens > 0) {
+    return Math.round(Number(est.eqFull5hTokens));
+  }
+  const used5hPct = Number(pool?.usedPct);
+  const tok5h = Number(pool?.cycle5h?.tokens);
+  if (Number.isFinite(used5hPct) && used5hPct >= 5 && Number.isFinite(tok5h) && tok5h > 0) {
+    return Math.round(tok5h / (used5hPct / 100));
+  }
+  if (fullWeeklyTokens > 0) {
+    return Math.round(fullWeeklyTokens / 3.5);
+  }
+  return 0;
+}
+
+function resolvePool5hRemainingFraction(pool) {
+  if (Number.isFinite(Number(pool?.remainingFraction))) {
+    return clamp(Number(pool.remainingFraction), 0, 1);
+  }
+  if (pool?.remainingPct != null && Number.isFinite(Number(pool.remainingPct))) {
+    return clamp(Number(pool.remainingPct) / 100, 0, 1);
+  }
+  return 1;
+}
+
+function buildToday5hIntradayForecast({ intradaySeeds = [], habit, nowMs }) {
+  const HOUR_MS = 3600_000;
+  const FIVE_H_MS = 5 * HOUR_MS;
+  const todayStartMs = getLocalDayStartMs(nowMs);
+  const dayOfWeek = new Date(todayStartMs).getDay();
+  const isWeekend = dayOfWeek === 0 || dayOfWeek === 6;
+  const baseDayDemand = isWeekend ? habit.weekendBurnTokens : habit.weekdayBurnTokens;
+  const full5hDemand = Math.round(baseDayDemand / 3);
+
+  const pools = intradaySeeds.map((seed) => {
+    let rem5h = seed.rem5hTokens;
+    let next5h = seed.nextReset5hMs;
+    if (next5h !== null && next5h <= nowMs) {
+      const steps = Math.floor((nowMs - next5h) / FIVE_H_MS) + 1;
+      next5h += steps * FIVE_H_MS;
+      rem5h = seed.full5hTokens;
+    }
+    return {
+      email: seed.email,
+      poolLabel: seed.poolLabel,
+      full5hTokens: seed.full5hTokens,
+      rem5hTokens: rem5h,
+      nextReset5hMs: next5h,
+      fullWeeklyTokens: seed.fullWeeklyTokens,
+      remWeeklyTokens: seed.remWeeklyTokens,
+      nextWeeklyResetMs: seed.nextWeeklyResetMs,
+      cycleMs: seed.cycleMs,
+    };
+  });
+
+  const total5hCapTokens = pools.reduce(
+    (s, p) => s + Math.min(p.full5hTokens, p.fullWeeklyTokens),
+    0
+  );
+  const slotBoundaries = [
+    [0, 5],
+    [5, 10],
+    [10, 15],
+    [15, 20],
+    [20, 24],
+  ];
+
+  const slots = [];
+  let riskSlotCount = 0;
+
+  for (const [startH, endH] of slotBoundaries) {
+    const slotStartMs = todayStartMs + startH * HOUR_MS;
+    const slotEndMs = todayStartMs + endH * HOUR_MS;
+    const label = `${String(startH).padStart(2, '0')}-${String(endH).padStart(2, '0')}`;
+    const id = `h${label}`;
+
+    if (slotEndMs <= nowMs) {
+      slots.push({
+        id,
+        label,
+        startMs: slotStartMs,
+        endMs: slotEndMs,
+        isPast: true,
+        isCurrent: false,
+        status: 'past',
+        demandTokens: 0,
+        coveredTokens: 0,
+        shortfallTokens: 0,
+        coverageRatio: 1,
+        endRemainingTokens: 0,
+        remainingPct: 0,
+        contributors: [],
+        resets: [],
+      });
+      continue;
+    }
+
+    const isCurrent = slotStartMs <= nowMs && nowMs < slotEndMs;
+    const resets = [];
+    for (const p of pools) {
+      if (p.nextWeeklyResetMs !== null && p.nextWeeklyResetMs < slotEndMs) {
+        while (p.nextWeeklyResetMs < slotEndMs) {
+          p.nextWeeklyResetMs += p.cycleMs;
+        }
+        p.remWeeklyTokens = p.fullWeeklyTokens;
+        resets.push({ email: p.email, poolLabel: p.poolLabel, kind: 'cycle' });
+      }
+      if (p.nextReset5hMs !== null && p.nextReset5hMs < slotEndMs) {
+        while (p.nextReset5hMs < slotEndMs) {
+          p.nextReset5hMs += FIVE_H_MS;
+        }
+        p.rem5hTokens = p.full5hTokens;
+        resets.push({ email: p.email, poolLabel: p.poolLabel, kind: '5h' });
+      }
+    }
+
+    const durFrac = (endH - startH) / 5;
+    const remFracInSlot = isCurrent
+      ? Math.max(0.1, (slotEndMs - nowMs) / Math.max(1, slotEndMs - slotStartMs))
+      : 1;
+    const demandTokens = Math.round(full5hDemand * durFrac * remFracInSlot);
+
+    let remainingDemand = demandTokens;
+    let coveredTokens = 0;
+    const contribByEmail = new Map();
+
+    if (remainingDemand > 0) {
+      const available = pools
+        .filter((p) => Math.min(p.rem5hTokens, p.remWeeklyTokens) > 0)
+        .sort((a, b) => {
+          if (a.nextReset5hMs !== null && b.nextReset5hMs !== null) {
+            return a.nextReset5hMs - b.nextReset5hMs;
+          }
+          if (a.nextReset5hMs !== null) return -1;
+          if (b.nextReset5hMs !== null) return 1;
+          return 0;
+        });
+
+      for (const p of available) {
+        if (remainingDemand <= 0) break;
+        const cap = Math.min(p.rem5hTokens, p.remWeeklyTokens);
+        const draw = Math.min(cap, remainingDemand);
+        if (draw <= 0) continue;
+        p.rem5hTokens -= draw;
+        p.remWeeklyTokens -= draw;
+        remainingDemand -= draw;
+        coveredTokens += draw;
+        if (p.nextReset5hMs === null) {
+          p.nextReset5hMs = Math.max(nowMs, slotStartMs) + FIVE_H_MS;
+        }
+        contribByEmail.set(p.email, (contribByEmail.get(p.email) || 0) + draw);
+      }
+    }
+
+    const shortfallTokens = Math.max(0, demandTokens - coveredTokens);
+    const coverageRatio =
+      demandTokens > 0 ? Math.min(1, +(coveredTokens / demandTokens).toFixed(3)) : 1;
+    const endRemainingTokens = pools.reduce(
+      (s, p) => s + Math.min(p.rem5hTokens, p.remWeeklyTokens),
+      0
+    );
+    const remainingPct =
+      total5hCapTokens > 0
+        ? Math.min(100, Math.max(0, Math.round((endRemainingTokens / total5hCapTokens) * 100)))
+        : 0;
+
+    let status = 'safe';
+    if (demandTokens > 0 && coverageRatio < 0.99) {
+      status = 'risk';
+      riskSlotCount += 1;
+    } else if (remainingPct < 20) {
+      status = 'tight';
+    }
+
+    const contributors = Array.from(contribByEmail.entries())
+      .map(([email, tokens]) => ({ email, tokens }))
+      .sort((a, b) => b.tokens - a.tokens);
+
+    slots.push({
+      id,
+      label,
+      startMs: slotStartMs,
+      endMs: slotEndMs,
+      isPast: false,
+      isCurrent,
+      status,
+      demandTokens,
+      coveredTokens,
+      shortfallTokens,
+      coverageRatio,
+      endRemainingTokens,
+      remainingPct,
+      contributors,
+      resets,
+    });
+  }
+
+  return {
+    slotHours: 5,
+    total5hCapTokens,
+    riskSlotCount,
+    slots,
+  };
+}
+
 function median(values) {
   if (!values.length) return 0;
   const sorted = [...values].sort((a, b) => a - b);
@@ -221,6 +427,7 @@ export function buildMultiAccountCoverageForecast({
 
   const medianUnitCap = median(unitCapacitySamples);
   const simPools = [];
+  const intradaySeeds = [];
   const accountSummaryMap = new Map();
 
   for (const item of rawPoolEntries) {
@@ -257,6 +464,21 @@ export function buildMultiAccountCoverageForecast({
       fullCycleTokens,
       remainingTokens,
       nextResetMs,
+    });
+
+    const full5hTokens = resolvePoolRaw5hTokens(item.pool, fullCycleTokens);
+    const rem5hFrac = resolvePool5hRemainingFraction(item.pool);
+    const raw5hResetMs = parseIsoMs(item.pool.resetTime);
+    intradaySeeds.push({
+      email: item.email,
+      poolLabel,
+      full5hTokens: full5hTokens > 0 ? full5hTokens : fullCycleTokens,
+      rem5hTokens: Math.round((full5hTokens > 0 ? full5hTokens : fullCycleTokens) * rem5hFrac),
+      nextReset5hMs: raw5hResetMs,
+      fullWeeklyTokens: fullCycleTokens,
+      remWeeklyTokens: remainingTokens,
+      nextWeeklyResetMs: nextResetMs,
+      cycleMs,
     });
 
     const accKey = item.email.toLowerCase();
@@ -323,6 +545,12 @@ export function buildMultiAccountCoverageForecast({
       days: [],
     };
   }
+
+  const intraday = buildToday5hIntradayForecast({
+    intradaySeeds,
+    habit,
+    nowMs,
+  });
 
   const todayStartMs = getLocalDayStartMs(nowMs);
   const days = [];
@@ -439,6 +667,7 @@ export function buildMultiAccountCoverageForecast({
     riskDayCount,
     firstRiskDate,
     accounts,
+    intraday,
     days,
   };
 }

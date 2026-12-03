@@ -48,6 +48,13 @@ export const CoverageForecastCalendar = defineComponent({
     const dailyAvgBadge = h('span', { className: 'cons-fc-meta text-mono', text: '' });
 
     const accountsRowEl = h('div', { className: 'cons-fc-accounts' });
+    const intradayTitleEl = h('span', { className: 'cons-fc-intraday-title', text: t('cons.forecastToday5hTitle') });
+    const intradayBadgeEl = h('span', { className: 'cons-fc-badge is-safe', text: '' });
+    const intradayGridEl = h('div', { className: 'cons-fc-intraday-grid' });
+    const intradayEl = h('div', { className: 'cons-fc-intraday', hidden: true }, [
+      h('div', { className: 'cons-fc-intraday-head' }, [intradayTitleEl, intradayBadgeEl]),
+      intradayGridEl,
+    ]);
     const weekdayLabels = [
       'cons.forecastMon',
       'cons.forecastTue',
@@ -71,6 +78,7 @@ export const CoverageForecastCalendar = defineComponent({
 
     const bodyEl = h('div', { className: 'cons-fc-body' }, [
       accountsRowEl,
+      intradayEl,
       weekdaysRowEl,
       gridEl,
       detailEl,
@@ -92,7 +100,144 @@ export const CoverageForecastCalendar = defineComponent({
 
     let lastForecast = null;
     let selectedDate = '';
+    let selectedSlotId = '';
     let lastLocale = getEffectiveLocale();
+
+    function syncSelectionHighlights() {
+      for (const child of gridEl.children) {
+        if (child.tagName === 'BUTTON') {
+          patchClasses(child, {
+            'is-selected': Boolean(selectedDate) && child.getAttribute('data-date') === selectedDate,
+          });
+        }
+      }
+      for (const child of intradayGridEl.children) {
+        if (child.tagName === 'BUTTON') {
+          patchClasses(child, {
+            'is-selected': Boolean(selectedSlotId) && child.getAttribute('data-slot-id') === selectedSlotId,
+          });
+        }
+      }
+    }
+
+    function renderSlotDetail(forecast, slotId) {
+      const slots = Array.isArray(forecast?.intraday?.slots) ? forecast.intraday.slots : [];
+      const slot = slots.find((s) => s.id === slotId && !s.isPast) || null;
+      if (!slot) return;
+      selectedSlotId = slot.id;
+      selectedDate = '';
+      syncSelectionHighlights();
+      patchAttr(detailEl, 'hidden', false);
+
+      const statusKey =
+        slot.status === 'risk'
+          ? 'cons.forecastStatusRisk'
+          : slot.status === 'tight'
+            ? 'cons.forecastStatusTight'
+            : 'cons.forecastStatusSafe';
+      const sourceText =
+        Array.isArray(slot.contributors) && slot.contributors.length > 0
+          ? slot.contributors.map((c) => `${shortEmail(c.email)} ${formatTokens(c.tokens)}`).join(' · ')
+          : '—';
+      const resetText =
+        Array.isArray(slot.resets) && slot.resets.length > 0
+          ? slot.resets.map((r) => `${shortEmail(r.email)} (${r.poolLabel})`).join(' · ')
+          : '';
+
+      setChildren(detailEl, [
+        h('div', { className: 'cons-fc-detail-top' }, [
+          h('strong', { className: 'text-mono', text: `${t('cons.forecastToday')} ${slot.label}` }),
+          h('span', { className: `cons-fc-badge is-${slot.status}`, text: t(statusKey) }),
+          h('span', {
+            className: 'text-muted text-mono',
+            text: `${t('cons.forecastDetailDemand')}: ${formatTokens(slot.demandTokens)} · ${t('cons.forecastDetailCovered')}: ${formatTokens(slot.coveredTokens)} · ${formatTokens(slot.endRemainingTokens || 0)} (${slot.remainingPct}%)`,
+          }),
+          ...(slot.shortfallTokens > 0
+            ? [
+                h('span', {
+                  className: 'cons-fc-shortfall text-mono',
+                  text: `${t('cons.forecastDetailShortfall')}: ${formatTokens(slot.shortfallTokens)}`,
+                }),
+              ]
+            : []),
+        ]),
+        h('div', { className: 'cons-fc-detail-sub text-muted' }, [
+          h('span', { text: `${t('cons.forecastDetailSources')}: ${sourceText}` }),
+          ...(resetText
+            ? [h('span', { className: 'cons-fc-detail-resets', text: `${t('cons.forecastDetailResets')}: ${resetText}` })]
+            : []),
+        ]),
+      ]);
+    }
+
+    function renderIntraday(forecast) {
+      const intraday = forecast?.intraday;
+      const slots = Array.isArray(intraday?.slots) ? intraday.slots : [];
+      if (slots.length === 0) {
+        patchAttr(intradayEl, 'hidden', true);
+        setChildren(intradayGridEl, []);
+        return;
+      }
+      patchAttr(intradayEl, 'hidden', false);
+      patchText(intradayTitleEl, t('cons.forecastToday5hTitle'));
+      if (intraday.riskSlotCount > 0) {
+        patchText(intradayBadgeEl, t('cons.forecastToday5hRisk', { count: intraday.riskSlotCount }));
+        patchClasses(intradayBadgeEl, { 'is-safe': false, 'is-risk': true });
+      } else {
+        patchText(intradayBadgeEl, t('cons.forecastToday5hSafe'));
+        patchClasses(intradayBadgeEl, { 'is-safe': true, 'is-risk': false });
+      }
+
+      const nodes = slots.map((slot) => {
+        if (slot.isPast) {
+          return h('div', { className: 'cons-fc-cell cons-fc-intraday-cell is-past' }, [
+            h('div', { className: 'cons-fc-cell-top' }, [
+              h('span', { className: 'cons-fc-date text-mono', text: slot.label }),
+            ]),
+            h('div', { className: 'cons-fc-bar-track', 'aria-hidden': 'true' }, [
+              h('span', { className: 'cons-fc-bar-fill is-past', style: 'width: 0%' }),
+            ]),
+            h('div', { className: 'cons-fc-cell-status', text: t('cons.forecastPast') }),
+          ]);
+        }
+
+        const hasReset = Array.isArray(slot.resets) && slot.resets.length > 0;
+        const pctMissing = Math.max(1, Math.round((1 - Number(slot.coverageRatio || 0)) * 100));
+        const remPct = Math.min(100, Math.max(0, Number(slot.remainingPct || 0)));
+        const barWidth =
+          slot.status === 'risk'
+            ? 0
+            : Math.max(remPct, Number(slot.endRemainingTokens || 0) > 0 ? 4 : 0);
+        const subText = slot.status === 'risk' ? `-${pctMissing}%` : `${remPct}%`;
+
+        return h(
+          'button',
+          {
+            type: 'button',
+            className: `cons-fc-cell cons-fc-intraday-cell is-${slot.status}${slot.isCurrent ? ' is-today' : ''}${slot.id === selectedSlotId ? ' is-selected' : ''}`,
+            'data-slot-id': slot.id,
+            title: `${slot.label} · ${remPct}%`,
+            onClick: () => renderSlotDetail(lastForecast, slot.id),
+          },
+          [
+            h('div', { className: 'cons-fc-cell-top' }, [
+              h('span', { className: 'cons-fc-date text-mono', text: slot.label }),
+              ...(slot.isCurrent
+                ? [h('span', { className: 'cons-fc-today-tag', text: t('cons.forecastNow') })]
+                : []),
+              ...(hasReset
+                ? [h('span', { className: 'cons-fc-reset-tag', title: t('cons.forecastResetTag'), text: '↻' })]
+                : []),
+            ]),
+            h('div', { className: 'cons-fc-bar-track', 'aria-hidden': 'true' }, [
+              h('span', { className: `cons-fc-bar-fill is-${slot.status}`, style: `width: ${barWidth}%` }),
+            ]),
+            h('div', { className: 'cons-fc-cell-status text-mono', text: subText }),
+          ]
+        );
+      });
+      setChildren(intradayGridEl, nodes);
+    }
 
     function renderDetail(forecast, dateKey) {
       const days = Array.isArray(forecast?.days) ? forecast.days : [];
@@ -203,13 +348,8 @@ export const CoverageForecastCalendar = defineComponent({
             title: `${day.date} · ${remPct}%`,
             onClick: () => {
               selectedDate = day.date;
-              for (const child of gridEl.children) {
-                if (child.tagName === 'BUTTON') {
-                  patchClasses(child, {
-                    'is-selected': child.getAttribute('data-date') === selectedDate,
-                  });
-                }
-              }
+              selectedSlotId = '';
+              syncSelectionHighlights();
               renderDetail(lastForecast, selectedDate);
             },
           },
@@ -297,7 +437,11 @@ export const CoverageForecastCalendar = defineComponent({
       });
       setChildren(accountsRowEl, acctNodes);
 
+      renderIntraday(forecast);
       renderGrid(forecast);
+      if (selectedSlotId) {
+        renderSlotDetail(forecast, selectedSlotId);
+      }
     }
 
     function refreshLabels() {

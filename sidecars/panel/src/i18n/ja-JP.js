@@ -1374,4 +1374,9 @@ export const I18N_MESSAGES_JA_JP = Object.freeze({
   "cons.forecastFri": "Fri",
   "cons.forecastSat": "Sat",
   "cons.forecastSun": "Sun",
+  "cons.forecastToday5hTitle": "本日 (5時間単位)",
+  "cons.forecastToday5hSafe": "本日リスクなし",
+  "cons.forecastToday5hRisk": "本日 {count} 枠リスク",
+  "cons.forecastNow": "現在",
+  "cons.forecastPast": "経過",
 });

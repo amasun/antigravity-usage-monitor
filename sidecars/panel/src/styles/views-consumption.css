@@ -1719,9 +1719,40 @@
 }
 
 .cons-fc-body[hidden],
+.cons-fc-intraday[hidden],
 .cons-fc-detail[hidden],
 .cons-fc-empty[hidden] {
   display: none;
+}
+
+.cons-fc-intraday {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.cons-fc-intraday-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.cons-fc-intraday-title {
+  font-size: var(--fs-xs);
+  font-weight: 600;
+  color: var(--text-secondary);
+}
+
+.cons-fc-intraday-grid {
+  display: grid;
+  grid-template-columns: repeat(5, minmax(0, 1fr));
+  gap: 4px;
+}
+
+.cons-fc-cell.is-past {
+  opacity: 0.55;
+  cursor: default;
 }
 
 .cons-fc-accounts {

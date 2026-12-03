@@ -1421,4 +1421,9 @@ export const I18N_MESSAGES_EN_US = Object.freeze({
   "cons.forecastFri": "Fri",
   "cons.forecastSat": "Sat",
   "cons.forecastSun": "Sun",
+  "cons.forecastToday5hTitle": "Today (5h blocks)",
+  "cons.forecastToday5hSafe": "Today OK",
+  "cons.forecastToday5hRisk": "{count} risk block(s)",
+  "cons.forecastNow": "Now",
+  "cons.forecastPast": "Past",
 });

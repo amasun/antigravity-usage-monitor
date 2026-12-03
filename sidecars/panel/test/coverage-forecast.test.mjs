@@ -219,12 +219,19 @@ test('CoverageForecastCalendar renders 14 day cells, highlights risk days, and u
     const card = CoverageForecastCalendar();
     card.refs.update({ forecast });
 
-    const cells = card.el.querySelectorAll('.cons-fc-cell');
+    const cells = card.el.querySelector('.cons-fc-grid').querySelectorAll('.cons-fc-cell');
     assert.equal(cells.length, 14);
-    assert.equal(card.el.querySelectorAll('.cons-fc-bar-track').length, 14);
-    assert.equal(card.el.querySelectorAll('.cons-fc-bar-fill').length, 14);
+    assert.equal(card.el.querySelectorAll('.cons-fc-intraday-cell').length, 5);
+    assert.equal(card.el.querySelectorAll('.cons-fc-bar-track').length, 19);
+    assert.equal(card.el.querySelectorAll('.cons-fc-bar-fill').length, 19);
     assert.ok(card.el.querySelectorAll('.cons-fc-cell.is-risk').length >= 1);
     assert.ok(cells[4].querySelector('.cons-fc-cell-status').textContent.includes('%'));
+
+    // Click an active 5h intraday slot and verify detail switches to its label
+    const activeSlot = card.el.querySelector('button.cons-fc-intraday-cell');
+    assert.ok(activeSlot);
+    activeSlot.dispatchEvent({ type: 'click', target: activeSlot });
+    assert.ok(card.el.querySelector('.cons-fc-detail').textContent.includes(activeSlot.getAttribute('data-slot-id').slice(1)));
 
     // Click day 0 and verify detail switches to day 0 date
     cells[0].dispatchEvent({ type: 'click', target: cells[0] });
@@ -233,4 +240,42 @@ test('CoverageForecastCalendar renders 14 day cells, highlights risk days, and u
   } finally {
     globalThis.document = prevDoc;
   }
+});
+
+test('buildMultiAccountCoverageForecast simulates today 5h intraday blocks with past marking and 5h risk detection', () => {
+  const nowMs = new Date('2026-12-03T11:00:00+08:00').getTime();
+  const recentDailyTokens = makeRecentUsage(nowMs, 30_000_000); // ~10M per 5h block
+
+  const forecast = buildMultiAccountCoverageForecast({
+    nowMs,
+    recentDailyTokens,
+    accountSnapshots: [
+      {
+        email: 'a@example.com',
+        tierName: 'Google AI Pro',
+        planName: 'Pro',
+        pools: [
+          {
+            poolKey: 'Gemini',
+            poolLabel: 'Gemini',
+            hasWeekly: true,
+            has5h: true,
+            remainingFraction: 0.1, // only 2M left in 5h
+            resetTime: new Date(nowMs + 6 * 3600_000).toISOString(), // resets at 17:00 (in 15-20 slot)
+            weeklyRemainingFraction: 0.8,
+            weeklyResetTime: new Date(nowMs + 5 * DAY_MS).toISOString(),
+            rateEstimate: { eqFull5hTokens: 20_000_000, eqFullWeeklyTokens: 100_000_000 },
+          },
+        ],
+      },
+    ],
+  });
+
+  assert.equal(forecast.intraday.slots.length, 5);
+  assert.equal(forecast.intraday.slots[0].status, 'past'); // 00-05
+  assert.equal(forecast.intraday.slots[1].status, 'past'); // 05-10
+  assert.equal(forecast.intraday.slots[2].isCurrent, true); // 10-15
+  assert.equal(forecast.intraday.slots[2].status, 'risk'); // only 2M vs ~8M needed
+  assert.equal(forecast.intraday.slots[3].status, 'safe'); // resets at 17:00 inside 15-20
+  assert.ok(forecast.intraday.slots[3].resets.some((r) => r.kind === '5h'));
 });

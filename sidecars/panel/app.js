@@ -3512,6 +3512,11 @@ const I18N_MESSAGES_ZH_CN = Object.freeze({
 "cons.forecastFri": "五",
 "cons.forecastSat": "六",
 "cons.forecastSun": "日",
+"cons.forecastToday5hTitle": "今日分段 (5小时/段)",
+"cons.forecastToday5hSafe": "今日无断档",
+"cons.forecastToday5hRisk": "今日 {count} 段有风险",
+"cons.forecastNow": "当前",
+"cons.forecastPast": "已过",
 });
 return { I18N_MESSAGES_ZH_CN };
 })();
@@ -4913,6 +4918,11 @@ const I18N_MESSAGES_ZH_TW = Object.freeze({
 "cons.forecastFri": "五",
 "cons.forecastSat": "六",
 "cons.forecastSun": "日",
+"cons.forecastToday5hTitle": "今日分段 (5小時/段)",
+"cons.forecastToday5hSafe": "今日無斷檔",
+"cons.forecastToday5hRisk": "今日 {count} 段有風險",
+"cons.forecastNow": "目前",
+"cons.forecastPast": "已過",
 });
 return { I18N_MESSAGES_ZH_TW };
 })();
@@ -6313,6 +6323,11 @@ const I18N_MESSAGES_EN_US = Object.freeze({
 "cons.forecastFri": "Fri",
 "cons.forecastSat": "Sat",
 "cons.forecastSun": "Sun",
+"cons.forecastToday5hTitle": "Today (5h blocks)",
+"cons.forecastToday5hSafe": "Today OK",
+"cons.forecastToday5hRisk": "{count} risk block(s)",
+"cons.forecastNow": "Now",
+"cons.forecastPast": "Past",
 });
 return { I18N_MESSAGES_EN_US };
 })();
@@ -7689,6 +7704,11 @@ const I18N_MESSAGES_JA_JP = Object.freeze({
 "cons.forecastFri": "Fri",
 "cons.forecastSat": "Sat",
 "cons.forecastSun": "Sun",
+"cons.forecastToday5hTitle": "本日 (5時間単位)",
+"cons.forecastToday5hSafe": "本日リスクなし",
+"cons.forecastToday5hRisk": "本日 {count} 枠リスク",
+"cons.forecastNow": "現在",
+"cons.forecastPast": "経過",
 });
 return { I18N_MESSAGES_JA_JP };
 })();
@@ -9065,6 +9085,11 @@ const I18N_MESSAGES_KO_KR = Object.freeze({
 "cons.forecastFri": "Fri",
 "cons.forecastSat": "Sat",
 "cons.forecastSun": "Sun",
+"cons.forecastToday5hTitle": "오늘 구간 (5시간 단위)",
+"cons.forecastToday5hSafe": "오늘 공백 없음",
+"cons.forecastToday5hRisk": "오늘 {count}개 구간 위험",
+"cons.forecastNow": "현재",
+"cons.forecastPast": "지남",
 });
 return { I18N_MESSAGES_KO_KR };
 })();
@@ -10441,6 +10466,11 @@ const I18N_MESSAGES_DE_DE = Object.freeze({
 "cons.forecastFri": "Fri",
 "cons.forecastSat": "Sat",
 "cons.forecastSun": "Sun",
+"cons.forecastToday5hTitle": "Today (5h blocks)",
+"cons.forecastToday5hSafe": "Today OK",
+"cons.forecastToday5hRisk": "{count} risk block(s)",
+"cons.forecastNow": "Now",
+"cons.forecastPast": "Past",
 });
 return { I18N_MESSAGES_DE_DE };
 })();
@@ -11817,6 +11847,11 @@ const I18N_MESSAGES_FR_FR = Object.freeze({
 "cons.forecastFri": "Fri",
 "cons.forecastSat": "Sat",
 "cons.forecastSun": "Sun",
+"cons.forecastToday5hTitle": "Today (5h blocks)",
+"cons.forecastToday5hSafe": "Today OK",
+"cons.forecastToday5hRisk": "{count} risk block(s)",
+"cons.forecastNow": "Now",
+"cons.forecastPast": "Past",
 });
 return { I18N_MESSAGES_FR_FR };
 })();
@@ -13218,6 +13253,11 @@ const I18N_MESSAGES_VI_VN = Object.freeze({
 "cons.forecastFri": "Fri",
 "cons.forecastSat": "Sat",
 "cons.forecastSun": "Sun",
+"cons.forecastToday5hTitle": "Today (5h blocks)",
+"cons.forecastToday5hSafe": "Today OK",
+"cons.forecastToday5hRisk": "{count} risk block(s)",
+"cons.forecastNow": "Now",
+"cons.forecastPast": "Past",
 });
 return { I18N_MESSAGES_VI_VN };
 })();
@@ -14619,6 +14659,11 @@ const I18N_MESSAGES_RU_RU = Object.freeze({
 "cons.forecastFri": "Fri",
 "cons.forecastSat": "Sat",
 "cons.forecastSun": "Sun",
+"cons.forecastToday5hTitle": "Today (5h blocks)",
+"cons.forecastToday5hSafe": "Today OK",
+"cons.forecastToday5hRisk": "{count} risk block(s)",
+"cons.forecastNow": "Now",
+"cons.forecastPast": "Past",
 });
 return { I18N_MESSAGES_RU_RU };
 })();
@@ -43339,6 +43384,13 @@ const summaryBadge = h('span',{className: 'cons-fc-badge is-safe',text: ''});
 const riskBadge = h('span',{className: 'cons-fc-badge is-risk',hidden: true,text: ''});
 const dailyAvgBadge = h('span',{className: 'cons-fc-meta text-mono',text: ''});
 const accountsRowEl = h('div',{className: 'cons-fc-accounts'});
+const intradayTitleEl = h('span',{className: 'cons-fc-intraday-title',text: t('cons.forecastToday5hTitle')});
+const intradayBadgeEl = h('span',{className: 'cons-fc-badge is-safe',text: ''});
+const intradayGridEl = h('div',{className: 'cons-fc-intraday-grid'});
+const intradayEl = h('div',{className: 'cons-fc-intraday',hidden: true},[
+h('div',{className: 'cons-fc-intraday-head'},[intradayTitleEl,intradayBadgeEl]),
+intradayGridEl,
+]);
 const weekdayLabels =[
 'cons.forecastMon',
 'cons.forecastTue',
@@ -43361,6 +43413,7 @@ text: t('cons.forecastEmpty'),
 });
 const bodyEl = h('div',{className: 'cons-fc-body'},[
 accountsRowEl,
+intradayEl,
 weekdaysRowEl,
 gridEl,
 detailEl,
@@ -43380,7 +43433,136 @@ emptyEl,
 ]);
 let lastForecast = null;
 let selectedDate = '';
+let selectedSlotId = '';
 let lastLocale = getEffectiveLocale();
+function syncSelectionHighlights(){
+for(const child of gridEl.children){
+if(child.tagName === 'BUTTON'){
+patchClasses(child,{
+'is-selected': Boolean(selectedDate)&& child.getAttribute('data-date')=== selectedDate,
+});
+}
+}
+for(const child of intradayGridEl.children){
+if(child.tagName === 'BUTTON'){
+patchClasses(child,{
+'is-selected': Boolean(selectedSlotId)&& child.getAttribute('data-slot-id')=== selectedSlotId,
+});
+}
+}
+}
+function renderSlotDetail(forecast,slotId){
+const slots = Array.isArray(forecast?.intraday?.slots)? forecast.intraday.slots :[];
+const slot = slots.find((s)=> s.id === slotId && !s.isPast)|| null;
+if(!slot)return;
+selectedSlotId = slot.id;
+selectedDate = '';
+syncSelectionHighlights();
+patchAttr(detailEl,'hidden',false);
+const statusKey =
+slot.status === 'risk'
+? 'cons.forecastStatusRisk'
+: slot.status === 'tight'
+? 'cons.forecastStatusTight'
+: 'cons.forecastStatusSafe';
+const sourceText =
+Array.isArray(slot.contributors)&& slot.contributors.length > 0
+? slot.contributors.map((c)=> `${shortEmail(c.email)} ${formatTokens(c.tokens)}`).join(' · ')
+: '—';
+const resetText =
+Array.isArray(slot.resets)&& slot.resets.length > 0
+? slot.resets.map((r)=> `${shortEmail(r.email)} (${r.poolLabel})`).join(' · ')
+: '';
+setChildren(detailEl,[
+h('div',{className: 'cons-fc-detail-top'},[
+h('strong',{className: 'text-mono',text: `${t('cons.forecastToday')} ${slot.label}`}),
+h('span',{className: `cons-fc-badge is-${slot.status}`,text: t(statusKey)}),
+h('span',{
+className: 'text-muted text-mono',
+text: `${t('cons.forecastDetailDemand')}: ${formatTokens(slot.demandTokens)} · ${t('cons.forecastDetailCovered')}: ${formatTokens(slot.coveredTokens)} · ${formatTokens(slot.endRemainingTokens || 0)} (${slot.remainingPct}%)`,
+}),
+...(slot.shortfallTokens > 0
+?[
+h('span',{
+className: 'cons-fc-shortfall text-mono',
+text: `${t('cons.forecastDetailShortfall')}: ${formatTokens(slot.shortfallTokens)}`,
+}),
+]
+:[]),
+]),
+h('div',{className: 'cons-fc-detail-sub text-muted'},[
+h('span',{text: `${t('cons.forecastDetailSources')}: ${sourceText}`}),
+...(resetText
+?[h('span',{className: 'cons-fc-detail-resets',text: `${t('cons.forecastDetailResets')}: ${resetText}`})]
+:[]),
+]),
+]);
+}
+function renderIntraday(forecast){
+const intraday = forecast?.intraday;
+const slots = Array.isArray(intraday?.slots)? intraday.slots :[];
+if(slots.length === 0){
+patchAttr(intradayEl,'hidden',true);
+setChildren(intradayGridEl,[]);
+return;
+}
+patchAttr(intradayEl,'hidden',false);
+patchText(intradayTitleEl,t('cons.forecastToday5hTitle'));
+if(intraday.riskSlotCount > 0){
+patchText(intradayBadgeEl,t('cons.forecastToday5hRisk',{count: intraday.riskSlotCount}));
+patchClasses(intradayBadgeEl,{'is-safe': false,'is-risk': true});
+} else{
+patchText(intradayBadgeEl,t('cons.forecastToday5hSafe'));
+patchClasses(intradayBadgeEl,{'is-safe': true,'is-risk': false});
+}
+const nodes = slots.map((slot)=>{
+if(slot.isPast){
+return h('div',{className: 'cons-fc-cell cons-fc-intraday-cell is-past'},[
+h('div',{className: 'cons-fc-cell-top'},[
+h('span',{className: 'cons-fc-date text-mono',text: slot.label}),
+]),
+h('div',{className: 'cons-fc-bar-track','aria-hidden': 'true'},[
+h('span',{className: 'cons-fc-bar-fill is-past',style: 'width: 0%'}),
+]),
+h('div',{className: 'cons-fc-cell-status',text: t('cons.forecastPast')}),
+]);
+}
+const hasReset = Array.isArray(slot.resets)&& slot.resets.length > 0;
+const pctMissing = Math.max(1,Math.round((1 - Number(slot.coverageRatio || 0))* 100));
+const remPct = Math.min(100,Math.max(0,Number(slot.remainingPct || 0)));
+const barWidth =
+slot.status === 'risk'
+? 0
+: Math.max(remPct,Number(slot.endRemainingTokens || 0)> 0 ? 4 : 0);
+const subText = slot.status === 'risk' ? `-${pctMissing}%` : `${remPct}%`;
+return h(
+'button',
+{
+type: 'button',
+className: `cons-fc-cell cons-fc-intraday-cell is-${slot.status}${slot.isCurrent ? ' is-today' : ''}${slot.id === selectedSlotId ? ' is-selected' : ''}`,
+'data-slot-id': slot.id,
+title: `${slot.label} · ${remPct}%`,
+onClick:()=> renderSlotDetail(lastForecast,slot.id),
+},
+[
+h('div',{className: 'cons-fc-cell-top'},[
+h('span',{className: 'cons-fc-date text-mono',text: slot.label}),
+...(slot.isCurrent
+?[h('span',{className: 'cons-fc-today-tag',text: t('cons.forecastNow')})]
+:[]),
+...(hasReset
+?[h('span',{className: 'cons-fc-reset-tag',title: t('cons.forecastResetTag'),text: '↻'})]
+:[]),
+]),
+h('div',{className: 'cons-fc-bar-track','aria-hidden': 'true'},[
+h('span',{className: `cons-fc-bar-fill is-${slot.status}`,style: `width: ${barWidth}%`}),
+]),
+h('div',{className: 'cons-fc-cell-status text-mono',text: subText}),
+]
+);
+});
+setChildren(intradayGridEl,nodes);
+}
 function renderDetail(forecast,dateKey){
 const days = Array.isArray(forecast?.days)? forecast.days :[];
 const day = days.find((d)=> d.date === dateKey)|| days[0]|| null;
@@ -43481,13 +43663,8 @@ className: `cons-fc-cell is-${day.status}${day.isToday ? ' is-today' : ''}${day.
 title: `${day.date} · ${remPct}%`,
 onClick:()=>{
 selectedDate = day.date;
-for(const child of gridEl.children){
-if(child.tagName === 'BUTTON'){
-patchClasses(child,{
-'is-selected': child.getAttribute('data-date')=== selectedDate,
-});
-}
-}
+selectedSlotId = '';
+syncSelectionHighlights();
 renderDetail(lastForecast,selectedDate);
 },
 },
@@ -43567,7 +43744,11 @@ text: `${tierLabel} · ${cycleLabel} · ${acc.remainingPct}%${resetStr}`,
 ]);
 });
 setChildren(accountsRowEl,acctNodes);
+renderIntraday(forecast);
 renderGrid(forecast);
+if(selectedSlotId){
+renderSlotDetail(forecast,selectedSlotId);
+}
 }
 function refreshLabels(){
 patchText(titleSpan,t('cons.forecastTitle'));

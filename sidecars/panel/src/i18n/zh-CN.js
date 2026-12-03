@@ -1421,4 +1421,9 @@ export const I18N_MESSAGES_ZH_CN = Object.freeze({
   "cons.forecastFri": "五",
   "cons.forecastSat": "六",
   "cons.forecastSun": "日",
+  "cons.forecastToday5hTitle": "今日分段 (5小时/段)",
+  "cons.forecastToday5hSafe": "今日无断档",
+  "cons.forecastToday5hRisk": "今日 {count} 段有风险",
+  "cons.forecastNow": "当前",
+  "cons.forecastPast": "已过",
 });
