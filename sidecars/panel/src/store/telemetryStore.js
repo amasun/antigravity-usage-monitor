@@ -2315,10 +2315,17 @@ export function selectConsumptionAccount(nextAccountFilter) {
   const targetAccount = normalizeClientConsumptionAccountFilter(nextAccountFilter);
   const prevSt = telemetryStore.getState();
   const targetRange = String(prevSt.selectedTimeRange || 'today');
+  const targetCyclePool = targetRange === 'cycle' ? String(prevSt.selectedCyclePool || 'all') : 'all';
   const nextStartMs = Number(prevSt.customStartMs || 0);
   const nextEndMs = Number(prevSt.customEndMs || 0);
   const statePatch = { selectedConsumptionAccount: targetAccount };
-  const cacheKey = makeConsumptionRangeCacheKey(targetRange, nextStartMs, nextEndMs, targetAccount);
+  const cacheKey = makeConsumptionRangeCacheKey(
+    targetRange,
+    nextStartMs,
+    nextEndMs,
+    targetAccount,
+    targetCyclePool
+  );
   const cached = consumptionRangeCache.get(cacheKey);
   const prevTelemetry = prevSt.telemetry;
 
@@ -2339,6 +2346,7 @@ export function selectConsumptionAccount(nextAccountFilter) {
       customStartMs: nextStartMs,
       customEndMs: nextEndMs,
       accountFilter: targetAccount,
+      cyclePool: targetCyclePool,
     });
     void prefetchConsumptionPresets();
     return p;
@@ -2350,6 +2358,7 @@ export function selectConsumptionAccount(nextAccountFilter) {
     customStartMs: nextStartMs,
     customEndMs: nextEndMs,
     accountFilter: targetAccount,
+    cyclePool: targetCyclePool,
   });
   void prefetchConsumptionPresets();
   return p;

@@ -1666,7 +1666,20 @@ test('consumption accountFilter isolates totals, models, monthlySeries, and cons
   assert.equal(presetsBob.scope, 'consumption-presets');
   assert.equal(presetsBob.accountFilter, 'bob@example.com');
   assert.equal(presetsBob.ranges.today.account.totalTokens, 35_000);
+  assert.equal(presetsBob.ranges.cycle.account.totalTokens, 35_000);
   assert.equal(presetsBob.ranges.all.account.calls, 1);
+
+  const cycleBobFull = await fetchTel({ range: 'cycle', accountFilter: 'bob@example.com' });
+  assert.equal(cycleBobFull.consumption.account.calls, 1);
+  assert.equal(cycleBobFull.consumption.account.totalTokens, 35_000);
+
+  const cycleBobFast = await fetchTel({
+    scope: 'consumption',
+    range: 'cycle',
+    accountFilter: 'bob@example.com',
+  });
+  assert.equal(cycleBobFast.consumption.account.calls, 1);
+  assert.equal(cycleBobFast.consumption.account.totalTokens, 35_000);
 
   // 4. '__unattributed__' isolates legacy unattributed steps
   const fastUnattr = await fetchTel({

@@ -1992,17 +1992,21 @@ export function aggregateMultiWindowUsage({
         }
       }
 
+      let inCycleTimeWindow = false;
       let inCurrentCycle = false;
       if (qMs > 0 && qMs <= nowMs) {
         if (isCustomWeeklyMode) {
-          inCurrentCycle = tMs >= presetWindows.week.startMs;
+          inCycleTimeWindow = tMs >= presetWindows.week.startMs;
+          inCurrentCycle = inCycleTimeWindow;
         } else if (poolCycleBuckets.size > 0) {
           const effCycleStartMs = poolBucketEntry
             ? poolBucketEntry.startWkMs
             : presetWindows.cycle.startMs;
-          inCurrentCycle = includeInQuotaPools && qMs >= effCycleStartMs;
+          inCycleTimeWindow = qMs >= effCycleStartMs;
+          inCurrentCycle = includeInQuotaPools && inCycleTimeWindow;
         } else {
-          inCurrentCycle = includeInQuotaPools && qMs >= presetWindows.cycle.startMs;
+          inCycleTimeWindow = qMs >= presetWindows.cycle.startMs;
+          inCurrentCycle = includeInQuotaPools && inCycleTimeWindow;
         }
       }
 
@@ -2028,11 +2032,14 @@ export function aggregateMultiWindowUsage({
 
       const selCmpMs =
         selectedWindow.key === '5h' || selectedWindow.key === 'week' ? qMs : tMs;
+      const matchesSelectedCycle =
+        accountFilter === 'all' ? inCurrentCycle : inCycleTimeWindow;
       const inSelectedWindow =
         selectedWindow.key === 'all'
           ? true
           : selectedWindow.key === 'cycle'
-            ? inCurrentCycle && (effectiveCyclePool === 'all' || stepPool.poolKey === effectiveCyclePool)
+            ? matchesSelectedCycle &&
+              (effectiveCyclePool === 'all' || stepPool.poolKey === effectiveCyclePool)
             : selCmpMs > 0 && selCmpMs >= selectedWindow.startMs && selCmpMs <= selectedWindow.endMs;
 
       if (inSelectedWindow && matchesAccountFilter) {
@@ -2667,17 +2674,18 @@ export function aggregateSelectedWindowUsage({
         if (effectiveCyclePool !== 'all' && stepPool.poolKey !== effectiveCyclePool) {
           continue;
         }
+        const enforceCurrentQuotaOwner = accountFilter === 'all';
         let inCurrentCycle = false;
         if (isCustomWeeklyMode) {
           inCurrentCycle = tMs >= weekStartMs;
         } else if (poolCycleBuckets.size > 0) {
-          if (!includeInQuotaPools) continue;
+          if (enforceCurrentQuotaOwner && !includeInQuotaPools) continue;
           const effCycleStartMs = poolBucketEntry
             ? poolBucketEntry.startWkMs
             : selectedWindow.startMs;
           inCurrentCycle = qMs >= effCycleStartMs;
         } else {
-          inCurrentCycle = includeInQuotaPools && qMs >= selectedWindow.startMs;
+          inCurrentCycle = (!enforceCurrentQuotaOwner || includeInQuotaPools) && qMs >= selectedWindow.startMs;
         }
         if (!inCurrentCycle) continue;
         if (
