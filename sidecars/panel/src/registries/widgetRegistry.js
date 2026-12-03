@@ -36,9 +36,10 @@ export const OVERVIEW_WIDGET_REGISTRY = Object.freeze({
   quotas: {
     key: 'quotas',
     labelKey: 'module.quotas',
-    create: ({ mode }) =>
+    create: ({ mode, preview }) =>
       QuotaPoolsWidget({
         compactHover: mode === 'hover',
+        preview,
       }),
   },
   live_tasks: {

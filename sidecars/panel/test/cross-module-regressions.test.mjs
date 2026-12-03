@@ -1622,3 +1622,40 @@ test('consumption accountFilter isolates totals, models, monthlySeries, and cons
   assert.equal(fastUnattr.consumption.account.calls, 1);
   assert.equal(fastUnattr.consumption.account.totalTokens, 5_000);
 });
+
+test('quotas.accountSnapshots records per-account quota snapshots across account switches', async () => {
+  const nowMs = Date.now();
+  const reset5hIso = new Date(nowMs + 3 * 3600_000).toISOString();
+  const resetWkIso = new Date(nowMs + 5 * 24 * 3600_000).toISOString();
+  const makeQuota = (rem5h, remWk) => ({
+    groups: [
+      {
+        displayName: 'Gemini Models',
+        buckets: [
+          { bucketId: 'gemini-5h', window: '5h', remainingFraction: rem5h, resetTime: reset5hIso },
+          { bucketId: 'gemini-weekly', window: 'weekly', remainingFraction: remWk, resetTime: resetWkIso },
+        ],
+      },
+    ],
+  });
+
+  const h = backendHarness({
+    userStatus: { email: 'alice@example.com', userTier: { name: 'Google AI Ultra' } },
+    quotaSummary: makeQuota(0.8, 0.9),
+  });
+
+  const pAlice = JSON.parse((await h.executeTelemetryAction({ range: 'today' })).body);
+  assert.equal(pAlice.quotas.accountSnapshots.length, 1);
+  assert.equal(pAlice.quotas.accountSnapshots[0].email, 'alice@example.com');
+  assert.equal(pAlice.quotas.accountSnapshots[0].pools[0].remainingPct, 80);
+
+  h.state.userStatus = { email: 'bob@example.com', userTier: { name: 'Google AI Pro' } };
+  h.state.quotaSummary = makeQuota(0.45, 0.7);
+  const pBob = JSON.parse((await h.executeTelemetryAction({ range: 'today' })).body);
+  assert.equal(pBob.quotas.accountSnapshots.length, 2);
+  assert.equal(pBob.quotas.accountSnapshots[0].email, 'bob@example.com');
+  assert.equal(pBob.quotas.accountSnapshots[0].pools[0].remainingPct, 45);
+  assert.equal(pBob.quotas.accountSnapshots[1].email, 'alice@example.com');
+  assert.equal(pBob.quotas.accountSnapshots[1].pools[0].remainingPct, 80);
+  assert.equal(pBob.quotas.accountSnapshots[1].tierName, 'Google AI Ultra');
+});

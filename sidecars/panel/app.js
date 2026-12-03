@@ -1480,6 +1480,14 @@ const I18N_MESSAGES_ZH_CN = Object.freeze({
   'quota.ratePopTitle': '实测倍率预估',
   'quota.ratePopAccountScope': '{account}',
   'quota.ratePopAccountCurrent': '当前账号',
+  'quota.accountAria': '切换查看账号可用额度',
+  'quota.accountCurrent': '当前账号',
+  'quota.accountCurrentMeta': '实时',
+  'quota.snapshotBanner': '缓存快照 · 更新于 {time}（切回该账号后自动刷新）',
+  'quota.snapshotJustNow': '刚刚',
+  'quota.snapshotMinsAgo': '{m} 分钟前',
+  'quota.snapshotHoursAgo': '{h} 小时前',
+  'quota.snapshotDaysAgo': '{d} 天前',
   'quota.ratePopPoolFallback': '池综合均值',
   'quota.ratePopEq5hLabel': '5h 满池',
   'quota.ratePopEqWkLabel': '周限满池',
@@ -2382,6 +2390,14 @@ const I18N_MESSAGES_EN_US = Object.freeze({
   'quota.ratePopTitle': 'Estimated Burn Rates',
   'quota.ratePopAccountScope': '{account}',
   'quota.ratePopAccountCurrent': 'Current account',
+  'quota.accountAria': 'Switch account quota view',
+  'quota.accountCurrent': 'Current Account',
+  'quota.accountCurrentMeta': 'Live',
+  'quota.snapshotBanner': 'Cached snapshot · Updated {time} (refreshes when signed in)',
+  'quota.snapshotJustNow': 'just now',
+  'quota.snapshotMinsAgo': '{m}m ago',
+  'quota.snapshotHoursAgo': '{h}h ago',
+  'quota.snapshotDaysAgo': '{d}d ago',
   'quota.ratePopPoolFallback': 'Pool average',
   'quota.ratePopEq5hLabel': '5h full',
   'quota.ratePopEqWkLabel': 'Weekly full',
@@ -8909,7 +8925,7 @@ return { revealExportedFile, exportTextFileWithFeedback, exportBinaryFileWithFee
 })();
 
 // --- src/store/telemetryStore.js ---
-const { extractHostRouteCascadeId, telemetryStore, normalizeClientConsumptionAccountFilter, clearConsumptionRangeCache, clearConversationViewCache, CLIENT_TOPBAR_SLOT_KEYS, DEFAULT_CLIENT_TOPBAR_SLOTS, DEFAULT_CLIENT_CONTEXT_AGENT_MODE, DEFAULT_CLIENT_QUOTA_DISPLAY_MODE, CLIENT_CLI_STATUSLINE_PRESETS, DEFAULT_CLIENT_CLI_STATUSLINE_SLOTS, CLIENT_OVERVIEW_MODULE_KEYS, DEFAULT_CLIENT_OVERVIEW_MODULES, DEFAULT_CLIENT_HOVER_MODULES, CLIENT_OVERVIEW_METRIC_KEYS, DEFAULT_CLIENT_OVERVIEW_METRICS, CLIENT_STEP_COLUMN_KEYS, DEFAULT_CLIENT_STEP_COLUMNS, DEFAULT_CLIENT_STEP_TOKEN_COMBO_FORMAT, MIN_CLIENT_POPOVER_WIDTH, MAX_CLIENT_POPOVER_WIDTH, DEFAULT_CLIENT_POPOVER_WIDTH, parseClientStepTokenComboSegments, normalizeClientStepTokenComboFormat, normalizeClientPopoverWidthMode, normalizeClientPopoverWidth, normalizeClientModelDisplayMode, normalizeClientTopbarSlots, normalizeClientContextAgentMode, normalizeClientQuotaDisplayMode, normalizeClientExperimentalQuotaReservation, normalizeClientCliStatusLineSlots, getDefaultCtxInspectorAgentId, resolveOverlayCtxInspectorAgentId, resolveEffectiveClientCliStatusLineSlots, normalizeClientHoverModules, normalizeClientOverviewModules, normalizeClientOverviewMetrics, normalizeClientStepColumns, normalizeClientUpdateMode, normalizeClientOrchestratorIdMode, normalizeClientWindowMountMode, isEquivalentTelemetry, resetTelemetryForEndpointSwitch, fetchTelemetry, selectConversation, selectConsumptionTimeRange, selectConsumptionAccount, prefetchConsumptionPresets, saveSettingsPatch, saveModelContextWindow, resetAllSettings, rebuildTrajectoryCache, triggerCloudSync, triggerBridgeHostRelaunch, triggerCliStatusLineAction, fetchSessionMigrationCatalog, fetchQuotaReservationLog, executeSessionMigration, triggerPluginUpdate, startAsyncTelemetryLoop, stopAsyncTelemetryLoop, resolveHostRouteMatch, resolveScopedConversation, isMacHostPlatform } = (() => {
+const { extractHostRouteCascadeId, telemetryStore, normalizeClientConsumptionAccountFilter, normalizeClientQuotaAccount, selectQuotaAccount, clearConsumptionRangeCache, clearConversationViewCache, CLIENT_TOPBAR_SLOT_KEYS, DEFAULT_CLIENT_TOPBAR_SLOTS, DEFAULT_CLIENT_CONTEXT_AGENT_MODE, DEFAULT_CLIENT_QUOTA_DISPLAY_MODE, CLIENT_CLI_STATUSLINE_PRESETS, DEFAULT_CLIENT_CLI_STATUSLINE_SLOTS, CLIENT_OVERVIEW_MODULE_KEYS, DEFAULT_CLIENT_OVERVIEW_MODULES, DEFAULT_CLIENT_HOVER_MODULES, CLIENT_OVERVIEW_METRIC_KEYS, DEFAULT_CLIENT_OVERVIEW_METRICS, CLIENT_STEP_COLUMN_KEYS, DEFAULT_CLIENT_STEP_COLUMNS, DEFAULT_CLIENT_STEP_TOKEN_COMBO_FORMAT, MIN_CLIENT_POPOVER_WIDTH, MAX_CLIENT_POPOVER_WIDTH, DEFAULT_CLIENT_POPOVER_WIDTH, parseClientStepTokenComboSegments, normalizeClientStepTokenComboFormat, normalizeClientPopoverWidthMode, normalizeClientPopoverWidth, normalizeClientModelDisplayMode, normalizeClientTopbarSlots, normalizeClientContextAgentMode, normalizeClientQuotaDisplayMode, normalizeClientExperimentalQuotaReservation, normalizeClientCliStatusLineSlots, getDefaultCtxInspectorAgentId, resolveOverlayCtxInspectorAgentId, resolveEffectiveClientCliStatusLineSlots, normalizeClientHoverModules, normalizeClientOverviewModules, normalizeClientOverviewMetrics, normalizeClientStepColumns, normalizeClientUpdateMode, normalizeClientOrchestratorIdMode, normalizeClientWindowMountMode, isEquivalentTelemetry, resetTelemetryForEndpointSwitch, fetchTelemetry, selectConversation, selectConsumptionTimeRange, selectConsumptionAccount, prefetchConsumptionPresets, saveSettingsPatch, saveModelContextWindow, resetAllSettings, rebuildTrajectoryCache, triggerCloudSync, triggerBridgeHostRelaunch, triggerCliStatusLineAction, fetchSessionMigrationCatalog, fetchQuotaReservationLog, executeSessionMigration, triggerPluginUpdate, startAsyncTelemetryLoop, stopAsyncTelemetryLoop, resolveHostRouteMatch, resolveScopedConversation, isMacHostPlatform } = (() => {
 /**
  * @fileoverview Reactive telemetry store with async non-overlapping poll scheduler
  * and granular slice updates.
@@ -8997,6 +9013,7 @@ const telemetryStore = createReactiveStore({
   hostRouteConversationId: extractHostRouteCascadeId(),
   selectedTimeRange: 'today',
   selectedConsumptionAccount: 'all',
+  selectedQuotaAccount: 'current',
   customStartMs: Date.now() - 24 * 3600 * 1000,
   customEndMs: Date.now(),
   syncState: 'idle', // 'idle' | 'syncing' | 'synced' | 'error'
@@ -9013,6 +9030,17 @@ function normalizeClientConsumptionAccountFilter(raw) {
   if (lower === 'current') return 'current';
   if (lower === '__unattributed__') return '__unattributed__';
   return lower || 'all';
+}
+
+function normalizeClientQuotaAccount(raw) {
+  if (typeof raw !== 'string') return 'current';
+  const lower = raw.trim().toLowerCase();
+  if (!lower || lower === 'current') return 'current';
+  return lower;
+}
+
+function selectQuotaAccount(nextAccount) {
+  telemetryStore.setState({ selectedQuotaAccount: normalizeClientQuotaAccount(nextAccount) });
 }
 
 let pollTimer = null;
@@ -10022,6 +10050,18 @@ function isEquivalentTelemetry(prev, next) {
   if (prev.quotas?.weekly?.calls !== next.quotas?.weekly?.calls) return false;
   if (prev.quotas?.weekly?.unpricedCalls !== next.quotas?.weekly?.unpricedCalls) return false;
   if (prev.quotas?.weekly?.resetTime !== next.quotas?.weekly?.resetTime) return false;
+
+  const pSnaps = Array.isArray(prev.quotas?.accountSnapshots) ? prev.quotas.accountSnapshots : [];
+  const nSnaps = Array.isArray(next.quotas?.accountSnapshots) ? next.quotas.accountSnapshots : [];
+  if (pSnaps.length !== nSnaps.length) return false;
+  for (let i = 0; i < pSnaps.length; i++) {
+    if (
+      pSnaps[i]?.email !== nSnaps[i]?.email ||
+      Number(pSnaps[i]?.fetchedAtMs || 0) !== Number(nSnaps[i]?.fetchedAtMs || 0)
+    ) {
+      return false;
+    }
+  }
 
   const pPools = prev.quotas?.pools || [];
   const nPools = next.quotas?.pools || [];
@@ -11425,7 +11465,7 @@ function isMacHostPlatform(telemetry) {
   }
   return false;
 }
-return { extractHostRouteCascadeId, telemetryStore, normalizeClientConsumptionAccountFilter, clearConsumptionRangeCache, clearConversationViewCache, CLIENT_TOPBAR_SLOT_KEYS, DEFAULT_CLIENT_TOPBAR_SLOTS, DEFAULT_CLIENT_CONTEXT_AGENT_MODE, DEFAULT_CLIENT_QUOTA_DISPLAY_MODE, CLIENT_CLI_STATUSLINE_PRESETS, DEFAULT_CLIENT_CLI_STATUSLINE_SLOTS, CLIENT_OVERVIEW_MODULE_KEYS, DEFAULT_CLIENT_OVERVIEW_MODULES, DEFAULT_CLIENT_HOVER_MODULES, CLIENT_OVERVIEW_METRIC_KEYS, DEFAULT_CLIENT_OVERVIEW_METRICS, CLIENT_STEP_COLUMN_KEYS, DEFAULT_CLIENT_STEP_COLUMNS, DEFAULT_CLIENT_STEP_TOKEN_COMBO_FORMAT, MIN_CLIENT_POPOVER_WIDTH, MAX_CLIENT_POPOVER_WIDTH, DEFAULT_CLIENT_POPOVER_WIDTH, parseClientStepTokenComboSegments, normalizeClientStepTokenComboFormat, normalizeClientPopoverWidthMode, normalizeClientPopoverWidth, normalizeClientModelDisplayMode, normalizeClientTopbarSlots, normalizeClientContextAgentMode, normalizeClientQuotaDisplayMode, normalizeClientExperimentalQuotaReservation, normalizeClientCliStatusLineSlots, getDefaultCtxInspectorAgentId, resolveOverlayCtxInspectorAgentId, resolveEffectiveClientCliStatusLineSlots, normalizeClientHoverModules, normalizeClientOverviewModules, normalizeClientOverviewMetrics, normalizeClientStepColumns, normalizeClientUpdateMode, normalizeClientOrchestratorIdMode, normalizeClientWindowMountMode, isEquivalentTelemetry, resetTelemetryForEndpointSwitch, fetchTelemetry, selectConversation, selectConsumptionTimeRange, selectConsumptionAccount, prefetchConsumptionPresets, saveSettingsPatch, saveModelContextWindow, resetAllSettings, rebuildTrajectoryCache, triggerCloudSync, triggerBridgeHostRelaunch, triggerCliStatusLineAction, fetchSessionMigrationCatalog, fetchQuotaReservationLog, executeSessionMigration, triggerPluginUpdate, startAsyncTelemetryLoop, stopAsyncTelemetryLoop, resolveHostRouteMatch, resolveScopedConversation, isMacHostPlatform };
+return { extractHostRouteCascadeId, telemetryStore, normalizeClientConsumptionAccountFilter, normalizeClientQuotaAccount, selectQuotaAccount, clearConsumptionRangeCache, clearConversationViewCache, CLIENT_TOPBAR_SLOT_KEYS, DEFAULT_CLIENT_TOPBAR_SLOTS, DEFAULT_CLIENT_CONTEXT_AGENT_MODE, DEFAULT_CLIENT_QUOTA_DISPLAY_MODE, CLIENT_CLI_STATUSLINE_PRESETS, DEFAULT_CLIENT_CLI_STATUSLINE_SLOTS, CLIENT_OVERVIEW_MODULE_KEYS, DEFAULT_CLIENT_OVERVIEW_MODULES, DEFAULT_CLIENT_HOVER_MODULES, CLIENT_OVERVIEW_METRIC_KEYS, DEFAULT_CLIENT_OVERVIEW_METRICS, CLIENT_STEP_COLUMN_KEYS, DEFAULT_CLIENT_STEP_COLUMNS, DEFAULT_CLIENT_STEP_TOKEN_COMBO_FORMAT, MIN_CLIENT_POPOVER_WIDTH, MAX_CLIENT_POPOVER_WIDTH, DEFAULT_CLIENT_POPOVER_WIDTH, parseClientStepTokenComboSegments, normalizeClientStepTokenComboFormat, normalizeClientPopoverWidthMode, normalizeClientPopoverWidth, normalizeClientModelDisplayMode, normalizeClientTopbarSlots, normalizeClientContextAgentMode, normalizeClientQuotaDisplayMode, normalizeClientExperimentalQuotaReservation, normalizeClientCliStatusLineSlots, getDefaultCtxInspectorAgentId, resolveOverlayCtxInspectorAgentId, resolveEffectiveClientCliStatusLineSlots, normalizeClientHoverModules, normalizeClientOverviewModules, normalizeClientOverviewMetrics, normalizeClientStepColumns, normalizeClientUpdateMode, normalizeClientOrchestratorIdMode, normalizeClientWindowMountMode, isEquivalentTelemetry, resetTelemetryForEndpointSwitch, fetchTelemetry, selectConversation, selectConsumptionTimeRange, selectConsumptionAccount, prefetchConsumptionPresets, saveSettingsPatch, saveModelContextWindow, resetAllSettings, rebuildTrajectoryCache, triggerCloudSync, triggerBridgeHostRelaunch, triggerCliStatusLineAction, fetchSessionMigrationCatalog, fetchQuotaReservationLog, executeSessionMigration, triggerPluginUpdate, startAsyncTelemetryLoop, stopAsyncTelemetryLoop, resolveHostRouteMatch, resolveScopedConversation, isMacHostPlatform };
 })();
 
 // --- src/components/ui/TopLongPillNav.js ---
@@ -18880,6 +18920,17 @@ const { buildQuotaPoolItems, createPoolQuotaRow, formatQuotaSummaryFooter, syncP
  */
 
 
+function formatSnapshotAge(fetchedAtMs) {
+  const ts = Number(fetchedAtMs || 0);
+  if (!(ts > 0)) return t('quota.snapshotJustNow');
+  const diffMin = Math.max(0, Math.floor((Date.now() - ts) / 60000));
+  if (diffMin < 1) return t('quota.snapshotJustNow');
+  if (diffMin < 60) return t('quota.snapshotMinsAgo', { m: diffMin });
+  const diffHours = Math.floor(diffMin / 60);
+  if (diffHours < 24) return t('quota.snapshotHoursAgo', { h: diffHours });
+  return t('quota.snapshotDaysAgo', { d: Math.floor(diffHours / 24) });
+}
+
 /**
  * 归一化动态配额池列表；在官方配额尚未返回时回退预占 Gemini 与 Claude & GPT 两个标准池槽位。
  *
@@ -19405,6 +19456,9 @@ const QuotaPoolsWidget = defineComponent({
   name: 'QuotaPoolsWidget',
   setup({ props, onCleanup }) {
     const compactHover = Boolean(props.compactHover);
+    const preview = Boolean(props.preview);
+    const enableAccountSwitcher = !compactHover && !preview;
+    let latestUpdateArgs = null;
     const titleTextEl = h('span', { text: t('module.quotas') });
     const tierBadge = h('span', { className: 'panel-meta', text: 'Google AI · Pro' });
 
@@ -19499,8 +19553,40 @@ const QuotaPoolsWidget = defineComponent({
 
     ratePopoverEl.addEventListener?.('mouseenter', openRatePop);
     ratePopoverEl.addEventListener?.('mouseleave', scheduleRatePopClose);
+    const accountSelect = enableAccountSwitcher
+      ? CustomSelect({
+          icon: 'user',
+          className: 'quota-account-select',
+          ariaLabel: t('quota.accountAria'),
+          modelValue: normalizeClientQuotaAccount(telemetryStore.getState().selectedQuotaAccount),
+          options: [],
+          onUpdateModelValue: (val) => {
+            selectQuotaAccount(val);
+          },
+        })
+      : null;
+    const accountRowEl = enableAccountSwitcher
+      ? h('div', { className: 'quota-account-row', hidden: true }, [accountSelect.el])
+      : null;
+    const snapshotNoticeEl = enableAccountSwitcher
+      ? h('div', { className: 'quota-snapshot-notice', hidden: true, text: '' })
+      : null;
+
+    const unsubQuotaAccount = enableAccountSwitcher
+      ? telemetryStore.subscribe(
+          (st) => normalizeClientQuotaAccount(st.selectedQuotaAccount),
+          () => {
+            if (latestUpdateArgs) {
+              update(latestUpdateArgs);
+            }
+          }
+        )
+      : null;
+
     onCleanup?.(() => {
       cancelRatePopClose();
+      unsubQuotaAccount?.();
+      accountSelect?.destroy();
     });
 
     function syncRatePopoverContent(data) {
@@ -19625,6 +19711,8 @@ const QuotaPoolsWidget = defineComponent({
         ]),
         tierBadge,
       ]),
+      ...(accountRowEl ? [accountRowEl] : []),
+      ...(snapshotNoticeEl ? [snapshotNoticeEl] : []),
       poolsListEl,
       reserveLegendEl,
       ratePopoverEl,
@@ -19633,6 +19721,7 @@ const QuotaPoolsWidget = defineComponent({
     syncRatePopoverContent(null);
 
     function update({ data, minuteTick } = {}) {
+      latestUpdateArgs = { data, minuteTick };
       const quotaDisplayMode = normalizeQuotaDisplayMode(data?.settings?.quotaDisplayMode);
       patchText(titleTextEl, t('module.quotas'));
       patchText(
@@ -19642,6 +19731,8 @@ const QuotaPoolsWidget = defineComponent({
       patchText(legendReservedTextEl, t('quota.legendReserved'));
       syncRatePopoverContent(data);
       if (!data) {
+        if (accountRowEl) patchAttr(accountRowEl, 'hidden', true);
+        if (snapshotNoticeEl) patchAttr(snapshotNoticeEl, 'hidden', true);
         reserveLegendEl.hidden = true;
         if (compactHover) {
           patchKeyedList(poolsListEl, buildQuotaPoolItems(null, 0, { isPending: true }), {
@@ -19654,14 +19745,89 @@ const QuotaPoolsWidget = defineComponent({
         return;
       }
 
-      const quotas = data.quotas || {};
-      const showReserved = data.settings?.experimentalQuotaReservation !== false;
+      const activeEmail =
+        data.account?.status === 'signedIn'
+          ? String(data.account?.email || data.account?.name || '').trim()
+          : '';
+      const activeEmailLower = activeEmail.toLowerCase();
+      const snapshots = Array.isArray(data.quotas?.accountSnapshots)
+        ? data.quotas.accountSnapshots
+        : [];
+      const selectedAcct = enableAccountSwitcher
+        ? normalizeClientQuotaAccount(telemetryStore.getState().selectedQuotaAccount)
+        : 'current';
+
+      if (enableAccountSwitcher && accountSelect && accountRowEl) {
+        const options = [];
+        if (activeEmail) {
+          options.push({
+            value: 'current',
+            label: `${t('quota.accountCurrent')} · ${activeEmail}`,
+            meta: t('quota.accountCurrentMeta'),
+          });
+        }
+        const seen = new Set(['current', activeEmailLower].filter(Boolean));
+        for (const snap of snapshots) {
+          const email = String(snap?.email || '').trim();
+          const lower = email.toLowerCase();
+          if (!lower || seen.has(lower)) continue;
+          seen.add(lower);
+          options.push({
+            value: lower,
+            label: email,
+            meta: formatSnapshotAge(snap.fetchedAtMs),
+          });
+        }
+        const hasOtherSnapshots = snapshots.some(
+          (s) => String(s?.email || '').trim().toLowerCase() !== activeEmailLower
+        );
+        patchAttr(accountRowEl, 'hidden', options.length === 0 || (!hasOtherSnapshots && !activeEmail));
+        accountSelect.setProps({
+          ariaLabel: t('quota.accountAria'),
+          modelValue: seen.has(selectedAcct) ? selectedAcct : 'current',
+          options,
+        });
+      }
+
+      const viewedSnapshot =
+        enableAccountSwitcher &&
+        selectedAcct !== 'current' &&
+        selectedAcct !== activeEmailLower
+          ? snapshots.find((s) => String(s?.email || '').trim().toLowerCase() === selectedAcct) || null
+          : null;
+
+      const effQuotas = viewedSnapshot
+        ? { pools: viewedSnapshot.pools, weekly: viewedSnapshot.weekly, meta: data.quotas?.meta }
+        : data.quotas || {};
+      const effAccount = viewedSnapshot
+        ? {
+            status: 'signedIn',
+            email: viewedSnapshot.email,
+            tierName: viewedSnapshot.tierName,
+            planName: viewedSnapshot.planName,
+          }
+        : data.account;
+
+      if (snapshotNoticeEl) {
+        if (viewedSnapshot) {
+          patchText(
+            snapshotNoticeEl,
+            t('quota.snapshotBanner', { time: formatSnapshotAge(viewedSnapshot.fetchedAtMs) })
+          );
+          patchAttr(snapshotNoticeEl, 'hidden', false);
+        } else {
+          patchAttr(snapshotNoticeEl, 'hidden', true);
+        }
+      }
+
+      const showReserved =
+        !viewedSnapshot && data.settings?.experimentalQuotaReservation !== false;
       reserveLegendEl.hidden = !showReserved;
       const effTick = Number.isFinite(minuteTick) ? minuteTick : Math.floor(Date.now() / 30000);
-      patchText(tierBadge, formatAccountTierBadge(data.account));
+      patchText(tierBadge, formatAccountTierBadge(effAccount));
       patchKeyedList(
         poolsListEl,
-        buildQuotaPoolItems(quotas, effTick, { showReserved, quotaDisplayMode }),
+        buildQuotaPoolItems(effQuotas, effTick, { showReserved, quotaDisplayMode }),
         {
           keyFn: (item) => item.key,
           sigFn: quotaPoolRowSig,
@@ -20545,9 +20711,10 @@ const OVERVIEW_WIDGET_REGISTRY = Object.freeze({
   quotas: {
     key: 'quotas',
     labelKey: 'module.quotas',
-    create: ({ mode }) =>
+    create: ({ mode, preview }) =>
       QuotaPoolsWidget({
         compactHover: mode === 'hover',
+        preview,
       }),
   },
   live_tasks: {
@@ -29861,15 +30028,15 @@ const ConsumptionView = defineComponent({
 
     const overviewPanel = h('section', { className: 'panel' }, [
       h('div', { className: 'panel-header cons-overview-head' }, [
-        h('span', { className: 'panel-title cons-overview-left' }, [
+        h('span', { className: 'panel-title' }, [
           dateSpanBadge,
-          accountFilterSelect.el,
         ]),
         h('div', { className: 'cons-overview-controls' }, [
           timeFilterSwitch.el,
           consExportMenu.el,
         ]),
       ]),
+      h('div', { className: 'cons-account-row' }, [accountFilterSelect.el]),
       customRangeBar,
       h('div', { className: 'cons-box cons-unified-matrix' }, [
         h('div', { className: 'cons-split-3' }, [

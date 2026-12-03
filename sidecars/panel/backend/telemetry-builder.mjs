@@ -21,9 +21,11 @@ import {
   summarizeTtft,
 } from '../trajectory-metrics.mjs';
 import {
+  ACCOUNT_QUOTAS_CACHE_FILE,
   CLI_STATUS_SNAPSHOT_FILE,
   computeRuntimeCodeVersion,
   inFlightRequests,
+  loadJson,
   loadSettings,
   lsRuntimeEndpoint,
   roundMetric,
@@ -68,11 +70,143 @@ const trajectoryModelFacts = new WeakMap();
 let agentStepPrepCache = new WeakMap();
 const conversationAssemblyCache = new Map();
 const lastCompletedTelemetrySnapshotsByEndpoint = new Map();
+const accountQuotaSnapshotsByEndpoint = new Map();
+let accountQuotaSnapshotsLoadedLocal = false;
+
+const MAX_ACCOUNT_QUOTA_SNAPSHOTS = 20;
+
+function loadLocalAccountQuotaSnapshots() {
+  let map = accountQuotaSnapshotsByEndpoint.get(LOCAL_ENDPOINT_ID);
+  if (!map) {
+    map = new Map();
+    accountQuotaSnapshotsByEndpoint.set(LOCAL_ENDPOINT_ID, map);
+  }
+  if (accountQuotaSnapshotsLoadedLocal || lsRuntimeEndpoint.addr === 'test.invalid') {
+    return map;
+  }
+  accountQuotaSnapshotsLoadedLocal = true;
+  const persisted = loadJson(ACCOUNT_QUOTAS_CACHE_FILE, null);
+  const accountsObj = persisted && typeof persisted === 'object' ? persisted.accounts : null;
+  if (accountsObj && typeof accountsObj === 'object' && !Array.isArray(accountsObj)) {
+    for (const [rawKey, snap] of Object.entries(accountsObj)) {
+      const email = String(snap?.email || rawKey || '').trim();
+      const lower = email.toLowerCase();
+      if (!lower || !Array.isArray(snap?.pools) || snap.pools.length === 0) continue;
+      map.set(lower, {
+        email,
+        tierName: snap.tierName || '',
+        planName: snap.planName || '',
+        fetchedAtMs: Number(snap.fetchedAtMs || 0),
+        pools: snap.pools,
+        weekly: snap.weekly || null,
+      });
+    }
+  }
+  return map;
+}
+
+function buildQuotaSnapshotSig(snap) {
+  if (!snap) return '';
+  return JSON.stringify([
+    snap.tierName || '',
+    snap.planName || '',
+    snap.fetchedAtMs || 0,
+    (snap.pools || []).map((p) => [
+      p.poolKey || '',
+      p.usedPct ?? null,
+      p.remainingPct ?? null,
+      p.resetTime || '',
+      p.weeklyUsedPct ?? null,
+      p.weeklyRemainingPct ?? null,
+      p.weeklyResetTime || '',
+    ]),
+  ]);
+}
+
+function recordAccountQuotaSnapshot({ endpointId, isRemote, account, pools, weekly, fetchedAtMs }) {
+  if (!account || account.status !== 'signedIn') return;
+  const email = String(account.email || account.name || '').trim();
+  const lower = email.toLowerCase();
+  if (!lower || !Array.isArray(pools) || pools.length === 0) return;
+
+  const epKey = String(endpointId || LOCAL_ENDPOINT_ID);
+  let map =
+    !isRemote && epKey === LOCAL_ENDPOINT_ID
+      ? loadLocalAccountQuotaSnapshots()
+      : accountQuotaSnapshotsByEndpoint.get(epKey);
+  if (!map) {
+    map = new Map();
+    accountQuotaSnapshotsByEndpoint.set(epKey, map);
+  }
+
+  const sanitizedPools = pools.map((p) => ({
+    ...p,
+    reservedPct: 0,
+    reservedLeaseCount: 0,
+    weeklyReservedPct: 0,
+    weeklyReservedLeaseCount: 0,
+  }));
+  const nextSnap = {
+    email,
+    tierName: String(account.tierName || ''),
+    planName: String(account.planName || ''),
+    fetchedAtMs: Number(fetchedAtMs || Date.now()),
+    pools: sanitizedPools,
+    weekly: weekly || null,
+  };
+
+  const prevSnap = map.get(lower);
+  const changed = buildQuotaSnapshotSig(prevSnap) !== buildQuotaSnapshotSig(nextSnap);
+  map.set(lower, nextSnap);
+
+  if (map.size > MAX_ACCOUNT_QUOTA_SNAPSHOTS) {
+    let oldestKey = null;
+    let oldestMs = Infinity;
+    for (const [k, v] of map.entries()) {
+      const ts = Number(v?.fetchedAtMs || 0);
+      if (ts < oldestMs) {
+        oldestMs = ts;
+        oldestKey = k;
+      }
+    }
+    if (oldestKey !== null) map.delete(oldestKey);
+  }
+
+  if (changed && !isRemote && epKey === LOCAL_ENDPOINT_ID && lsRuntimeEndpoint.addr !== 'test.invalid') {
+    saveJson(ACCOUNT_QUOTAS_CACHE_FILE, {
+      version: 1,
+      accounts: Object.fromEntries(map),
+    });
+  }
+}
+
+function listAccountQuotaSnapshots(endpointId, isRemote, activeEmailLower = '') {
+  const epKey = String(endpointId || LOCAL_ENDPOINT_ID);
+  const map =
+    !isRemote && epKey === LOCAL_ENDPOINT_ID
+      ? loadLocalAccountQuotaSnapshots()
+      : accountQuotaSnapshotsByEndpoint.get(epKey);
+  if (!map || map.size === 0) return [];
+  const activeLower = String(activeEmailLower || '').trim().toLowerCase();
+  return Array.from(map.values()).sort((a, b) => {
+    const aLower = String(a?.email || '').toLowerCase();
+    const bLower = String(b?.email || '').toLowerCase();
+    if (activeLower) {
+      if (aLower === activeLower && bLower !== activeLower) return -1;
+      if (bLower === activeLower && aLower !== activeLower) return 1;
+    }
+    return Number(b?.fetchedAtMs || 0) - Number(a?.fetchedAtMs || 0);
+  });
+}
 
 export function clearTelemetryBuilderMemo(endpointId = null) {
   if (endpointId) {
     const epKey = String(endpointId);
     lastCompletedTelemetrySnapshotsByEndpoint.delete(epKey);
+    accountQuotaSnapshotsByEndpoint.delete(epKey);
+    if (epKey === LOCAL_ENDPOINT_ID) {
+      accountQuotaSnapshotsLoadedLocal = false;
+    }
     const prefix = `${epKey}::`;
     for (const key of Array.from(conversationAssemblyCache.keys())) {
       if (key.startsWith(prefix)) {
@@ -85,6 +219,8 @@ export function clearTelemetryBuilderMemo(endpointId = null) {
   agentStepPrepCache = new WeakMap();
   conversationAssemblyCache.clear();
   lastCompletedTelemetrySnapshotsByEndpoint.clear();
+  accountQuotaSnapshotsByEndpoint.clear();
+  accountQuotaSnapshotsLoadedLocal = false;
   clearUsageAggregatorMemo();
 }
 
@@ -2096,6 +2232,34 @@ export async function buildTelemetryPayloadInternal(
     });
   }
 
+  const sortedPools = Array.from(quotaPoolsMap.values()).sort((a, b) => {
+    const order = { Gemini: 0, Argon: 1, Carbon: 2, 'Claude & GPT': 3 };
+    return (order[a.family] ?? 99) - (order[b.family] ?? 99);
+  });
+  const accountObj = {
+    status: accountStatus,
+    email: currentAccountName,
+    name: userStatus?.name || '',
+    tierId: userStatus?.userTier?.id || '',
+    tierName: userStatus?.userTier?.name || '',
+    planName: userStatus?.planStatus?.planInfo?.planName || '',
+  };
+  if (officialQuotaInfo?.data && sortedPools.length > 0) {
+    recordAccountQuotaSnapshot({
+      endpointId,
+      isRemote,
+      account: accountObj,
+      pools: sortedPools,
+      weekly: weeklyQuota,
+      fetchedAtMs: officialQuotaInfo?.fetchedAtMs || Date.now(),
+    });
+  }
+  const accountSnapshots = listAccountQuotaSnapshots(
+    endpointId,
+    isRemote,
+    currentAccountName
+  );
+
   const finalPayload = {
     timestamp: new Date().toISOString(),
     hostPlatform: process.platform || 'unknown',
@@ -2206,11 +2370,9 @@ export async function buildTelemetryPayloadInternal(
         errorMessage: officialQuotaInfo?.error || null,
       },
       activePool: activePoolQuota,
-      pools: Array.from(quotaPoolsMap.values()).sort((a, b) => {
-        const order = { Gemini: 0, Argon: 1, Carbon: 2, 'Claude & GPT': 3 };
-        return (order[a.family] ?? 99) - (order[b.family] ?? 99);
-      }),
+      pools: sortedPools,
       weekly: weeklyQuota,
+      accountSnapshots,
     },
     modelBreakdown,
   };

@@ -338,15 +338,15 @@ export const ConsumptionView = defineComponent({
 
     const overviewPanel = h('section', { className: 'panel' }, [
       h('div', { className: 'panel-header cons-overview-head' }, [
-        h('span', { className: 'panel-title cons-overview-left' }, [
+        h('span', { className: 'panel-title' }, [
           dateSpanBadge,
-          accountFilterSelect.el,
         ]),
         h('div', { className: 'cons-overview-controls' }, [
           timeFilterSwitch.el,
           consExportMenu.el,
         ]),
       ]),
+      h('div', { className: 'cons-account-row' }, [accountFilterSelect.el]),
       customRangeBar,
       h('div', { className: 'cons-box cons-unified-matrix' }, [
         h('div', { className: 'cons-split-3' }, [

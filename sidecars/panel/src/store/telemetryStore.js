@@ -151,6 +151,7 @@ export const telemetryStore = createReactiveStore({
   hostRouteConversationId: extractHostRouteCascadeId(),
   selectedTimeRange: 'today',
   selectedConsumptionAccount: 'all',
+  selectedQuotaAccount: 'current',
   customStartMs: Date.now() - 24 * 3600 * 1000,
   customEndMs: Date.now(),
   syncState: 'idle', // 'idle' | 'syncing' | 'synced' | 'error'
@@ -167,6 +168,17 @@ export function normalizeClientConsumptionAccountFilter(raw) {
   if (lower === 'current') return 'current';
   if (lower === '__unattributed__') return '__unattributed__';
   return lower || 'all';
+}
+
+export function normalizeClientQuotaAccount(raw) {
+  if (typeof raw !== 'string') return 'current';
+  const lower = raw.trim().toLowerCase();
+  if (!lower || lower === 'current') return 'current';
+  return lower;
+}
+
+export function selectQuotaAccount(nextAccount) {
+  telemetryStore.setState({ selectedQuotaAccount: normalizeClientQuotaAccount(nextAccount) });
 }
 
 let pollTimer = null;
@@ -1176,6 +1188,18 @@ export function isEquivalentTelemetry(prev, next) {
   if (prev.quotas?.weekly?.calls !== next.quotas?.weekly?.calls) return false;
   if (prev.quotas?.weekly?.unpricedCalls !== next.quotas?.weekly?.unpricedCalls) return false;
   if (prev.quotas?.weekly?.resetTime !== next.quotas?.weekly?.resetTime) return false;
+
+  const pSnaps = Array.isArray(prev.quotas?.accountSnapshots) ? prev.quotas.accountSnapshots : [];
+  const nSnaps = Array.isArray(next.quotas?.accountSnapshots) ? next.quotas.accountSnapshots : [];
+  if (pSnaps.length !== nSnaps.length) return false;
+  for (let i = 0; i < pSnaps.length; i++) {
+    if (
+      pSnaps[i]?.email !== nSnaps[i]?.email ||
+      Number(pSnaps[i]?.fetchedAtMs || 0) !== Number(nSnaps[i]?.fetchedAtMs || 0)
+    ) {
+      return false;
+    }
+  }
 
   const pPools = prev.quotas?.pools || [];
   const nPools = next.quotas?.pools || [];

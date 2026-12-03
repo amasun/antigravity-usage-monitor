@@ -22,6 +22,23 @@ import {
 import { createSvgIcon } from '../../icons/SvgIcon.js';
 import { getEffectiveLocale, t } from '../../i18n/index.js';
 import { normalizeQuotaDisplayMode } from '../../../shared/settings-normalization.mjs';
+import {
+  normalizeClientQuotaAccount,
+  selectQuotaAccount,
+  telemetryStore,
+} from '../../store/telemetryStore.js';
+import { CustomSelect } from '../ui/CustomSelect.js';
+
+function formatSnapshotAge(fetchedAtMs) {
+  const ts = Number(fetchedAtMs || 0);
+  if (!(ts > 0)) return t('quota.snapshotJustNow');
+  const diffMin = Math.max(0, Math.floor((Date.now() - ts) / 60000));
+  if (diffMin < 1) return t('quota.snapshotJustNow');
+  if (diffMin < 60) return t('quota.snapshotMinsAgo', { m: diffMin });
+  const diffHours = Math.floor(diffMin / 60);
+  if (diffHours < 24) return t('quota.snapshotHoursAgo', { h: diffHours });
+  return t('quota.snapshotDaysAgo', { d: Math.floor(diffHours / 24) });
+}
 
 /**
  * 归一化动态配额池列表；在官方配额尚未返回时回退预占 Gemini 与 Claude & GPT 两个标准池槽位。
@@ -548,6 +565,9 @@ export const QuotaPoolsWidget = defineComponent({
   name: 'QuotaPoolsWidget',
   setup({ props, onCleanup }) {
     const compactHover = Boolean(props.compactHover);
+    const preview = Boolean(props.preview);
+    const enableAccountSwitcher = !compactHover && !preview;
+    let latestUpdateArgs = null;
     const titleTextEl = h('span', { text: t('module.quotas') });
     const tierBadge = h('span', { className: 'panel-meta', text: 'Google AI · Pro' });
 
@@ -642,8 +662,40 @@ export const QuotaPoolsWidget = defineComponent({
 
     ratePopoverEl.addEventListener?.('mouseenter', openRatePop);
     ratePopoverEl.addEventListener?.('mouseleave', scheduleRatePopClose);
+    const accountSelect = enableAccountSwitcher
+      ? CustomSelect({
+          icon: 'user',
+          className: 'quota-account-select',
+          ariaLabel: t('quota.accountAria'),
+          modelValue: normalizeClientQuotaAccount(telemetryStore.getState().selectedQuotaAccount),
+          options: [],
+          onUpdateModelValue: (val) => {
+            selectQuotaAccount(val);
+          },
+        })
+      : null;
+    const accountRowEl = enableAccountSwitcher
+      ? h('div', { className: 'quota-account-row', hidden: true }, [accountSelect.el])
+      : null;
+    const snapshotNoticeEl = enableAccountSwitcher
+      ? h('div', { className: 'quota-snapshot-notice', hidden: true, text: '' })
+      : null;
+
+    const unsubQuotaAccount = enableAccountSwitcher
+      ? telemetryStore.subscribe(
+          (st) => normalizeClientQuotaAccount(st.selectedQuotaAccount),
+          () => {
+            if (latestUpdateArgs) {
+              update(latestUpdateArgs);
+            }
+          }
+        )
+      : null;
+
     onCleanup?.(() => {
       cancelRatePopClose();
+      unsubQuotaAccount?.();
+      accountSelect?.destroy();
     });
 
     function syncRatePopoverContent(data) {
@@ -768,6 +820,8 @@ export const QuotaPoolsWidget = defineComponent({
         ]),
         tierBadge,
       ]),
+      ...(accountRowEl ? [accountRowEl] : []),
+      ...(snapshotNoticeEl ? [snapshotNoticeEl] : []),
       poolsListEl,
       reserveLegendEl,
       ratePopoverEl,
@@ -776,6 +830,7 @@ export const QuotaPoolsWidget = defineComponent({
     syncRatePopoverContent(null);
 
     function update({ data, minuteTick } = {}) {
+      latestUpdateArgs = { data, minuteTick };
       const quotaDisplayMode = normalizeQuotaDisplayMode(data?.settings?.quotaDisplayMode);
       patchText(titleTextEl, t('module.quotas'));
       patchText(
@@ -785,6 +840,8 @@ export const QuotaPoolsWidget = defineComponent({
       patchText(legendReservedTextEl, t('quota.legendReserved'));
       syncRatePopoverContent(data);
       if (!data) {
+        if (accountRowEl) patchAttr(accountRowEl, 'hidden', true);
+        if (snapshotNoticeEl) patchAttr(snapshotNoticeEl, 'hidden', true);
         reserveLegendEl.hidden = true;
         if (compactHover) {
           patchKeyedList(poolsListEl, buildQuotaPoolItems(null, 0, { isPending: true }), {
@@ -797,14 +854,89 @@ export const QuotaPoolsWidget = defineComponent({
         return;
       }
 
-      const quotas = data.quotas || {};
-      const showReserved = data.settings?.experimentalQuotaReservation !== false;
+      const activeEmail =
+        data.account?.status === 'signedIn'
+          ? String(data.account?.email || data.account?.name || '').trim()
+          : '';
+      const activeEmailLower = activeEmail.toLowerCase();
+      const snapshots = Array.isArray(data.quotas?.accountSnapshots)
+        ? data.quotas.accountSnapshots
+        : [];
+      const selectedAcct = enableAccountSwitcher
+        ? normalizeClientQuotaAccount(telemetryStore.getState().selectedQuotaAccount)
+        : 'current';
+
+      if (enableAccountSwitcher && accountSelect && accountRowEl) {
+        const options = [];
+        if (activeEmail) {
+          options.push({
+            value: 'current',
+            label: `${t('quota.accountCurrent')} · ${activeEmail}`,
+            meta: t('quota.accountCurrentMeta'),
+          });
+        }
+        const seen = new Set(['current', activeEmailLower].filter(Boolean));
+        for (const snap of snapshots) {
+          const email = String(snap?.email || '').trim();
+          const lower = email.toLowerCase();
+          if (!lower || seen.has(lower)) continue;
+          seen.add(lower);
+          options.push({
+            value: lower,
+            label: email,
+            meta: formatSnapshotAge(snap.fetchedAtMs),
+          });
+        }
+        const hasOtherSnapshots = snapshots.some(
+          (s) => String(s?.email || '').trim().toLowerCase() !== activeEmailLower
+        );
+        patchAttr(accountRowEl, 'hidden', options.length === 0 || (!hasOtherSnapshots && !activeEmail));
+        accountSelect.setProps({
+          ariaLabel: t('quota.accountAria'),
+          modelValue: seen.has(selectedAcct) ? selectedAcct : 'current',
+          options,
+        });
+      }
+
+      const viewedSnapshot =
+        enableAccountSwitcher &&
+        selectedAcct !== 'current' &&
+        selectedAcct !== activeEmailLower
+          ? snapshots.find((s) => String(s?.email || '').trim().toLowerCase() === selectedAcct) || null
+          : null;
+
+      const effQuotas = viewedSnapshot
+        ? { pools: viewedSnapshot.pools, weekly: viewedSnapshot.weekly, meta: data.quotas?.meta }
+        : data.quotas || {};
+      const effAccount = viewedSnapshot
+        ? {
+            status: 'signedIn',
+            email: viewedSnapshot.email,
+            tierName: viewedSnapshot.tierName,
+            planName: viewedSnapshot.planName,
+          }
+        : data.account;
+
+      if (snapshotNoticeEl) {
+        if (viewedSnapshot) {
+          patchText(
+            snapshotNoticeEl,
+            t('quota.snapshotBanner', { time: formatSnapshotAge(viewedSnapshot.fetchedAtMs) })
+          );
+          patchAttr(snapshotNoticeEl, 'hidden', false);
+        } else {
+          patchAttr(snapshotNoticeEl, 'hidden', true);
+        }
+      }
+
+      const showReserved =
+        !viewedSnapshot && data.settings?.experimentalQuotaReservation !== false;
       reserveLegendEl.hidden = !showReserved;
       const effTick = Number.isFinite(minuteTick) ? minuteTick : Math.floor(Date.now() / 30000);
-      patchText(tierBadge, formatAccountTierBadge(data.account));
+      patchText(tierBadge, formatAccountTierBadge(effAccount));
       patchKeyedList(
         poolsListEl,
-        buildQuotaPoolItems(quotas, effTick, { showReserved, quotaDisplayMode }),
+        buildQuotaPoolItems(effQuotas, effTick, { showReserved, quotaDisplayMode }),
         {
           keyFn: (item) => item.key,
           sigFn: quotaPoolRowSig,
