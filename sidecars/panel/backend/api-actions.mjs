@@ -255,10 +255,12 @@ export async function executeTelemetryAction(data, opts = {}) {
     rawScope === 'conversation'
       ? rawScope
       : '';
+  const rawAccountFilter = String(data?.accountFilter || '').trim().slice(0, 160);
   const filterOpts = {
     range: data?.range || 'all',
     startMs: sanitizePositiveFiniteMs(data?.startMs),
     endMs: sanitizePositiveFiniteMs(data?.endMs),
+    ...(rawAccountFilter ? { accountFilter: rawAccountFilter } : {}),
     ...(scope ? { scope } : {}),
     endpoint: epCtx.endpoint,
   };

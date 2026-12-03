@@ -1693,6 +1693,9 @@ export async function buildTelemetryPayloadInternal(
   // 5. 多时间窗口聚合（预设窗口 + 当前选定窗口 + 趋势 + 月序列 + 来源与模型拆解 + 各配额池独立周期统计）
   const {
     usageRevision,
+    accountFilter,
+    availableAccounts,
+    hasUnattributedAccounts,
     selectedWindow,
     trendStartMs,
     trendEndMs,
@@ -2174,6 +2177,9 @@ export async function buildTelemetryPayloadInternal(
     activeConversation: assembledActiveConversation,
     consumption: {
       revision: usageRevision,
+      accountFilter,
+      availableAccounts,
+      hasUnattributedAccounts,
       selectedRange: {
         key: selectedWindow.key,
         label: selectedWindow.label,
@@ -2476,6 +2482,9 @@ function tryBuildFastConsumptionPayload(filterOpts = {}) {
     usageRevision: agg.usageRevision,
     consumption: {
       revision: agg.usageRevision,
+      accountFilter: agg.accountFilter,
+      availableAccounts: agg.availableAccounts,
+      hasUnattributedAccounts: agg.hasUnattributedAccounts,
       selectedRange: {
         key: agg.selectedWindow.key,
         label: agg.selectedWindow.label,
@@ -2491,6 +2500,8 @@ function tryBuildFastConsumptionPayload(filterOpts = {}) {
         snap.sessions?.conversations
       ),
       topWorkspaces: enrichTopWorkspaces(agg.topWorkspaces, snap.sessions?.conversations),
+      monthlyYear: agg.currentYear,
+      monthlySeries: agg.monthlySeries,
     },
     modelBreakdown: agg.modelBreakdown,
   };
@@ -2502,6 +2513,7 @@ function tryBuildConsumptionPresetsPayload(filterOpts = {}) {
   if (!snap) return null;
   const bundle = aggregateConsumptionPresetBundle({
     ...snap.aggContext,
+    filterOpts,
     endpoint,
   });
   const enrichedRanges = {};
@@ -2521,6 +2533,11 @@ function tryBuildConsumptionPresetsPayload(filterOpts = {}) {
     endpoint: snap.basePayload.endpoint,
     uiBundleVersion: snap.basePayload.uiBundleVersion || computeRuntimeCodeVersion(),
     usageRevision: bundle.usageRevision,
+    accountFilter: bundle.accountFilter,
+    availableAccounts: bundle.availableAccounts,
+    hasUnattributedAccounts: bundle.hasUnattributedAccounts,
+    monthlyYear: bundle.monthlyYear,
+    monthlySeries: bundle.monthlySeries,
     ranges: enrichedRanges,
   };
 }
@@ -2623,13 +2640,16 @@ export function buildTelemetryPayload(
       if (presetsPayload) {
         return Promise.resolve(presetsPayload);
       }
-      const key = `${endpointKey}::${requestedConvId || '__auto__'}::presets-cold`;
+      const acctSig = filterOpts?.accountFilter || 'all';
+      const key = `${endpointKey}::${requestedConvId || '__auto__'}::presets-cold::${acctSig}`;
       if (inFlightRequests.has(key)) {
         return inFlightRequests.get(key);
       }
-      const coldFilterOpts = filterOpts?.endpoint
-        ? { range: 'today', endpoint: filterOpts.endpoint }
-        : { range: 'today' };
+      const coldFilterOpts = {
+        range: 'today',
+        ...(filterOpts?.accountFilter ? { accountFilter: filterOpts.accountFilter } : {}),
+        ...(filterOpts?.endpoint ? { endpoint: filterOpts.endpoint } : {}),
+      };
       const p = buildTelemetryPayloadInternal(requestedConvId, false, coldFilterOpts)
         .then(() => tryBuildConsumptionPresetsPayload(filterOpts))
         .finally(() => {
@@ -2645,7 +2665,7 @@ export function buildTelemetryPayload(
       }
     }
   }
-  const rangeSig = `${filterOpts.range || 'all'}:${filterOpts.startMs || 0}:${filterOpts.endMs || 0}`;
+  const rangeSig = `${filterOpts.range || 'all'}:${filterOpts.startMs || 0}:${filterOpts.endMs || 0}:${filterOpts.accountFilter || 'all'}`;
   const key = `${endpointKey}::${requestedConvId || '__auto__'}::${forceQuotaRefresh ? 'force' : 'normal'}::${rangeSig}`;
   if (inFlightRequests.has(key)) {
     return inFlightRequests.get(key);

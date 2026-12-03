@@ -236,6 +236,19 @@ test('applyAppearanceToRoot and SettingsGeneralTab toggle data-modern-ui + data-
   assert.equal(savedPatches.length, 1);
   assert.equal(savedPatches[0].modernUi, true);
 
+  // Verify '可用额度显示方式' is rendered in SettingsGeneralTab (已用比例 / 剩余比例)
+  assert.match(tab.el.textContent, /可用额度显示方式/);
+  const quotaDisplayBtns = tab.refs.quotaDisplaySwitch.el.querySelectorAll('.seg-btn');
+  assert.deepEqual(
+    quotaDisplayBtns.map((b) => b.textContent),
+    ['已用比例', '剩余比例']
+  );
+  assert.equal(quotaDisplayBtns[0].classList.contains('is-active'), true);
+  quotaDisplayBtns[1].dispatchEvent({ type: 'click', stopPropagation() {} });
+  await new Promise((r) => setTimeout(r, 15));
+  assert.equal(savedPatches.length, 2);
+  assert.equal(savedPatches[1].quotaDisplayMode, 'remaining');
+
   // 3. Built styles.css contains modern-ui borderless, sliding glider, and crisp pure-white light-mode rules
   const builtStyles = fs.readFileSync(new URL('../styles.css', import.meta.url), 'utf8');
   assert.match(builtStyles, /\[data-modern-ui="true"\]\s+\.panel/);
@@ -394,6 +407,7 @@ test('SegmentedControl variable-width glider snaps cleanly on reveal and glides 
   // 5. SettingsStructureTab 4-tab .settings-thirdnav-bar slides .thirdnav-glider via --active-third-index
   uiStore.setState({ settingsStructureTab: 'mount' }, { sync: true });
   structureTab = SettingsStructureTab({});
+  assert.equal('quotaDisplaySwitch' in structureTab.refs, false);
   const thirdNavBar = structureTab.refs.thirdNavBar;
   const thirdGlider = thirdNavBar.querySelector('.thirdnav-glider');
   const thirdBtns = thirdNavBar.querySelectorAll('.structure-thirdnav-btn');

@@ -1093,6 +1093,10 @@ const SVG_ICON_DEFS = Object.freeze({
     { tag: 'circle', attrs: { cx: '6', cy: '12', r: '1.05', fill: 'currentColor', stroke: 'none' } },
     { tag: 'circle', attrs: { cx: '10', cy: '12', r: '1.05', fill: 'currentColor', stroke: 'none' } },
   ],
+  user: [
+    { tag: 'circle', attrs: { cx: '8', cy: '5.3', r: '2.6' } },
+    { tag: 'path', attrs: { d: 'M3 13.6a5 5 0 0 1 10 0' } },
+  ],
 });
 return { SVG_ICON_DEFS };
 })();
@@ -1513,6 +1517,11 @@ const I18N_MESSAGES_ZH_CN = Object.freeze({
   'cons.rangeAll': '全部',
   'cons.rangeCustom': '自定义',
   'cons.rangeAria': '消耗统计时间范围',
+  'cons.accountAria': '按 OAuth 账号筛选',
+  'cons.accountAll': '全部账号',
+  'cons.accountCurrent': '当前账号',
+  'cons.accountCurrentMeta': '当前',
+  'cons.accountUnattributed': '未归属历史',
   'cons.applyFilter': '筛选',
   'cons.rangeTo': '至',
   'cons.overviewTitle': '用量总览',
@@ -1819,6 +1828,9 @@ const I18N_MESSAGES_ZH_CN = Object.freeze({
   'settings.gen.modernUiOff': '关闭',
   'settings.gen.modernUiOn': '开启',
   'settings.gen.modernUiHint': '去除大部分线框，采用柔和分层底色及更流畅的现代过渡动画',
+  'settings.gen.quotaDisplayLabel': '可用额度显示方式',
+  'settings.gen.quotaDisplayUsed': '已用比例',
+  'settings.gen.quotaDisplayRemaining': '剩余比例',
   'settings.gen.updateTitle': '版本更新',
   'settings.gen.updateMode': '更新方式',
   'settings.gen.updateManual': '仅提示新版本，手动更新',
@@ -1852,6 +1864,10 @@ const I18N_MESSAGES_ZH_CN = Object.freeze({
   'settings.gen.manualUpgradeBtn': '手动升级 v{ver}',
   'settings.gen.updateOffSub': '已关闭更新提醒 ({mode})',
   'settings.gen.latestSub': '已是最新 ({mode})',
+  'settings.gen.upstreamCanUpgradeSub': '上游新版 v{ver} (仅提示 · {mode})',
+  'settings.gen.viewUpstreamBtn': '查看上游 v{ver}',
+  'settings.gen.upstreamFoundMsg': '检测到上游新版本 v{ver}（自定义 Fork 仅提示，请手动合并上游代码）',
+  'settings.gen.upstreamOpenedMsg': '已打开上游 v{ver} 发布页（自定义 Fork 仅提示，不覆盖本地改动）',
 
   // Preferences -> Structure Tab
   'settings.str.thirdTabAria': '结构子菜单切换',
@@ -1925,9 +1941,6 @@ const I18N_MESSAGES_ZH_CN = Object.freeze({
   'settings.str.overviewMetricsLabel': '第一行实时指标 (左 → 右，1~4 项，可拖拽)',
   'settings.str.overviewMetricsInactiveHint': '当前已移出「实时指标」模块，此配置将在悬浮窗启用或重新添加模块时生效',
   'settings.str.addOverviewMetric': '添加指标 ({count}/{max})',
-  'settings.str.quotaDisplayLabel': '可用额度显示方式',
-  'settings.str.quotaDisplayUsed': '已用比例',
-  'settings.str.quotaDisplayRemaining': '剩余比例',
   'settings.str.stepsSection': '调用明细字段',
   'settings.str.stepsBadge': '{count} 列',
   'settings.str.stepTurnRailToggle': '对话轮次导轨',
@@ -2406,6 +2419,11 @@ const I18N_MESSAGES_EN_US = Object.freeze({
   'cons.rangeAll': 'All',
   'cons.rangeCustom': 'Custom',
   'cons.rangeAria': 'Usage statistics time range',
+  'cons.accountAria': 'Filter by OAuth Account',
+  'cons.accountAll': 'All Accounts',
+  'cons.accountCurrent': 'Current Account',
+  'cons.accountCurrentMeta': 'Current',
+  'cons.accountUnattributed': 'Unattributed History',
   'cons.applyFilter': 'Apply',
   'cons.rangeTo': 'to',
   'cons.overviewTitle': 'Usage Overview',
@@ -2712,6 +2730,9 @@ const I18N_MESSAGES_EN_US = Object.freeze({
   'settings.gen.modernUiOff': 'Off',
   'settings.gen.modernUiOn': 'On',
   'settings.gen.modernUiHint': 'Removes most borders in favor of soft tonal surfaces and smoother animations',
+  'settings.gen.quotaDisplayLabel': 'Quota Display Mode',
+  'settings.gen.quotaDisplayUsed': 'Used %',
+  'settings.gen.quotaDisplayRemaining': 'Remaining %',
   'settings.gen.updateTitle': 'Updates & Pricing',
   'settings.gen.updateMode': 'Update Policy',
   'settings.gen.updateManual': 'Notify only, update manually',
@@ -2745,6 +2766,10 @@ const I18N_MESSAGES_EN_US = Object.freeze({
   'settings.gen.manualUpgradeBtn': 'Upgrade v{ver}',
   'settings.gen.updateOffSub': 'Notifications off ({mode})',
   'settings.gen.latestSub': 'Up to date ({mode})',
+  'settings.gen.upstreamCanUpgradeSub': 'Upstream v{ver} (Notify only · {mode})',
+  'settings.gen.viewUpstreamBtn': 'View Upstream v{ver}',
+  'settings.gen.upstreamFoundMsg': 'Upstream v{ver} detected (Custom fork notify-only — merge manually)',
+  'settings.gen.upstreamOpenedMsg': 'Opened upstream v{ver} release page (Custom fork notify-only)',
 
   // Preferences -> Structure Tab
   'settings.str.thirdTabAria': 'Structure section tabs',
@@ -2818,9 +2843,6 @@ const I18N_MESSAGES_EN_US = Object.freeze({
   'settings.str.overviewMetricsLabel': 'First-Row Metrics (Left → Right, 1–4, draggable)',
   'settings.str.overviewMetricsInactiveHint': '"Live Metrics" is hidden here; these cells still apply to Hover Quick-View or when re-added',
   'settings.str.addOverviewMetric': 'Add Metric ({count}/{max})',
-  'settings.str.quotaDisplayLabel': 'Quota Display Mode',
-  'settings.str.quotaDisplayUsed': 'Used %',
-  'settings.str.quotaDisplayRemaining': 'Remaining %',
   'settings.str.stepsSection': 'Step Table Columns',
   'settings.str.stepsBadge': '{count} cols',
   'settings.str.stepTurnRailToggle': 'Turn Rail & Preview',
@@ -8887,7 +8909,7 @@ return { revealExportedFile, exportTextFileWithFeedback, exportBinaryFileWithFee
 })();
 
 // --- src/store/telemetryStore.js ---
-const { extractHostRouteCascadeId, telemetryStore, clearConsumptionRangeCache, clearConversationViewCache, CLIENT_TOPBAR_SLOT_KEYS, DEFAULT_CLIENT_TOPBAR_SLOTS, DEFAULT_CLIENT_CONTEXT_AGENT_MODE, DEFAULT_CLIENT_QUOTA_DISPLAY_MODE, CLIENT_CLI_STATUSLINE_PRESETS, DEFAULT_CLIENT_CLI_STATUSLINE_SLOTS, CLIENT_OVERVIEW_MODULE_KEYS, DEFAULT_CLIENT_OVERVIEW_MODULES, DEFAULT_CLIENT_HOVER_MODULES, CLIENT_OVERVIEW_METRIC_KEYS, DEFAULT_CLIENT_OVERVIEW_METRICS, CLIENT_STEP_COLUMN_KEYS, DEFAULT_CLIENT_STEP_COLUMNS, DEFAULT_CLIENT_STEP_TOKEN_COMBO_FORMAT, MIN_CLIENT_POPOVER_WIDTH, MAX_CLIENT_POPOVER_WIDTH, DEFAULT_CLIENT_POPOVER_WIDTH, parseClientStepTokenComboSegments, normalizeClientStepTokenComboFormat, normalizeClientPopoverWidthMode, normalizeClientPopoverWidth, normalizeClientModelDisplayMode, normalizeClientTopbarSlots, normalizeClientContextAgentMode, normalizeClientQuotaDisplayMode, normalizeClientExperimentalQuotaReservation, normalizeClientCliStatusLineSlots, getDefaultCtxInspectorAgentId, resolveOverlayCtxInspectorAgentId, resolveEffectiveClientCliStatusLineSlots, normalizeClientHoverModules, normalizeClientOverviewModules, normalizeClientOverviewMetrics, normalizeClientStepColumns, normalizeClientUpdateMode, normalizeClientOrchestratorIdMode, normalizeClientWindowMountMode, isEquivalentTelemetry, resetTelemetryForEndpointSwitch, fetchTelemetry, selectConversation, selectConsumptionTimeRange, prefetchConsumptionPresets, saveSettingsPatch, saveModelContextWindow, resetAllSettings, rebuildTrajectoryCache, triggerCloudSync, triggerBridgeHostRelaunch, triggerCliStatusLineAction, fetchSessionMigrationCatalog, fetchQuotaReservationLog, executeSessionMigration, triggerPluginUpdate, startAsyncTelemetryLoop, stopAsyncTelemetryLoop, resolveHostRouteMatch, resolveScopedConversation, isMacHostPlatform } = (() => {
+const { extractHostRouteCascadeId, telemetryStore, normalizeClientConsumptionAccountFilter, clearConsumptionRangeCache, clearConversationViewCache, CLIENT_TOPBAR_SLOT_KEYS, DEFAULT_CLIENT_TOPBAR_SLOTS, DEFAULT_CLIENT_CONTEXT_AGENT_MODE, DEFAULT_CLIENT_QUOTA_DISPLAY_MODE, CLIENT_CLI_STATUSLINE_PRESETS, DEFAULT_CLIENT_CLI_STATUSLINE_SLOTS, CLIENT_OVERVIEW_MODULE_KEYS, DEFAULT_CLIENT_OVERVIEW_MODULES, DEFAULT_CLIENT_HOVER_MODULES, CLIENT_OVERVIEW_METRIC_KEYS, DEFAULT_CLIENT_OVERVIEW_METRICS, CLIENT_STEP_COLUMN_KEYS, DEFAULT_CLIENT_STEP_COLUMNS, DEFAULT_CLIENT_STEP_TOKEN_COMBO_FORMAT, MIN_CLIENT_POPOVER_WIDTH, MAX_CLIENT_POPOVER_WIDTH, DEFAULT_CLIENT_POPOVER_WIDTH, parseClientStepTokenComboSegments, normalizeClientStepTokenComboFormat, normalizeClientPopoverWidthMode, normalizeClientPopoverWidth, normalizeClientModelDisplayMode, normalizeClientTopbarSlots, normalizeClientContextAgentMode, normalizeClientQuotaDisplayMode, normalizeClientExperimentalQuotaReservation, normalizeClientCliStatusLineSlots, getDefaultCtxInspectorAgentId, resolveOverlayCtxInspectorAgentId, resolveEffectiveClientCliStatusLineSlots, normalizeClientHoverModules, normalizeClientOverviewModules, normalizeClientOverviewMetrics, normalizeClientStepColumns, normalizeClientUpdateMode, normalizeClientOrchestratorIdMode, normalizeClientWindowMountMode, isEquivalentTelemetry, resetTelemetryForEndpointSwitch, fetchTelemetry, selectConversation, selectConsumptionTimeRange, selectConsumptionAccount, prefetchConsumptionPresets, saveSettingsPatch, saveModelContextWindow, resetAllSettings, rebuildTrajectoryCache, triggerCloudSync, triggerBridgeHostRelaunch, triggerCliStatusLineAction, fetchSessionMigrationCatalog, fetchQuotaReservationLog, executeSessionMigration, triggerPluginUpdate, startAsyncTelemetryLoop, stopAsyncTelemetryLoop, resolveHostRouteMatch, resolveScopedConversation, isMacHostPlatform } = (() => {
 /**
  * @fileoverview Reactive telemetry store with async non-overlapping poll scheduler
  * and granular slice updates.
@@ -8974,12 +8996,24 @@ const telemetryStore = createReactiveStore({
   selectedConversationId: initialConversationId,
   hostRouteConversationId: extractHostRouteCascadeId(),
   selectedTimeRange: 'today',
+  selectedConsumptionAccount: 'all',
   customStartMs: Date.now() - 24 * 3600 * 1000,
   customEndMs: Date.now(),
   syncState: 'idle', // 'idle' | 'syncing' | 'synced' | 'error'
   minuteTick: 0,
   telemetry: null,
 });
+
+function normalizeClientConsumptionAccountFilter(raw) {
+  if (typeof raw !== 'string') return 'all';
+  const trimmed = raw.trim();
+  if (!trimmed) return 'all';
+  const lower = trimmed.toLowerCase();
+  if (lower === 'all') return 'all';
+  if (lower === 'current') return 'current';
+  if (lower === '__unattributed__') return '__unattributed__';
+  return lower || 'all';
+}
 
 let pollTimer = null;
 let feedbackTimer = null;
@@ -8994,8 +9028,9 @@ let consecutivePollFailures = 0;
 let inFlightTelemetryPoll = null;
 let inFlightPresetsPrefetch = null;
 let lastPrefetchedUsageRevision = 0;
+let lastPrefetchedAccountFilter = 'all';
 let consumptionCacheScopeSig = '';
-const MAX_CONSUMPTION_RANGE_CACHE = 12;
+const MAX_CONSUMPTION_RANGE_CACHE = 24;
 const MAX_CONVERSATION_VIEW_CACHE = 12;
 const CONSUMPTION_PRESET_KEYS = ['cycle', 'today', '24h', '7d', '14d', '30d', 'all'];
 const consumptionRangeCache = new Map();
@@ -9017,17 +9052,24 @@ const TELEMETRY_RECOMPUTE_SETTING_KEYS = new Set([
   'enableWindowOverlay',
 ]);
 
-function makeConsumptionRangeCacheKey(range, customStartMs = 0, customEndMs = 0) {
+function makeConsumptionRangeCacheKey(
+  range,
+  customStartMs = 0,
+  customEndMs = 0,
+  accountFilter = 'all'
+) {
+  const acct = normalizeClientConsumptionAccountFilter(accountFilter);
   const key = String(range || 'all');
   if (key === 'custom') {
-    return `custom:${Number(customStartMs || 0)}:${Number(customEndMs || 0)}`;
+    return `acct:${acct}|custom:${Number(customStartMs || 0)}:${Number(customEndMs || 0)}`;
   }
-  return key;
+  return `acct:${acct}|${key}`;
 }
 
 function clearConsumptionRangeCache() {
   consumptionRangeCache.clear();
   lastPrefetchedUsageRevision = 0;
+  lastPrefetchedAccountFilter = 'all';
   inFlightPresetsPrefetch = null;
 }
 
@@ -9171,17 +9213,48 @@ function putConsumptionRangeCacheEntry(cacheKey, entry) {
 function recordConsumptionSliceToCache(
   cons,
   modelBreakdown,
-  { customStartMs = 0, customEndMs = 0, usageRevision = 0 } = {}
+  {
+    customStartMs = 0,
+    customEndMs = 0,
+    usageRevision = 0,
+    accountFilter = undefined,
+    availableAccounts = undefined,
+    hasUnattributedAccounts = undefined,
+    monthlyYear = undefined,
+    monthlySeries = undefined,
+  } = {}
 ) {
   const rangeKey = String(cons?.selectedRange?.key || '');
   if (!rangeKey) return;
+  const effAcct = normalizeClientConsumptionAccountFilter(
+    accountFilter ?? cons?.accountFilter ?? 'all'
+  );
   const cacheKey = makeConsumptionRangeCacheKey(
     rangeKey,
     rangeKey === 'custom' ? customStartMs || cons.selectedRange?.startMs || 0 : 0,
-    rangeKey === 'custom' ? customEndMs || cons.selectedRange?.endMs || 0 : 0
+    rangeKey === 'custom' ? customEndMs || cons.selectedRange?.endMs || 0 : 0,
+    effAcct
   );
   putConsumptionRangeCacheEntry(cacheKey, {
     revision: Number(cons.revision ?? usageRevision ?? 0),
+    accountFilter: effAcct,
+    availableAccounts: Array.isArray(availableAccounts)
+      ? availableAccounts
+      : Array.isArray(cons.availableAccounts)
+        ? cons.availableAccounts
+        : undefined,
+    hasUnattributedAccounts:
+      hasUnattributedAccounts !== undefined
+        ? Boolean(hasUnattributedAccounts)
+        : cons.hasUnattributedAccounts !== undefined
+          ? Boolean(cons.hasUnattributedAccounts)
+          : undefined,
+    monthlyYear: monthlyYear ?? cons.monthlyYear,
+    monthlySeries: Array.isArray(monthlySeries)
+      ? monthlySeries
+      : Array.isArray(cons.monthlySeries)
+        ? cons.monthlySeries
+        : undefined,
     selectedRange: cons.selectedRange,
     session: cons.session,
     account: cons.account,
@@ -9201,6 +9274,18 @@ function applyCachedConsumptionSlice(baseTelemetry, cachedEntry, targetRevision 
     consumption: {
       ...prevCons,
       ...(targetRevision > 0 ? { revision: targetRevision } : {}),
+      accountFilter: cachedEntry.accountFilter ?? prevCons.accountFilter ?? 'all',
+      availableAccounts: Array.isArray(cachedEntry.availableAccounts)
+        ? cachedEntry.availableAccounts
+        : prevCons.availableAccounts,
+      hasUnattributedAccounts:
+        cachedEntry.hasUnattributedAccounts !== undefined
+          ? cachedEntry.hasUnattributedAccounts
+          : prevCons.hasUnattributedAccounts,
+      monthlyYear: cachedEntry.monthlyYear ?? prevCons.monthlyYear,
+      monthlySeries: Array.isArray(cachedEntry.monthlySeries)
+        ? cachedEntry.monthlySeries
+        : prevCons.monthlySeries,
       selectedRange: cachedEntry.selectedRange,
       session: cachedEntry.session ?? prevCons.session,
       account: cachedEntry.account ?? prevCons.account,
@@ -9215,9 +9300,10 @@ function applyCachedConsumptionSlice(baseTelemetry, cachedEntry, targetRevision 
   };
 }
 
-function hasAllPresetRangesCached(expectedRevision) {
+function hasAllPresetRangesCached(expectedRevision, accountFilter = 'all') {
+  const effAcct = normalizeClientConsumptionAccountFilter(accountFilter);
   for (const key of CONSUMPTION_PRESET_KEYS) {
-    const entry = consumptionRangeCache.get(key);
+    const entry = consumptionRangeCache.get(makeConsumptionRangeCacheKey(key, 0, 0, effAcct));
     if (!entry) return false;
     if (expectedRevision > 0 && entry.revision !== expectedRevision) return false;
   }
@@ -9497,6 +9583,8 @@ function isEquivalentTelemetry(prev, next) {
     pCloud?.currentPluginVersion !== nCloud?.currentPluginVersion ||
     pCloud?.latestPluginVersion !== nCloud?.latestPluginVersion ||
     pCloud?.updateAvailable !== nCloud?.updateAvailable ||
+    Boolean(pCloud?.upstreamNotifyOnly) !== Boolean(nCloud?.upstreamNotifyOnly) ||
+    pCloud?.releaseUrl !== nCloud?.releaseUrl ||
     pCloud?.installMode !== nCloud?.installMode ||
     pCloud?.catalogVersion !== nCloud?.catalogVersion ||
     pCloud?.source !== nCloud?.source ||
@@ -9734,7 +9822,25 @@ function isEquivalentTelemetry(prev, next) {
     }
   }
 
-  // 5. 比对消费统计所选时间区间、当前会话累计消费与账号全局累计消费
+  // 5. 比对消费统计所选账号、时间区间、当前会话累计消费与账号全局累计消费
+  const pFullCons = prev.consumption;
+  const nFullCons = next.consumption;
+  if (
+    normalizeClientConsumptionAccountFilter(pFullCons?.accountFilter) !==
+    normalizeClientConsumptionAccountFilter(nFullCons?.accountFilter)
+  ) {
+    return false;
+  }
+  if (Boolean(pFullCons?.hasUnattributedAccounts) !== Boolean(nFullCons?.hasUnattributedAccounts)) {
+    return false;
+  }
+  const pAvailAccts = Array.isArray(pFullCons?.availableAccounts) ? pFullCons.availableAccounts : [];
+  const nAvailAccts = Array.isArray(nFullCons?.availableAccounts) ? nFullCons.availableAccounts : [];
+  if (pAvailAccts.length !== nAvailAccts.length) return false;
+  for (let i = 0; i < pAvailAccts.length; i++) {
+    if (pAvailAccts[i] !== nAvailAccts[i]) return false;
+  }
+
   const pRange = prev.consumption?.selectedRange;
   const nRange = next.consumption?.selectedRange;
   if (pRange?.key !== nRange?.key) return false;
@@ -10057,6 +10163,8 @@ async function fetchTelemetry({ force = false } = {}) {
   const params = new URLSearchParams();
   if (effectiveConvId) params.set('conversationId', effectiveConvId);
   if (current.selectedTimeRange) params.set('range', current.selectedTimeRange);
+  const selectedAcct = normalizeClientConsumptionAccountFilter(current.selectedConsumptionAccount);
+  if (selectedAcct !== 'all') params.set('accountFilter', selectedAcct);
   if (current.selectedTimeRange === 'custom') {
     if (current.customStartMs > 0) params.set('startMs', String(current.customStartMs));
     if (current.customEndMs > 0) params.set('endMs', String(current.customEndMs));
@@ -10268,15 +10376,20 @@ async function fetchConsumptionRangeSlice({
   range,
   customStartMs = 0,
   customEndMs = 0,
+  accountFilter = undefined,
 } = {}) {
   const reqEpoch = endpointSwitchEpoch;
   const reqSeq = ++latestConsumptionReqSeq;
   const targetRange = String(range || 'today');
   const current = telemetryStore.getState();
+  const targetAccount = normalizeClientConsumptionAccountFilter(
+    accountFilter !== undefined ? accountFilter : current.selectedConsumptionAccount
+  );
   const effectiveConvId = current.selectedConversationId || current.hostRouteConversationId || '';
   const params = new URLSearchParams();
   if (effectiveConvId) params.set('conversationId', effectiveConvId);
   params.set('range', targetRange);
+  if (targetAccount !== 'all') params.set('accountFilter', targetAccount);
   if (targetRange === 'custom') {
     if (customStartMs > 0) params.set('startMs', String(customStartMs));
     if (customEndMs > 0) params.set('endMs', String(customEndMs));
@@ -10296,12 +10409,14 @@ async function fetchConsumptionRangeSlice({
         customStartMs,
         customEndMs,
         usageRevision: usageRev,
+        accountFilter: targetAccount,
       });
       if (reqSeq !== latestConsumptionReqSeq) return payload;
 
       const latestSt = telemetryStore.getState();
       const stillMatches =
         latestSt.selectedTimeRange === targetRange &&
+        normalizeClientConsumptionAccountFilter(latestSt.selectedConsumptionAccount) === targetAccount &&
         (targetRange !== 'custom' ||
           (Number(latestSt.customStartMs || 0) === Number(customStartMs || 0) &&
             Number(latestSt.customEndMs || 0) === Number(customEndMs || 0)));
@@ -10407,6 +10522,8 @@ async function selectConversation(
   const params = new URLSearchParams();
   if (effectiveConvId) params.set('conversationId', effectiveConvId);
   if (current.selectedTimeRange) params.set('range', current.selectedTimeRange);
+  const selectedAcct = normalizeClientConsumptionAccountFilter(current.selectedConsumptionAccount);
+  if (selectedAcct !== 'all') params.set('accountFilter', selectedAcct);
   if (current.selectedTimeRange === 'custom') {
     if (current.customStartMs > 0) params.set('startMs', String(current.customStartMs));
     if (current.customEndMs > 0) params.set('endMs', String(current.customEndMs));
@@ -10517,6 +10634,7 @@ function selectConsumptionTimeRange(
 ) {
   const targetRange = String(nextRange || 'today');
   const prevSt = telemetryStore.getState();
+  const targetAccount = normalizeClientConsumptionAccountFilter(prevSt.selectedConsumptionAccount);
   const nextStartMs =
     targetRange === 'custom'
       ? Number(customStartMs !== undefined ? customStartMs : prevSt.customStartMs || 0)
@@ -10532,7 +10650,7 @@ function selectConsumptionTimeRange(
     statePatch.customEndMs = nextEndMs;
   }
 
-  const cacheKey = makeConsumptionRangeCacheKey(targetRange, nextStartMs, nextEndMs);
+  const cacheKey = makeConsumptionRangeCacheKey(targetRange, nextStartMs, nextEndMs, targetAccount);
   const cached = consumptionRangeCache.get(cacheKey);
   const prevTelemetry = prevSt.telemetry;
 
@@ -10551,6 +10669,7 @@ function selectConsumptionTimeRange(
       range: targetRange,
       customStartMs: nextStartMs,
       customEndMs: nextEndMs,
+      accountFilter: targetAccount,
     });
   }
 
@@ -10559,28 +10678,84 @@ function selectConsumptionTimeRange(
     range: targetRange,
     customStartMs: nextStartMs,
     customEndMs: nextEndMs,
+    accountFilter: targetAccount,
   });
 }
 
 /**
- * 仅在进入「用量统计」视图时触发一次静默后台预取，拉齐全部 7 个预设区间到前端缓存以实现 0ms 瞬切。
+ * 切换「用量统计」OAuth 账号筛选：优先 0ms 命中前端缓存，未命中时拉取对应账号的聚合切片并预取预设区间。
+ */
+function selectConsumptionAccount(nextAccountFilter) {
+  const targetAccount = normalizeClientConsumptionAccountFilter(nextAccountFilter);
+  const prevSt = telemetryStore.getState();
+  const targetRange = String(prevSt.selectedTimeRange || 'today');
+  const nextStartMs = Number(prevSt.customStartMs || 0);
+  const nextEndMs = Number(prevSt.customEndMs || 0);
+  const statePatch = { selectedConsumptionAccount: targetAccount };
+  const cacheKey = makeConsumptionRangeCacheKey(targetRange, nextStartMs, nextEndMs, targetAccount);
+  const cached = consumptionRangeCache.get(cacheKey);
+  const prevTelemetry = prevSt.telemetry;
+
+  if (cached && prevTelemetry) {
+    const currentRev = Number(prevTelemetry.consumption?.revision || 0);
+    const nextTelemetry = applyCachedConsumptionSlice(
+      prevTelemetry,
+      cached,
+      currentRev > 0 ? currentRev : cached.revision
+    );
+    telemetryStore.setState({ ...statePatch, telemetry: nextTelemetry });
+    if (currentRev > 0 && cached.revision === currentRev) {
+      void prefetchConsumptionPresets();
+      return Promise.resolve(nextTelemetry);
+    }
+    const p = fetchConsumptionRangeSlice({
+      range: targetRange,
+      customStartMs: nextStartMs,
+      customEndMs: nextEndMs,
+      accountFilter: targetAccount,
+    });
+    void prefetchConsumptionPresets();
+    return p;
+  }
+
+  telemetryStore.setState(statePatch);
+  const p = fetchConsumptionRangeSlice({
+    range: targetRange,
+    customStartMs: nextStartMs,
+    customEndMs: nextEndMs,
+    accountFilter: targetAccount,
+  });
+  void prefetchConsumptionPresets();
+  return p;
+}
+
+/**
+ * 仅在进入「用量统计」视图或切换账号筛选时触发一次静默后台预取，拉齐全部 7 个预设区间到前端缓存以实现 0ms 瞬切。
  */
 function prefetchConsumptionPresets() {
-  const prevTelemetry = telemetryStore.getState().telemetry;
+  const current = telemetryStore.getState();
+  const targetAccount = normalizeClientConsumptionAccountFilter(current.selectedConsumptionAccount);
+  const prevTelemetry = current.telemetry;
   const currentRev = Number(prevTelemetry?.consumption?.revision || 0);
-  if (currentRev > 0 && lastPrefetchedUsageRevision === currentRev && hasAllPresetRangesCached(currentRev)) {
+  if (
+    currentRev > 0 &&
+    lastPrefetchedUsageRevision === currentRev &&
+    lastPrefetchedAccountFilter === targetAccount &&
+    hasAllPresetRangesCached(currentRev, targetAccount)
+  ) {
     return Promise.resolve(true);
   }
-  if (inFlightPresetsPrefetch) {
+  if (inFlightPresetsPrefetch && lastPrefetchedAccountFilter === targetAccount) {
     return inFlightPresetsPrefetch;
   }
 
-  const current = telemetryStore.getState();
   const effectiveConvId = current.selectedConversationId || current.hostRouteConversationId || '';
   const params = new URLSearchParams();
   if (effectiveConvId) params.set('conversationId', effectiveConvId);
+  if (targetAccount !== 'all') params.set('accountFilter', targetAccount);
   params.set('scope', 'consumption-presets');
 
+  lastPrefetchedAccountFilter = targetAccount;
   const reqEpoch = endpointSwitchEpoch;
   const task = callSidecarApi(`/api/telemetry?${params}`, {
     method: 'GET',
@@ -10590,16 +10765,27 @@ function prefetchConsumptionPresets() {
       if (reqEpoch !== endpointSwitchEpoch) return false;
       if (payload?.scope === 'consumption-presets' && payload.ranges && typeof payload.ranges === 'object') {
         const rev = Number(payload.usageRevision || currentRev || 0);
+        const effAcct = normalizeClientConsumptionAccountFilter(
+          payload.accountFilter ?? targetAccount
+        );
         for (const [rangeKey, entry] of Object.entries(payload.ranges)) {
           if (!entry || typeof entry !== 'object') continue;
           recordConsumptionSliceToCache(
             { ...entry, revision: rev },
             entry.modelBreakdown,
-            { usageRevision: rev }
+            {
+              usageRevision: rev,
+              accountFilter: effAcct,
+              availableAccounts: payload.availableAccounts,
+              hasUnattributedAccounts: payload.hasUnattributedAccounts,
+              monthlyYear: payload.monthlyYear,
+              monthlySeries: payload.monthlySeries,
+            }
           );
         }
         if (rev > 0) {
           lastPrefetchedUsageRevision = rev;
+          lastPrefetchedAccountFilter = effAcct;
         }
         return true;
       }
@@ -11239,7 +11425,7 @@ function isMacHostPlatform(telemetry) {
   }
   return false;
 }
-return { extractHostRouteCascadeId, telemetryStore, clearConsumptionRangeCache, clearConversationViewCache, CLIENT_TOPBAR_SLOT_KEYS, DEFAULT_CLIENT_TOPBAR_SLOTS, DEFAULT_CLIENT_CONTEXT_AGENT_MODE, DEFAULT_CLIENT_QUOTA_DISPLAY_MODE, CLIENT_CLI_STATUSLINE_PRESETS, DEFAULT_CLIENT_CLI_STATUSLINE_SLOTS, CLIENT_OVERVIEW_MODULE_KEYS, DEFAULT_CLIENT_OVERVIEW_MODULES, DEFAULT_CLIENT_HOVER_MODULES, CLIENT_OVERVIEW_METRIC_KEYS, DEFAULT_CLIENT_OVERVIEW_METRICS, CLIENT_STEP_COLUMN_KEYS, DEFAULT_CLIENT_STEP_COLUMNS, DEFAULT_CLIENT_STEP_TOKEN_COMBO_FORMAT, MIN_CLIENT_POPOVER_WIDTH, MAX_CLIENT_POPOVER_WIDTH, DEFAULT_CLIENT_POPOVER_WIDTH, parseClientStepTokenComboSegments, normalizeClientStepTokenComboFormat, normalizeClientPopoverWidthMode, normalizeClientPopoverWidth, normalizeClientModelDisplayMode, normalizeClientTopbarSlots, normalizeClientContextAgentMode, normalizeClientQuotaDisplayMode, normalizeClientExperimentalQuotaReservation, normalizeClientCliStatusLineSlots, getDefaultCtxInspectorAgentId, resolveOverlayCtxInspectorAgentId, resolveEffectiveClientCliStatusLineSlots, normalizeClientHoverModules, normalizeClientOverviewModules, normalizeClientOverviewMetrics, normalizeClientStepColumns, normalizeClientUpdateMode, normalizeClientOrchestratorIdMode, normalizeClientWindowMountMode, isEquivalentTelemetry, resetTelemetryForEndpointSwitch, fetchTelemetry, selectConversation, selectConsumptionTimeRange, prefetchConsumptionPresets, saveSettingsPatch, saveModelContextWindow, resetAllSettings, rebuildTrajectoryCache, triggerCloudSync, triggerBridgeHostRelaunch, triggerCliStatusLineAction, fetchSessionMigrationCatalog, fetchQuotaReservationLog, executeSessionMigration, triggerPluginUpdate, startAsyncTelemetryLoop, stopAsyncTelemetryLoop, resolveHostRouteMatch, resolveScopedConversation, isMacHostPlatform };
+return { extractHostRouteCascadeId, telemetryStore, normalizeClientConsumptionAccountFilter, clearConsumptionRangeCache, clearConversationViewCache, CLIENT_TOPBAR_SLOT_KEYS, DEFAULT_CLIENT_TOPBAR_SLOTS, DEFAULT_CLIENT_CONTEXT_AGENT_MODE, DEFAULT_CLIENT_QUOTA_DISPLAY_MODE, CLIENT_CLI_STATUSLINE_PRESETS, DEFAULT_CLIENT_CLI_STATUSLINE_SLOTS, CLIENT_OVERVIEW_MODULE_KEYS, DEFAULT_CLIENT_OVERVIEW_MODULES, DEFAULT_CLIENT_HOVER_MODULES, CLIENT_OVERVIEW_METRIC_KEYS, DEFAULT_CLIENT_OVERVIEW_METRICS, CLIENT_STEP_COLUMN_KEYS, DEFAULT_CLIENT_STEP_COLUMNS, DEFAULT_CLIENT_STEP_TOKEN_COMBO_FORMAT, MIN_CLIENT_POPOVER_WIDTH, MAX_CLIENT_POPOVER_WIDTH, DEFAULT_CLIENT_POPOVER_WIDTH, parseClientStepTokenComboSegments, normalizeClientStepTokenComboFormat, normalizeClientPopoverWidthMode, normalizeClientPopoverWidth, normalizeClientModelDisplayMode, normalizeClientTopbarSlots, normalizeClientContextAgentMode, normalizeClientQuotaDisplayMode, normalizeClientExperimentalQuotaReservation, normalizeClientCliStatusLineSlots, getDefaultCtxInspectorAgentId, resolveOverlayCtxInspectorAgentId, resolveEffectiveClientCliStatusLineSlots, normalizeClientHoverModules, normalizeClientOverviewModules, normalizeClientOverviewMetrics, normalizeClientStepColumns, normalizeClientUpdateMode, normalizeClientOrchestratorIdMode, normalizeClientWindowMountMode, isEquivalentTelemetry, resetTelemetryForEndpointSwitch, fetchTelemetry, selectConversation, selectConsumptionTimeRange, selectConsumptionAccount, prefetchConsumptionPresets, saveSettingsPatch, saveModelContextWindow, resetAllSettings, rebuildTrajectoryCache, triggerCloudSync, triggerBridgeHostRelaunch, triggerCliStatusLineAction, fetchSessionMigrationCatalog, fetchQuotaReservationLog, executeSessionMigration, triggerPluginUpdate, startAsyncTelemetryLoop, stopAsyncTelemetryLoop, resolveHostRouteMatch, resolveScopedConversation, isMacHostPlatform };
 })();
 
 // --- src/components/ui/TopLongPillNav.js ---
@@ -25655,7 +25841,8 @@ const { SettingsGeneralTab } = (() => {
 /**
  * @fileoverview Preferences Tab 1: `SettingsGeneralTab.js` ("常规").
  * Manages UI Language (`zh-CN` / `en-US` / `auto`), Theme Accent (`host` + 6 swatches),
- * Panel Font Scale (`sm` / `md` / `lg` / `xl`), Pricing Sync, and Plugin Updates.
+ * Panel Font Scale (`sm` / `md` / `lg` / `xl`), Modern UI, Quota Display Mode (`used` / `remaining`),
+ * Pricing Sync, and Plugin Updates.
  */
 
 
@@ -25684,6 +25871,13 @@ function getUpdateModeOptions() {
   ];
 }
 
+function getQuotaDisplayOptions() {
+  return [
+    { value: 'used', label: t('settings.gen.quotaDisplayUsed') },
+    { value: 'remaining', label: t('settings.gen.quotaDisplayRemaining') },
+  ];
+}
+
 function formatCloudSyncTimeText(tsMs, updatedAt) {
   if (Number(tsMs) > 0) {
     const d = new Date(Number(tsMs));
@@ -25704,6 +25898,7 @@ const SettingsGeneralTab = defineComponent({
     let draftThemeAccent = 'host';
     let draftFontScale = 'md';
     let draftModernUi = true;
+    let draftQuotaDisplayMode = DEFAULT_CLIENT_QUOTA_DISPLAY_MODE;
     let draftPluginUpdateMode = 'manual';
     let latestSettings = null;
     let latestCloudStatus = null;
@@ -25769,6 +25964,10 @@ const SettingsGeneralTab = defineComponent({
     const modernUiHintEl = h('span', {
       className: 'settings-hint-text',
       text: t('settings.gen.modernUiHint'),
+    });
+    const quotaDisplayLabelEl = h('span', {
+      className: 'form-label',
+      text: t('settings.gen.quotaDisplayLabel'),
     });
 
     const languageSwitch = SegmentedControl({
@@ -25881,6 +26080,31 @@ const SettingsGeneralTab = defineComponent({
       },
     });
 
+    const quotaDisplaySwitch = SegmentedControl({
+      ariaLabel: t('settings.gen.quotaDisplayLabel'),
+      modelValue: draftQuotaDisplayMode,
+      options: getQuotaDisplayOptions(),
+      onUpdateModelValue: async (val) => {
+        const nextMode = normalizeClientQuotaDisplayMode(val);
+        draftQuotaDisplayMode = nextMode;
+        quotaDisplaySwitch.setValue(nextMode);
+        const saveToken = ++appearanceSaveSeq;
+        showAppearanceFeedback(t('settings.saving'), 0);
+        try {
+          await saveSettingsPatch({ quotaDisplayMode: nextMode });
+          if (saveToken === appearanceSaveSeq) {
+            showAppearanceFeedback(t('settings.saved'), 1500);
+          }
+          props.onLayoutChange?.();
+        } catch {
+          if (latestSettings) renderSettings(latestSettings);
+          if (saveToken === appearanceSaveSeq) {
+            showAppearanceFeedback(t('settings.saveFailed'), 2500);
+          }
+        }
+      },
+    });
+
     const appearancePanel = h('section', { className: 'panel' }, [
       h('div', { className: 'panel-header' }, [
         h('span', { className: 'panel-title' }, [
@@ -25893,6 +26117,7 @@ const SettingsGeneralTab = defineComponent({
       h('div', { className: 'form-row' }, [accentLabelEl, themeColorPicker.el]),
       h('div', { className: 'form-row' }, [fontLabelEl, fontScaleSwitch.el, fontHintEl]),
       h('div', { className: 'form-row' }, [modernUiLabelEl, modernUiSwitch.el, modernUiHintEl]),
+      h('div', { className: 'form-row' }, [quotaDisplayLabelEl, quotaDisplaySwitch.el]),
     ]);
 
     // --- Card 2: 版本更新 ---
@@ -25979,6 +26204,26 @@ const SettingsGeneralTab = defineComponent({
         onClick: async () => {
           patchAttr(updatePluginBtn, 'disabled', true);
           try {
+            if (latestCloudStatus?.updateAvailable && latestCloudStatus?.upstreamNotifyOnly) {
+              const targetUrl = String(latestCloudStatus.releaseUrl || '').trim();
+              if (
+                targetUrl.startsWith('https://') &&
+                typeof window !== 'undefined' &&
+                typeof window.open === 'function'
+              ) {
+                window.open(targetUrl, '_blank', 'noopener,noreferrer');
+              }
+              showCloudFeedback(
+                t('settings.gen.upstreamOpenedMsg', {
+                  ver:
+                    latestCloudStatus.latestPluginVersion ||
+                    latestCloudStatus.currentPluginVersion ||
+                    '1.4.4',
+                }),
+                5500
+              );
+              return;
+            }
             if (!latestCloudStatus?.updateAvailable) {
               patchText(updatePluginBtnText, t('settings.gen.checkingBtn'));
               showCloudFeedback(t('settings.gen.checkingMsg'), 0);
@@ -25998,6 +26243,13 @@ const SettingsGeneralTab = defineComponent({
               if (!cs?.updateAvailable) {
                 const curVer = cs?.currentPluginVersion || '1.4.4';
                 showCloudFeedback(t('settings.gen.upToDateMsg', { ver: curVer }), 4500);
+                return;
+              }
+              if (cs?.upstreamNotifyOnly) {
+                showCloudFeedback(
+                  t('settings.gen.upstreamFoundMsg', { ver: cs.latestPluginVersion || '' }),
+                  5500
+                );
                 return;
               }
             }
@@ -26052,6 +26304,7 @@ const SettingsGeneralTab = defineComponent({
       draftThemeAccent = normalizeClientThemeAccent(settings.themeAccent);
       draftFontScale = normalizeClientFontScale(settings.fontScale);
       draftModernUi = resolveSettingsModernUi(settings);
+      draftQuotaDisplayMode = normalizeClientQuotaDisplayMode(settings.quotaDisplayMode);
       draftPluginUpdateMode = normalizeClientUpdateMode(
         settings.pluginUpdateMode,
         settings.autoUpdatePlugin
@@ -26068,6 +26321,11 @@ const SettingsGeneralTab = defineComponent({
       });
       modernUiSwitch.setProps({
         modelValue: draftModernUi ? 'on' : 'off',
+      });
+      quotaDisplaySwitch.setProps({
+        ariaLabel: t('settings.gen.quotaDisplayLabel'),
+        modelValue: draftQuotaDisplayMode,
+        options: getQuotaDisplayOptions(),
       });
       autoUpdateSelect.setProps({
         modelValue: draftPluginUpdateMode,
@@ -26095,17 +26353,29 @@ const SettingsGeneralTab = defineComponent({
       const modeTag = cs.installMode === 'git' ? 'Git' : 'ZIP';
       patchText(versionVal, `v${curVer}`);
       if (cs.updateAvailable && draftPluginUpdateMode !== 'off') {
-        patchText(versionSub, t('settings.gen.canUpgradeSub', { ver: latVer, mode: modeTag }));
-        patchClasses(versionSub, { 'accent-ok': true });
-        patchText(updatePluginBtnText, t('settings.gen.upgradeToBtn', { ver: latVer }));
-        patchClasses(updatePluginBtn, { 'btn-primary': true, 'btn-secondary': false });
+        if (cs.upstreamNotifyOnly) {
+          patchText(
+            versionSub,
+            t('settings.gen.upstreamCanUpgradeSub', { ver: latVer, mode: modeTag })
+          );
+          patchClasses(versionSub, { 'accent-ok': true });
+          patchText(updatePluginBtnText, t('settings.gen.viewUpstreamBtn', { ver: latVer }));
+          patchClasses(updatePluginBtn, { 'btn-primary': true, 'btn-secondary': false });
+        } else {
+          patchText(versionSub, t('settings.gen.canUpgradeSub', { ver: latVer, mode: modeTag }));
+          patchClasses(versionSub, { 'accent-ok': true });
+          patchText(updatePluginBtnText, t('settings.gen.upgradeToBtn', { ver: latVer }));
+          patchClasses(updatePluginBtn, { 'btn-primary': true, 'btn-secondary': false });
+        }
       } else if (draftPluginUpdateMode === 'off') {
         patchText(versionSub, t('settings.gen.updateOffSub', { mode: modeTag }));
         patchClasses(versionSub, { 'accent-ok': false });
         patchText(
           updatePluginBtnText,
           cs.updateAvailable
-            ? t('settings.gen.manualUpgradeBtn', { ver: latVer })
+            ? cs.upstreamNotifyOnly
+              ? t('settings.gen.viewUpstreamBtn', { ver: latVer })
+              : t('settings.gen.manualUpgradeBtn', { ver: latVer })
             : t('settings.gen.checkUpdateBtn')
         );
         patchClasses(updatePluginBtn, { 'btn-primary': false, 'btn-secondary': true });
@@ -26132,6 +26402,7 @@ const SettingsGeneralTab = defineComponent({
       patchText(fontHintEl, t('settings.gen.fontHint'));
       patchText(modernUiLabelEl, t('settings.gen.modernUi'));
       patchText(modernUiHintEl, t('settings.gen.modernUiHint'));
+      patchText(quotaDisplayLabelEl, t('settings.gen.quotaDisplayLabel'));
       patchText(updateTitleEl, t('settings.gen.updateTitle'));
       patchText(updateModeLabelEl, t('settings.gen.updateMode'));
       patchText(pricingCellLabelEl, t('settings.gen.pricingLabel'));
@@ -26151,6 +26422,11 @@ const SettingsGeneralTab = defineComponent({
       modernUiSwitch.setProps({
         modelValue: draftModernUi ? 'on' : 'off',
       });
+      quotaDisplaySwitch.setProps({
+        ariaLabel: t('settings.gen.quotaDisplayLabel'),
+        modelValue: draftQuotaDisplayMode,
+        options: getQuotaDisplayOptions(),
+      });
       autoUpdateSelect.setProps({
         modelValue: draftPluginUpdateMode,
         options: getUpdateModeOptions(),
@@ -26169,6 +26445,7 @@ const SettingsGeneralTab = defineComponent({
       themeColorPicker.destroy();
       fontScaleSwitch.destroy();
       modernUiSwitch.destroy();
+      quotaDisplaySwitch.destroy();
       autoUpdateSelect.destroy();
     });
 
@@ -26179,6 +26456,7 @@ const SettingsGeneralTab = defineComponent({
         themeColorPicker,
         fontScaleSwitch,
         modernUiSwitch,
+        quotaDisplaySwitch,
         autoUpdateSelect,
         syncPricingBtn,
         updatePluginBtn,
@@ -26379,7 +26657,6 @@ const SettingsStructureTab = defineComponent({
     let draftHoverModules = [...DEFAULT_CLIENT_HOVER_MODULES];
     let draftOverviewModules = [...DEFAULT_CLIENT_OVERVIEW_MODULES];
     let draftOverviewMetrics = [...DEFAULT_CLIENT_OVERVIEW_METRICS];
-    let draftQuotaDisplayMode = DEFAULT_CLIENT_QUOTA_DISPLAY_MODE;
     let draftShowStepTurnRail = false;
     let draftShowStepAgentBadge = true;
     let draftShowStepSpeedColor = false;
@@ -26425,7 +26702,6 @@ const SettingsStructureTab = defineComponent({
           hoverModules: draftHoverModules,
           overviewModules: draftOverviewModules,
           overviewMetrics: draftOverviewMetrics,
-          quotaDisplayMode: draftQuotaDisplayMode,
           showStepTurnRail: draftShowStepTurnRail,
           showStepAgentBadge: draftShowStepAgentBadge,
           showStepSpeedColor: draftShowStepSpeedColor,
@@ -27120,31 +27396,6 @@ const SettingsStructureTab = defineComponent({
       hidden: true,
       text: t('settings.str.overviewMetricsInactiveHint'),
     });
-    const quotaDisplayLabelEl = h('span', {
-      className: 'form-label',
-      text: t('settings.str.quotaDisplayLabel'),
-    });
-
-    function getQuotaDisplayOptions() {
-      return [
-        { value: 'used', label: t('settings.str.quotaDisplayUsed') },
-        { value: 'remaining', label: t('settings.str.quotaDisplayRemaining') },
-      ];
-    }
-
-    const quotaDisplaySwitch = SegmentedControl({
-      ariaLabel: t('settings.str.quotaDisplayLabel'),
-      modelValue: draftQuotaDisplayMode,
-      options: getQuotaDisplayOptions(),
-      onUpdateModelValue: (val) => {
-        draftQuotaDisplayMode = normalizeClientQuotaDisplayMode(val);
-        syncOverviewSectionMeta();
-        props.onLayoutChange?.();
-        void persistStructurePatch(overviewSection, {
-          quotaDisplayMode: draftQuotaDisplayMode,
-        });
-      },
-    });
 
     const overviewModulesList = EditableSlotList({
       items: draftOverviewModules,
@@ -27198,7 +27449,6 @@ const SettingsStructureTab = defineComponent({
       onReset: () => {
         draftOverviewModules = [...DEFAULT_CLIENT_OVERVIEW_MODULES];
         draftOverviewMetrics = [...DEFAULT_CLIENT_OVERVIEW_METRICS];
-        draftQuotaDisplayMode = DEFAULT_CLIENT_QUOTA_DISPLAY_MODE;
         syncOverviewSectionMeta();
         props.onLayoutChange?.();
         void persistStructurePatch(
@@ -27206,7 +27456,6 @@ const SettingsStructureTab = defineComponent({
           {
             overviewModules: [...DEFAULT_CLIENT_OVERVIEW_MODULES],
             overviewMetrics: [...DEFAULT_CLIENT_OVERVIEW_METRICS],
-            quotaDisplayMode: DEFAULT_CLIENT_QUOTA_DISPLAY_MODE,
           },
           'settings.resetDone'
         );
@@ -27221,8 +27470,6 @@ const SettingsStructureTab = defineComponent({
           overviewMetricsHintEl,
           overviewMetricsList.el,
         ]),
-        h('div', { className: 'settings-divider' }),
-        h('div', { className: 'form-row' }, [quotaDisplayLabelEl, quotaDisplaySwitch.el]),
       ],
     });
 
@@ -27245,11 +27492,6 @@ const SettingsStructureTab = defineComponent({
         options: getOverviewMetricOptions(),
         addBtnTextFn: (count, max) => t('settings.str.addOverviewMetric', { count, max }),
       });
-      quotaDisplaySwitch.setProps({
-        ariaLabel: t('settings.str.quotaDisplayLabel'),
-        options: getQuotaDisplayOptions(),
-        modelValue: draftQuotaDisplayMode,
-      });
       const metricsModuleActive = draftOverviewModules.includes('metrics');
       patchAttr(overviewMetricsHintEl, 'hidden', metricsModuleActive);
       overviewSection.refs.setBadge(
@@ -27260,8 +27502,7 @@ const SettingsStructureTab = defineComponent({
       );
       const isDefault =
         isSameList(draftOverviewModules, DEFAULT_CLIENT_OVERVIEW_MODULES) &&
-        isSameList(draftOverviewMetrics, DEFAULT_CLIENT_OVERVIEW_METRICS) &&
-        draftQuotaDisplayMode === DEFAULT_CLIENT_QUOTA_DISPLAY_MODE;
+        isSameList(draftOverviewMetrics, DEFAULT_CLIENT_OVERVIEW_METRICS);
       overviewSection.refs.setResetDisabled(isDefault);
       refreshOverviewPreview();
     }
@@ -27636,7 +27877,6 @@ const SettingsStructureTab = defineComponent({
       draftHoverModules = normalizeClientHoverModules(settings.hoverModules);
       draftOverviewModules = normalizeClientOverviewModules(settings.overviewModules);
       draftOverviewMetrics = normalizeClientOverviewMetrics(settings.overviewMetrics);
-      draftQuotaDisplayMode = normalizeClientQuotaDisplayMode(settings.quotaDisplayMode);
       draftShowStepTurnRail = settings.showStepTurnRail === true;
       draftShowStepAgentBadge = settings.showStepAgentBadge !== false;
       draftShowStepSpeedColor = settings.showStepSpeedColor === true;
@@ -27679,7 +27919,6 @@ const SettingsStructureTab = defineComponent({
       patchText(overviewModulesLabelEl, t('settings.str.overviewModulesLabel'));
       patchText(overviewMetricsLabelEl, t('settings.str.overviewMetricsLabel'));
       patchText(overviewMetricsHintEl, t('settings.str.overviewMetricsInactiveHint'));
-      patchText(quotaDisplayLabelEl, t('settings.str.quotaDisplayLabel'));
 
       stepsSection.refs.setTitle(t('settings.str.stepsSection'));
       stepsSection.refs.setResetLabel(t('settings.resetBtn'));
@@ -27747,7 +27986,6 @@ const SettingsStructureTab = defineComponent({
       hoverModulesList.destroy();
       overviewModulesList.destroy();
       overviewMetricsList.destroy();
-      quotaDisplaySwitch.destroy();
       stepTurnRailToggle.destroy();
       stepAgentBadgeToggle.destroy();
       stepSpeedColorToggle.destroy();
@@ -27783,7 +28021,6 @@ const SettingsStructureTab = defineComponent({
         hoverModulesList,
         overviewModulesList,
         overviewMetricsList,
-        quotaDisplaySwitch,
         stepTurnRailToggle,
         stepAgentBadgeToggle,
         stepSpeedColorToggle,
@@ -28833,6 +29070,19 @@ const TopSessionHeader = defineComponent({
         hidden: true,
         'aria-label': t('header.ariaUpdate'),
         onClick: async () => {
+          const curCs = telemetryStore.getState().telemetry?.cloudStatus;
+          if (curCs?.upstreamNotifyOnly) {
+            const targetUrl = String(curCs.releaseUrl || '').trim();
+            if (
+              targetUrl.startsWith('https://') &&
+              typeof window !== 'undefined' &&
+              typeof window.open === 'function'
+            ) {
+              window.open(targetUrl, '_blank', 'noopener,noreferrer');
+            }
+            uiStore.setState({ activeView: 'settings' });
+            return;
+          }
           if (isHeaderUpdating) return;
           isHeaderUpdating = true;
           patchText(updateBtnText, t('header.upgrading'));
@@ -29355,6 +29605,49 @@ function getConsumptionTimeRangeOptions() {
   ];
 }
 
+function buildAccountFilterOptions({
+  availableAccounts = [],
+  hasUnattributedAccounts = false,
+  currentAccountEmail = '',
+  selectedAccountFilter = 'all',
+} = {}) {
+  const options = [{ value: 'all', label: t('cons.accountAll') }];
+  const curRaw = String(currentAccountEmail || '').trim();
+  const curLower = curRaw.toLowerCase();
+  if (curRaw) {
+    options.push({
+      value: 'current',
+      label: t('cons.accountCurrent'),
+      meta: curRaw,
+    });
+  }
+  const seen = new Set(['all', 'current', '__unattributed__']);
+  if (Array.isArray(availableAccounts)) {
+    for (const email of availableAccounts) {
+      const clean = String(email || '').trim();
+      const lower = clean.toLowerCase();
+      if (!lower || seen.has(lower)) continue;
+      seen.add(lower);
+      options.push({
+        value: lower,
+        label: clean,
+        meta: curLower && lower === curLower ? t('cons.accountCurrentMeta') : '',
+      });
+    }
+  }
+  if (hasUnattributedAccounts) {
+    options.push({
+      value: '__unattributed__',
+      label: t('cons.accountUnattributed'),
+    });
+  }
+  const sel = normalizeClientConsumptionAccountFilter(selectedAccountFilter);
+  if (sel && !seen.has(sel)) {
+    options.push({ value: sel, label: sel });
+  }
+  return options;
+}
+
 function floorToStartOfMinuteMs(ms) {
   const n = Number(ms);
   if (!(n > 0)) return 0;
@@ -29476,6 +29769,16 @@ const ConsumptionView = defineComponent({
 
     // --- Section 1: 用量概览矩阵 (上层 3 列核心总量 + 下层 3 列新输入/缓存读取/输出拆分 + 底部 4 段比例条) ---
     const dateSpanBadge = h('span', { className: 'cons-badge text-mono', text: '-- ~ --' });
+    const accountFilterSelect = CustomSelect({
+      icon: 'user',
+      className: 'cons-account-select',
+      ariaLabel: t('cons.accountAria'),
+      modelValue: telemetryStore.getState().selectedConsumptionAccount || 'all',
+      options: buildAccountFilterOptions(),
+      onUpdateModelValue: (val) => {
+        void selectConsumptionAccount(val);
+      },
+    });
     const heroTotalTokens = h('strong', { className: 'cons-hero-num text-mono', text: '0' });
     const heroTotalCalls = h('span', { className: 'text-muted text-mono', style: 'font-size: var(--fs-md);', text: t('cons.callsCount', { calls: 0 }) });
     const heroCostUsd = h('strong', { className: 'cons-hero-cost text-mono', text: '$0.00' });
@@ -29558,8 +29861,9 @@ const ConsumptionView = defineComponent({
 
     const overviewPanel = h('section', { className: 'panel' }, [
       h('div', { className: 'panel-header cons-overview-head' }, [
-        h('span', { className: 'panel-title' }, [
+        h('span', { className: 'panel-title cons-overview-left' }, [
           dateSpanBadge,
+          accountFilterSelect.el,
         ]),
         h('div', { className: 'cons-overview-controls' }, [
           timeFilterSwitch.el,
@@ -30973,8 +31277,18 @@ const ConsumptionView = defineComponent({
       const cons = slice.consumption || {};
       const rangeInfo = cons.selectedRange || {};
 
-      // 始终在 0ms 同步顶部时间段滑块与自定义日期条显隐，给予即刻交互反馈
+      // 始终在 0ms 同步顶部时间段滑块、账号筛选器与自定义日期条显隐，给予即刻交互反馈
       timeFilterSwitch.setValue(slice.range);
+      accountFilterSelect.setProps({
+        ariaLabel: t('cons.accountAria'),
+        modelValue: slice.accountFilter || 'all',
+        options: buildAccountFilterOptions({
+          availableAccounts: cons.availableAccounts,
+          hasUnattributedAccounts: Boolean(cons.hasUnattributedAccounts),
+          currentAccountEmail: slice.currentAccountEmail,
+          selectedAccountFilter: slice.accountFilter,
+        }),
+      });
       patchAttr(customRangeBar, 'hidden', slice.range !== 'custom');
       if (!hasUncommittedCustomDraft) {
         draftStartMs = slice.customStartMs;
@@ -30983,8 +31297,16 @@ const ConsumptionView = defineComponent({
         endPicker.setValue(draftEndMs);
       }
 
-      // 极少数缓存未命中时（如自定义新区间或进页瞬间抢点），跳过用旧趋势/模型跑无效半更新重绘，待几毫秒后单帧原子绘制
+      // 极少数缓存未命中时（如自定义新区间、切换账号或进页瞬间抢点），跳过用旧趋势/模型跑无效半更新重绘，待几毫秒后单帧原子绘制
       if (rangeInfo.key && slice.range && rangeInfo.key !== slice.range) {
+        return;
+      }
+      if (
+        cons.accountFilter &&
+        slice.accountFilter &&
+        normalizeClientConsumptionAccountFilter(cons.accountFilter) !==
+          normalizeClientConsumptionAccountFilter(slice.accountFilter)
+      ) {
         return;
       }
 
@@ -31000,6 +31322,7 @@ const ConsumptionView = defineComponent({
       const locale = i18nStore.getState().locale;
       const renderTuple = [
         locale,
+        slice.accountFilter,
         slice.range,
         slice.customStartMs,
         slice.customEndMs,
@@ -31468,6 +31791,8 @@ const ConsumptionView = defineComponent({
     const unsub = telemetryStore.subscribe(
       (st) => ({
         range: st.selectedTimeRange,
+        accountFilter: normalizeClientConsumptionAccountFilter(st.selectedConsumptionAccount),
+        currentAccountEmail: st.telemetry?.account?.email || st.telemetry?.account?.name || '',
         customStartMs: st.customStartMs,
         customEndMs: st.customEndMs,
         consumption: st.telemetry?.consumption,
@@ -31584,6 +31909,7 @@ const ConsumptionView = defineComponent({
       modelsSortSwitch.destroy();
       topConvsSortSwitch.destroy();
       timeFilterSwitch.destroy();
+      accountFilterSelect.destroy();
       startPicker.destroy();
       endPicker.destroy();
       viewScrollbar.destroy();
@@ -31593,6 +31919,7 @@ const ConsumptionView = defineComponent({
       el: rootEl,
       refs: {
         timeFilterSwitch,
+        accountFilterSelect,
         startPicker,
         endPicker,
         viewScrollbar,
@@ -35156,6 +35483,20 @@ function mountWindowOverlay() {
       title: t('capsule.ariaUpdateTitle'),
       onClick: async (e) => {
         e.stopPropagation();
+        const curCs = telemetryStore.getState().telemetry?.cloudStatus;
+        if (curCs?.upstreamNotifyOnly) {
+          const targetUrl = String(curCs.releaseUrl || '').trim();
+          if (
+            targetUrl.startsWith('https://') &&
+            typeof window !== 'undefined' &&
+            typeof window.open === 'function'
+          ) {
+            window.open(targetUrl, '_blank', 'noopener,noreferrer');
+          }
+          uiStore.setState({ activeView: 'settings' });
+          setPopoverOpen(true);
+          return;
+        }
         if (isTopbarUpdating) return;
         isTopbarUpdating = true;
         patchClasses(topbarUpdateBtn, { 'is-updating': true });

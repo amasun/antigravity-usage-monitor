@@ -26,12 +26,14 @@ import {
   DATA_DIR,
   DEFAULT_ARCHIVE_FALLBACK_URL,
   DEFAULT_DOWNLOAD_URL,
+  DEFAULT_RELEASE_URL,
   LEGACY_GITHUB_REPOS,
   LS_ADDR,
   OFFICIAL_GITHUB_REPO,
   PLUGIN_ROOT,
   REMOTE_CATALOG_CACHE_FILE,
   cloudSyncState,
+  detectCustomGitForkRepo,
   loadJson,
   loadSettings,
   lsRuntimeEndpoint,
@@ -262,7 +264,29 @@ export async function performPluginUpdate({ isAuto = false } = {}) {
 
     try {
       if (hasGit) {
-        // 0. 开发仓库（非 ~/.gemini/config/plugins/）一律禁止后台自动更新
+        // 0. 自定义 Git Fork 仓库仅检测并提示上游新版本，严禁自动或手动覆盖本地 Fork 改动
+        const customForkRepo = detectCustomGitForkRepo();
+        if (customForkRepo) {
+          const msg = `当前为自定义 Fork (${customForkRepo})，仅检测并提示上游新版本，不自动覆盖本地改动`;
+          pluginUpdateState.lastError = null;
+          pluginUpdateState.lastResult = {
+            ok: false,
+            skipped: true,
+            mode: 'git',
+            reason: 'custom_fork_notify_only',
+            customForkRepo,
+            upstreamNotifyOnly: true,
+            previousVersion,
+            currentVersion: previousVersion,
+            remoteVersion: cloudSyncState.latestPluginVersion || previousVersion,
+            releaseUrl: cloudSyncState.releaseUrl || DEFAULT_RELEASE_URL,
+            message: msg,
+            updatedAtMs: Date.now(),
+          };
+          return pluginUpdateState.lastResult;
+        }
+
+        // 0b. 开发仓库（非 ~/.gemini/config/plugins/）一律禁止后台自动更新
         if (isAuto && !isInstalledPluginDir) {
           const msg = '当前处于本地开发仓库，已自动禁用后台静默更新';
           const result = {
@@ -677,6 +701,7 @@ export async function syncCloudCatalog({ force = false, urls = CLOUD_CATALOG_URL
               : Boolean(settings.autoUpdatePlugin);
           if (
             statusAfter.updateAvailable &&
+            !statusAfter.upstreamNotifyOnly &&
             allowAutoUpdate &&
             !pluginUpdateState.isUpdating &&
             pluginUpdateState.lastAutoAttemptVersion !== statusAfter.latestPluginVersion

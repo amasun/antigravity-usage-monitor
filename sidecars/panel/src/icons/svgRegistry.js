@@ -131,4 +131,8 @@ export const SVG_ICON_DEFS = Object.freeze({
     { tag: 'circle', attrs: { cx: '6', cy: '12', r: '1.05', fill: 'currentColor', stroke: 'none' } },
     { tag: 'circle', attrs: { cx: '10', cy: '12', r: '1.05', fill: 'currentColor', stroke: 'none' } },
   ],
+  user: [
+    { tag: 'circle', attrs: { cx: '8', cy: '5.3', r: '2.6' } },
+    { tag: 'path', attrs: { d: 'M3 13.6a5 5 0 0 1 10 0' } },
+  ],
 });

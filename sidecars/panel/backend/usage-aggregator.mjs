@@ -36,6 +36,155 @@ function normalizeOwnerAccount(val) {
   return typeof val === 'string' ? val.trim().toLowerCase() : '';
 }
 
+export const UNATTRIBUTED_ACCOUNT_FILTER = '__unattributed__';
+
+export function normalizeConsumptionAccountFilter(raw) {
+  if (typeof raw !== 'string') return 'all';
+  const trimmed = raw.trim();
+  if (!trimmed) return 'all';
+  const lower = trimmed.toLowerCase();
+  if (lower === 'all') return 'all';
+  if (lower === 'current') return 'current';
+  if (lower === UNATTRIBUTED_ACCOUNT_FILTER) return UNATTRIBUTED_ACCOUNT_FILTER;
+  return lower || 'all';
+}
+
+function matchesConsumptionAccountFilter(stepOwner, normalizedAccountFilter, normalizedQuotaAccount) {
+  if (!normalizedAccountFilter || normalizedAccountFilter === 'all') return true;
+  if (normalizedAccountFilter === UNATTRIBUTED_ACCOUNT_FILTER) return stepOwner === '';
+  if (normalizedAccountFilter === 'current') {
+    return Boolean(normalizedQuotaAccount) && stepOwner === normalizedQuotaAccount;
+  }
+  return stepOwner === normalizedAccountFilter;
+}
+
+function collectAvailableAccounts(entries = [], currentAccountName = '') {
+  const displayByLower = new Map();
+  let hasUnattributedAccounts = false;
+
+  const currentRaw = typeof currentAccountName === 'string' ? currentAccountName.trim() : '';
+  const currentLower = normalizeOwnerAccount(currentRaw);
+  if (currentLower) {
+    displayByLower.set(currentLower, currentRaw);
+  }
+
+  for (const entry of entries) {
+    if (!entry || typeof entry !== 'object') continue;
+    const entryRaw = typeof entry.accountName === 'string' ? entry.accountName.trim() : '';
+    const entryLower = normalizeOwnerAccount(entryRaw);
+    if (entryLower && !displayByLower.has(entryLower)) {
+      displayByLower.set(entryLower, entryRaw);
+    }
+    const steps = Array.isArray(entry.steps) ? entry.steps : [];
+    for (let i = 0; i < steps.length; i++) {
+      const st = steps[i];
+      if (!st || typeof st !== 'object') continue;
+      const stRaw = typeof st.accountName === 'string' ? st.accountName.trim() : '';
+      const stLower = normalizeOwnerAccount(stRaw);
+      const effectiveLower = stLower || entryLower;
+      if (!effectiveLower) {
+        hasUnattributedAccounts = true;
+      } else if (!displayByLower.has(effectiveLower)) {
+        displayByLower.set(effectiveLower, stRaw || entryRaw);
+      }
+    }
+  }
+
+  const availableAccounts = Array.from(displayByLower.entries())
+    .sort(([aLower], [bLower]) => {
+      if (currentLower) {
+        if (aLower === currentLower && bLower !== currentLower) return -1;
+        if (bLower === currentLower && aLower !== currentLower) return 1;
+      }
+      return aLower.localeCompare(bLower);
+    })
+    .map(([, display]) => display);
+
+  return { availableAccounts, hasUnattributedAccounts };
+}
+
+function computeMonthlySeriesForAccountFilter({
+  entries = [],
+  currentYear,
+  accountFilter = 'all',
+  normalizedQuotaAccount = '',
+  resolveStepModel,
+}) {
+  const monthBoundsMs = Array.from({ length: 13 }, (_, idx) =>
+    new Date(currentYear, idx, 1).getTime()
+  );
+  const yearStartMs = monthBoundsMs[0];
+  const nextYearStartMs = monthBoundsMs[12];
+  const monthlySeries = Array.from({ length: 12 }, (_, idx) => ({
+    month: idx + 1,
+    label: `${idx + 1}月`,
+    calls: 0,
+    inputTokens: 0,
+    cacheReadTokens: 0,
+    responseTokens: 0,
+    thinkingTokens: 0,
+    totalTokens: 0,
+    costUsd: 0,
+    unpricedCalls: 0,
+    perModelStats: new Map(),
+  }));
+
+  for (const entry of entries) {
+    const steps = entry?.steps || [];
+    if (steps.length === 0) continue;
+    const entryOwner = normalizeOwnerAccount(entry.accountName);
+    for (let sIdx = 0; sIdx < steps.length; sIdx++) {
+      const st = steps[sIdx];
+      if (!st || typeof st !== 'object') continue;
+      const tMs = Number(st.createdAtMs) > 0 ? Number(st.createdAtMs) : 0;
+      if (tMs < yearStartMs || tMs >= nextYearStartMs) continue;
+      const stepOwner = normalizeOwnerAccount(st.accountName) || entryOwner;
+      if (!matchesConsumptionAccountFilter(stepOwner, accountFilter, normalizedQuotaAccount)) {
+        continue;
+      }
+      const mInfo = resolveStepModel(st);
+      const inTok = safeTok(st.inputTokens);
+      const cacheTok = safeTok(st.cacheReadTokens);
+      const outTok = safeTok(st.outputTokens);
+      const thinkTok = safeTok(st.thinkingTokens);
+      const respTok =
+        st.responseTokens !== undefined && st.responseTokens !== null
+          ? safeTok(st.responseTokens)
+          : Math.max(0, outTok - thinkTok);
+      const stepTotalTokens = inTok + cacheTok + outTok;
+      const stepCost = computeStepCost(st, mInfo.pricing);
+      const resolvedCost = Number.isFinite(stepCost) ? stepCost : 0;
+      const unpriced = stepCost === null ? 1 : 0;
+
+      let monthIdx = 11;
+      for (let m = 0; m < 12; m++) {
+        if (tMs < monthBoundsMs[m + 1]) {
+          monthIdx = m;
+          break;
+        }
+      }
+      const mBucket = monthlySeries[monthIdx];
+      if (mBucket) {
+        mBucket.calls += 1;
+        mBucket.inputTokens += inTok;
+        mBucket.cacheReadTokens += cacheTok;
+        mBucket.responseTokens += respTok;
+        mBucket.thinkingTokens += thinkTok;
+        mBucket.totalTokens += stepTotalTokens;
+        mBucket.costUsd += resolvedCost;
+        mBucket.unpricedCalls = (mBucket.unpricedCalls || 0) + unpriced;
+        accumulateStepIntoModelMap(mBucket.perModelStats, st, mInfo, stepCost);
+      }
+    }
+  }
+
+  return monthlySeries.map(({ perModelStats: monthModelMap, ...mBucket }) => ({
+    ...mBucket,
+    costUsd: +mBucket.costUsd.toFixed(4),
+    models: finalizeModelBreakdownMap(monthModelMap),
+  }));
+}
+
 const COMPACTION_QUOTA_SETTLE_MAX_MS = 180_000;
 const STEP_QUOTA_DURATION_CAP_SEC = 600;
 
@@ -1384,8 +1533,17 @@ export function aggregateMultiWindowUsage({
   const quotaWeekBucket = createUsageBucket();
   const normalizedQuotaAccount =
     currentAccountName === null ? null : normalizeOwnerAccount(currentAccountName);
-  const selectedAccountBucket = accountBuckets[selectedWindow.key] || createUsageBucket();
-  const selectedSessionBucket = sessionBuckets[selectedWindow.key] || createUsageBucket();
+  const accountFilter = normalizeConsumptionAccountFilter(filterOpts?.accountFilter);
+  const rangeCacheKey =
+    accountFilter === 'all' ? selectedWindow.key : `${selectedWindow.key}::acct:${accountFilter}`;
+  const selectedAccountBucket =
+    accountFilter === 'all'
+      ? accountBuckets[selectedWindow.key] || createUsageBucket()
+      : createUsageBucket();
+  const selectedSessionBucket =
+    accountFilter === 'all'
+      ? sessionBuckets[selectedWindow.key] || createUsageBucket()
+      : createUsageBucket();
   const perModelStats = new Map();
   const perConvStats = new Map();
   const perWorkspaceStats = new Map();
@@ -1432,7 +1590,7 @@ export function aggregateMultiWindowUsage({
     modelInputs.catalogRevision === snapshot.modelInputs.catalogRevision &&
     isDeepStrictEqual(modelInputs.dynamicModelMap, snapshot.modelInputs.dynamicModelMap) &&
     sameUsageEntries(snapshot.entries, allEntriesToAggregate);
-  const previous = sameSnapshot ? snapshot.ranges.get(selectedWindow.key) : null;
+  const previous = sameSnapshot ? snapshot.ranges.get(rangeCacheKey) : null;
   if (previous) {
     // 时钟继续前进，只有实际有步骤跨过窗口边界时才重新聚合。
     const effectivePrevWin =
@@ -1450,8 +1608,8 @@ export function aggregateMultiWindowUsage({
         (snapshot.quotaDates ??= sortedQuotaBillingTimestamps(allEntriesToAggregate, nowMs))
       )
     ) {
-      snapshot.ranges.delete(selectedWindow.key);
-      snapshot.ranges.set(selectedWindow.key, previous);
+      snapshot.ranges.delete(rangeCacheKey);
+      snapshot.ranges.set(rangeCacheKey, previous);
       if (previous.familySig === familySig) {
         return {
           ...previous.result,
@@ -1512,6 +1670,11 @@ export function aggregateMultiWindowUsage({
           : normalizedQuotaAccount === '' || stepOwner === ''
             ? true
             : stepOwner === normalizedQuotaAccount;
+      const matchesAccountFilter = matchesConsumptionAccountFilter(
+        stepOwner,
+        accountFilter,
+        normalizedQuotaAccount
+      );
       const mInfo = resolveStepModel(st);
       const inTok = safeTok(st.inputTokens);
       const cacheTok = safeTok(st.cacheReadTokens);
@@ -1533,7 +1696,7 @@ export function aggregateMultiWindowUsage({
       const stepUsage = { inTok, cacheTok, outTok, thinkTok, respTok, stepTotalTokens,
         resolvedCost, savedCost, unpriced };
 
-      if (tMs >= yearStartMs && tMs < nextYearStartMs) {
+      if (matchesAccountFilter && tMs >= yearStartMs && tMs < nextYearStartMs) {
         let monthIdx = 11;
         for (let m = 0; m < 12; m++) {
           if (tMs < monthBoundsMs[m + 1]) {
@@ -1643,7 +1806,7 @@ export function aggregateMultiWindowUsage({
             ? inCurrentCycle
             : selCmpMs > 0 && selCmpMs >= selectedWindow.startMs && selCmpMs <= selectedWindow.endMs;
 
-      if (inSelectedWindow) {
+      if (inSelectedWindow && matchesAccountFilter) {
         if (
           selectedWindow.key === 'cycle' &&
           !isCustomWeeklyMode &&
@@ -1652,7 +1815,7 @@ export function aggregateMultiWindowUsage({
         ) {
           earliestActiveCyclePoolStartMs = poolBucketEntry.startWkMs;
         }
-        if (selectedWindow.key === 'custom') {
+        if (selectedWindow.key === 'custom' || accountFilter !== 'all') {
           accumulateStepIntoBucket(selectedAccountBucket, stepUsage, cascadeId);
           if (isCurrentConv) {
             accumulateStepIntoBucket(selectedSessionBucket, stepUsage, cascadeId);
@@ -1871,8 +2034,16 @@ export function aggregateMultiWindowUsage({
     resolvedUsageRevision = ++usageSnapshotRevisionSeq;
   }
 
+  const { availableAccounts, hasUnattributedAccounts } = collectAvailableAccounts(
+    allEntriesToAggregate,
+    currentAccountName
+  );
+
   const result = {
     usageRevision: resolvedUsageRevision,
+    accountFilter,
+    availableAccounts,
+    hasUnattributedAccounts,
     selectedWindow: effectiveSelectedWindow,
     trendStartMs,
     trendEndMs,
@@ -1894,8 +2065,8 @@ export function aggregateMultiWindowUsage({
   };
   if (modelInputs && activeSnap) {
     const { ranges } = activeSnap;
-    ranges.delete(selectedWindow.key);
-    ranges.set(selectedWindow.key, {
+    ranges.delete(rangeCacheKey);
+    ranges.set(rangeCacheKey, {
       familySig,
       windows,
       selectedWindow,
@@ -1906,7 +2077,7 @@ export function aggregateMultiWindowUsage({
       latest: latestSelectedStepMs,
     });
     // 缓存各时间窗口的完整多窗口聚合结果，同快照复用时亚毫秒命中。
-    if (ranges.size > 10) ranges.delete(ranges.keys().next().value);
+    if (ranges.size > 16) ranges.delete(ranges.keys().next().value);
   }
   return result;
 }
@@ -1959,6 +2130,9 @@ export function aggregateSelectedWindowUsage({
   const poolByModel = new Map();
   const normalizedQuotaAccount =
     currentAccountName === null ? null : normalizeOwnerAccount(currentAccountName);
+  const accountFilter = normalizeConsumptionAccountFilter(filterOpts?.accountFilter);
+  const rangeCacheKey =
+    accountFilter === 'all' ? selectedWindow.key : `${selectedWindow.key}::acct:${accountFilter}`;
 
   const allEntriesToAggregate = Array.isArray(precollectedEntries)
     ? precollectedEntries
@@ -1980,10 +2154,45 @@ export function aggregateSelectedWindowUsage({
       sameUsageEntries(snapshot.entries, allEntriesToAggregate)
   );
 
+  const resolveAccountExtras = () => {
+    const acctInfo =
+      (sameSnapshot && snapshot.availableAccountsInfo) ||
+      collectAvailableAccounts(allEntriesToAggregate, currentAccountName);
+    if (sameSnapshot) {
+      snapshot.availableAccountsInfo ??= acctInfo;
+      snapshot.monthlyByAccount ??= new Map();
+      let monthlySeries = snapshot.monthlyByAccount.get(accountFilter);
+      if (!monthlySeries) {
+        const fullAll = snapshot.ranges.get('all');
+        if (accountFilter === 'all' && fullAll?.result?.monthlySeries) {
+          monthlySeries = fullAll.result.monthlySeries;
+        } else {
+          monthlySeries = computeMonthlySeriesForAccountFilter({
+            entries: allEntriesToAggregate,
+            currentYear,
+            accountFilter,
+            normalizedQuotaAccount,
+            resolveStepModel,
+          });
+        }
+        snapshot.monthlyByAccount.set(accountFilter, monthlySeries);
+      }
+      return { ...acctInfo, currentYear, monthlySeries };
+    }
+    const monthlySeries = computeMonthlySeriesForAccountFilter({
+      entries: allEntriesToAggregate,
+      currentYear,
+      accountFilter,
+      normalizedQuotaAccount,
+      resolveStepModel,
+    });
+    return { ...acctInfo, currentYear, monthlySeries };
+  };
+
   if (sameSnapshot) {
     snapshot.selectedRanges ??= new Map();
-    const cachedFull = snapshot.ranges.get(selectedWindow.key);
-    const cachedLite = snapshot.selectedRanges.get(selectedWindow.key);
+    const cachedFull = snapshot.ranges.get(rangeCacheKey);
+    const cachedLite = snapshot.selectedRanges.get(rangeCacheKey);
     const candidate = cachedFull || cachedLite;
     if (candidate) {
       const prevWin = candidate.selectedWindow || candidate.windows?.[0] || selectedWindow;
@@ -2004,6 +2213,7 @@ export function aggregateSelectedWindowUsage({
         )
       ) {
         const res = candidate.result;
+        const extras = resolveAccountExtras();
         const resolvedSelectedSession =
           candidate.familySig === familySig
             ? res.finalizedSelectedSession
@@ -2022,6 +2232,11 @@ export function aggregateSelectedWindowUsage({
               }).finalizedSelectedSession;
         return {
           usageRevision: snapshot.revision,
+          accountFilter,
+          availableAccounts: extras.availableAccounts,
+          hasUnattributedAccounts: extras.hasUnattributedAccounts,
+          currentYear: extras.currentYear,
+          monthlySeries: extras.monthlySeries,
           selectedWindow: effectivePrevWin,
           trendStartMs: trend.start,
           trendEndMs: trend.end,
@@ -2114,10 +2329,14 @@ export function aggregateSelectedWindowUsage({
         continue;
       }
 
+      const stepOwner = normalizeOwnerAccount(st.accountName) || entryOwner;
+      if (!matchesConsumptionAccountFilter(stepOwner, accountFilter, normalizedQuotaAccount)) {
+        continue;
+      }
+
       let poolBucketEntry = null;
       let mInfo = null;
       if (selectedWindow.key === 'cycle') {
-        const stepOwner = normalizeOwnerAccount(st.accountName) || entryOwner;
         const includeInQuotaPools =
           normalizedQuotaAccount === null
             ? false
@@ -2287,8 +2506,14 @@ export function aggregateSelectedWindowUsage({
   const topConversations = finalizeTopConversationsMap(perConvStats);
   const topWorkspaces = finalizeTopWorkspacesMap(perWorkspaceStats);
 
+  const extras = resolveAccountExtras();
   const sliceResult = {
     usageRevision: sameSnapshot ? snapshot.revision : usageSnapshotRevisionSeq,
+    accountFilter,
+    availableAccounts: extras.availableAccounts,
+    hasUnattributedAccounts: extras.hasUnattributedAccounts,
+    currentYear: extras.currentYear,
+    monthlySeries: extras.monthlySeries,
     selectedWindow: effectiveSelectedWindow,
     trendStartMs,
     trendEndMs,
@@ -2303,8 +2528,8 @@ export function aggregateSelectedWindowUsage({
 
   if (sameSnapshot) {
     snapshot.selectedRanges ??= new Map();
-    snapshot.selectedRanges.delete(selectedWindow.key);
-    snapshot.selectedRanges.set(selectedWindow.key, {
+    snapshot.selectedRanges.delete(rangeCacheKey);
+    snapshot.selectedRanges.set(rangeCacheKey, {
       familySig,
       selectedWindow,
       effectiveSelectedWindow,
@@ -2313,7 +2538,7 @@ export function aggregateSelectedWindowUsage({
       earliest: earliestSelectedStepMs,
       latest: latestSelectedStepMs,
     });
-    if (snapshot.selectedRanges.size > 12) {
+    if (snapshot.selectedRanges.size > 24) {
       snapshot.selectedRanges.delete(snapshot.selectedRanges.keys().next().value);
     }
   }
@@ -2410,7 +2635,13 @@ export function aggregateSessionUsageForFamily({
  * 批量预聚合全部 7 个用量页预设区间（复用同一次条目收集与时间剪枝），供前端进入「用量统计」时静默预取实现 0ms 瞬切。
  */
 export function aggregateConsumptionPresetBundle(params) {
-  const { activeCascadeId = null, activeFamilyCascadeIds = null, endpoint = null } = params || {};
+  const {
+    activeCascadeId = null,
+    activeFamilyCascadeIds = null,
+    endpoint = null,
+    filterOpts = {},
+  } = params || {};
+  const accountFilter = normalizeConsumptionAccountFilter(filterOpts?.accountFilter);
   const rawFamilyIds =
     activeFamilyCascadeIds instanceof Set
       ? Array.from(activeFamilyCascadeIds)
@@ -2421,15 +2652,28 @@ export function aggregateConsumptionPresetBundle(params) {
   const precollectedEntries = collectUsageEntriesToAggregate(familySet, endpoint);
   const ranges = {};
   let usageRevision = usageSnapshotRevisionSeq;
+  let availableAccounts = [];
+  let hasUnattributedAccounts = false;
+  let monthlyYear = new Date().getFullYear();
+  let monthlySeries = [];
 
   for (const rangeKey of CONSUMPTION_PRESET_RANGE_KEYS) {
     const agg = aggregateSelectedWindowUsage({
       ...params,
-      filterOpts: { range: rangeKey },
+      filterOpts: { range: rangeKey, accountFilter },
       precollectedEntries,
     });
     usageRevision = agg.usageRevision;
+    if (availableAccounts.length === 0 && Array.isArray(agg.availableAccounts)) {
+      availableAccounts = agg.availableAccounts;
+    }
+    if (agg.hasUnattributedAccounts) hasUnattributedAccounts = true;
+    if (agg.currentYear) monthlyYear = agg.currentYear;
+    if (monthlySeries.length === 0 && Array.isArray(agg.monthlySeries)) {
+      monthlySeries = agg.monthlySeries;
+    }
     ranges[rangeKey] = {
+      accountFilter,
       selectedRange: {
         key: agg.selectedWindow.key,
         label: agg.selectedWindow.label,
@@ -2446,5 +2690,13 @@ export function aggregateConsumptionPresetBundle(params) {
     };
   }
 
-  return { usageRevision, ranges };
+  return {
+    usageRevision,
+    accountFilter,
+    availableAccounts,
+    hasUnattributedAccounts,
+    monthlyYear,
+    monthlySeries,
+    ranges,
+  };
 }

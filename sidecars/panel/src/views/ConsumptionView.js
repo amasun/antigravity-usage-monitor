@@ -49,7 +49,9 @@ import { createSvgIcon } from '../icons/SvgIcon.js';
 import { ActionMenu } from '../components/ui/ActionMenu.js';
 import {
   getDefaultCtxInspectorAgentId,
+  normalizeClientConsumptionAccountFilter,
   prefetchConsumptionPresets,
+  selectConsumptionAccount,
   selectConsumptionTimeRange,
   selectConversation,
   telemetryStore,
@@ -61,6 +63,7 @@ import {
 } from '../components/charts/TrendAreaChart.js';
 import { CustomDateTimePicker } from '../components/ui/CustomDateTimePicker.js';
 import { CustomScrollbar } from '../components/ui/CustomScrollbar.js';
+import { CustomSelect } from '../components/ui/CustomSelect.js';
 import { createFourSegmentBar } from '../components/ui/FourSegmentBar.js';
 import { createConsumptionBreakdownContent } from '../components/ui/ConsumptionTooltipContent.js';
 import { SegmentedControl } from '../components/ui/SegmentedControl.js';
@@ -77,6 +80,49 @@ function getConsumptionTimeRangeOptions() {
     { value: 'all', label: t('cons.rangeAll') },
     { value: 'custom', label: t('cons.rangeCustom') },
   ];
+}
+
+function buildAccountFilterOptions({
+  availableAccounts = [],
+  hasUnattributedAccounts = false,
+  currentAccountEmail = '',
+  selectedAccountFilter = 'all',
+} = {}) {
+  const options = [{ value: 'all', label: t('cons.accountAll') }];
+  const curRaw = String(currentAccountEmail || '').trim();
+  const curLower = curRaw.toLowerCase();
+  if (curRaw) {
+    options.push({
+      value: 'current',
+      label: t('cons.accountCurrent'),
+      meta: curRaw,
+    });
+  }
+  const seen = new Set(['all', 'current', '__unattributed__']);
+  if (Array.isArray(availableAccounts)) {
+    for (const email of availableAccounts) {
+      const clean = String(email || '').trim();
+      const lower = clean.toLowerCase();
+      if (!lower || seen.has(lower)) continue;
+      seen.add(lower);
+      options.push({
+        value: lower,
+        label: clean,
+        meta: curLower && lower === curLower ? t('cons.accountCurrentMeta') : '',
+      });
+    }
+  }
+  if (hasUnattributedAccounts) {
+    options.push({
+      value: '__unattributed__',
+      label: t('cons.accountUnattributed'),
+    });
+  }
+  const sel = normalizeClientConsumptionAccountFilter(selectedAccountFilter);
+  if (sel && !seen.has(sel)) {
+    options.push({ value: sel, label: sel });
+  }
+  return options;
 }
 
 function floorToStartOfMinuteMs(ms) {
@@ -200,6 +246,16 @@ export const ConsumptionView = defineComponent({
 
     // --- Section 1: 用量概览矩阵 (上层 3 列核心总量 + 下层 3 列新输入/缓存读取/输出拆分 + 底部 4 段比例条) ---
     const dateSpanBadge = h('span', { className: 'cons-badge text-mono', text: '-- ~ --' });
+    const accountFilterSelect = CustomSelect({
+      icon: 'user',
+      className: 'cons-account-select',
+      ariaLabel: t('cons.accountAria'),
+      modelValue: telemetryStore.getState().selectedConsumptionAccount || 'all',
+      options: buildAccountFilterOptions(),
+      onUpdateModelValue: (val) => {
+        void selectConsumptionAccount(val);
+      },
+    });
     const heroTotalTokens = h('strong', { className: 'cons-hero-num text-mono', text: '0' });
     const heroTotalCalls = h('span', { className: 'text-muted text-mono', style: 'font-size: var(--fs-md);', text: t('cons.callsCount', { calls: 0 }) });
     const heroCostUsd = h('strong', { className: 'cons-hero-cost text-mono', text: '$0.00' });
@@ -282,8 +338,9 @@ export const ConsumptionView = defineComponent({
 
     const overviewPanel = h('section', { className: 'panel' }, [
       h('div', { className: 'panel-header cons-overview-head' }, [
-        h('span', { className: 'panel-title' }, [
+        h('span', { className: 'panel-title cons-overview-left' }, [
           dateSpanBadge,
+          accountFilterSelect.el,
         ]),
         h('div', { className: 'cons-overview-controls' }, [
           timeFilterSwitch.el,
@@ -1697,8 +1754,18 @@ export const ConsumptionView = defineComponent({
       const cons = slice.consumption || {};
       const rangeInfo = cons.selectedRange || {};
 
-      // 始终在 0ms 同步顶部时间段滑块与自定义日期条显隐，给予即刻交互反馈
+      // 始终在 0ms 同步顶部时间段滑块、账号筛选器与自定义日期条显隐，给予即刻交互反馈
       timeFilterSwitch.setValue(slice.range);
+      accountFilterSelect.setProps({
+        ariaLabel: t('cons.accountAria'),
+        modelValue: slice.accountFilter || 'all',
+        options: buildAccountFilterOptions({
+          availableAccounts: cons.availableAccounts,
+          hasUnattributedAccounts: Boolean(cons.hasUnattributedAccounts),
+          currentAccountEmail: slice.currentAccountEmail,
+          selectedAccountFilter: slice.accountFilter,
+        }),
+      });
       patchAttr(customRangeBar, 'hidden', slice.range !== 'custom');
       if (!hasUncommittedCustomDraft) {
         draftStartMs = slice.customStartMs;
@@ -1707,8 +1774,16 @@ export const ConsumptionView = defineComponent({
         endPicker.setValue(draftEndMs);
       }
 
-      // 极少数缓存未命中时（如自定义新区间或进页瞬间抢点），跳过用旧趋势/模型跑无效半更新重绘，待几毫秒后单帧原子绘制
+      // 极少数缓存未命中时（如自定义新区间、切换账号或进页瞬间抢点），跳过用旧趋势/模型跑无效半更新重绘，待几毫秒后单帧原子绘制
       if (rangeInfo.key && slice.range && rangeInfo.key !== slice.range) {
+        return;
+      }
+      if (
+        cons.accountFilter &&
+        slice.accountFilter &&
+        normalizeClientConsumptionAccountFilter(cons.accountFilter) !==
+          normalizeClientConsumptionAccountFilter(slice.accountFilter)
+      ) {
         return;
       }
 
@@ -1724,6 +1799,7 @@ export const ConsumptionView = defineComponent({
       const locale = i18nStore.getState().locale;
       const renderTuple = [
         locale,
+        slice.accountFilter,
         slice.range,
         slice.customStartMs,
         slice.customEndMs,
@@ -2192,6 +2268,8 @@ export const ConsumptionView = defineComponent({
     const unsub = telemetryStore.subscribe(
       (st) => ({
         range: st.selectedTimeRange,
+        accountFilter: normalizeClientConsumptionAccountFilter(st.selectedConsumptionAccount),
+        currentAccountEmail: st.telemetry?.account?.email || st.telemetry?.account?.name || '',
         customStartMs: st.customStartMs,
         customEndMs: st.customEndMs,
         consumption: st.telemetry?.consumption,
@@ -2308,6 +2386,7 @@ export const ConsumptionView = defineComponent({
       modelsSortSwitch.destroy();
       topConvsSortSwitch.destroy();
       timeFilterSwitch.destroy();
+      accountFilterSelect.destroy();
       startPicker.destroy();
       endPicker.destroy();
       viewScrollbar.destroy();
@@ -2317,6 +2396,7 @@ export const ConsumptionView = defineComponent({
       el: rootEl,
       refs: {
         timeFilterSwitch,
+        accountFilterSelect,
         startPicker,
         endPicker,
         viewScrollbar,

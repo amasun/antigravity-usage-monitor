@@ -1,7 +1,8 @@
 /**
  * @fileoverview Preferences Tab 1: `SettingsGeneralTab.js` ("常规").
  * Manages UI Language (`zh-CN` / `en-US` / `auto`), Theme Accent (`host` + 6 swatches),
- * Panel Font Scale (`sm` / `md` / `lg` / `xl`), Pricing Sync, and Plugin Updates.
+ * Panel Font Scale (`sm` / `md` / `lg` / `xl`), Modern UI, Quota Display Mode (`used` / `remaining`),
+ * Pricing Sync, and Plugin Updates.
  */
 
 import { defineComponent } from '../../core/component.js';
@@ -16,6 +17,8 @@ import { isWindowOverlayMode } from '../../core/httpClient.js';
 import { createSvgIcon } from '../../icons/SvgIcon.js';
 import { normalizeI18nLanguage, setI18nLanguage, t } from '../../i18n/index.js';
 import {
+  DEFAULT_CLIENT_QUOTA_DISPLAY_MODE,
+  normalizeClientQuotaDisplayMode,
   normalizeClientUpdateMode,
   saveSettingsPatch,
   triggerCloudSync,
@@ -51,6 +54,13 @@ function getUpdateModeOptions() {
   ];
 }
 
+function getQuotaDisplayOptions() {
+  return [
+    { value: 'used', label: t('settings.gen.quotaDisplayUsed') },
+    { value: 'remaining', label: t('settings.gen.quotaDisplayRemaining') },
+  ];
+}
+
 function formatCloudSyncTimeText(tsMs, updatedAt) {
   if (Number(tsMs) > 0) {
     const d = new Date(Number(tsMs));
@@ -71,6 +81,7 @@ export const SettingsGeneralTab = defineComponent({
     let draftThemeAccent = 'host';
     let draftFontScale = 'md';
     let draftModernUi = true;
+    let draftQuotaDisplayMode = DEFAULT_CLIENT_QUOTA_DISPLAY_MODE;
     let draftPluginUpdateMode = 'manual';
     let latestSettings = null;
     let latestCloudStatus = null;
@@ -136,6 +147,10 @@ export const SettingsGeneralTab = defineComponent({
     const modernUiHintEl = h('span', {
       className: 'settings-hint-text',
       text: t('settings.gen.modernUiHint'),
+    });
+    const quotaDisplayLabelEl = h('span', {
+      className: 'form-label',
+      text: t('settings.gen.quotaDisplayLabel'),
     });
 
     const languageSwitch = SegmentedControl({
@@ -248,6 +263,31 @@ export const SettingsGeneralTab = defineComponent({
       },
     });
 
+    const quotaDisplaySwitch = SegmentedControl({
+      ariaLabel: t('settings.gen.quotaDisplayLabel'),
+      modelValue: draftQuotaDisplayMode,
+      options: getQuotaDisplayOptions(),
+      onUpdateModelValue: async (val) => {
+        const nextMode = normalizeClientQuotaDisplayMode(val);
+        draftQuotaDisplayMode = nextMode;
+        quotaDisplaySwitch.setValue(nextMode);
+        const saveToken = ++appearanceSaveSeq;
+        showAppearanceFeedback(t('settings.saving'), 0);
+        try {
+          await saveSettingsPatch({ quotaDisplayMode: nextMode });
+          if (saveToken === appearanceSaveSeq) {
+            showAppearanceFeedback(t('settings.saved'), 1500);
+          }
+          props.onLayoutChange?.();
+        } catch {
+          if (latestSettings) renderSettings(latestSettings);
+          if (saveToken === appearanceSaveSeq) {
+            showAppearanceFeedback(t('settings.saveFailed'), 2500);
+          }
+        }
+      },
+    });
+
     const appearancePanel = h('section', { className: 'panel' }, [
       h('div', { className: 'panel-header' }, [
         h('span', { className: 'panel-title' }, [
@@ -260,6 +300,7 @@ export const SettingsGeneralTab = defineComponent({
       h('div', { className: 'form-row' }, [accentLabelEl, themeColorPicker.el]),
       h('div', { className: 'form-row' }, [fontLabelEl, fontScaleSwitch.el, fontHintEl]),
       h('div', { className: 'form-row' }, [modernUiLabelEl, modernUiSwitch.el, modernUiHintEl]),
+      h('div', { className: 'form-row' }, [quotaDisplayLabelEl, quotaDisplaySwitch.el]),
     ]);
 
     // --- Card 2: 版本更新 ---
@@ -346,6 +387,26 @@ export const SettingsGeneralTab = defineComponent({
         onClick: async () => {
           patchAttr(updatePluginBtn, 'disabled', true);
           try {
+            if (latestCloudStatus?.updateAvailable && latestCloudStatus?.upstreamNotifyOnly) {
+              const targetUrl = String(latestCloudStatus.releaseUrl || '').trim();
+              if (
+                targetUrl.startsWith('https://') &&
+                typeof window !== 'undefined' &&
+                typeof window.open === 'function'
+              ) {
+                window.open(targetUrl, '_blank', 'noopener,noreferrer');
+              }
+              showCloudFeedback(
+                t('settings.gen.upstreamOpenedMsg', {
+                  ver:
+                    latestCloudStatus.latestPluginVersion ||
+                    latestCloudStatus.currentPluginVersion ||
+                    '1.4.4',
+                }),
+                5500
+              );
+              return;
+            }
             if (!latestCloudStatus?.updateAvailable) {
               patchText(updatePluginBtnText, t('settings.gen.checkingBtn'));
               showCloudFeedback(t('settings.gen.checkingMsg'), 0);
@@ -365,6 +426,13 @@ export const SettingsGeneralTab = defineComponent({
               if (!cs?.updateAvailable) {
                 const curVer = cs?.currentPluginVersion || '1.4.4';
                 showCloudFeedback(t('settings.gen.upToDateMsg', { ver: curVer }), 4500);
+                return;
+              }
+              if (cs?.upstreamNotifyOnly) {
+                showCloudFeedback(
+                  t('settings.gen.upstreamFoundMsg', { ver: cs.latestPluginVersion || '' }),
+                  5500
+                );
                 return;
               }
             }
@@ -419,6 +487,7 @@ export const SettingsGeneralTab = defineComponent({
       draftThemeAccent = normalizeClientThemeAccent(settings.themeAccent);
       draftFontScale = normalizeClientFontScale(settings.fontScale);
       draftModernUi = resolveSettingsModernUi(settings);
+      draftQuotaDisplayMode = normalizeClientQuotaDisplayMode(settings.quotaDisplayMode);
       draftPluginUpdateMode = normalizeClientUpdateMode(
         settings.pluginUpdateMode,
         settings.autoUpdatePlugin
@@ -435,6 +504,11 @@ export const SettingsGeneralTab = defineComponent({
       });
       modernUiSwitch.setProps({
         modelValue: draftModernUi ? 'on' : 'off',
+      });
+      quotaDisplaySwitch.setProps({
+        ariaLabel: t('settings.gen.quotaDisplayLabel'),
+        modelValue: draftQuotaDisplayMode,
+        options: getQuotaDisplayOptions(),
       });
       autoUpdateSelect.setProps({
         modelValue: draftPluginUpdateMode,
@@ -462,17 +536,29 @@ export const SettingsGeneralTab = defineComponent({
       const modeTag = cs.installMode === 'git' ? 'Git' : 'ZIP';
       patchText(versionVal, `v${curVer}`);
       if (cs.updateAvailable && draftPluginUpdateMode !== 'off') {
-        patchText(versionSub, t('settings.gen.canUpgradeSub', { ver: latVer, mode: modeTag }));
-        patchClasses(versionSub, { 'accent-ok': true });
-        patchText(updatePluginBtnText, t('settings.gen.upgradeToBtn', { ver: latVer }));
-        patchClasses(updatePluginBtn, { 'btn-primary': true, 'btn-secondary': false });
+        if (cs.upstreamNotifyOnly) {
+          patchText(
+            versionSub,
+            t('settings.gen.upstreamCanUpgradeSub', { ver: latVer, mode: modeTag })
+          );
+          patchClasses(versionSub, { 'accent-ok': true });
+          patchText(updatePluginBtnText, t('settings.gen.viewUpstreamBtn', { ver: latVer }));
+          patchClasses(updatePluginBtn, { 'btn-primary': true, 'btn-secondary': false });
+        } else {
+          patchText(versionSub, t('settings.gen.canUpgradeSub', { ver: latVer, mode: modeTag }));
+          patchClasses(versionSub, { 'accent-ok': true });
+          patchText(updatePluginBtnText, t('settings.gen.upgradeToBtn', { ver: latVer }));
+          patchClasses(updatePluginBtn, { 'btn-primary': true, 'btn-secondary': false });
+        }
       } else if (draftPluginUpdateMode === 'off') {
         patchText(versionSub, t('settings.gen.updateOffSub', { mode: modeTag }));
         patchClasses(versionSub, { 'accent-ok': false });
         patchText(
           updatePluginBtnText,
           cs.updateAvailable
-            ? t('settings.gen.manualUpgradeBtn', { ver: latVer })
+            ? cs.upstreamNotifyOnly
+              ? t('settings.gen.viewUpstreamBtn', { ver: latVer })
+              : t('settings.gen.manualUpgradeBtn', { ver: latVer })
             : t('settings.gen.checkUpdateBtn')
         );
         patchClasses(updatePluginBtn, { 'btn-primary': false, 'btn-secondary': true });
@@ -499,6 +585,7 @@ export const SettingsGeneralTab = defineComponent({
       patchText(fontHintEl, t('settings.gen.fontHint'));
       patchText(modernUiLabelEl, t('settings.gen.modernUi'));
       patchText(modernUiHintEl, t('settings.gen.modernUiHint'));
+      patchText(quotaDisplayLabelEl, t('settings.gen.quotaDisplayLabel'));
       patchText(updateTitleEl, t('settings.gen.updateTitle'));
       patchText(updateModeLabelEl, t('settings.gen.updateMode'));
       patchText(pricingCellLabelEl, t('settings.gen.pricingLabel'));
@@ -518,6 +605,11 @@ export const SettingsGeneralTab = defineComponent({
       modernUiSwitch.setProps({
         modelValue: draftModernUi ? 'on' : 'off',
       });
+      quotaDisplaySwitch.setProps({
+        ariaLabel: t('settings.gen.quotaDisplayLabel'),
+        modelValue: draftQuotaDisplayMode,
+        options: getQuotaDisplayOptions(),
+      });
       autoUpdateSelect.setProps({
         modelValue: draftPluginUpdateMode,
         options: getUpdateModeOptions(),
@@ -536,6 +628,7 @@ export const SettingsGeneralTab = defineComponent({
       themeColorPicker.destroy();
       fontScaleSwitch.destroy();
       modernUiSwitch.destroy();
+      quotaDisplaySwitch.destroy();
       autoUpdateSelect.destroy();
     });
 
@@ -546,6 +639,7 @@ export const SettingsGeneralTab = defineComponent({
         themeColorPicker,
         fontScaleSwitch,
         modernUiSwitch,
+        quotaDisplaySwitch,
         autoUpdateSelect,
         syncPricingBtn,
         updatePluginBtn,

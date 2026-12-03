@@ -69,6 +69,19 @@ export const TopSessionHeader = defineComponent({
         hidden: true,
         'aria-label': t('header.ariaUpdate'),
         onClick: async () => {
+          const curCs = telemetryStore.getState().telemetry?.cloudStatus;
+          if (curCs?.upstreamNotifyOnly) {
+            const targetUrl = String(curCs.releaseUrl || '').trim();
+            if (
+              targetUrl.startsWith('https://') &&
+              typeof window !== 'undefined' &&
+              typeof window.open === 'function'
+            ) {
+              window.open(targetUrl, '_blank', 'noopener,noreferrer');
+            }
+            uiStore.setState({ activeView: 'settings' });
+            return;
+          }
           if (isHeaderUpdating) return;
           isHeaderUpdating = true;
           patchText(updateBtnText, t('header.upgrading'));

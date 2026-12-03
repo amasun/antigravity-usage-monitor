@@ -616,7 +616,7 @@ test('argon-b / argon-trial deployment shards resolve phased pricing without wil
   const unknownShard = hPromo.resolveModelInfo('gemini-4-argon-z');
   assert.equal(unknownShard.pricing, null);
 
-  // Custom Git fork: upstream cloud catalog sync updates model pricing, while suppressing upstream version badge
+  // Custom Git fork: upstream cloud catalog sync updates model pricing AND detects upstream version in notify-only mode without overwriting local fork
   const forkH = backendHarness({
     hasGitDir: true,
     gitConfigText: '[core]\n\trepositoryformatversion = 0\n[remote "origin"]\n\turl = https://github.com/custom-contributor/antigravity-usage-monitor.git\n',
@@ -644,11 +644,17 @@ test('argon-b / argon-trial deployment shards resolve phased pricing without wil
   assert.equal(forkH.detectCustomGitForkRepo(), 'custom-contributor/antigravity-usage-monitor');
   const statusAfterSync = await forkH.syncCloudCatalog({ force: true });
   assert.equal(statusAfterSync.catalogVersion, '2026.12.10.1');
-  assert.equal(statusAfterSync.updateAvailable, false, 'custom fork must not show false update badge from upstream repo');
-  assert.equal(statusAfterSync.latestPluginVersion, '1.5.0');
+  assert.equal(statusAfterSync.updateAvailable, true, 'custom fork surfaces upstream update notification');
+  assert.equal(statusAfterSync.latestPluginVersion, '1.9.0');
+  assert.equal(statusAfterSync.upstreamNotifyOnly, true);
+  assert.equal(statusAfterSync.customForkRepo, 'custom-contributor/antigravity-usage-monitor');
   assert.equal(
     statusAfterSync.releaseUrl,
-    'https://github.com/custom-contributor/antigravity-usage-monitor/releases/latest'
+    'https://github.com/yuhuan-dev/antigravity-usage-monitor/releases/latest'
   );
   assert.equal(forkH.resolveModelInfo('gemini-5-experimental').pricing.input, 6.0);
+  const forkUpdateRes = await forkH.performPluginUpdate({ isAuto: false });
+  assert.equal(forkUpdateRes.ok, false);
+  assert.equal(forkUpdateRes.skipped, true);
+  assert.equal(forkUpdateRes.reason, 'custom_fork_notify_only');
 });

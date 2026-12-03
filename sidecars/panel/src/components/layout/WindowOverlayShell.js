@@ -1248,6 +1248,20 @@ export function mountWindowOverlay() {
       title: t('capsule.ariaUpdateTitle'),
       onClick: async (e) => {
         e.stopPropagation();
+        const curCs = telemetryStore.getState().telemetry?.cloudStatus;
+        if (curCs?.upstreamNotifyOnly) {
+          const targetUrl = String(curCs.releaseUrl || '').trim();
+          if (
+            targetUrl.startsWith('https://') &&
+            typeof window !== 'undefined' &&
+            typeof window.open === 'function'
+          ) {
+            window.open(targetUrl, '_blank', 'noopener,noreferrer');
+          }
+          uiStore.setState({ activeView: 'settings' });
+          setPopoverOpen(true);
+          return;
+        }
         if (isTopbarUpdating) return;
         isTopbarUpdating = true;
         patchClasses(topbarUpdateBtn, { 'is-updating': true });

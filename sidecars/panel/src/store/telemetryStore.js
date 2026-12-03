@@ -150,12 +150,24 @@ export const telemetryStore = createReactiveStore({
   selectedConversationId: initialConversationId,
   hostRouteConversationId: extractHostRouteCascadeId(),
   selectedTimeRange: 'today',
+  selectedConsumptionAccount: 'all',
   customStartMs: Date.now() - 24 * 3600 * 1000,
   customEndMs: Date.now(),
   syncState: 'idle', // 'idle' | 'syncing' | 'synced' | 'error'
   minuteTick: 0,
   telemetry: null,
 });
+
+export function normalizeClientConsumptionAccountFilter(raw) {
+  if (typeof raw !== 'string') return 'all';
+  const trimmed = raw.trim();
+  if (!trimmed) return 'all';
+  const lower = trimmed.toLowerCase();
+  if (lower === 'all') return 'all';
+  if (lower === 'current') return 'current';
+  if (lower === '__unattributed__') return '__unattributed__';
+  return lower || 'all';
+}
 
 let pollTimer = null;
 let feedbackTimer = null;
@@ -170,8 +182,9 @@ let consecutivePollFailures = 0;
 let inFlightTelemetryPoll = null;
 let inFlightPresetsPrefetch = null;
 let lastPrefetchedUsageRevision = 0;
+let lastPrefetchedAccountFilter = 'all';
 let consumptionCacheScopeSig = '';
-const MAX_CONSUMPTION_RANGE_CACHE = 12;
+const MAX_CONSUMPTION_RANGE_CACHE = 24;
 const MAX_CONVERSATION_VIEW_CACHE = 12;
 const CONSUMPTION_PRESET_KEYS = ['cycle', 'today', '24h', '7d', '14d', '30d', 'all'];
 const consumptionRangeCache = new Map();
@@ -193,17 +206,24 @@ const TELEMETRY_RECOMPUTE_SETTING_KEYS = new Set([
   'enableWindowOverlay',
 ]);
 
-function makeConsumptionRangeCacheKey(range, customStartMs = 0, customEndMs = 0) {
+function makeConsumptionRangeCacheKey(
+  range,
+  customStartMs = 0,
+  customEndMs = 0,
+  accountFilter = 'all'
+) {
+  const acct = normalizeClientConsumptionAccountFilter(accountFilter);
   const key = String(range || 'all');
   if (key === 'custom') {
-    return `custom:${Number(customStartMs || 0)}:${Number(customEndMs || 0)}`;
+    return `acct:${acct}|custom:${Number(customStartMs || 0)}:${Number(customEndMs || 0)}`;
   }
-  return key;
+  return `acct:${acct}|${key}`;
 }
 
 export function clearConsumptionRangeCache() {
   consumptionRangeCache.clear();
   lastPrefetchedUsageRevision = 0;
+  lastPrefetchedAccountFilter = 'all';
   inFlightPresetsPrefetch = null;
 }
 
@@ -347,17 +367,48 @@ function putConsumptionRangeCacheEntry(cacheKey, entry) {
 function recordConsumptionSliceToCache(
   cons,
   modelBreakdown,
-  { customStartMs = 0, customEndMs = 0, usageRevision = 0 } = {}
+  {
+    customStartMs = 0,
+    customEndMs = 0,
+    usageRevision = 0,
+    accountFilter = undefined,
+    availableAccounts = undefined,
+    hasUnattributedAccounts = undefined,
+    monthlyYear = undefined,
+    monthlySeries = undefined,
+  } = {}
 ) {
   const rangeKey = String(cons?.selectedRange?.key || '');
   if (!rangeKey) return;
+  const effAcct = normalizeClientConsumptionAccountFilter(
+    accountFilter ?? cons?.accountFilter ?? 'all'
+  );
   const cacheKey = makeConsumptionRangeCacheKey(
     rangeKey,
     rangeKey === 'custom' ? customStartMs || cons.selectedRange?.startMs || 0 : 0,
-    rangeKey === 'custom' ? customEndMs || cons.selectedRange?.endMs || 0 : 0
+    rangeKey === 'custom' ? customEndMs || cons.selectedRange?.endMs || 0 : 0,
+    effAcct
   );
   putConsumptionRangeCacheEntry(cacheKey, {
     revision: Number(cons.revision ?? usageRevision ?? 0),
+    accountFilter: effAcct,
+    availableAccounts: Array.isArray(availableAccounts)
+      ? availableAccounts
+      : Array.isArray(cons.availableAccounts)
+        ? cons.availableAccounts
+        : undefined,
+    hasUnattributedAccounts:
+      hasUnattributedAccounts !== undefined
+        ? Boolean(hasUnattributedAccounts)
+        : cons.hasUnattributedAccounts !== undefined
+          ? Boolean(cons.hasUnattributedAccounts)
+          : undefined,
+    monthlyYear: monthlyYear ?? cons.monthlyYear,
+    monthlySeries: Array.isArray(monthlySeries)
+      ? monthlySeries
+      : Array.isArray(cons.monthlySeries)
+        ? cons.monthlySeries
+        : undefined,
     selectedRange: cons.selectedRange,
     session: cons.session,
     account: cons.account,
@@ -377,6 +428,18 @@ function applyCachedConsumptionSlice(baseTelemetry, cachedEntry, targetRevision 
     consumption: {
       ...prevCons,
       ...(targetRevision > 0 ? { revision: targetRevision } : {}),
+      accountFilter: cachedEntry.accountFilter ?? prevCons.accountFilter ?? 'all',
+      availableAccounts: Array.isArray(cachedEntry.availableAccounts)
+        ? cachedEntry.availableAccounts
+        : prevCons.availableAccounts,
+      hasUnattributedAccounts:
+        cachedEntry.hasUnattributedAccounts !== undefined
+          ? cachedEntry.hasUnattributedAccounts
+          : prevCons.hasUnattributedAccounts,
+      monthlyYear: cachedEntry.monthlyYear ?? prevCons.monthlyYear,
+      monthlySeries: Array.isArray(cachedEntry.monthlySeries)
+        ? cachedEntry.monthlySeries
+        : prevCons.monthlySeries,
       selectedRange: cachedEntry.selectedRange,
       session: cachedEntry.session ?? prevCons.session,
       account: cachedEntry.account ?? prevCons.account,
@@ -391,9 +454,10 @@ function applyCachedConsumptionSlice(baseTelemetry, cachedEntry, targetRevision 
   };
 }
 
-function hasAllPresetRangesCached(expectedRevision) {
+function hasAllPresetRangesCached(expectedRevision, accountFilter = 'all') {
+  const effAcct = normalizeClientConsumptionAccountFilter(accountFilter);
   for (const key of CONSUMPTION_PRESET_KEYS) {
-    const entry = consumptionRangeCache.get(key);
+    const entry = consumptionRangeCache.get(makeConsumptionRangeCacheKey(key, 0, 0, effAcct));
     if (!entry) return false;
     if (expectedRevision > 0 && entry.revision !== expectedRevision) return false;
   }
@@ -673,6 +737,8 @@ export function isEquivalentTelemetry(prev, next) {
     pCloud?.currentPluginVersion !== nCloud?.currentPluginVersion ||
     pCloud?.latestPluginVersion !== nCloud?.latestPluginVersion ||
     pCloud?.updateAvailable !== nCloud?.updateAvailable ||
+    Boolean(pCloud?.upstreamNotifyOnly) !== Boolean(nCloud?.upstreamNotifyOnly) ||
+    pCloud?.releaseUrl !== nCloud?.releaseUrl ||
     pCloud?.installMode !== nCloud?.installMode ||
     pCloud?.catalogVersion !== nCloud?.catalogVersion ||
     pCloud?.source !== nCloud?.source ||
@@ -910,7 +976,25 @@ export function isEquivalentTelemetry(prev, next) {
     }
   }
 
-  // 5. 比对消费统计所选时间区间、当前会话累计消费与账号全局累计消费
+  // 5. 比对消费统计所选账号、时间区间、当前会话累计消费与账号全局累计消费
+  const pFullCons = prev.consumption;
+  const nFullCons = next.consumption;
+  if (
+    normalizeClientConsumptionAccountFilter(pFullCons?.accountFilter) !==
+    normalizeClientConsumptionAccountFilter(nFullCons?.accountFilter)
+  ) {
+    return false;
+  }
+  if (Boolean(pFullCons?.hasUnattributedAccounts) !== Boolean(nFullCons?.hasUnattributedAccounts)) {
+    return false;
+  }
+  const pAvailAccts = Array.isArray(pFullCons?.availableAccounts) ? pFullCons.availableAccounts : [];
+  const nAvailAccts = Array.isArray(nFullCons?.availableAccounts) ? nFullCons.availableAccounts : [];
+  if (pAvailAccts.length !== nAvailAccts.length) return false;
+  for (let i = 0; i < pAvailAccts.length; i++) {
+    if (pAvailAccts[i] !== nAvailAccts[i]) return false;
+  }
+
   const pRange = prev.consumption?.selectedRange;
   const nRange = next.consumption?.selectedRange;
   if (pRange?.key !== nRange?.key) return false;
@@ -1233,6 +1317,8 @@ export async function fetchTelemetry({ force = false } = {}) {
   const params = new URLSearchParams();
   if (effectiveConvId) params.set('conversationId', effectiveConvId);
   if (current.selectedTimeRange) params.set('range', current.selectedTimeRange);
+  const selectedAcct = normalizeClientConsumptionAccountFilter(current.selectedConsumptionAccount);
+  if (selectedAcct !== 'all') params.set('accountFilter', selectedAcct);
   if (current.selectedTimeRange === 'custom') {
     if (current.customStartMs > 0) params.set('startMs', String(current.customStartMs));
     if (current.customEndMs > 0) params.set('endMs', String(current.customEndMs));
@@ -1444,15 +1530,20 @@ async function fetchConsumptionRangeSlice({
   range,
   customStartMs = 0,
   customEndMs = 0,
+  accountFilter = undefined,
 } = {}) {
   const reqEpoch = endpointSwitchEpoch;
   const reqSeq = ++latestConsumptionReqSeq;
   const targetRange = String(range || 'today');
   const current = telemetryStore.getState();
+  const targetAccount = normalizeClientConsumptionAccountFilter(
+    accountFilter !== undefined ? accountFilter : current.selectedConsumptionAccount
+  );
   const effectiveConvId = current.selectedConversationId || current.hostRouteConversationId || '';
   const params = new URLSearchParams();
   if (effectiveConvId) params.set('conversationId', effectiveConvId);
   params.set('range', targetRange);
+  if (targetAccount !== 'all') params.set('accountFilter', targetAccount);
   if (targetRange === 'custom') {
     if (customStartMs > 0) params.set('startMs', String(customStartMs));
     if (customEndMs > 0) params.set('endMs', String(customEndMs));
@@ -1472,12 +1563,14 @@ async function fetchConsumptionRangeSlice({
         customStartMs,
         customEndMs,
         usageRevision: usageRev,
+        accountFilter: targetAccount,
       });
       if (reqSeq !== latestConsumptionReqSeq) return payload;
 
       const latestSt = telemetryStore.getState();
       const stillMatches =
         latestSt.selectedTimeRange === targetRange &&
+        normalizeClientConsumptionAccountFilter(latestSt.selectedConsumptionAccount) === targetAccount &&
         (targetRange !== 'custom' ||
           (Number(latestSt.customStartMs || 0) === Number(customStartMs || 0) &&
             Number(latestSt.customEndMs || 0) === Number(customEndMs || 0)));
@@ -1583,6 +1676,8 @@ export async function selectConversation(
   const params = new URLSearchParams();
   if (effectiveConvId) params.set('conversationId', effectiveConvId);
   if (current.selectedTimeRange) params.set('range', current.selectedTimeRange);
+  const selectedAcct = normalizeClientConsumptionAccountFilter(current.selectedConsumptionAccount);
+  if (selectedAcct !== 'all') params.set('accountFilter', selectedAcct);
   if (current.selectedTimeRange === 'custom') {
     if (current.customStartMs > 0) params.set('startMs', String(current.customStartMs));
     if (current.customEndMs > 0) params.set('endMs', String(current.customEndMs));
@@ -1693,6 +1788,7 @@ export function selectConsumptionTimeRange(
 ) {
   const targetRange = String(nextRange || 'today');
   const prevSt = telemetryStore.getState();
+  const targetAccount = normalizeClientConsumptionAccountFilter(prevSt.selectedConsumptionAccount);
   const nextStartMs =
     targetRange === 'custom'
       ? Number(customStartMs !== undefined ? customStartMs : prevSt.customStartMs || 0)
@@ -1708,7 +1804,7 @@ export function selectConsumptionTimeRange(
     statePatch.customEndMs = nextEndMs;
   }
 
-  const cacheKey = makeConsumptionRangeCacheKey(targetRange, nextStartMs, nextEndMs);
+  const cacheKey = makeConsumptionRangeCacheKey(targetRange, nextStartMs, nextEndMs, targetAccount);
   const cached = consumptionRangeCache.get(cacheKey);
   const prevTelemetry = prevSt.telemetry;
 
@@ -1727,6 +1823,7 @@ export function selectConsumptionTimeRange(
       range: targetRange,
       customStartMs: nextStartMs,
       customEndMs: nextEndMs,
+      accountFilter: targetAccount,
     });
   }
 
@@ -1735,28 +1832,84 @@ export function selectConsumptionTimeRange(
     range: targetRange,
     customStartMs: nextStartMs,
     customEndMs: nextEndMs,
+    accountFilter: targetAccount,
   });
 }
 
 /**
- * 仅在进入「用量统计」视图时触发一次静默后台预取，拉齐全部 7 个预设区间到前端缓存以实现 0ms 瞬切。
+ * 切换「用量统计」OAuth 账号筛选：优先 0ms 命中前端缓存，未命中时拉取对应账号的聚合切片并预取预设区间。
+ */
+export function selectConsumptionAccount(nextAccountFilter) {
+  const targetAccount = normalizeClientConsumptionAccountFilter(nextAccountFilter);
+  const prevSt = telemetryStore.getState();
+  const targetRange = String(prevSt.selectedTimeRange || 'today');
+  const nextStartMs = Number(prevSt.customStartMs || 0);
+  const nextEndMs = Number(prevSt.customEndMs || 0);
+  const statePatch = { selectedConsumptionAccount: targetAccount };
+  const cacheKey = makeConsumptionRangeCacheKey(targetRange, nextStartMs, nextEndMs, targetAccount);
+  const cached = consumptionRangeCache.get(cacheKey);
+  const prevTelemetry = prevSt.telemetry;
+
+  if (cached && prevTelemetry) {
+    const currentRev = Number(prevTelemetry.consumption?.revision || 0);
+    const nextTelemetry = applyCachedConsumptionSlice(
+      prevTelemetry,
+      cached,
+      currentRev > 0 ? currentRev : cached.revision
+    );
+    telemetryStore.setState({ ...statePatch, telemetry: nextTelemetry });
+    if (currentRev > 0 && cached.revision === currentRev) {
+      void prefetchConsumptionPresets();
+      return Promise.resolve(nextTelemetry);
+    }
+    const p = fetchConsumptionRangeSlice({
+      range: targetRange,
+      customStartMs: nextStartMs,
+      customEndMs: nextEndMs,
+      accountFilter: targetAccount,
+    });
+    void prefetchConsumptionPresets();
+    return p;
+  }
+
+  telemetryStore.setState(statePatch);
+  const p = fetchConsumptionRangeSlice({
+    range: targetRange,
+    customStartMs: nextStartMs,
+    customEndMs: nextEndMs,
+    accountFilter: targetAccount,
+  });
+  void prefetchConsumptionPresets();
+  return p;
+}
+
+/**
+ * 仅在进入「用量统计」视图或切换账号筛选时触发一次静默后台预取，拉齐全部 7 个预设区间到前端缓存以实现 0ms 瞬切。
  */
 export function prefetchConsumptionPresets() {
-  const prevTelemetry = telemetryStore.getState().telemetry;
+  const current = telemetryStore.getState();
+  const targetAccount = normalizeClientConsumptionAccountFilter(current.selectedConsumptionAccount);
+  const prevTelemetry = current.telemetry;
   const currentRev = Number(prevTelemetry?.consumption?.revision || 0);
-  if (currentRev > 0 && lastPrefetchedUsageRevision === currentRev && hasAllPresetRangesCached(currentRev)) {
+  if (
+    currentRev > 0 &&
+    lastPrefetchedUsageRevision === currentRev &&
+    lastPrefetchedAccountFilter === targetAccount &&
+    hasAllPresetRangesCached(currentRev, targetAccount)
+  ) {
     return Promise.resolve(true);
   }
-  if (inFlightPresetsPrefetch) {
+  if (inFlightPresetsPrefetch && lastPrefetchedAccountFilter === targetAccount) {
     return inFlightPresetsPrefetch;
   }
 
-  const current = telemetryStore.getState();
   const effectiveConvId = current.selectedConversationId || current.hostRouteConversationId || '';
   const params = new URLSearchParams();
   if (effectiveConvId) params.set('conversationId', effectiveConvId);
+  if (targetAccount !== 'all') params.set('accountFilter', targetAccount);
   params.set('scope', 'consumption-presets');
 
+  lastPrefetchedAccountFilter = targetAccount;
   const reqEpoch = endpointSwitchEpoch;
   const task = callSidecarApi(`/api/telemetry?${params}`, {
     method: 'GET',
@@ -1766,16 +1919,27 @@ export function prefetchConsumptionPresets() {
       if (reqEpoch !== endpointSwitchEpoch) return false;
       if (payload?.scope === 'consumption-presets' && payload.ranges && typeof payload.ranges === 'object') {
         const rev = Number(payload.usageRevision || currentRev || 0);
+        const effAcct = normalizeClientConsumptionAccountFilter(
+          payload.accountFilter ?? targetAccount
+        );
         for (const [rangeKey, entry] of Object.entries(payload.ranges)) {
           if (!entry || typeof entry !== 'object') continue;
           recordConsumptionSliceToCache(
             { ...entry, revision: rev },
             entry.modelBreakdown,
-            { usageRevision: rev }
+            {
+              usageRevision: rev,
+              accountFilter: effAcct,
+              availableAccounts: payload.availableAccounts,
+              hasUnattributedAccounts: payload.hasUnattributedAccounts,
+              monthlyYear: payload.monthlyYear,
+              monthlySeries: payload.monthlySeries,
+            }
           );
         }
         if (rev > 0) {
           lastPrefetchedUsageRevision = rev;
+          lastPrefetchedAccountFilter = effAcct;
         }
         return true;
       }

@@ -1412,16 +1412,20 @@ test('Compiled app.js mounts dual Shadow DOM hosts, tracks /c/<uuid> routes, pro
     assert.equal(structurePane.hasAttribute('hidden'), true);
     assert.equal(otherPane.hasAttribute('hidden'), true);
 
-    // --- Tab 0: 常规 (languageSwitch, themeAccent, fontScaleSwitch, modernUiSwitch, pluginUpdateMode) ---
+    // --- Tab 0: 常规 (languageSwitch, themeAccent, fontScaleSwitch, modernUiSwitch, quotaDisplaySwitch, pluginUpdateMode) ---
     const generalSegControls = generalPane.querySelectorAll('.segmented');
     assert.equal(
       generalSegControls.length,
-      3,
-      'General tab has Language, FontScale, and Experimental Modern UI segmented controls'
+      4,
+      'General tab has Language, FontScale, Modern UI, and Quota Display Mode segmented controls'
     );
     const langBtns = generalSegControls[0].querySelectorAll('.seg-btn');
     const fontScaleBtns = generalSegControls[1].querySelectorAll('.seg-btn');
     const modernUiBtns = generalSegControls[2].querySelectorAll('.seg-btn');
+    const quotaDisplayBtns = generalSegControls[3].querySelectorAll('.seg-btn');
+    assert.equal(quotaDisplayBtns.length, 2, 'Quota Display Mode switch has 已用比例 / 剩余比例');
+    assert.equal(quotaDisplayBtns[0].textContent, '已用比例');
+    assert.equal(quotaDisplayBtns[1].textContent, '剩余比例');
     assert.equal(modernUiBtns.length, 2, 'Modern UI switch has 开启 / 关闭');
     assert.equal(modernUiBtns[0].textContent, '开启');
     assert.equal(modernUiBtns[1].textContent, '关闭');
