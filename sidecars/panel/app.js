@@ -3488,6 +3488,30 @@ const I18N_MESSAGES_ZH_CN = Object.freeze({
 "ctx.compactDraftCopied": "输入框有草稿，已复制 /compact",
 "ctx.compactCopied": "已复制 /compact",
 "ctx.compactFailed": "请手动输入 /compact",
+"cons.forecastTitle": "多账号续航与风险日历",
+"cons.forecastSafeAll": "未来 {days} 天无断档风险",
+"cons.forecastSafeDays": "可连续覆盖 {days} 天",
+"cons.forecastRiskDays": "{count} 天有风险",
+"cons.forecastDailyAvg": "日均消耗 ~{tokens}",
+"cons.forecastEmpty": "需要至少 1 个账号额度快照与近期消耗记录以估算未来续航。",
+"cons.forecastToday": "今",
+"cons.forecastStatusSafe": "充足",
+"cons.forecastStatusTight": "紧张",
+"cons.forecastStatusRisk": "有风险",
+"cons.forecastResetTag": "当日有账号重置额度",
+"cons.forecastCycleDays": "{days}天周期",
+"cons.forecastDetailDemand": "预计需求",
+"cons.forecastDetailCovered": "可覆盖",
+"cons.forecastDetailShortfall": "缺口",
+"cons.forecastDetailSources": "分担账号",
+"cons.forecastDetailResets": "当日重置",
+"cons.forecastMon": "一",
+"cons.forecastTue": "二",
+"cons.forecastWed": "三",
+"cons.forecastThu": "四",
+"cons.forecastFri": "五",
+"cons.forecastSat": "六",
+"cons.forecastSun": "日",
 });
 return { I18N_MESSAGES_ZH_CN };
 })();
@@ -4865,6 +4889,30 @@ const I18N_MESSAGES_ZH_TW = Object.freeze({
 "ctx.compactDraftCopied": "輸入框有草稿，已複製 /compact",
 "ctx.compactCopied": "已複製 /compact",
 "ctx.compactFailed": "請手動輸入 /compact",
+"cons.forecastTitle": "多帳號續航與風險日曆",
+"cons.forecastSafeAll": "未來 {days} 天無斷檔風險",
+"cons.forecastSafeDays": "可連續覆蓋 {days} 天",
+"cons.forecastRiskDays": "{count} 天有風險",
+"cons.forecastDailyAvg": "日均消耗 ~{tokens}",
+"cons.forecastEmpty": "需要至少 1 個帳號額度快照與近期消耗記錄以估算未來續航。",
+"cons.forecastToday": "今",
+"cons.forecastStatusSafe": "充足",
+"cons.forecastStatusTight": "緊張",
+"cons.forecastStatusRisk": "有風險",
+"cons.forecastResetTag": "當日有帳號重置額度",
+"cons.forecastCycleDays": "{days}天週期",
+"cons.forecastDetailDemand": "預計需求",
+"cons.forecastDetailCovered": "可覆蓋",
+"cons.forecastDetailShortfall": "缺口",
+"cons.forecastDetailSources": "分擔帳號",
+"cons.forecastDetailResets": "當日重置",
+"cons.forecastMon": "一",
+"cons.forecastTue": "二",
+"cons.forecastWed": "三",
+"cons.forecastThu": "四",
+"cons.forecastFri": "五",
+"cons.forecastSat": "六",
+"cons.forecastSun": "日",
 });
 return { I18N_MESSAGES_ZH_TW };
 })();
@@ -6241,6 +6289,30 @@ const I18N_MESSAGES_EN_US = Object.freeze({
 "ctx.compactDraftCopied": "Draft detected; copied /compact",
 "ctx.compactCopied": "Copied /compact",
 "ctx.compactFailed": "Enter /compact manually",
+"cons.forecastTitle": "Multi-Account Coverage & Risk Calendar",
+"cons.forecastSafeAll": "No gap risk for {days}d",
+"cons.forecastSafeDays": "Covers {days}d continuously",
+"cons.forecastRiskDays": "{count} risk day(s)",
+"cons.forecastDailyAvg": "~{tokens}/day",
+"cons.forecastEmpty": "Need at least 1 account quota snapshot and recent usage to forecast coverage.",
+"cons.forecastToday": "Today",
+"cons.forecastStatusSafe": "OK",
+"cons.forecastStatusTight": "Tight",
+"cons.forecastStatusRisk": "Risk",
+"cons.forecastResetTag": "Quota resets on this day",
+"cons.forecastCycleDays": "{days}d cycle",
+"cons.forecastDetailDemand": "Est. demand",
+"cons.forecastDetailCovered": "Covered",
+"cons.forecastDetailShortfall": "Shortfall",
+"cons.forecastDetailSources": "Contributors",
+"cons.forecastDetailResets": "Resets",
+"cons.forecastMon": "Mon",
+"cons.forecastTue": "Tue",
+"cons.forecastWed": "Wed",
+"cons.forecastThu": "Thu",
+"cons.forecastFri": "Fri",
+"cons.forecastSat": "Sat",
+"cons.forecastSun": "Sun",
 });
 return { I18N_MESSAGES_EN_US };
 })();
@@ -7593,6 +7665,30 @@ const I18N_MESSAGES_JA_JP = Object.freeze({
 "ctx.compactDraftCopied": "下書きあり・/compact をコピーしました",
 "ctx.compactCopied": "/compact をコピーしました",
 "ctx.compactFailed": "手動で /compact を入力してください",
+"cons.forecastTitle": "マルチアカウント継続予測カレンダー",
+"cons.forecastSafeAll": "今後 {days} 日間リスクなし",
+"cons.forecastSafeDays": "連続 {days} 日カバー",
+"cons.forecastRiskDays": "{count} 日リスクあり",
+"cons.forecastDailyAvg": "日平均 ~{tokens}",
+"cons.forecastEmpty": "Need at least 1 account quota snapshot and recent usage to forecast coverage.",
+"cons.forecastToday": "今日",
+"cons.forecastStatusSafe": "十分",
+"cons.forecastStatusTight": "逼迫",
+"cons.forecastStatusRisk": "リスク",
+"cons.forecastResetTag": "Quota resets on this day",
+"cons.forecastCycleDays": "{days}日周期",
+"cons.forecastDetailDemand": "Est. demand",
+"cons.forecastDetailCovered": "Covered",
+"cons.forecastDetailShortfall": "Shortfall",
+"cons.forecastDetailSources": "Contributors",
+"cons.forecastDetailResets": "Resets",
+"cons.forecastMon": "Mon",
+"cons.forecastTue": "Tue",
+"cons.forecastWed": "Wed",
+"cons.forecastThu": "Thu",
+"cons.forecastFri": "Fri",
+"cons.forecastSat": "Sat",
+"cons.forecastSun": "Sun",
 });
 return { I18N_MESSAGES_JA_JP };
 })();
@@ -8945,6 +9041,30 @@ const I18N_MESSAGES_KO_KR = Object.freeze({
 "ctx.compactDraftCopied": "초안 있음, /compact 복사됨",
 "ctx.compactCopied": "/compact 복사됨",
 "ctx.compactFailed": "직접 /compact 를 입력하세요",
+"cons.forecastTitle": "다중 계정 커버리지 및 위험 캘린더",
+"cons.forecastSafeAll": "향후 {days}일 공백 위험 없음",
+"cons.forecastSafeDays": "연속 {days}일 커버",
+"cons.forecastRiskDays": "위험 {count}일",
+"cons.forecastDailyAvg": "일 평균 ~{tokens}",
+"cons.forecastEmpty": "Need at least 1 account quota snapshot and recent usage to forecast coverage.",
+"cons.forecastToday": "오늘",
+"cons.forecastStatusSafe": "충분",
+"cons.forecastStatusTight": "부족 임박",
+"cons.forecastStatusRisk": "위험",
+"cons.forecastResetTag": "Quota resets on this day",
+"cons.forecastCycleDays": "{days}일 주기",
+"cons.forecastDetailDemand": "Est. demand",
+"cons.forecastDetailCovered": "Covered",
+"cons.forecastDetailShortfall": "Shortfall",
+"cons.forecastDetailSources": "Contributors",
+"cons.forecastDetailResets": "Resets",
+"cons.forecastMon": "Mon",
+"cons.forecastTue": "Tue",
+"cons.forecastWed": "Wed",
+"cons.forecastThu": "Thu",
+"cons.forecastFri": "Fri",
+"cons.forecastSat": "Sat",
+"cons.forecastSun": "Sun",
 });
 return { I18N_MESSAGES_KO_KR };
 })();
@@ -10297,6 +10417,30 @@ const I18N_MESSAGES_DE_DE = Object.freeze({
 "ctx.compactDraftCopied": "Entwurf erkannt; /compact kopiert",
 "ctx.compactCopied": "/compact kopiert",
 "ctx.compactFailed": "/compact manuell eingeben",
+"cons.forecastTitle": "Multi-Account Coverage & Risk Calendar",
+"cons.forecastSafeAll": "No gap risk for {days}d",
+"cons.forecastSafeDays": "Covers {days}d continuously",
+"cons.forecastRiskDays": "{count} risk day(s)",
+"cons.forecastDailyAvg": "~{tokens}/day",
+"cons.forecastEmpty": "Need at least 1 account quota snapshot and recent usage to forecast coverage.",
+"cons.forecastToday": "Today",
+"cons.forecastStatusSafe": "OK",
+"cons.forecastStatusTight": "Tight",
+"cons.forecastStatusRisk": "Risk",
+"cons.forecastResetTag": "Quota resets on this day",
+"cons.forecastCycleDays": "{days}d cycle",
+"cons.forecastDetailDemand": "Est. demand",
+"cons.forecastDetailCovered": "Covered",
+"cons.forecastDetailShortfall": "Shortfall",
+"cons.forecastDetailSources": "Contributors",
+"cons.forecastDetailResets": "Resets",
+"cons.forecastMon": "Mon",
+"cons.forecastTue": "Tue",
+"cons.forecastWed": "Wed",
+"cons.forecastThu": "Thu",
+"cons.forecastFri": "Fri",
+"cons.forecastSat": "Sat",
+"cons.forecastSun": "Sun",
 });
 return { I18N_MESSAGES_DE_DE };
 })();
@@ -11649,6 +11793,30 @@ const I18N_MESSAGES_FR_FR = Object.freeze({
 "ctx.compactDraftCopied": "Brouillon détecté ; /compact copié",
 "ctx.compactCopied": "/compact copié",
 "ctx.compactFailed": "Saisissez /compact manuellement",
+"cons.forecastTitle": "Multi-Account Coverage & Risk Calendar",
+"cons.forecastSafeAll": "No gap risk for {days}d",
+"cons.forecastSafeDays": "Covers {days}d continuously",
+"cons.forecastRiskDays": "{count} risk day(s)",
+"cons.forecastDailyAvg": "~{tokens}/day",
+"cons.forecastEmpty": "Need at least 1 account quota snapshot and recent usage to forecast coverage.",
+"cons.forecastToday": "Today",
+"cons.forecastStatusSafe": "OK",
+"cons.forecastStatusTight": "Tight",
+"cons.forecastStatusRisk": "Risk",
+"cons.forecastResetTag": "Quota resets on this day",
+"cons.forecastCycleDays": "{days}d cycle",
+"cons.forecastDetailDemand": "Est. demand",
+"cons.forecastDetailCovered": "Covered",
+"cons.forecastDetailShortfall": "Shortfall",
+"cons.forecastDetailSources": "Contributors",
+"cons.forecastDetailResets": "Resets",
+"cons.forecastMon": "Mon",
+"cons.forecastTue": "Tue",
+"cons.forecastWed": "Wed",
+"cons.forecastThu": "Thu",
+"cons.forecastFri": "Fri",
+"cons.forecastSat": "Sat",
+"cons.forecastSun": "Sun",
 });
 return { I18N_MESSAGES_FR_FR };
 })();
@@ -13026,6 +13194,30 @@ const I18N_MESSAGES_VI_VN = Object.freeze({
 "ctx.compactDraftCopied": "Ô nhập có bản nháp; đã sao chép /compact",
 "ctx.compactCopied": "Đã sao chép /compact",
 "ctx.compactFailed": "Hãy nhập /compact thủ công",
+"cons.forecastTitle": "Multi-Account Coverage & Risk Calendar",
+"cons.forecastSafeAll": "No gap risk for {days}d",
+"cons.forecastSafeDays": "Covers {days}d continuously",
+"cons.forecastRiskDays": "{count} risk day(s)",
+"cons.forecastDailyAvg": "~{tokens}/day",
+"cons.forecastEmpty": "Need at least 1 account quota snapshot and recent usage to forecast coverage.",
+"cons.forecastToday": "Today",
+"cons.forecastStatusSafe": "OK",
+"cons.forecastStatusTight": "Tight",
+"cons.forecastStatusRisk": "Risk",
+"cons.forecastResetTag": "Quota resets on this day",
+"cons.forecastCycleDays": "{days}d cycle",
+"cons.forecastDetailDemand": "Est. demand",
+"cons.forecastDetailCovered": "Covered",
+"cons.forecastDetailShortfall": "Shortfall",
+"cons.forecastDetailSources": "Contributors",
+"cons.forecastDetailResets": "Resets",
+"cons.forecastMon": "Mon",
+"cons.forecastTue": "Tue",
+"cons.forecastWed": "Wed",
+"cons.forecastThu": "Thu",
+"cons.forecastFri": "Fri",
+"cons.forecastSat": "Sat",
+"cons.forecastSun": "Sun",
 });
 return { I18N_MESSAGES_VI_VN };
 })();
@@ -14403,6 +14595,30 @@ const I18N_MESSAGES_RU_RU = Object.freeze({
 "ctx.compactDraftCopied": "Есть черновик; /compact скопирован",
 "ctx.compactCopied": "/compact скопирован",
 "ctx.compactFailed": "Введите /compact вручную",
+"cons.forecastTitle": "Multi-Account Coverage & Risk Calendar",
+"cons.forecastSafeAll": "No gap risk for {days}d",
+"cons.forecastSafeDays": "Covers {days}d continuously",
+"cons.forecastRiskDays": "{count} risk day(s)",
+"cons.forecastDailyAvg": "~{tokens}/day",
+"cons.forecastEmpty": "Need at least 1 account quota snapshot and recent usage to forecast coverage.",
+"cons.forecastToday": "Today",
+"cons.forecastStatusSafe": "OK",
+"cons.forecastStatusTight": "Tight",
+"cons.forecastStatusRisk": "Risk",
+"cons.forecastResetTag": "Quota resets on this day",
+"cons.forecastCycleDays": "{days}d cycle",
+"cons.forecastDetailDemand": "Est. demand",
+"cons.forecastDetailCovered": "Covered",
+"cons.forecastDetailShortfall": "Shortfall",
+"cons.forecastDetailSources": "Contributors",
+"cons.forecastDetailResets": "Resets",
+"cons.forecastMon": "Mon",
+"cons.forecastTue": "Tue",
+"cons.forecastWed": "Wed",
+"cons.forecastThu": "Thu",
+"cons.forecastFri": "Fri",
+"cons.forecastSat": "Sat",
+"cons.forecastSun": "Sun",
 });
 return { I18N_MESSAGES_RU_RU };
 })();
@@ -43086,6 +43302,279 @@ shareBarEl,
 return { resolveSafetyMonitorAlert, SafetyMonitorCard };
 })();
 
+// --- src/components/widgets/CoverageForecastCalendar.js ---
+const { CoverageForecastCalendar } = (() => {
+function formatMonthDay(dateStr){
+const parts = String(dateStr || '').split('-');
+if(parts.length !== 3)return String(dateStr || '');
+return `${Number(parts[1])}/${Number(parts[2])}`;
+}
+function formatResetShort(ms){
+const n = Number(ms || 0);
+if(!(n > 0))return '—';
+const d = new Date(n);
+return `${d.getMonth()+ 1}/${d.getDate()}`;
+}
+function shortEmail(email){
+const raw = String(email || '').trim();
+const at = raw.indexOf('@');
+return at > 0 ? raw.slice(0,at): raw;
+}
+function setChildren(parent,children =[]){
+if(!parent)return;
+if(typeof parent.replaceChildren === 'function'){
+parent.replaceChildren(...children);
+return;
+}
+parent.textContent = '';
+for(const ch of children){
+if(ch)parent.appendChild(ch);
+}
+}
+const CoverageForecastCalendar = defineComponent({
+name: 'CoverageForecastCalendar',
+setup(){
+const titleSpan = h('span',{text: t('cons.forecastTitle')});
+const summaryBadge = h('span',{className: 'cons-fc-badge is-safe',text: ''});
+const riskBadge = h('span',{className: 'cons-fc-badge is-risk',hidden: true,text: ''});
+const dailyAvgBadge = h('span',{className: 'cons-fc-meta text-mono',text: ''});
+const accountsRowEl = h('div',{className: 'cons-fc-accounts'});
+const weekdayLabels =[
+'cons.forecastMon',
+'cons.forecastTue',
+'cons.forecastWed',
+'cons.forecastThu',
+'cons.forecastFri',
+'cons.forecastSat',
+'cons.forecastSun',
+];
+const weekdayCells = weekdayLabels.map((key)=>
+h('span',{className: 'cons-fc-weekday',text: t(key)})
+);
+const weekdaysRowEl = h('div',{className: 'cons-fc-weekdays'},weekdayCells);
+const gridEl = h('div',{className: 'cons-fc-grid'});
+const detailEl = h('div',{className: 'cons-fc-detail',hidden: true});
+const emptyEl = h('div',{
+className: 'cons-fc-empty text-muted',
+hidden: true,
+text: t('cons.forecastEmpty'),
+});
+const bodyEl = h('div',{className: 'cons-fc-body'},[
+accountsRowEl,
+weekdaysRowEl,
+gridEl,
+detailEl,
+]);
+const rootEl = h('section',{className: 'panel cons-forecast-card'},[
+h('div',{className: 'panel-header cons-fc-head'},[
+h('span',{className: 'panel-title'},[
+createSvgIcon('calendar',{size: 13}),
+titleSpan,
+summaryBadge,
+riskBadge,
+]),
+dailyAvgBadge,
+]),
+bodyEl,
+emptyEl,
+]);
+let lastForecast = null;
+let selectedDate = '';
+let lastLocale = getEffectiveLocale();
+function renderDetail(forecast,dateKey){
+const days = Array.isArray(forecast?.days)? forecast.days :[];
+const day = days.find((d)=> d.date === dateKey)|| days[0]|| null;
+if(!day){
+patchAttr(detailEl,'hidden',true);
+return;
+}
+selectedDate = day.date;
+patchAttr(detailEl,'hidden',false);
+const statusKey =
+day.status === 'risk'
+? 'cons.forecastStatusRisk'
+: day.status === 'tight'
+? 'cons.forecastStatusTight'
+: 'cons.forecastStatusSafe';
+const sourceText =
+Array.isArray(day.contributors)&& day.contributors.length > 0
+? day.contributors
+.map((c)=> `${shortEmail(c.email)} ${formatTokens(c.tokens)}`)
+.join(' · ')
+: '—';
+const resetText =
+Array.isArray(day.resets)&& day.resets.length > 0
+? day.resets.map((r)=> `${shortEmail(r.email)} (${r.poolLabel})`).join(' · ')
+: '';
+setChildren(detailEl,[
+h('div',{className: 'cons-fc-detail-top'},[
+h('strong',{className: 'text-mono',text: day.date}),
+h('span',{
+className: `cons-fc-badge is-${day.status}`,
+text: t(statusKey),
+}),
+h('span',{
+className: 'text-muted text-mono',
+text: `${t('cons.forecastDetailDemand')}: ${formatTokens(day.demandTokens)} · ${t('cons.forecastDetailCovered')}: ${formatTokens(day.coveredTokens)}`,
+}),
+...(day.shortfallTokens > 0
+?[
+h('span',{
+className: 'cons-fc-shortfall text-mono',
+text: `${t('cons.forecastDetailShortfall')}: ${formatTokens(day.shortfallTokens)}`,
+}),
+]
+:[]),
+]),
+h('div',{className: 'cons-fc-detail-sub text-muted'},[
+h('span',{text: `${t('cons.forecastDetailSources')}: ${sourceText}`}),
+...(resetText
+?[
+h('span',{
+className: 'cons-fc-detail-resets',
+text: `${t('cons.forecastDetailResets')}: ${resetText}`,
+}),
+]
+:[]),
+]),
+]);
+}
+function renderGrid(forecast){
+const days = Array.isArray(forecast?.days)? forecast.days :[];
+if(days.length === 0){
+setChildren(gridEl,[]);
+return;
+}
+if(!selectedDate || !days.some((d)=> d.date === selectedDate)){
+const firstRisk = days.find((d)=> d.status === 'risk');
+selectedDate = firstRisk ? firstRisk.date : days[0].date;
+}
+const nodes =[];
+const leadingEmpty =(Number(days[0].dayOfWeek || 0)+ 6)% 7;
+for(let i = 0;i < leadingEmpty;i += 1){
+nodes.push(h('div',{className: 'cons-fc-spacer','aria-hidden': 'true'}));
+}
+for(const day of days){
+const hasReset = Array.isArray(day.resets)&& day.resets.length > 0;
+const pctMissing = Math.max(1,Math.round((1 - Number(day.coverageRatio || 0))* 100));
+const subText =
+day.status === 'risk'
+? `-${pctMissing}%`
+: day.status === 'tight'
+? t('cons.forecastStatusTight')
+: t('cons.forecastStatusSafe');
+const cellBtn = h(
+'button',
+{
+type: 'button',
+className: `cons-fc-cell is-${day.status}${day.isToday ? ' is-today' : ''}${day.date === selectedDate ? ' is-selected' : ''}`,
+'data-date': day.date,
+onClick:()=>{
+selectedDate = day.date;
+for(const child of gridEl.children){
+if(child.tagName === 'BUTTON'){
+patchClasses(child,{
+'is-selected': child.getAttribute('data-date')=== selectedDate,
+});
+}
+}
+renderDetail(lastForecast,selectedDate);
+},
+},
+[
+h('div',{className: 'cons-fc-cell-top'},[
+h('span',{className: 'cons-fc-date text-mono',text: formatMonthDay(day.date)}),
+...(day.isToday
+?[h('span',{className: 'cons-fc-today-tag',text: t('cons.forecastToday')})]
+:[]),
+...(hasReset
+?[
+h('span',{
+className: 'cons-fc-reset-tag',
+title: t('cons.forecastResetTag'),
+text: '↻',
+}),
+]
+:[]),
+]),
+h('div',{className: 'cons-fc-cell-status',text: subText}),
+]
+);
+nodes.push(cellBtn);
+}
+setChildren(gridEl,nodes);
+renderDetail(forecast,selectedDate);
+}
+function update({forecast} ={}){
+lastForecast = forecast || null;
+const curLocale = getEffectiveLocale();
+if(curLocale !== lastLocale){
+lastLocale = curLocale;
+refreshLabels();
+}
+if(!forecast || forecast.status !== 'ready' || !Array.isArray(forecast.days)|| !forecast.days.length){
+patchAttr(bodyEl,'hidden',true);
+patchAttr(emptyEl,'hidden',false);
+patchAttr(summaryBadge,'hidden',true);
+patchAttr(riskBadge,'hidden',true);
+patchText(dailyAvgBadge,'');
+patchText(emptyEl,t('cons.forecastEmpty'));
+return;
+}
+patchAttr(bodyEl,'hidden',false);
+patchAttr(emptyEl,'hidden',true);
+patchAttr(summaryBadge,'hidden',false);
+if(forecast.riskDayCount === 0){
+patchText(summaryBadge,t('cons.forecastSafeAll',{days: forecast.horizonDays || 14}));
+patchClasses(summaryBadge,{'is-safe': true,'is-tight': false});
+patchAttr(riskBadge,'hidden',true);
+} else{
+patchText(summaryBadge,t('cons.forecastSafeDays',{days: forecast.continuousSafeDays || 0}));
+patchClasses(summaryBadge,{'is-safe': false,'is-tight': true});
+patchAttr(riskBadge,'hidden',false);
+patchText(riskBadge,t('cons.forecastRiskDays',{count: forecast.riskDayCount}));
+}
+patchText(
+dailyAvgBadge,
+t('cons.forecastDailyAvg',{tokens: formatTokens(forecast.avgDailyTokens || 0)})
+);
+const acctNodes =(Array.isArray(forecast.accounts)? forecast.accounts :[]).map((acc)=>{
+const tierLabel = String(acc.planName || acc.tierName || 'Pro').replace(/^Google AI\s+/i,'');
+const cycleLabel = t('cons.forecastCycleDays',{days: acc.cycleDays || 7});
+const resetStr = acc.nextResetMs ? ` · ↻ ${formatResetShort(acc.nextResetMs)}` : '';
+return h('span',{className: 'cons-fc-acct-pill',title: acc.email},[
+h('strong',{text: shortEmail(acc.email)}),
+h('span',{
+className: 'text-muted',
+text: `${tierLabel} · ${cycleLabel} · ${acc.remainingPct}%${resetStr}`,
+}),
+]);
+});
+setChildren(accountsRowEl,acctNodes);
+renderGrid(forecast);
+}
+function refreshLabels(){
+patchText(titleSpan,t('cons.forecastTitle'));
+patchText(emptyEl,t('cons.forecastEmpty'));
+weekdayLabels.forEach((key,idx)=>{
+if(weekdayCells[idx])patchText(weekdayCells[idx],t(key));
+});
+if(lastForecast){
+update({forecast: lastForecast});
+}
+}
+return{
+el: rootEl,
+refs:{
+update,
+refreshLabels,
+},
+};
+},
+});
+return { CoverageForecastCalendar };
+})();
+
 // --- src/components/settings/structurePreviewMock.js ---
 const { buildStructurePreviewTelemetry } = (() => {
 function buildStructurePreviewTelemetry(
@@ -55128,6 +55617,7 @@ monthlyHoverHint,
 ]),
 monthlyGridEl,
 ]);
+const coverageForecastCard = CoverageForecastCalendar();
 const safetyMonitorCard = SafetyMonitorCard();
 const scrollInner = h(
 'div',
@@ -55137,6 +55627,7 @@ style: 'display: flex; flex-direction: column; gap: var(--space-3); padding-bott
 [
 overviewPanel,
 trendPanel,
+coverageForecastCard.el,
 rankingPanel,
 sourcesPanel,
 monthlyPanel,
@@ -55269,6 +55760,7 @@ rangeLabel: rangeInfo.label || '',
 dateSpan,
 });
 }
+coverageForecastCard.refs.update({forecast: slice.coverageForecast || null});
 const preset =
 slice.range !== 'custom' &&
 !(slice.range === 'cycle' && activePoolFilter !== 'all')&&
@@ -55828,6 +56320,7 @@ cyclePool: st.selectedCyclePool || 'all',
 customStartMs: st.customStartMs,
 customEndMs: st.customEndMs,
 quotaPools: st.telemetry?.quotas?.pools,
+coverageForecast: st.telemetry?.quotas?.coverageForecast || null,
 weeklyLimitMode: st.telemetry?.settings?.weeklyLimitMode,
 consumption: st.telemetry?.consumption,
 modelBreakdown: st.telemetry?.modelBreakdown,
@@ -55923,6 +56416,7 @@ for(let i = 0;i < 12;i++){
 patchText(monthlyCols[i].monthLabel,t('cons.monthLabel',{m: i + 1}));
 }
 safetyMonitorCard.refs.refreshLabels();
+coverageForecastCard.refs.refreshLabels();
 }
 const unsubI18n = i18nStore.subscribe(
 (st)=> st.locale,
@@ -55954,6 +56448,7 @@ accountFilterSelect.destroy();
 startPicker.destroy();
 endPicker.destroy();
 safetyMonitorCard.destroy();
+coverageForecastCard.destroy();
 viewScrollbar.destroy();
 });
 return{
@@ -55970,6 +56465,7 @@ viewScrollbar,
 breakdownPopoverEl,
 consExportMenu,
 safetyMonitorCard,
+coverageForecastCard,
 },
 };
 },

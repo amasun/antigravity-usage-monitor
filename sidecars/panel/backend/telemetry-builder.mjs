@@ -63,6 +63,7 @@ import {
   summarizeSafetyMonitorForRange,
 } from './safety-monitor-scanner.mjs';
 import { updatePoolQuotaReservationEstimates } from './quota-reservation.mjs';
+import { buildMultiAccountCoverageForecast } from './coverage-forecast.mjs';
 import { getDefaultCloudCodeProxyStatus } from './cloudcode-proxy.mjs';
 import { getEffectiveHostTheme } from './host-theme-store.mjs';
 import { getDefaultWindowBridgeStatus } from './window-bridge.mjs';
@@ -2283,6 +2284,7 @@ export async function buildTelemetryPayloadInternal(
     sourcesBreakdown,
     currentYear,
     monthlySeries,
+    recentDailyTokens,
     weekBucket,
     quotaWeekBucket,
     modelBreakdown,
@@ -2815,6 +2817,11 @@ export async function buildTelemetryPayloadInternal(
     isCustomWeeklyMode,
     hasOfficialData: Boolean(officialQuotaInfo?.data),
   });
+  const coverageForecast = buildMultiAccountCoverageForecast({
+    accountSnapshots,
+    recentDailyTokens,
+    nowMs,
+  });
 
   const hasSafetyMonitorData = Boolean(
     safetyMonitorSnapshot &&
@@ -2981,6 +2988,7 @@ export async function buildTelemetryPayloadInternal(
       pools: sortedQuotaPools,
       weekly: weeklyQuota,
       weeklyCapacityEstimate,
+      coverageForecast,
       accountSnapshots,
     },
     ...(!isRemote ? { cacheRebuild: getLocalCacheRebuildStatus() } : {}),
@@ -3013,6 +3021,7 @@ export async function buildTelemetryPayloadInternal(
         account: finalPayload.account,
         quotas: {
           weeklyCapacityEstimate: finalPayload.quotas?.weeklyCapacityEstimate || null,
+          coverageForecast: finalPayload.quotas?.coverageForecast || null,
         },
       },
       deferredCascadeIds: deferredCascadeIds instanceof Set ? deferredCascadeIds : null,

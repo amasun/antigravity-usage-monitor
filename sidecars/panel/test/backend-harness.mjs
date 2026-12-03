@@ -75,6 +75,7 @@ const BACKEND_MODULE_FILES = [
   '../backend/local-conversation-file-snapshot.mjs',
   '../backend/local-scanner.mjs',
   '../backend/usage-aggregator.mjs',
+  '../backend/coverage-forecast.mjs',
   '../backend/telemetry-builder.mjs',
   '../backend/desktop-launcher-config.mjs',
   '../backend/window-bridge.mjs',

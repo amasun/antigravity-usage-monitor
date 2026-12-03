@@ -77,6 +77,7 @@ import {
   updateBreakdownItemRow,
 } from '../components/widgets/ConsumptionBreakdownRows.js';
 import { SafetyMonitorCard } from '../components/widgets/SafetyMonitorCard.js';
+import { CoverageForecastCalendar } from '../components/widgets/CoverageForecastCalendar.js';
 
 /** 消耗统计顶栏支持的时间范围预设项 */
 function getConsumptionTimeRangeOptions() {
@@ -1008,6 +1009,7 @@ export const ConsumptionView = defineComponent({
       monthlyGridEl,
     ]);
 
+    const coverageForecastCard = CoverageForecastCalendar();
     const safetyMonitorCard = SafetyMonitorCard();
 
     const scrollInner = h(
@@ -1018,6 +1020,7 @@ export const ConsumptionView = defineComponent({
       [
         overviewPanel,
         trendPanel,
+        coverageForecastCard.el,
         rankingPanel,
         sourcesPanel,
         monthlyPanel,
@@ -1163,6 +1166,7 @@ export const ConsumptionView = defineComponent({
           dateSpan,
         });
       }
+      coverageForecastCard.refs.update({ forecast: slice.coverageForecast || null });
 
       const preset =
         slice.range !== 'custom' &&
@@ -1759,6 +1763,7 @@ export const ConsumptionView = defineComponent({
         customStartMs: st.customStartMs,
         customEndMs: st.customEndMs,
         quotaPools: st.telemetry?.quotas?.pools,
+        coverageForecast: st.telemetry?.quotas?.coverageForecast || null,
         weeklyLimitMode: st.telemetry?.settings?.weeklyLimitMode,
         consumption: st.telemetry?.consumption,
         modelBreakdown: st.telemetry?.modelBreakdown,
@@ -1856,6 +1861,7 @@ export const ConsumptionView = defineComponent({
         patchText(monthlyCols[i].monthLabel, t('cons.monthLabel', { m: i + 1 }));
       }
       safetyMonitorCard.refs.refreshLabels();
+      coverageForecastCard.refs.refreshLabels();
     }
 
     const unsubI18n = i18nStore.subscribe(
@@ -1889,6 +1895,7 @@ export const ConsumptionView = defineComponent({
       startPicker.destroy();
       endPicker.destroy();
       safetyMonitorCard.destroy();
+      coverageForecastCard.destroy();
       viewScrollbar.destroy();
     });
 
@@ -1906,6 +1913,7 @@ export const ConsumptionView = defineComponent({
         breakdownPopoverEl,
         consExportMenu,
         safetyMonitorCard,
+        coverageForecastCard,
       },
     };
   },

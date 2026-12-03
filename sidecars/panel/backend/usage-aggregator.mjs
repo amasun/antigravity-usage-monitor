@@ -1861,6 +1861,16 @@ export function aggregateMultiWindowUsage({
     }
   }
 
+  const recentDailyTodayStart = new Date(nowMs);
+  recentDailyTodayStart.setHours(0, 0, 0, 0);
+  const recent14dStartMs = recentDailyTodayStart.getTime() - 13 * 86400_000;
+  const recentDailyBuckets = Array.from({ length: 14 }, (_, idx) => {
+    const dayStartMs = recent14dStartMs + idx * 86400_000;
+    const d = new Date(dayStartMs);
+    const date = `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
+    return { date, dayStartMs, dayOfWeek: d.getDay(), tokens: 0 };
+  });
+
   for (const entry of allEntriesToAggregate) {
     const { cascadeId, isCurrentConv } = entry;
     const entryOwner = normalizeOwnerAccount(entry.accountName);
@@ -1905,6 +1915,13 @@ export function aggregateMultiWindowUsage({
         : 0;
       const stepUsage = { inTok, cacheTok, outTok, thinkTok, respTok, stepTotalTokens,
         resolvedCost, savedCost, unpriced };
+
+      if (tMs >= recent14dStartMs && tMs <= nowMs) {
+        const dayIdx = Math.floor((tMs - recent14dStartMs) / 86400_000);
+        if (dayIdx >= 0 && dayIdx < 14) {
+          recentDailyBuckets[dayIdx].tokens += stepTotalTokens;
+        }
+      }
 
       if (matchesAccountFilter && tMs >= yearStartMs && tMs < nextYearStartMs) {
         let monthIdx = 11;
@@ -2314,6 +2331,7 @@ export function aggregateMultiWindowUsage({
     sourcesBreakdown,
     currentYear,
     monthlySeries: finalizedMonthlySeries,
+    recentDailyTokens: recentDailyBuckets,
     todayBucket,
     weekBucket,
     quotaWeekBucket: finalizedQuotaWeekBucket,

@@ -1,0 +1,306 @@
+/**
+ * @fileoverview Multi-account token coverage & gap-risk forecast calendar widget (`CoverageForecastCalendar.js`).
+ */
+
+import { defineComponent } from '../../core/component.js';
+import { h, patchAttr, patchClasses, patchText } from '../../core/domPatch.js';
+import { formatTokens } from '../../core/formatters.js';
+import { getEffectiveLocale, t } from '../../i18n/index.js';
+import { createSvgIcon } from '../../icons/SvgIcon.js';
+
+function formatMonthDay(dateStr) {
+  const parts = String(dateStr || '').split('-');
+  if (parts.length !== 3) return String(dateStr || '');
+  return `${Number(parts[1])}/${Number(parts[2])}`;
+}
+
+function formatResetShort(ms) {
+  const n = Number(ms || 0);
+  if (!(n > 0)) return '—';
+  const d = new Date(n);
+  return `${d.getMonth() + 1}/${d.getDate()}`;
+}
+
+function shortEmail(email) {
+  const raw = String(email || '').trim();
+  const at = raw.indexOf('@');
+  return at > 0 ? raw.slice(0, at) : raw;
+}
+
+function setChildren(parent, children = []) {
+  if (!parent) return;
+  if (typeof parent.replaceChildren === 'function') {
+    parent.replaceChildren(...children);
+    return;
+  }
+  parent.textContent = '';
+  for (const ch of children) {
+    if (ch) parent.appendChild(ch);
+  }
+}
+
+export const CoverageForecastCalendar = defineComponent({
+  name: 'CoverageForecastCalendar',
+  setup() {
+    const titleSpan = h('span', { text: t('cons.forecastTitle') });
+    const summaryBadge = h('span', { className: 'cons-fc-badge is-safe', text: '' });
+    const riskBadge = h('span', { className: 'cons-fc-badge is-risk', hidden: true, text: '' });
+    const dailyAvgBadge = h('span', { className: 'cons-fc-meta text-mono', text: '' });
+
+    const accountsRowEl = h('div', { className: 'cons-fc-accounts' });
+    const weekdayLabels = [
+      'cons.forecastMon',
+      'cons.forecastTue',
+      'cons.forecastWed',
+      'cons.forecastThu',
+      'cons.forecastFri',
+      'cons.forecastSat',
+      'cons.forecastSun',
+    ];
+    const weekdayCells = weekdayLabels.map((key) =>
+      h('span', { className: 'cons-fc-weekday', text: t(key) })
+    );
+    const weekdaysRowEl = h('div', { className: 'cons-fc-weekdays' }, weekdayCells);
+    const gridEl = h('div', { className: 'cons-fc-grid' });
+    const detailEl = h('div', { className: 'cons-fc-detail', hidden: true });
+    const emptyEl = h('div', {
+      className: 'cons-fc-empty text-muted',
+      hidden: true,
+      text: t('cons.forecastEmpty'),
+    });
+
+    const bodyEl = h('div', { className: 'cons-fc-body' }, [
+      accountsRowEl,
+      weekdaysRowEl,
+      gridEl,
+      detailEl,
+    ]);
+
+    const rootEl = h('section', { className: 'panel cons-forecast-card' }, [
+      h('div', { className: 'panel-header cons-fc-head' }, [
+        h('span', { className: 'panel-title' }, [
+          createSvgIcon('calendar', { size: 13 }),
+          titleSpan,
+          summaryBadge,
+          riskBadge,
+        ]),
+        dailyAvgBadge,
+      ]),
+      bodyEl,
+      emptyEl,
+    ]);
+
+    let lastForecast = null;
+    let selectedDate = '';
+    let lastLocale = getEffectiveLocale();
+
+    function renderDetail(forecast, dateKey) {
+      const days = Array.isArray(forecast?.days) ? forecast.days : [];
+      const day = days.find((d) => d.date === dateKey) || days[0] || null;
+      if (!day) {
+        patchAttr(detailEl, 'hidden', true);
+        return;
+      }
+      selectedDate = day.date;
+      patchAttr(detailEl, 'hidden', false);
+
+      const statusKey =
+        day.status === 'risk'
+          ? 'cons.forecastStatusRisk'
+          : day.status === 'tight'
+            ? 'cons.forecastStatusTight'
+            : 'cons.forecastStatusSafe';
+
+      const sourceText =
+        Array.isArray(day.contributors) && day.contributors.length > 0
+          ? day.contributors
+              .map((c) => `${shortEmail(c.email)} ${formatTokens(c.tokens)}`)
+              .join(' · ')
+          : '—';
+
+      const resetText =
+        Array.isArray(day.resets) && day.resets.length > 0
+          ? day.resets.map((r) => `${shortEmail(r.email)} (${r.poolLabel})`).join(' · ')
+          : '';
+
+      setChildren(detailEl, [
+        h('div', { className: 'cons-fc-detail-top' }, [
+          h('strong', { className: 'text-mono', text: day.date }),
+          h('span', {
+            className: `cons-fc-badge is-${day.status}`,
+            text: t(statusKey),
+          }),
+          h('span', {
+            className: 'text-muted text-mono',
+            text: `${t('cons.forecastDetailDemand')}: ${formatTokens(day.demandTokens)} · ${t('cons.forecastDetailCovered')}: ${formatTokens(day.coveredTokens)}`,
+          }),
+          ...(day.shortfallTokens > 0
+            ? [
+                h('span', {
+                  className: 'cons-fc-shortfall text-mono',
+                  text: `${t('cons.forecastDetailShortfall')}: ${formatTokens(day.shortfallTokens)}`,
+                }),
+              ]
+            : []),
+        ]),
+        h('div', { className: 'cons-fc-detail-sub text-muted' }, [
+          h('span', { text: `${t('cons.forecastDetailSources')}: ${sourceText}` }),
+          ...(resetText
+            ? [
+                h('span', {
+                  className: 'cons-fc-detail-resets',
+                  text: `${t('cons.forecastDetailResets')}: ${resetText}`,
+                }),
+              ]
+            : []),
+        ]),
+      ]);
+    }
+
+    function renderGrid(forecast) {
+      const days = Array.isArray(forecast?.days) ? forecast.days : [];
+      if (days.length === 0) {
+        setChildren(gridEl, []);
+        return;
+      }
+
+      if (!selectedDate || !days.some((d) => d.date === selectedDate)) {
+        const firstRisk = days.find((d) => d.status === 'risk');
+        selectedDate = firstRisk ? firstRisk.date : days[0].date;
+      }
+
+      const nodes = [];
+      const leadingEmpty = (Number(days[0].dayOfWeek || 0) + 6) % 7;
+      for (let i = 0; i < leadingEmpty; i += 1) {
+        nodes.push(h('div', { className: 'cons-fc-spacer', 'aria-hidden': 'true' }));
+      }
+
+      for (const day of days) {
+        const hasReset = Array.isArray(day.resets) && day.resets.length > 0;
+        const pctMissing = Math.max(1, Math.round((1 - Number(day.coverageRatio || 0)) * 100));
+        const subText =
+          day.status === 'risk'
+            ? `-${pctMissing}%`
+            : day.status === 'tight'
+              ? t('cons.forecastStatusTight')
+              : t('cons.forecastStatusSafe');
+
+        const cellBtn = h(
+          'button',
+          {
+            type: 'button',
+            className: `cons-fc-cell is-${day.status}${day.isToday ? ' is-today' : ''}${day.date === selectedDate ? ' is-selected' : ''}`,
+            'data-date': day.date,
+            onClick: () => {
+              selectedDate = day.date;
+              for (const child of gridEl.children) {
+                if (child.tagName === 'BUTTON') {
+                  patchClasses(child, {
+                    'is-selected': child.getAttribute('data-date') === selectedDate,
+                  });
+                }
+              }
+              renderDetail(lastForecast, selectedDate);
+            },
+          },
+          [
+            h('div', { className: 'cons-fc-cell-top' }, [
+              h('span', { className: 'cons-fc-date text-mono', text: formatMonthDay(day.date) }),
+              ...(day.isToday
+                ? [h('span', { className: 'cons-fc-today-tag', text: t('cons.forecastToday') })]
+                : []),
+              ...(hasReset
+                ? [
+                    h('span', {
+                      className: 'cons-fc-reset-tag',
+                      title: t('cons.forecastResetTag'),
+                      text: '↻',
+                    }),
+                  ]
+                : []),
+            ]),
+            h('div', { className: 'cons-fc-cell-status', text: subText }),
+          ]
+        );
+        nodes.push(cellBtn);
+      }
+
+      setChildren(gridEl, nodes);
+      renderDetail(forecast, selectedDate);
+    }
+
+    function update({ forecast } = {}) {
+      lastForecast = forecast || null;
+      const curLocale = getEffectiveLocale();
+      if (curLocale !== lastLocale) {
+        lastLocale = curLocale;
+        refreshLabels();
+      }
+
+      if (!forecast || forecast.status !== 'ready' || !Array.isArray(forecast.days) || !forecast.days.length) {
+        patchAttr(bodyEl, 'hidden', true);
+        patchAttr(emptyEl, 'hidden', false);
+        patchAttr(summaryBadge, 'hidden', true);
+        patchAttr(riskBadge, 'hidden', true);
+        patchText(dailyAvgBadge, '');
+        patchText(emptyEl, t('cons.forecastEmpty'));
+        return;
+      }
+
+      patchAttr(bodyEl, 'hidden', false);
+      patchAttr(emptyEl, 'hidden', true);
+      patchAttr(summaryBadge, 'hidden', false);
+
+      if (forecast.riskDayCount === 0) {
+        patchText(summaryBadge, t('cons.forecastSafeAll', { days: forecast.horizonDays || 14 }));
+        patchClasses(summaryBadge, { 'is-safe': true, 'is-tight': false });
+        patchAttr(riskBadge, 'hidden', true);
+      } else {
+        patchText(summaryBadge, t('cons.forecastSafeDays', { days: forecast.continuousSafeDays || 0 }));
+        patchClasses(summaryBadge, { 'is-safe': false, 'is-tight': true });
+        patchAttr(riskBadge, 'hidden', false);
+        patchText(riskBadge, t('cons.forecastRiskDays', { count: forecast.riskDayCount }));
+      }
+
+      patchText(
+        dailyAvgBadge,
+        t('cons.forecastDailyAvg', { tokens: formatTokens(forecast.avgDailyTokens || 0) })
+      );
+
+      const acctNodes = (Array.isArray(forecast.accounts) ? forecast.accounts : []).map((acc) => {
+        const tierLabel = String(acc.planName || acc.tierName || 'Pro').replace(/^Google AI\s+/i, '');
+        const cycleLabel = t('cons.forecastCycleDays', { days: acc.cycleDays || 7 });
+        const resetStr = acc.nextResetMs ? ` · ↻ ${formatResetShort(acc.nextResetMs)}` : '';
+        return h('span', { className: 'cons-fc-acct-pill', title: acc.email }, [
+          h('strong', { text: shortEmail(acc.email) }),
+          h('span', {
+            className: 'text-muted',
+            text: `${tierLabel} · ${cycleLabel} · ${acc.remainingPct}%${resetStr}`,
+          }),
+        ]);
+      });
+      setChildren(accountsRowEl, acctNodes);
+
+      renderGrid(forecast);
+    }
+
+    function refreshLabels() {
+      patchText(titleSpan, t('cons.forecastTitle'));
+      patchText(emptyEl, t('cons.forecastEmpty'));
+      weekdayLabels.forEach((key, idx) => {
+        if (weekdayCells[idx]) patchText(weekdayCells[idx], t(key));
+      });
+      if (lastForecast) {
+        update({ forecast: lastForecast });
+      }
+    }
+
+    return {
+      el: rootEl,
+      refs: {
+        update,
+        refreshLabels,
+      },
+    };
+  },
+});

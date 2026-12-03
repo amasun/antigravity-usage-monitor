@@ -1,0 +1,233 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import { buildMultiAccountCoverageForecast } from '../backend/coverage-forecast.mjs';
+import { createMockDom } from './mock-dom.mjs';
+
+const DAY_MS = 24 * 60 * 60 * 1000;
+
+function makeRecentUsage(nowMs, dailyTokens = 10_000_000) {
+  const todayStart = new Date(nowMs);
+  todayStart.setHours(0, 0, 0, 0);
+  const base = todayStart.getTime() - 13 * DAY_MS;
+  return Array.from({ length: 14 }, (_, idx) => {
+    const dayStartMs = base + idx * DAY_MS;
+    const d = new Date(dayStartMs);
+    const date = `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
+    return {
+      date,
+      dayStartMs,
+      dayOfWeek: d.getDay(),
+      tokens: idx === 13 ? 0 : dailyTokens,
+    };
+  });
+}
+
+test('buildMultiAccountCoverageForecast covers 14 days cleanly when staggered accounts replenish before exhaustion', () => {
+  const nowMs = new Date('2026-12-03T15:00:00+08:00').getTime();
+  const recentDailyTokens = makeRecentUsage(nowMs, 10_000_000);
+
+  const accountSnapshots = [
+    {
+      email: 'alice@example.com',
+      tierName: 'Google AI Pro',
+      planName: 'Pro',
+      pools: [
+        {
+          poolKey: 'Gemini',
+          poolLabel: 'Gemini',
+          hasWeekly: true,
+          weeklyRemainingFraction: 0.5, // 35M left
+          weeklyResetTime: new Date(nowMs + 3 * DAY_MS).toISOString(),
+          rateEstimate: { eqFullWeeklyTokens: 70_000_000 },
+        },
+      ],
+    },
+    {
+      email: 'bob@example.com',
+      tierName: 'Google AI Pro',
+      planName: 'Pro',
+      pools: [
+        {
+          poolKey: 'Gemini',
+          poolLabel: 'Gemini',
+          hasWeekly: true,
+          weeklyRemainingFraction: 0.5, // 35M left
+          weeklyResetTime: new Date(nowMs + 6 * DAY_MS).toISOString(),
+          rateEstimate: { eqFullWeeklyTokens: 70_000_000 },
+        },
+      ],
+    },
+  ];
+
+  const forecast = buildMultiAccountCoverageForecast({
+    accountSnapshots,
+    recentDailyTokens,
+    nowMs,
+    horizonDays: 14,
+  });
+
+  assert.equal(forecast.status, 'ready');
+  assert.equal(forecast.days.length, 14);
+  assert.equal(forecast.riskDayCount, 0);
+  assert.equal(forecast.continuousSafeDays, 14);
+  assert.equal(forecast.firstRiskDate, null);
+  assert.ok(forecast.days.some((d) => d.resets.length > 0));
+});
+
+test('buildMultiAccountCoverageForecast flags risk days when combined accounts exhaust before next reset and recovers after reset', () => {
+  const nowMs = new Date('2026-12-03T10:00:00+08:00').getTime();
+  const recentDailyTokens = makeRecentUsage(nowMs, 10_000_000);
+
+  // Two accounts with only 12M combined left, next reset in 4 days -> day 0 covered (10M), day 1 risk (only 2M left, 8M shortfall), day 2-3 risk, day 4 reset recovers!
+  const accountSnapshots = [
+    {
+      email: 'alice@example.com',
+      tierName: 'Google AI Pro',
+      planName: 'Pro',
+      pools: [
+        {
+          poolKey: 'Gemini',
+          poolLabel: 'Gemini',
+          hasWeekly: true,
+          weeklyRemainingFraction: 0.1, // 8M
+          weeklyResetTime: new Date(nowMs + 4 * DAY_MS).toISOString(),
+          rateEstimate: { eqFullWeeklyTokens: 80_000_000 },
+        },
+      ],
+    },
+    {
+      email: 'bob@example.com',
+      tierName: 'Google AI Pro',
+      planName: 'Pro',
+      pools: [
+        {
+          poolKey: 'Gemini',
+          poolLabel: 'Gemini',
+          hasWeekly: true,
+          weeklyRemainingFraction: 0.05, // 4M
+          weeklyResetTime: new Date(nowMs + 5 * DAY_MS).toISOString(),
+          rateEstimate: { eqFullWeeklyTokens: 80_000_000 },
+        },
+      ],
+    },
+  ];
+
+  const forecast = buildMultiAccountCoverageForecast({
+    accountSnapshots,
+    recentDailyTokens,
+    nowMs,
+    horizonDays: 14,
+  });
+
+  assert.equal(forecast.status, 'ready');
+  assert.equal(forecast.continuousSafeDays, 1);
+  assert.ok(forecast.riskDayCount >= 2);
+  assert.equal(forecast.days[0].status, 'tight');
+  assert.equal(forecast.days[1].status, 'risk');
+  assert.equal(forecast.days[1].shortfallTokens, 8_000_000);
+  assert.equal(forecast.firstRiskDate, forecast.days[1].date);
+  assert.equal(forecast.days[4].status, 'safe');
+  assert.ok(forecast.days[4].resets.some((r) => r.email === 'alice@example.com'));
+});
+
+test('buildMultiAccountCoverageForecast handles mixed 30-day monthly and 7-day weekly cycles plus stale past-reset snapshots', () => {
+  const nowMs = new Date('2026-12-03T12:00:00+08:00').getTime();
+  const recentDailyTokens = makeRecentUsage(nowMs, 5_000_000);
+
+  const accountSnapshots = [
+    {
+      email: 'monthly@example.com',
+      tierName: 'Google AI Ultra Monthly',
+      planName: 'Ultra Monthly',
+      pools: [
+        {
+          poolKey: 'Gemini',
+          poolLabel: 'Gemini',
+          hasWeekly: true,
+          weeklyRemainingFraction: 0.5,
+          weeklyResetTime: new Date(nowMs + 20 * DAY_MS).toISOString(),
+          rateEstimate: { eqFullWeeklyTokens: 200_000_000 },
+        },
+      ],
+    },
+    {
+      email: 'stale@example.com',
+      tierName: 'Google AI Pro',
+      planName: 'Pro',
+      pools: [
+        {
+          poolKey: 'Gemini',
+          poolLabel: 'Gemini',
+          hasWeekly: true,
+          weeklyRemainingFraction: 0, // was 0 before reset, but resetTime already passed!
+          weeklyResetTime: new Date(nowMs - 1 * DAY_MS).toISOString(),
+          rateEstimate: { eqFullWeeklyTokens: 50_000_000 },
+        },
+      ],
+    },
+  ];
+
+  const forecast = buildMultiAccountCoverageForecast({
+    accountSnapshots,
+    recentDailyTokens,
+    nowMs,
+    horizonDays: 14,
+  });
+
+  assert.equal(forecast.status, 'ready');
+  const monthlyAcc = forecast.accounts.find((a) => a.email === 'monthly@example.com');
+  const staleAcc = forecast.accounts.find((a) => a.email === 'stale@example.com');
+  assert.equal(monthlyAcc.cycleDays, 30);
+  assert.equal(staleAcc.cycleDays, 7);
+  // Stale account passed its resetTime -> refreshed to 100%
+  assert.equal(staleAcc.remainingPct, 100);
+  assert.equal(forecast.riskDayCount, 0);
+});
+
+test('CoverageForecastCalendar renders 14 day cells, highlights risk days, and updates detail strip on click', async () => {
+  const prevDoc = globalThis.document;
+  const { document: doc } = createMockDom();
+  globalThis.document = doc;
+  try {
+    const { CoverageForecastCalendar } = await import(
+      '../src/components/widgets/CoverageForecastCalendar.js'
+    );
+    const nowMs = new Date('2026-12-03T10:00:00+08:00').getTime();
+    const forecast = buildMultiAccountCoverageForecast({
+      nowMs,
+      horizonDays: 14,
+      recentDailyTokens: makeRecentUsage(nowMs, 10_000_000),
+      accountSnapshots: [
+        {
+          email: 'alice@example.com',
+          tierName: 'Google AI Pro',
+          planName: 'Pro',
+          pools: [
+            {
+              poolKey: 'Gemini',
+              poolLabel: 'Gemini',
+              hasWeekly: true,
+              weeklyRemainingFraction: 0.1,
+              weeklyResetTime: new Date(nowMs + 4 * DAY_MS).toISOString(),
+              rateEstimate: { eqFullWeeklyTokens: 80_000_000 },
+            },
+          ],
+        },
+      ],
+    });
+
+    const card = CoverageForecastCalendar();
+    card.refs.update({ forecast });
+
+    const cells = card.el.querySelectorAll('.cons-fc-cell');
+    assert.equal(cells.length, 14);
+    assert.ok(card.el.querySelectorAll('.cons-fc-cell.is-risk').length >= 1);
+
+    // Click day 0 and verify detail switches to day 0 date
+    cells[0].dispatchEvent({ type: 'click', target: cells[0] });
+    assert.ok(card.el.querySelector('.cons-fc-detail').textContent.includes(forecast.days[0].date));
+    card.destroy();
+  } finally {
+    globalThis.document = prevDoc;
+  }
+});
