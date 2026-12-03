@@ -6,11 +6,24 @@
 
 import { isModernUiActiveForElement } from '../../core/appearance.js';
 import { defineComponent } from '../../core/component.js';
-import { h, patchAttr, patchClasses, patchStyleVar, patchText } from '../../core/domPatch.js';
+import {
+  areSlotListsEqual,
+  createClickSuppressor,
+  createDropSettleAnimator,
+  h,
+  patchAttr,
+  patchClasses,
+  patchStyleVar,
+  patchText,
+  setTranslate3d,
+  startLinearDragReorder,
+} from '../../core/domPatch.js';
 import { t } from '../../i18n/index.js';
 import { createSvgIcon, SVG_NS } from '../../icons/SvgIcon.js';
 import { resolveCapsuleMetricPresentation } from '../../registries/metricRegistry.js';
 import {
+  isClientTopbarMultiSessionVisible,
+  normalizeClientTopbarMultiSessionMode,
   normalizeClientTopbarSlots,
   normalizeClientWindowMountMode,
   resolveOverlayCtxInspectorAgentId,
@@ -182,6 +195,28 @@ export function patchCapsuleOdometerText(
   return true;
 }
 
+function isValidTtftSec(val) {
+  return val != null && Number.isFinite(Number(val)) && Number(val) >= 0;
+}
+
+function findFallbackRecentStepTtft(steps) {
+  if (!Array.isArray(steps) || steps.length === 0) return null;
+  const firstIdx = Number(steps[0]?.stepIndex ?? 0);
+  const lastIdx = Number(steps[steps.length - 1]?.stepIndex ?? 0);
+  if (firstIdx >= lastIdx) {
+    for (let i = 0; i < steps.length; i += 1) {
+      const candidate = steps[i]?.ttftSec;
+      if (isValidTtftSec(candidate)) return Number(candidate);
+    }
+    return null;
+  }
+  for (let i = steps.length - 1; i >= 0; i -= 1) {
+    const candidate = steps[i]?.ttftSec;
+    if (isValidTtftSec(candidate)) return Number(candidate);
+  }
+  return null;
+}
+
 /**
  * Compute shared context ring + 1..5 capsule slot metric payload from telemetry & scoped conversation.
  */
@@ -204,11 +239,29 @@ export function buildCapsuleSlotContext(
   ).toFixed(2);
 
   const isRunning = Boolean(aggregated?.isRunning || activeConv.isRunning);
+  const convId = String(capActive.cascadeId || activeConv.cascadeId || '')
+    .trim()
+    .toLowerCase();
+  const scopeId = String(scopedConv?.agentId || aggregated?.agentId || 'main');
+  const conversationKey = convId ? `${convId}::${scopeId}` : '';
+  const stepCount = Math.max(0, Number(capActive.stepCount ?? activeConv.stepCount ?? 0));
+
+  const rawTtft =
+    scopedConv?.latestTtftSec ?? aggregated?.latestTtftSec ?? activeConv.latestTtftSec ?? null;
+  const fallbackTtft = isValidTtftSec(rawTtft)
+    ? Number(rawTtft)
+    : scopedConv?.lastKnownTtftSec ??
+      findFallbackRecentStepTtft(scopedConv?.recentSteps) ??
+      aggregated?.lastKnownTtftSec ??
+      activeConv.lastKnownTtftSec ??
+      findFallbackRecentStepTtft(activeConv.recentSteps);
+  const resolvedTtft = isValidTtftSec(fallbackTtft) ? Number(fallbackTtft) : null;
+
   const capInTok = Math.max(0, Number(capActive.inputTokens || 0));
   const capCacheTok = Math.max(0, Number(capActive.cacheReadTokens || 0));
   const capOutTok = Math.max(0, Number(capActive.outputTokens || 0));
   const sessionTokens =
-    Number(capActive.stepCount || 0) > 0 ||
+    stepCount > 0 ||
     capActive.totalTokens != null ||
     capInTok + capCacheTok + capOutTok > 0
       ? Math.max(0, Number(capActive.totalTokens ?? capInTok + capCacheTok + capOutTok))
@@ -216,12 +269,14 @@ export function buildCapsuleSlotContext(
 
   return {
     hasTelemetry: true,
+    conversationKey,
+    stepCount,
     usedPct,
     dashOffset,
     isRunning,
     tps: scopedConv?.latestTokPerSec ?? aggregated?.latestTokPerSec ?? activeConv.latestTokPerSec ?? null,
     avgTps: scopedConv?.avgTokPerSec ?? aggregated?.avgTokPerSec ?? activeConv.avgTokPerSec ?? null,
-    ttft: scopedConv?.latestTtftSec ?? aggregated?.latestTtftSec ?? activeConv.latestTtftSec ?? null,
+    ttft: resolvedTtft,
     stepCost:
       scopedConv?.latestStepCostUsd ??
       aggregated?.latestStepCostUsd ??
@@ -351,6 +406,7 @@ export function createCapsuleSlotNode(slotIndex, initialMetric) {
     textSpan,
     ringMounted: isCtx,
     prefixMounted: false,
+    heldTtft: null,
   };
 }
 
@@ -363,7 +419,25 @@ export function syncCapsuleSlotNodes(capsuleSlots, capsuleSeps, slotKeys, slotCt
   for (let i = 0; i < capsuleSlots.length; i += 1) {
     const slot = capsuleSlots[i];
     const metricKey = i < slotKeys.length ? slotKeys[i] : 'none';
-    const pres = resolveCapsuleMetricPresentation(metricKey, slotCtx, RING_CIRCUMFERENCE);
+    if (!slotCtx?.hasTelemetry || metricKey !== 'ttft') {
+      slot.heldTtft = null;
+    }
+    let pres = resolveCapsuleMetricPresentation(metricKey, slotCtx, RING_CIRCUMFERENCE);
+    if (metricKey === 'ttft' && slotCtx?.hasTelemetry) {
+      const convKey = String(slotCtx.conversationKey || '');
+      if (isValidTtftSec(slotCtx.ttft)) {
+        slot.heldTtft = convKey ? { conversationKey: convKey, pres } : null;
+      } else if (
+        convKey &&
+        slot.heldTtft &&
+        slot.heldTtft.conversationKey === convKey &&
+        (slotCtx.isRunning || Number(slotCtx.stepCount) > 0)
+      ) {
+        pres = { ...slot.heldTtft.pres, running: Boolean(slotCtx.isRunning) };
+      } else {
+        slot.heldTtft = null;
+      }
+    }
     if (pres.hidden) {
       patchAttr(slot.el, 'hidden', true);
       patchAttr(slot.el, 'data-metric', 'none');
@@ -427,10 +501,23 @@ export function syncCapsuleSlotNodes(capsuleSlots, capsuleSeps, slotKeys, slotCt
 /**
  * Standalone Capsule Bar Preview Widget mounting the real `.wm-multi-btn` and `.wm-capsule-btn`
  * inside a contextual host bar (`dual` titlebar, `composer` toolbar, or `sidebar` disabled state).
+ * When `onReorderSlots` / `onPreviewSlots` callbacks are supplied, metric chips inside the
+ * preview capsule support direct horizontal pointer drag-to-reorder.
  */
 export const CapsuleBarWidget = defineComponent({
   name: 'CapsuleBarWidget',
-  setup() {
+  setup({ props, onCleanup }) {
+    const hasReorderCallbacks =
+      typeof props?.onReorderSlots === 'function' || typeof props?.onPreviewSlots === 'function';
+    const hasClickCallback = typeof props?.onClickSlot === 'function';
+    const isEditable = hasReorderCallbacks || hasClickCallback;
+    let currentSlotKeys = ['tps', 'ttft', 'context'];
+    let lastUpdatePayload = null;
+    let pendingUpdatePayload = null;
+    let activeDrag = null;
+    const settleAnimator = createDropSettleAnimator('is-settling', ' scale(1.04)');
+    const clickSuppressor = createClickSuppressor();
+
     const multiDot = h('span', { className: 'wm-multi-dot' });
     const multiLabel = h('span', {
       className: 'wm-multi-label',
@@ -467,7 +554,7 @@ export const CapsuleBarWidget = defineComponent({
         type: 'button',
         className: 'wm-capsule-btn',
         tabindex: '-1',
-        'aria-hidden': 'true',
+        ...(isEditable ? {} : { 'aria-hidden': 'true' }),
       },
       [
         capsuleSlots[0].el,
@@ -522,14 +609,188 @@ export const CapsuleBarWidget = defineComponent({
 
     const rootEl = h('div', { className: 'capsule-preview-widget' }, [hostBarEl, sidebarHintEl]);
 
-    function update({ data } = {}) {
+    function resetDragVisuals() {
+      patchClasses(hostBarEl, { 'is-dragging-capsule': false });
+      patchClasses(capsuleBtn, { 'is-dragging-capsule': false });
+      for (const slot of capsuleSlots) {
+        patchClasses(slot.el, { 'is-dragging': false, 'is-drag-sibling': false });
+        if (slot.el?.style) {
+          slot.el.style.transition = '';
+          slot.el.style.transform = '';
+        }
+      }
+      for (const sep of capsuleSeps) {
+        patchClasses(sep, { 'is-drag-sep': false });
+        if (sep?.style) {
+          sep.style.transition = '';
+          sep.style.transform = '';
+        }
+      }
+    }
+
+    function syncSlotDragAffordances(slotCount) {
+      const canDrag = hasReorderCallbacks && slotCount > 1;
+      const canClick = hasClickCallback && slotCount >= 1;
+      patchClasses(hostBarEl, {
+        'is-slot-reorderable': canDrag,
+        'is-slot-clickable': canClick,
+      });
+      patchClasses(capsuleBtn, {
+        'is-slot-reorderable': canDrag,
+        'is-slot-clickable': canClick,
+      });
+      const hint = canDrag
+        ? canClick
+          ? t('settings.str.capsuleEditHint')
+          : t('settings.str.capsuleDragHint')
+        : canClick
+          ? t('settings.str.canvasClickSwitchHint')
+          : null;
+      for (let i = 0; i < capsuleSlots.length; i += 1) {
+        patchAttr(capsuleSlots[i].el, 'title', (canDrag || canClick) && i < slotCount ? hint : null);
+      }
+    }
+
+    function teardownActiveDrag({ revert = false, flushPending = true } = {}) {
+      if (!activeDrag) return;
+      const { startKeys, getWorkingKeys, session } = activeDrag;
+      const moved = session.isMoved();
+      activeDrag = null;
+      session.cancel(true);
+      resetDragVisuals();
+      if (revert && moved && !areSlotListsEqual(startKeys, getWorkingKeys())) {
+        props?.onPreviewSlots?.([...startKeys]);
+      }
+      if (flushPending && pendingUpdatePayload) {
+        const queued = pendingUpdatePayload;
+        pendingUpdatePayload = null;
+        applyUpdatePayload(queued);
+      }
+    }
+
+    function startSlotDrag(e, initialSlotIdx) {
+      if (!hasReorderCallbacks || (e && e.button != null && e.button !== 0)) return;
+      if (currentSlotKeys.length <= 1 || initialSlotIdx < 0 || initialSlotIdx >= currentSlotKeys.length) {
+        return;
+      }
+      e?.preventDefault?.();
+      e?.stopPropagation?.();
+      if (activeDrag) teardownActiveDrag({ revert: false, flushPending: true });
+      settleAnimator.clear();
+
+      const startKeys = [...currentSlotKeys];
+      const count = startKeys.length;
+      const startIdx = initialSlotIdx;
+      let sepMetrics = [];
+
+      const session = startLinearDragReorder(e, {
+        axis: 'x',
+        items: startKeys,
+        startIdx,
+        itemEls: capsuleSlots.slice(0, count).map((s) => s.el),
+        containerEl: capsuleBtn,
+        fallbackSize: 54,
+        fallbackGap: 17,
+        threshold: 3,
+        rubberBandMax: 12,
+        crossMax: 4,
+        crossRatio: 0.14,
+        dragScale: ' scale(1.04)',
+        onStart: ({ metrics }) => {
+          props?.onDragStart?.();
+          sepMetrics = [];
+          for (let s = 0; s < count - 1; s += 1) {
+            const sr = capsuleSeps[s]?.getBoundingClientRect?.();
+            const ok = Boolean(sr && Number.isFinite(sr.width) && sr.width > 0);
+            sepMetrics.push({ left: ok ? sr.left : metrics[s].end + 8, width: ok ? sr.width : 1 });
+          }
+          patchClasses(hostBarEl, { 'is-dragging-capsule': true });
+          patchClasses(capsuleBtn, { 'is-dragging-capsule': true });
+          for (let k = 0; k < count; k += 1) {
+            patchClasses(capsuleSlots[k].el, { 'is-dragging': k === startIdx, 'is-drag-sibling': k !== startIdx });
+          }
+          for (let s = 0; s < count - 1; s += 1) patchClasses(capsuleSeps[s], { 'is-drag-sep': true });
+        },
+        onLayout: ({ perm, targetStartByOrig, metrics, gap }) => {
+          for (let s = 0; s < count - 1; s += 1) {
+            if (!sepMetrics[s]) continue;
+            const leftOrig = perm[s];
+            const desiredSepLeft =
+              targetStartByOrig[leftOrig] + metrics[leftOrig].size + (gap - (sepMetrics[s].width || 1)) * 0.5;
+            setTranslate3d(capsuleSeps[s], desiredSepLeft - sepMetrics[s].left);
+          }
+        },
+        onPreview: (working) => props?.onPreviewSlots?.(working),
+        onCancel: () => teardownActiveDrag({ revert: true, flushPending: true }),
+        onFinish: ({ moved, changed, targetIdx, finalItems, residualX, residualY }) => {
+          const shouldEmitClick = !moved && hasClickCallback;
+          if (moved || shouldEmitClick) {
+            clickSuppressor.arm();
+          }
+          teardownActiveDrag({ revert: false, flushPending: !changed });
+          if (changed) {
+            pendingUpdatePayload = null;
+            currentSlotKeys = finalItems;
+            if (lastUpdatePayload?.data) {
+              applyUpdatePayload({
+                data: {
+                  ...lastUpdatePayload.data,
+                  settings: { ...(lastUpdatePayload.data.settings || {}), topbarCapsuleSlots: finalItems },
+                },
+              });
+            }
+            props?.onReorderSlots?.([...finalItems]);
+          } else if (shouldEmitClick) {
+            props?.onClickSlot?.(startIdx, startKeys[startIdx], capsuleSlots[startIdx].el);
+          }
+          if (moved && capsuleSlots[targetIdx]?.el) {
+            settleAnimator.trigger(capsuleSlots[targetIdx].el, residualX, residualY);
+          }
+        },
+      });
+
+      activeDrag = { startKeys, getWorkingKeys: session.getWorkingItems, session };
+    }
+
+    const slotPointerCleanups = [];
+    if (isEditable) {
+      for (let i = 0; i < capsuleSlots.length; i += 1) {
+        const slotEl = capsuleSlots[i].el;
+        if (hasReorderCallbacks) {
+          const onSlotPointerDown = (e) => startSlotDrag(e, i);
+          slotEl.addEventListener?.('pointerdown', onSlotPointerDown);
+          slotPointerCleanups.push(() => {
+            slotEl.removeEventListener?.('pointerdown', onSlotPointerDown);
+          });
+        }
+        if (hasClickCallback) {
+          const onSlotClick = (e) => {
+            if (clickSuppressor.consume()) return;
+            if (i < 0 || i >= currentSlotKeys.length) return;
+            e?.stopPropagation?.();
+            props?.onClickSlot?.(i, currentSlotKeys[i], slotEl);
+          };
+          slotEl.addEventListener?.('click', onSlotClick);
+          slotPointerCleanups.push(() => {
+            slotEl.removeEventListener?.('click', onSlotClick);
+          });
+        }
+      }
+    }
+
+    function applyUpdatePayload({ data } = {}) {
+      lastUpdatePayload = { data };
       const settings = data?.settings || {};
       const mountMode = normalizeClientWindowMountMode(
         settings.windowMountMode,
         settings.enableWindowOverlay
       );
-      const showMulti = settings.showTopbarMultiSession !== false;
+      const multiMode = normalizeClientTopbarMultiSessionMode(
+        settings.topbarMultiSessionMode,
+        settings.showTopbarMultiSession
+      );
       const slotKeys = normalizeClientTopbarSlots(settings.topbarCapsuleSlots);
+      currentSlotKeys = [...slotKeys];
 
       const isComposer = mountMode === 'composer';
       const isSidebar = mountMode === 'sidebar';
@@ -545,12 +806,12 @@ export const CapsuleBarWidget = defineComponent({
       patchAttr(sidebarHintEl, 'hidden', !isSidebar);
       patchText(sidebarHintEl, t('settings.str.previewMountSidebarHint'));
 
-      patchAttr(multiBtn, 'hidden', !showMulti);
-
       if (!data) {
+        patchAttr(multiBtn, 'hidden', !isClientTopbarMultiSessionVisible(multiMode, 0));
         patchClasses(multiBtn, { 'is-running': false, 'is-waiting': false });
         patchCapsuleOdometerText(multiLabel, t('capsule.multiZero'), { resetKey: 'multi' });
         syncCapsuleSlotNodes(capsuleSlots, capsuleSeps, slotKeys, { hasTelemetry: false });
+        syncSlotDragAffordances(slotKeys.length);
         return;
       }
 
@@ -566,6 +827,7 @@ export const CapsuleBarWidget = defineComponent({
         contextUsedPct: slotCtx.usedPct,
       });
 
+      patchAttr(multiBtn, 'hidden', !isClientTopbarMultiSessionVisible(multiMode, runningCount));
       patchClasses(multiBtn, {
         'is-running': runningCount > 0 && !hasWaiting,
         'is-waiting': runningCount > 0 && hasWaiting,
@@ -574,7 +836,26 @@ export const CapsuleBarWidget = defineComponent({
 
       patchClasses(capsuleBtn, { 'is-running': slotCtx.isRunning });
       syncCapsuleSlotNodes(capsuleSlots, capsuleSeps, slotKeys, slotCtx);
+      syncSlotDragAffordances(slotKeys.length);
     }
+
+    function update(payload = {}) {
+      if (activeDrag) {
+        pendingUpdatePayload = payload;
+        return;
+      }
+      applyUpdatePayload(payload);
+    }
+
+    onCleanup(() => {
+      teardownActiveDrag({ revert: false, flushPending: false });
+      settleAnimator.clear();
+      clickSuppressor.clear();
+      for (const cleanup of slotPointerCleanups) {
+        cleanup();
+      }
+      slotPointerCleanups.length = 0;
+    });
 
     return {
       el: rootEl,

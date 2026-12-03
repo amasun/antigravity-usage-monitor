@@ -13,10 +13,22 @@ import {
   patchStyleVar,
   patchText,
 } from '../../core/domPatch.js';
-import { formatTokensPrecise, formatUsd } from '../../core/formatters.js';
+import {
+  formatDateSpanBadge,
+  formatShortMonthName,
+  formatTokensPrecise,
+  formatTrendSlotFullLabel,
+  formatUsd,
+} from '../../core/formatters.js';
 import { SVG_NS } from '../../icons/SvgIcon.js';
 import { getEffectiveLocale, t } from '../../i18n/index.js';
 import { createConsumptionBreakdownContent } from '../ui/ConsumptionTooltipContent.js';
+import {
+  createCubicCurveMorphController,
+  createFloatingChartTooltipController,
+  createReadyClassArmer,
+  pointsToNormalizedCubicSegs,
+} from './chartMotion.js';
 
 /** 超过该自然日天数（> 90 天）时，趋势图切换为类 GitHub 每日小格子热力图 */
 export const HEATMAP_DAYS_THRESHOLD = 90;
@@ -49,7 +61,7 @@ function buildSmoothSplinePath(points) {
 }
 
 /**
- * 根据分桶总数与标签平均长度，计算底部 X 轴应当展示的均匀刻度下标列表。
+ * 根据分桶总数及标签平均长度，计算底部 X 轴应当展示的均匀刻度下标列表。
  *
  * @param {Array<{ label?: string }>} slots
  * @returns {number[]}
@@ -57,10 +69,11 @@ function buildSmoothSplinePath(points) {
 function computeTickIndices(slots) {
   const n = slots.length;
   if (n <= 1) return [0];
-  if (n <= 8) {
+  const sampleLabel = String(slots[Math.floor(n / 2)]?.label || slots[0]?.label || '');
+  const maxDirectTicks = sampleLabel.length > 6 ? 5 : 8;
+  if (n <= maxDirectTicks) {
     return Array.from({ length: n }, (_, i) => i);
   }
-  const sampleLabel = String(slots[Math.floor(n / 2)]?.label || slots[0]?.label || '');
   const maxTicks = sampleLabel.length > 6 ? 5 : 6;
   const set = new Set();
   for (let k = 0; k < maxTicks; k++) {
@@ -193,6 +206,326 @@ function buildHeatmapMonthTicks(slots, firstDow, totalWeeks) {
   return ticks;
 }
 
+function normalizeHeatmapMode(mode) {
+  return mode === 'week' || mode === 'month' || mode === 'all' ? mode : 'day';
+}
+
+function createHeatmapAggAcc(extra = {}) {
+  return {
+    tokens: 0,
+    inputTokens: 0,
+    cacheReadTokens: 0,
+    thinkingTokens: 0,
+    responseTokens: 0,
+    outputTokens: 0,
+    costUsd: 0,
+    calls: 0,
+    minStartMs: Infinity,
+    maxEndMs: 0,
+    firstLabel: '',
+    lastLabel: '',
+    modelMap: new Map(),
+    ...extra,
+  };
+}
+
+function mergeSlotIntoHeatmapAcc(acc, slot) {
+  if (!slot) return;
+  const tok = safeSlotTokens(slot.tokens);
+  const inTok = safeSlotTokens(slot.inputTokens);
+  const cacheTok = safeSlotTokens(slot.cacheReadTokens);
+  const thinkTok = safeSlotTokens(slot.thinkingTokens);
+  const respTok = safeSlotTokens(slot.responseTokens);
+  const outTok =
+    slot.outputTokens !== undefined && slot.outputTokens !== null
+      ? safeSlotTokens(slot.outputTokens)
+      : thinkTok + respTok;
+  acc.tokens += tok;
+  acc.inputTokens += inTok;
+  acc.cacheReadTokens += cacheTok;
+  acc.thinkingTokens += thinkTok;
+  acc.responseTokens += respTok;
+  acc.outputTokens += outTok;
+  acc.costUsd += Math.max(0, Number(slot.costUsd || 0));
+  acc.calls += Math.max(0, Number(slot.calls || 0));
+
+  const sMs = Number(slot.startMs);
+  const eMs = Number(slot.endMs);
+  if (Number.isFinite(sMs) && sMs > 0 && sMs < acc.minStartMs) {
+    acc.minStartMs = sMs;
+  }
+  if (Number.isFinite(eMs) && eMs > acc.maxEndMs) {
+    acc.maxEndMs = eMs;
+  } else if (Number.isFinite(sMs) && sMs > 0 && sMs + 86_400_000 > acc.maxEndMs) {
+    acc.maxEndMs = sMs + 86_400_000;
+  }
+  const lbl = String(slot.label || '');
+  if (!acc.firstLabel && lbl) acc.firstLabel = lbl;
+  if (lbl) acc.lastLabel = lbl;
+
+  const srcModels = Array.isArray(slot.mergedModels)
+    ? slot.mergedModels
+    : Array.isArray(slot.models)
+      ? slot.models
+      : null;
+  if (srcModels) {
+    for (let i = 0; i < srcModels.length; i++) {
+      const m = srcModels[i];
+      if (!m) continue;
+      const key = String(m.displayText || m.label || m.shortName || '');
+      if (!key) continue;
+      let cur = acc.modelMap.get(key);
+      if (!cur) {
+        cur = {
+          ...m,
+          calls: 0,
+          inputTokens: 0,
+          cacheReadTokens: 0,
+          thinkingTokens: 0,
+          responseTokens: 0,
+          outputTokens: 0,
+          totalTokens: 0,
+          costUsd: 0,
+        };
+        acc.modelMap.set(key, cur);
+      }
+      cur.calls += Math.max(0, Number(m.calls || 0));
+      cur.inputTokens += safeSlotTokens(m.inputTokens);
+      cur.cacheReadTokens += safeSlotTokens(m.cacheReadTokens);
+      cur.thinkingTokens += safeSlotTokens(m.thinkingTokens);
+      cur.responseTokens += safeSlotTokens(m.responseTokens);
+      cur.outputTokens += safeSlotTokens(m.outputTokens);
+      cur.totalTokens += safeSlotTokens(m.totalTokens);
+      cur.costUsd += Math.max(0, Number(m.costUsd || 0));
+    }
+  }
+}
+
+function finalizeHeatmapBucket(acc, customTitle, shortLabel, buildSegmentsFn) {
+  const hasStart = Number.isFinite(acc.minStartMs) && acc.minStartMs < Infinity && acc.minStartMs > 0;
+  const startMs = hasStart ? acc.minStartMs : 0;
+  const endMs =
+    hasStart && acc.maxEndMs > startMs
+      ? Math.max(startMs + 60_000, acc.maxEndMs - 1)
+      : 0;
+  let modelSegments = [];
+  if (typeof buildSegmentsFn === 'function' && acc.modelMap.size > 0) {
+    const mergedList = Array.from(acc.modelMap.values(), (m) => ({ ...m })).sort(
+      (a, b) => (b.totalTokens || 0) - (a.totalTokens || 0) || (b.calls || 0) - (a.calls || 0)
+    );
+    modelSegments = buildSegmentsFn(mergedList) || [];
+  }
+  return {
+    startMs,
+    endMs,
+    label: shortLabel || customTitle,
+    fullLabel: customTitle,
+    customTitle,
+    tokens: acc.tokens,
+    inputTokens: acc.inputTokens,
+    cacheReadTokens: acc.cacheReadTokens,
+    thinkingTokens: acc.thinkingTokens,
+    responseTokens: acc.responseTokens,
+    outputTokens: acc.outputTokens,
+    costUsd: +acc.costUsd.toFixed(4),
+    calls: acc.calls,
+    modelSegments,
+  };
+}
+
+function buildHeatmapBarView(slots, firstDow, totalWeeks, mode, buildSegmentsFn) {
+  if (mode === 'week') {
+    const weekAccs = Array.from({ length: totalWeeks }, () => createHeatmapAggAcc());
+    for (let i = 0; i < slots.length; i++) {
+      const col = Math.floor((firstDow + i) / 7);
+      if (col >= 0 && col < totalWeeks) {
+        mergeSlotIntoHeatmapAcc(weekAccs[col], slots[i]);
+      }
+    }
+    let maxTok = 0;
+    let peakIdx = 0;
+    let activeWeeks = 0;
+    const nonZero = [];
+    const buckets = weekAccs.map((acc, idx) => {
+      if (acc.tokens > 0) {
+        activeWeeks++;
+        nonZero.push(acc.tokens);
+      }
+      if (acc.tokens >= maxTok) {
+        maxTok = acc.tokens;
+        peakIdx = idx;
+      }
+      const hasValidRange = Number.isFinite(acc.minStartMs) && acc.minStartMs < Infinity && acc.minStartMs > 0;
+      const spanTitle = hasValidRange
+        ? formatDateSpanBadge(acc.minStartMs, Math.max(acc.minStartMs, acc.maxEndMs - 1))
+        : acc.firstLabel && acc.lastLabel && acc.firstLabel !== acc.lastLabel
+          ? `${acc.firstLabel} ~ ${acc.lastLabel}`
+          : acc.firstLabel || '--';
+      const shortLbl =
+        acc.firstLabel && acc.lastLabel && acc.firstLabel !== acc.lastLabel
+          ? `${acc.firstLabel}~${acc.lastLabel.split('/').pop()}`
+          : acc.firstLabel || spanTitle;
+      return finalizeHeatmapBucket(acc, spanTitle, shortLbl, buildSegmentsFn);
+    });
+    nonZero.sort((a, b) => a - b);
+    const thresholds = computeHeatmapThresholds(nonZero, maxTok);
+    const colSpecs = buckets.map((b, col) => {
+      const litRows =
+        b.tokens > 0 && maxTok > 0 ? Math.max(1, Math.min(7, Math.ceil((b.tokens / maxTok) * 7))) : 0;
+      return {
+        bucketIdx: col,
+        litRows,
+        lv: litRows > 0 ? resolveHeatmapLevel(b.tokens, thresholds) : 0,
+        isMonthEdge: false,
+      };
+    });
+    const peakB = buckets[peakIdx];
+    const summaryText =
+      maxTok > 0 && peakB
+        ? t('chart.trend.hmWeekPeak', {
+            active: activeWeeks,
+            total: totalWeeks,
+            label: peakB.label,
+            tokens: formatTokensPrecise(maxTok),
+          })
+        : t('chart.trend.hmWeekZero', { total: totalWeeks });
+    return { buckets, colSpecs, summaryText };
+  }
+
+  if (mode === 'month') {
+    const monthIndexByKey = new Map();
+    const monthAccs = [];
+    const colMonthCounts = Array.from({ length: totalWeeks }, () => new Map());
+
+    for (let i = 0; i < slots.length; i++) {
+      const slot = slots[i];
+      const parts = parseSlotCalendarParts(slot);
+      const mKey = `${parts.year}-${parts.month}`;
+      let mIdx = monthIndexByKey.get(mKey);
+      if (mIdx === undefined) {
+        mIdx = monthAccs.length;
+        monthIndexByKey.set(mKey, mIdx);
+        monthAccs.push(createHeatmapAggAcc({ year: parts.year, month: parts.month }));
+      }
+      mergeSlotIntoHeatmapAcc(monthAccs[mIdx], slot);
+      const col = Math.floor((firstDow + i) / 7);
+      if (col >= 0 && col < totalWeeks) {
+        colMonthCounts[col].set(mIdx, (colMonthCounts[col].get(mIdx) || 0) + 1);
+      }
+    }
+
+    const colMonthIdx = new Array(totalWeeks).fill(0);
+    for (let col = 0; col < totalWeeks; col++) {
+      let bestM = col > 0 ? colMonthIdx[col - 1] : 0;
+      let bestCnt = -1;
+      for (const [mIdx, cnt] of colMonthCounts[col].entries()) {
+        if (cnt >= bestCnt) {
+          bestCnt = cnt;
+          bestM = mIdx;
+        }
+      }
+      colMonthIdx[col] = bestM;
+    }
+    if (monthAccs.length > 0 && totalWeeks >= monthAccs.length) {
+      colMonthIdx[0] = 0;
+      colMonthIdx[totalWeeks - 1] = monthAccs.length - 1;
+    }
+
+    let maxTok = 0;
+    let peakIdx = 0;
+    let activeMonths = 0;
+    const nonZero = [];
+    const activeLocale = getEffectiveLocale();
+    const useCjkMonthTemplate =
+      activeLocale === 'zh-CN' ||
+      activeLocale === 'zh-TW' ||
+      activeLocale === 'ja-JP' ||
+      activeLocale === 'ko-KR';
+    const buckets = monthAccs.map((acc, idx) => {
+      if (acc.tokens > 0) {
+        activeMonths++;
+        nonZero.push(acc.tokens);
+      }
+      if (acc.tokens >= maxTok) {
+        maxTok = acc.tokens;
+        peakIdx = idx;
+      }
+      const mNum = acc.month || 1;
+      const monShort = useCjkMonthTemplate
+        ? ''
+        : formatShortMonthName(mNum - 1, activeLocale, { stripTrailingDot: true }) || `M${mNum}`;
+      const fullTitle = useCjkMonthTemplate
+        ? t('cons.monthFullLabel', { year: acc.year, m: mNum })
+        : `${monShort} ${acc.year}`;
+      const shortLbl = useCjkMonthTemplate ? t('cons.monthLabel', { m: mNum }) : monShort;
+      return finalizeHeatmapBucket(acc, fullTitle, shortLbl, buildSegmentsFn);
+    });
+    nonZero.sort((a, b) => a - b);
+    const thresholds = computeHeatmapThresholds(nonZero, maxTok);
+    const colSpecs = colMonthIdx.map((mIdx, col) => {
+      const b = buckets[mIdx] || { tokens: 0 };
+      const litRows =
+        b.tokens > 0 && maxTok > 0 ? Math.max(1, Math.min(7, Math.ceil((b.tokens / maxTok) * 7))) : 0;
+      return {
+        bucketIdx: mIdx,
+        litRows,
+        lv: litRows > 0 ? resolveHeatmapLevel(b.tokens, thresholds) : 0,
+        isMonthEdge: col > 0 && mIdx !== colMonthIdx[col - 1],
+      };
+    });
+    const peakB = buckets[peakIdx];
+    const summaryText =
+      maxTok > 0 && peakB
+        ? t('chart.trend.hmMonthPeak', {
+            active: activeMonths,
+            total: buckets.length,
+            label: peakB.label,
+            tokens: formatTokensPrecise(maxTok),
+          })
+        : t('chart.trend.hmMonthZero', { total: Math.max(1, buckets.length) });
+    return { buckets, colSpecs, summaryText };
+  }
+
+  // mode === 'all' (累计总量爬升柱阵)
+  const runAcc = createHeatmapAggAcc();
+  const buckets = new Array(totalWeeks);
+  for (let col = 0; col < totalWeeks; col++) {
+    for (let row = 0; row < 7; row++) {
+      const sIdx = col * 7 + row - firstDow;
+      if (sIdx >= 0 && sIdx < slots.length) {
+        mergeSlotIntoHeatmapAcc(runAcc, slots[sIdx]);
+      }
+    }
+    const hasEnd = Number.isFinite(runAcc.minStartMs) && runAcc.minStartMs < Infinity && runAcc.maxEndMs > 0;
+    const endDayMs = hasEnd ? Math.max(runAcc.minStartMs, runAcc.maxEndMs - 1) : 0;
+    const endDateStr = endDayMs > 0 ? formatDateSpanBadge(endDayMs, endDayMs) : runAcc.lastLabel || '--';
+    const cumTitle = t('chart.trend.hmCumThrough', { date: endDateStr });
+    buckets[col] = finalizeHeatmapBucket(runAcc, cumTitle, endDateStr, buildSegmentsFn);
+  }
+  const grandTotal = buckets[totalWeeks - 1]?.tokens || 0;
+  const grandCost = buckets[totalWeeks - 1]?.costUsd || 0;
+  const colSpecs = buckets.map((b, col) => {
+    const litRows =
+      b.tokens > 0 && grandTotal > 0
+        ? Math.max(1, Math.min(7, Math.ceil((b.tokens / grandTotal) * 7)))
+        : 0;
+    const ratio = grandTotal > 0 ? b.tokens / grandTotal : 0;
+    const lv = litRows === 0 ? 0 : ratio > 0.75 ? 4 : ratio > 0.5 ? 3 : ratio > 0.25 ? 2 : 1;
+    return {
+      bucketIdx: col,
+      litRows,
+      lv,
+      isMonthEdge: false,
+    };
+  });
+  const summaryText = t('chart.trend.hmCumSummary', {
+    days: slots.length,
+    tokens: formatTokensPrecise(grandTotal),
+    cost: formatUsd(grandCost),
+  });
+  return { buckets, colSpecs, summaryText };
+}
+
 /**
  * 创建交互式历史趋势组件（<=90 天为 SVG 平滑曲线图，>90 天自动切换为类 GitHub 每日小格子热力图）。
  *
@@ -295,7 +628,7 @@ export function createTrendAreaChart({ onSelectSlot = null } = {}) {
   hoverDot.setAttribute('hidden', 'true');
   svg.appendChild(hoverDot);
 
-  const peakPill = h('span', { className: 'trend-peak-pill text-mono', text: '0' });
+  const peakPill = h('span', { className: 'trend-peak-pill text-mono', text: '0', hidden: true });
 
   // 共享悬停详情浮层卡片（曲线图和热力格子图共用，含分模型四段进度条及底部四通道明细）
   const tooltipContent = createConsumptionBreakdownContent({
@@ -369,50 +702,47 @@ export function createTrendAreaChart({ onSelectSlot = null } = {}) {
 
   let currentSlots = [];
   let currentPts = [];
+  let currentMaxTokens = 0;
   let currentIsHeatmap = false;
+  let currentHmMode = 'day';
+  let lastBuildSegmentsFn = null;
   let currentHeatmapWeeks = 0;
   let currentHeatmapFirstDow = 0;
   let currentHeatmapGapPx = 2;
   let currentCellEls = [];
+  let currentHmBuckets = [];
+  let currentHmBucketCells = [];
+  let currentHmAnchorCells = [];
+  let currentColBucketIdx = [];
+  let hoveredHighlightEls = [];
+  let lastHeatmapSummaryText = '';
   let tickElsByIdx = new Map();
   let hoveredIdx = -1;
   let hoveredCellEl = null;
   let lastPointer = null;
   let lastRenderSig = '';
-  let tipTrackRaf = 0;
+  const vGridLinePool = [];
+  const xAxisTickPool = [];
+  const hmMonthPool = [];
+  const hmCellPool = [];
 
-  function cancelTipTrackRaf() {
-    if (tipTrackRaf && typeof window !== 'undefined' && typeof window.cancelAnimationFrame === 'function') {
-      window.cancelAnimationFrame(tipTrackRaf);
-    }
-    tipTrackRaf = 0;
-  }
-
-  function armTooltipTracking(wasHidden) {
-    if (!wasHidden) return;
-    patchClasses(tooltipEl, { 'is-tracking': false });
-    patchClasses(hoverDot, { 'is-tracking': false });
-    void tooltipEl.offsetWidth;
-    cancelTipTrackRaf();
-    if (typeof window !== 'undefined' && typeof window.requestAnimationFrame === 'function') {
-      tipTrackRaf = window.requestAnimationFrame(() => {
-        tipTrackRaf = 0;
-        if (!tooltipEl.hasAttribute('hidden')) {
-          patchClasses(tooltipEl, { 'is-tracking': true });
-          patchClasses(hoverDot, { 'is-tracking': true });
-        }
-      });
-    } else {
-      patchClasses(tooltipEl, { 'is-tracking': true });
-      patchClasses(hoverDot, { 'is-tracking': true });
-    }
-  }
+  const curveMorphCtrl = createCubicCurveMorphController();
+  const peakReadyArmer = createReadyClassArmer(peakPill, 'is-ready');
+  const tooltipCtrl = createFloatingChartTooltipController({
+    containerEl: chartWrap,
+    tooltipEl,
+    defaultTipWidth: 216,
+    defaultTipHeight: 104,
+    defaultViewWidth: DEFAULT_VIEW_W,
+    defaultViewHeight: VIEW_H,
+    useFloatingClass: false,
+  });
 
   function populateTooltipContent(slot) {
     const slotTok = safeSlotTokens(slot.tokens);
     const slotCost = Number.isFinite(Number(slot.costUsd)) ? Math.max(0, Number(slot.costUsd)) : 0;
     tooltipContent.update({
-      title: slot.fullLabel || slot.label || '--',
+      title: slot.customTitle || formatTrendSlotFullLabel(slot) || slot.label || '--',
       calls: slot.calls,
       totalTokens: slotTok,
       costText: formatUsd(slotCost, {
@@ -427,81 +757,13 @@ export function createTrendAreaChart({ onSelectSlot = null } = {}) {
     });
   }
 
-  let cachedWrapRect = null;
   let cachedSvgRect = null;
   let cachedHmGridRect = null;
-  let cachedClipRect = undefined;
 
   function invalidateHoverRects() {
-    cachedWrapRect = null;
+    tooltipCtrl.invalidateRects();
     cachedSvgRect = null;
     cachedHmGridRect = null;
-    cachedClipRect = undefined;
-  }
-
-  function getCachedWrapRect() {
-    if (!cachedWrapRect) {
-      cachedWrapRect = chartWrap.getBoundingClientRect?.() || null;
-    }
-    return cachedWrapRect;
-  }
-
-  function positionTooltipNearAnchor(fallbackX, fallbackY, pointer = null) {
-    const wrapRect = getCachedWrapRect();
-    const wrapW =
-      wrapRect && wrapRect.width > 0
-        ? wrapRect.width
-        : Number(chartWrap.clientWidth || viewW || DEFAULT_VIEW_W);
-    const wrapH =
-      wrapRect && wrapRect.height > 0
-        ? wrapRect.height
-        : Number(chartWrap.offsetHeight || VIEW_H);
-
-    const tipW = Number(tooltipEl.offsetWidth || 0) || 216;
-    const tipH = Number(tooltipEl.offsetHeight || 0) || 104;
-
-    const hasPointer =
-      pointer &&
-      Number.isFinite(Number(pointer.clientX)) &&
-      Number.isFinite(Number(pointer.clientY)) &&
-      wrapRect &&
-      wrapRect.width > 0 &&
-      wrapRect.height > 0;
-
-    const anchorX = hasPointer ? Number(pointer.clientX) - wrapRect.left : fallbackX;
-    const anchorY = hasPointer ? Number(pointer.clientY) - wrapRect.top : fallbackY;
-
-    if (cachedClipRect === undefined) {
-      const clipEl = chartWrap.closest?.('.view-pane, .cons-view-stage') || null;
-      cachedClipRect = clipEl?.getBoundingClientRect?.() || null;
-    }
-    const clipRect = cachedClipRect;
-    const hasClip = Boolean(
-      clipRect && clipRect.height > 0 && wrapRect && wrapRect.height > 0
-    );
-    const minY = hasClip ? clipRect.top - wrapRect.top + 6 : -tipH - 16;
-    const maxY = hasClip ? clipRect.bottom - wrapRect.top - tipH - 6 : wrapH + 16;
-
-    const maxLeft = Math.max(4, wrapW - tipW - 4);
-    let leftPx = Math.max(4, Math.min(maxLeft, anchorX - tipW / 2));
-    const aboveY = anchorY - tipH - 14;
-    let topPx;
-
-    if (aboveY >= minY) {
-      topPx = Math.min(maxY, aboveY);
-    } else if (anchorX + 16 + tipW <= wrapW - 4) {
-      leftPx = anchorX + 16;
-      topPx = Math.max(minY, Math.min(maxY, anchorY - tipH / 2));
-    } else if (anchorX - 16 - tipW >= 4) {
-      leftPx = anchorX - 16 - tipW;
-      topPx = Math.max(minY, Math.min(maxY, anchorY - tipH / 2));
-    } else {
-      topPx = Math.max(minY, Math.min(maxY, anchorY + 18));
-    }
-
-    patchStyleVar(tooltipEl, '--tip-x', `${Math.round(leftPx)}px`);
-    patchStyleVar(tooltipEl, '--tip-shift', '0px');
-    patchStyleVar(tooltipEl, '--tip-y', `${Math.round(topPx)}px`);
   }
 
   function showLineHoverAtIndex(idx, pointer = null) {
@@ -533,7 +795,6 @@ export function createTrendAreaChart({ onSelectSlot = null } = {}) {
         'is-hm-top': false,
         'is-line-low': false,
       });
-      patchAttr(tooltipEl, 'hidden', false);
       populateTooltipContent(slot);
 
       for (const [tIdx, el] of tickElsByIdx.entries()) {
@@ -541,23 +802,32 @@ export function createTrendAreaChart({ onSelectSlot = null } = {}) {
       }
     }
 
-    const wrapRect = getCachedWrapRect();
+    const wrapRect = tooltipCtrl.getWrapRect();
     const wrapW =
       wrapRect && wrapRect.width > 0
         ? wrapRect.width
         : Number(chartWrap.clientWidth || viewW || DEFAULT_VIEW_W);
     const fallbackX = (pt.x / Math.max(1, viewW)) * wrapW;
     const fallbackY = pt.y + 6;
-    positionTooltipNearAnchor(fallbackX, fallbackY, pointer || lastPointer);
-    armTooltipTracking(wasHidden);
+    tooltipCtrl.show({
+      fallbackX,
+      fallbackY,
+      pointer: pointer || lastPointer,
+      trackedDots: [hoverDot],
+      viewWidth: viewW,
+      viewHeight: VIEW_H,
+    });
   }
 
   function showHeatmapHoverAtIndex(idx, cellEl, pointer = null) {
-    if (!currentIsHeatmap || idx < 0 || idx >= currentSlots.length) {
+    if (!currentIsHeatmap || idx < 0 || idx >= currentHmBuckets.length) {
       clearHover();
       return;
     }
-    const targetCell = cellEl || currentCellEls[idx] || null;
+    const isBarMode = currentHmMode !== 'day';
+    const targetCell = isBarMode
+      ? currentHmAnchorCells[idx] || cellEl || null
+      : cellEl || currentHmAnchorCells[idx] || currentCellEls[idx] || null;
     if (!targetCell) {
       clearHover();
       return;
@@ -568,13 +838,29 @@ export function createTrendAreaChart({ onSelectSlot = null } = {}) {
     if (pointer) {
       lastPointer = pointer;
     }
-    if (hoveredCellEl && hoveredCellEl !== targetCell) {
-      patchClasses(hoveredCellEl, { 'is-hovered': false });
-    }
-    hoveredCellEl = targetCell;
-    patchClasses(targetCell, { 'is-hovered': true });
 
-    const slot = currentSlots[idx];
+    if (changedCell || hoveredHighlightEls.length === 0) {
+      for (let i = 0; i < hoveredHighlightEls.length; i++) {
+        patchClasses(hoveredHighlightEls[i], {
+          'is-hovered': false,
+          'is-bar-hovered': false,
+        });
+      }
+      const nextHighlight =
+        currentHmBucketCells[idx] && currentHmBucketCells[idx].length > 0
+          ? currentHmBucketCells[idx]
+          : [targetCell];
+      for (let i = 0; i < nextHighlight.length; i++) {
+        patchClasses(nextHighlight[i], {
+          'is-hovered': !isBarMode,
+          'is-bar-hovered': isBarMode,
+        });
+      }
+      hoveredHighlightEls = nextHighlight;
+      hoveredCellEl = targetCell;
+    }
+
+    const slot = currentHmBuckets[idx];
     const row = Number(targetCell.getAttribute('data-hm-row') || 0);
     const col = Number(targetCell.getAttribute('data-hm-col') || 0);
 
@@ -584,11 +870,10 @@ export function createTrendAreaChart({ onSelectSlot = null } = {}) {
         'is-hm-top': false,
         'is-line-low': false,
       });
-      patchAttr(tooltipEl, 'hidden', false);
       populateTooltipContent(slot);
     }
 
-    const wrapRect = getCachedWrapRect();
+    const wrapRect = tooltipCtrl.getWrapRect();
     const cellRect = targetCell.getBoundingClientRect?.() || null;
     const wrapW =
       wrapRect && wrapRect.width > 0
@@ -597,41 +882,63 @@ export function createTrendAreaChart({ onSelectSlot = null } = {}) {
     let fallbackX =
       currentHeatmapWeeks > 0 ? ((col + 0.5) / currentHeatmapWeeks) * wrapW : wrapW / 2;
     let fallbackY = 20 + row * 14;
-    if (
+    const hasValidCellRect = Boolean(
       wrapRect &&
-      wrapRect.width > 0 &&
-      cellRect &&
-      cellRect.width > 0 &&
-      cellRect.width < wrapRect.width
-    ) {
+        wrapRect.width > 0 &&
+        cellRect &&
+        cellRect.width > 0 &&
+        cellRect.width < wrapRect.width
+    );
+    if (hasValidCellRect) {
       fallbackX = cellRect.left + cellRect.width / 2 - wrapRect.left;
       fallbackY = cellRect.top + cellRect.height / 2 - wrapRect.top;
     }
 
-    positionTooltipNearAnchor(fallbackX, fallbackY, pointer || lastPointer);
-    armTooltipTracking(wasHidden);
+    const rawPtr = pointer || lastPointer;
+    const effectivePtr =
+      isBarMode &&
+      rawPtr &&
+      hasValidCellRect &&
+      Number.isFinite(Number(rawPtr.clientX)) &&
+      Number.isFinite(Number(rawPtr.clientY))
+        ? {
+            clientX: Number(rawPtr.clientX),
+            clientY: Math.min(Number(rawPtr.clientY), cellRect.top + 2),
+          }
+        : rawPtr;
+
+    tooltipCtrl.show({
+      fallbackX,
+      fallbackY,
+      pointer: effectivePtr,
+      trackedDots: [],
+      viewWidth: viewW,
+      viewHeight: VIEW_H,
+    });
   }
 
   function clearHover() {
     invalidateHoverRects();
-    cancelTipTrackRaf();
+    tooltipCtrl.hide();
     hoveredIdx = -1;
     lastPointer = null;
     patchAttr(hoverLine, 'hidden', true);
     patchAttr(hoverDot, 'hidden', true);
-    patchAttr(tooltipEl, 'hidden', true);
-    patchClasses(tooltipEl, {
-      'is-hm-bottom': false,
-      'is-hm-top': false,
-      'is-line-low': false,
-      'is-tracking': false,
-    });
     patchClasses(hoverDot, { 'is-tracking': false });
-    if (!currentIsHeatmap) {
+    if (!currentIsHeatmap && currentMaxTokens > 0) {
       patchAttr(peakPill, 'hidden', false);
     }
+    if (hoveredHighlightEls.length > 0) {
+      for (let i = 0; i < hoveredHighlightEls.length; i++) {
+        patchClasses(hoveredHighlightEls[i], {
+          'is-hovered': false,
+          'is-bar-hovered': false,
+        });
+      }
+      hoveredHighlightEls = [];
+    }
     if (hoveredCellEl) {
-      patchClasses(hoveredCellEl, { 'is-hovered': false });
+      patchClasses(hoveredCellEl, { 'is-hovered': false, 'is-bar-hovered': false });
       hoveredCellEl = null;
     }
     for (const el of tickElsByIdx.values()) {
@@ -688,8 +995,10 @@ export function createTrendAreaChart({ onSelectSlot = null } = {}) {
       const idxAttr = cur.getAttribute?.('data-slot-idx');
       if (idxAttr !== null && idxAttr !== undefined && idxAttr !== '') {
         const idx = Number(idxAttr);
-        if (Number.isFinite(idx) && idx >= 0 && idx < currentSlots.length) {
-          return { idx, cellEl: cur };
+        if (Number.isFinite(idx) && idx >= 0 && idx < currentHmBuckets.length) {
+          const cellEl =
+            currentHmMode !== 'day' ? currentHmAnchorCells[idx] || cur : cur;
+          return { idx, cellEl };
         }
       }
       cur = cur.parentNode || null;
@@ -704,8 +1013,12 @@ export function createTrendAreaChart({ onSelectSlot = null } = {}) {
     const clientX = Number(e?.clientX);
     const clientY = Number(e?.clientY);
     if (!Number.isFinite(clientX) || !Number.isFinite(clientY)) {
-      if (hoveredIdx >= 0 && hoveredIdx < currentSlots.length && currentCellEls[hoveredIdx]) {
-        return { idx: hoveredIdx, cellEl: currentCellEls[hoveredIdx] };
+      if (
+        hoveredIdx >= 0 &&
+        hoveredIdx < currentHmBuckets.length &&
+        currentHmAnchorCells[hoveredIdx]
+      ) {
+        return { idx: hoveredIdx, cellEl: currentHmAnchorCells[hoveredIdx] };
       }
       return null;
     }
@@ -716,8 +1029,12 @@ export function createTrendAreaChart({ onSelectSlot = null } = {}) {
     const rect = cachedHmGridRect;
     if (!rect || !(rect.width > 0) || !(rect.height > 0) || currentHeatmapWeeks <= 0) {
       cachedHmGridRect = null;
-      if (hoveredIdx >= 0 && hoveredIdx < currentSlots.length && currentCellEls[hoveredIdx]) {
-        return { idx: hoveredIdx, cellEl: currentCellEls[hoveredIdx] };
+      if (
+        hoveredIdx >= 0 &&
+        hoveredIdx < currentHmBuckets.length &&
+        currentHmAnchorCells[hoveredIdx]
+      ) {
+        return { idx: hoveredIdx, cellEl: currentHmAnchorCells[hoveredIdx] };
       }
       return null;
     }
@@ -740,6 +1057,36 @@ export function createTrendAreaChart({ onSelectSlot = null } = {}) {
     const cellW = Math.max(1, pitchX - G);
     const cellH = Math.max(1, pitchY - G);
 
+    // 柱阵模式下按列定位分桶，并在列间隙保持原高亮防闪烁
+    if (currentHmMode !== 'day') {
+      const approxCol = Math.max(0, Math.min(W - 1, Math.floor((relX + G * 0.5) / pitchX)));
+      if (
+        hoveredIdx >= 0 &&
+        hoveredIdx < currentHmBuckets.length &&
+        currentColBucketIdx[approxCol] !== hoveredIdx
+      ) {
+        for (const dc of [-1, 1]) {
+          const nc = approxCol + dc;
+          if (nc < 0 || nc >= W || currentColBucketIdx[nc] !== hoveredIdx) continue;
+          const x0 = nc * pitchX;
+          const dx = relX < x0 ? x0 - relX : relX > x0 + cellW ? relX - (x0 + cellW) : 0;
+          if (dx <= G + 0.75 && currentHmAnchorCells[hoveredIdx]) {
+            return { idx: hoveredIdx, cellEl: currentHmAnchorCells[hoveredIdx] };
+          }
+        }
+      }
+      const bIdx = currentColBucketIdx[approxCol];
+      if (
+        Number.isFinite(bIdx) &&
+        bIdx >= 0 &&
+        bIdx < currentHmBuckets.length &&
+        currentHmAnchorCells[bIdx]
+      ) {
+        return { idx: bIdx, cellEl: currentHmAnchorCells[bIdx] };
+      }
+      return null;
+    }
+
     function distanceToCell(c, r) {
       const x0 = c * pitchX;
       const y0 = r * pitchY;
@@ -748,7 +1095,7 @@ export function createTrendAreaChart({ onSelectSlot = null } = {}) {
       return { chebyshev: Math.max(dx, dy), distSq: dx * dx + dy * dy };
     }
 
-    // 指针滑入当前悬停格四周的空隙（gap）时保持原高亮，彻底消除跨格空隙闪烁与边缘微抖
+    // 指针滑入当前悬停格四周的空隙（gap）时保持原高亮，彻底消除跨格空隙闪烁和边缘微抖
     if (hoveredIdx >= 0 && hoveredIdx < currentSlots.length && currentCellEls[hoveredIdx]) {
       const curGridPos = currentHeatmapFirstDow + hoveredIdx;
       const curCol = Math.floor(curGridPos / 7);
@@ -795,7 +1142,7 @@ export function createTrendAreaChart({ onSelectSlot = null } = {}) {
   }
 
   function handleHeatmapPointer(e) {
-    if (!currentIsHeatmap || !currentSlots.length) return;
+    if (!currentIsHeatmap || !currentHmBuckets.length) return;
     const hit = resolveHeatmapCellFromPointer(e);
     if (!hit || !Number.isFinite(hit.idx)) {
       clearHover();
@@ -847,10 +1194,10 @@ export function createTrendAreaChart({ onSelectSlot = null } = {}) {
 
   function handleHeatmapClick(e) {
     handleHeatmapPointer(e);
-    if (!currentIsHeatmap || !currentSlots.length || typeof onSelectSlot !== 'function') return;
+    if (!currentIsHeatmap || !currentHmBuckets.length || typeof onSelectSlot !== 'function') return;
     const hit = resolveHeatmapCellFromPointer(e);
     if (!hit || !Number.isFinite(hit.idx)) return;
-    const slot = currentSlots[hit.idx];
+    const slot = currentHmBuckets[hit.idx];
     if (slot && Number(slot.startMs) > 0 && Number(slot.endMs) > Number(slot.startMs)) {
       onSelectSlot(slot);
     }
@@ -888,7 +1235,9 @@ export function createTrendAreaChart({ onSelectSlot = null } = {}) {
   }
 
   function destroy() {
-    cancelTipTrackRaf();
+    tooltipCtrl.destroy();
+    curveMorphCtrl.cancel();
+    peakReadyArmer.cancel();
     plotStage.removeEventListener('mousemove', handlePointerMove);
     plotStage.removeEventListener('click', handleLineClick);
     plotStage.removeEventListener('mouseleave', clearHover);
@@ -906,9 +1255,20 @@ export function createTrendAreaChart({ onSelectSlot = null } = {}) {
   }
 
   /**
-   * 根据最新时间分桶序列重绘平滑曲线（<=90天/小时级）或类 GitHub 每日小格子热力图（>90天）。
+   * 根据最新时间分桶序列重绘平滑曲线（<=90天/小时级）或 7×W 矩阵热力图（>90天，支持日/周/月/全部四档）。
    */
-  function update(series = []) {
+  function update(series = [], opts = {}) {
+    if (opts && opts.heatmapMode !== undefined) {
+      const nextHmMode = normalizeHeatmapMode(opts.heatmapMode);
+      if (nextHmMode !== currentHmMode) {
+        clearHover();
+        currentHmMode = nextHmMode;
+      }
+    }
+    if (opts && typeof opts.buildModelSegments === 'function') {
+      lastBuildSegmentsFn = opts.buildModelSegments;
+    }
+
     const slots =
       Array.isArray(series) && series.length >= 1
         ? series
@@ -921,13 +1281,16 @@ export function createTrendAreaChart({ onSelectSlot = null } = {}) {
     currentSlots = slots;
 
     const isHourly =
-      slots[0]?.granularity === 'hour' || String(slots[0]?.label || '').includes(':');
+      slots[0]?.granularity === 'hour' ||
+      slots[0]?.granularity === 'minute' ||
+      String(slots[0]?.label || '').includes(':');
     const useHeatmap = !isHourly && slots.length > HEATMAP_DAYS_THRESHOLD;
     const modeChanged = useHeatmap !== currentIsHeatmap;
     currentIsHeatmap = useHeatmap;
 
     if (modeChanged) {
       clearHover();
+      curveMorphCtrl.cancel();
     }
     patchClasses(chartWrap, { 'is-heatmap': useHeatmap });
     patchAttr(plotStage, 'hidden', useHeatmap);
@@ -954,6 +1317,7 @@ export function createTrendAreaChart({ onSelectSlot = null } = {}) {
         peakIdx = i;
       }
     }
+    currentMaxTokens = maxTokens;
 
     const locale = getEffectiveLocale();
     patchText(wdayMonEl, t('chart.trend.wdayMon'));
@@ -965,7 +1329,7 @@ export function createTrendAreaChart({ onSelectSlot = null } = {}) {
     patchText(hmMoreEl, t('chart.trend.hmMore'));
 
     const sig =
-      `${locale}|${useHeatmap ? 'hm' : `line:${viewW}`}|` +
+      `${locale}|${useHeatmap ? `hm:${currentHmMode}` : `line:${viewW}`}|` +
       slots
         .map((s) => {
           const mSig = Array.isArray(s?.modelSegments)
@@ -976,21 +1340,19 @@ export function createTrendAreaChart({ onSelectSlot = null } = {}) {
                 )
                 .join(',')
             : '';
-          return `${s?.startMs || ''}:${s?.label || ''}:${s?.fullLabel || ''}:${safeSlotTokens(s?.tokens)}:${safeSlotTokens(s?.inputTokens)}:${safeSlotTokens(s?.cacheReadTokens)}:${safeSlotTokens(s?.thinkingTokens)}:${safeSlotTokens(s?.responseTokens)}:${Number(s?.costUsd || 0)}:${Number(s?.calls || 0)}:${mSig}`;
+          const mergedCnt = Array.isArray(s?.mergedModels) ? s.mergedModels.length : 0;
+          return `${s?.startMs || ''}:${s?.label || ''}:${s?.fullLabel || ''}:${safeSlotTokens(s?.tokens)}:${safeSlotTokens(s?.inputTokens)}:${safeSlotTokens(s?.cacheReadTokens)}:${safeSlotTokens(s?.thinkingTokens)}:${safeSlotTokens(s?.responseTokens)}:${Number(s?.costUsd || 0)}:${Number(s?.calls || 0)}:${mergedCnt}:${mSig}`;
         })
         .join('|');
 
-    if (hoveredIdx >= 0 && hoveredIdx < slots.length && !tooltipEl.hasAttribute('hidden')) {
-      populateTooltipContent(slots[hoveredIdx]);
-    }
-
     if (useHeatmap) {
       currentPts = [];
+      const isBarMode = currentHmMode !== 'day';
+      hmWeekdaysEl.style.visibility = isBarMode ? 'hidden' : '';
+      patchClasses(heatmapStage, { 'is-bar-mode': isBarMode });
+
       if (sig !== lastRenderSig) {
         lastRenderSig = sig;
-        nonZeroVals.sort((a, b) => a - b);
-        const thresholds = computeHeatmapThresholds(nonZeroVals, maxTokens);
-
         const firstStartMs = Number(slots[0]?.startMs);
         const firstDow =
           Number.isFinite(firstStartMs) && firstStartMs > 0
@@ -999,6 +1361,7 @@ export function createTrendAreaChart({ onSelectSlot = null } = {}) {
         const totalCells = firstDow + slots.length;
         const totalWeeks = Math.max(1, Math.ceil(totalCells / 7));
         const gapPx = totalWeeks > 42 ? 1.5 : 2;
+        const shouldAutoScrollRight = modeChanged || currentHeatmapWeeks !== totalWeeks;
         currentHeatmapWeeks = totalWeeks;
         currentHeatmapFirstDow = firstDow;
         currentHeatmapGapPx = gapPx;
@@ -1006,82 +1369,266 @@ export function createTrendAreaChart({ onSelectSlot = null } = {}) {
         patchStyleVar(hmBodyEl, '--hm-weeks', String(totalWeeks));
         patchStyleVar(hmBodyEl, '--hm-gap', `${gapPx}px`);
 
-        // 重建顶部对齐月份标签
-        while (hmMonthsEl.firstChild) hmMonthsEl.removeChild(hmMonthsEl.firstChild);
+        // 就地增量补丁顶部对齐月份标签，避免文字节点销毁重建
         const monthTicks = buildHeatmapMonthTicks(slots, firstDow, totalWeeks);
-        for (const mt of monthTicks) {
-          const mEl = h('span', { className: 'trend-hm-month text-mono', text: mt.text });
+        for (let i = 0; i < monthTicks.length; i++) {
+          const mt = monthTicks[i];
+          let mEl = hmMonthPool[i];
+          if (!mEl) {
+            mEl = h('span', { className: 'trend-hm-month text-mono' });
+            hmMonthPool.push(mEl);
+          }
+          patchText(mEl, mt.text);
           patchStyleVar(mEl, '--hm-col', String(mt.col));
-          hmMonthsEl.appendChild(mEl);
+          if (hmMonthsEl.children[i] !== mEl) {
+            hmMonthsEl.insertBefore(mEl, hmMonthsEl.children[i] || null);
+          }
+        }
+        while (hmMonthsEl.children.length > monthTicks.length) {
+          hmMonthsEl.removeChild(hmMonthsEl.lastChild);
         }
 
-        // 重建 7 行 × N 周列的每日小格子（一格一天），使用 DocumentFragment 一次性批量挂载减少重排
-        while (hmGridEl.firstChild) hmGridEl.removeChild(hmGridEl.firstChild);
-        hoveredCellEl = null;
-        currentCellEls = new Array(slots.length);
-        const gridFrag =
-          typeof document !== 'undefined' && typeof document.createDocumentFragment === 'function'
-            ? document.createDocumentFragment()
-            : null;
-        const gridTarget = gridFrag || hmGridEl;
+        const prevMountedCount = hmGridEl.children.length;
 
-        for (let pad = 0; pad < firstDow; pad++) {
-          gridTarget.appendChild(
-            h('span', { className: 'trend-hm-cell is-pad', 'aria-hidden': 'true' })
+        if (!isBarMode) {
+          nonZeroVals.sort((a, b) => a - b);
+          const thresholds = computeHeatmapThresholds(nonZeroVals, maxTokens);
+
+          // 就地增量复用 7 行 × N 周列的每日小格子，首次批量新增节点使用 DocumentFragment 挂载
+          currentCellEls = new Array(slots.length);
+          const newCellsFrag =
+            totalCells > prevMountedCount &&
+            typeof document !== 'undefined' &&
+            typeof document.createDocumentFragment === 'function'
+              ? document.createDocumentFragment()
+              : null;
+
+          for (let nodeIdx = 0; nodeIdx < totalCells; nodeIdx++) {
+            let cellEl = hmCellPool[nodeIdx];
+            if (!cellEl) {
+              cellEl = h('span', { className: 'trend-hm-cell' });
+              hmCellPool.push(cellEl);
+            }
+            if (nodeIdx < firstDow) {
+              patchClasses(cellEl, {
+                'is-pad': true,
+                'is-hovered': false,
+                'is-bar-hovered': false,
+                'is-month-edge': false,
+                'lv-0': false,
+                'lv-1': false,
+                'lv-2': false,
+                'lv-3': false,
+                'lv-4': false,
+              });
+              patchAttr(cellEl, 'aria-hidden', 'true');
+              patchAttr(cellEl, 'role', null);
+              patchAttr(cellEl, 'data-slot-idx', null);
+              patchAttr(cellEl, 'data-hm-col', null);
+              patchAttr(cellEl, 'data-hm-row', null);
+            } else {
+              const i = nodeIdx - firstDow;
+              const slot = slots[i];
+              const tok = safeSlotTokens(slot?.tokens);
+              const lv = resolveHeatmapLevel(tok, thresholds);
+              const col = Math.floor(nodeIdx / 7);
+              const row = nodeIdx % 7;
+              patchClasses(cellEl, {
+                'is-pad': false,
+                'is-hovered': hoveredIdx === i,
+                'is-bar-hovered': false,
+                'is-month-edge': false,
+                'lv-0': lv === 0,
+                'lv-1': lv === 1,
+                'lv-2': lv === 2,
+                'lv-3': lv === 3,
+                'lv-4': lv === 4,
+              });
+              patchAttr(cellEl, 'aria-hidden', null);
+              patchAttr(cellEl, 'role', 'gridcell');
+              patchAttr(cellEl, 'data-slot-idx', String(i));
+              patchAttr(cellEl, 'data-hm-col', String(col));
+              patchAttr(cellEl, 'data-hm-row', String(row));
+              currentCellEls[i] = cellEl;
+            }
+            if (nodeIdx < prevMountedCount) {
+              if (hmGridEl.children[nodeIdx] !== cellEl) {
+                hmGridEl.insertBefore(cellEl, hmGridEl.children[nodeIdx] || null);
+              }
+            } else if (newCellsFrag) {
+              newCellsFrag.appendChild(cellEl);
+            } else {
+              hmGridEl.appendChild(cellEl);
+            }
+          }
+          if (newCellsFrag) {
+            hmGridEl.appendChild(newCellsFrag);
+          }
+          while (hmGridEl.children.length > totalCells) {
+            hmGridEl.removeChild(hmGridEl.lastChild);
+          }
+
+          currentHmBuckets = slots;
+          currentHmBucketCells = currentCellEls.map((el) => (el ? [el] : []));
+          currentHmAnchorCells = currentCellEls.slice();
+          currentColBucketIdx = [];
+          hoveredCellEl =
+            hoveredIdx >= 0 && hoveredIdx < slots.length ? currentCellEls[hoveredIdx] || null : null;
+          hoveredHighlightEls = hoveredCellEl ? [hoveredCellEl] : [];
+
+          const peakSlot = slots[peakIdx];
+          lastHeatmapSummaryText =
+            maxTokens > 0 && peakSlot?.label
+              ? t('chart.trend.hmActivePeak', {
+                  active: activeDays,
+                  total: slots.length,
+                  label: peakSlot.label,
+                  tokens: formatTokensPrecise(maxTokens),
+                })
+              : t('chart.trend.hmActiveZero', { total: slots.length });
+        } else {
+          // 周 / 月 / 全部柱阵模式：保持 7 行 × N 周列点阵几何不变，自底向上点亮对应格数
+          const barView = buildHeatmapBarView(
+            slots,
+            firstDow,
+            totalWeeks,
+            currentHmMode,
+            lastBuildSegmentsFn
           );
-        }
+          const totalGridCells = totalWeeks * 7;
+          currentCellEls = [];
+          currentHmBuckets = barView.buckets;
+          currentColBucketIdx = barView.colSpecs.map((s) => s.bucketIdx);
 
-        for (let i = 0; i < slots.length; i++) {
-          const slot = slots[i];
-          const tok = safeSlotTokens(slot?.tokens);
-          const lv = resolveHeatmapLevel(tok, thresholds);
-          const gridPos = firstDow + i;
-          const col = Math.floor(gridPos / 7);
-          const row = gridPos % 7;
-          const cellEl = h('span', {
-            className: `trend-hm-cell lv-${lv}`,
-            'data-slot-idx': String(i),
-            'data-hm-col': String(col),
-            'data-hm-row': String(row),
-            role: 'gridcell',
+          const bucketCount = barView.buckets.length;
+          const bucketLitCells = Array.from({ length: bucketCount }, () => []);
+          const bucketBottomCells = Array.from({ length: bucketCount }, () => []);
+          const bucketTopRowCells = Array.from({ length: bucketCount }, () => []);
+
+          const newCellsFrag =
+            totalGridCells > prevMountedCount &&
+            typeof document !== 'undefined' &&
+            typeof document.createDocumentFragment === 'function'
+              ? document.createDocumentFragment()
+              : null;
+
+          for (let nodeIdx = 0; nodeIdx < totalGridCells; nodeIdx++) {
+            let cellEl = hmCellPool[nodeIdx];
+            if (!cellEl) {
+              cellEl = h('span', { className: 'trend-hm-cell' });
+              hmCellPool.push(cellEl);
+            }
+            const col = Math.floor(nodeIdx / 7);
+            const row = nodeIdx % 7;
+            const spec = barView.colSpecs[col] || {
+              bucketIdx: 0,
+              litRows: 0,
+              lv: 0,
+              isMonthEdge: false,
+            };
+            const bIdx = spec.bucketIdx;
+            const topLitRow = spec.litRows > 0 ? 7 - spec.litRows : 6;
+            const isLit = spec.litRows > 0 && row >= topLitRow;
+            const lv = isLit ? spec.lv : 0;
+            const isBarHovered =
+              hoveredIdx === bIdx && (isLit || (spec.litRows === 0 && row === 6));
+
+            patchClasses(cellEl, {
+              'is-pad': false,
+              'is-hovered': false,
+              'is-bar-hovered': isBarHovered,
+              'is-month-edge': Boolean(spec.isMonthEdge),
+              'lv-0': lv === 0,
+              'lv-1': lv === 1,
+              'lv-2': lv === 2,
+              'lv-3': lv === 3,
+              'lv-4': lv === 4,
+            });
+            patchAttr(cellEl, 'aria-hidden', null);
+            patchAttr(cellEl, 'role', 'gridcell');
+            patchAttr(cellEl, 'data-slot-idx', String(bIdx));
+            patchAttr(cellEl, 'data-hm-col', String(col));
+            patchAttr(cellEl, 'data-hm-row', String(row));
+
+            if (bIdx >= 0 && bIdx < bucketCount) {
+              if (isLit) bucketLitCells[bIdx].push(cellEl);
+              if (row === 6) bucketBottomCells[bIdx].push(cellEl);
+              if (row === topLitRow) bucketTopRowCells[bIdx].push(cellEl);
+            }
+
+            if (nodeIdx < prevMountedCount) {
+              if (hmGridEl.children[nodeIdx] !== cellEl) {
+                hmGridEl.insertBefore(cellEl, hmGridEl.children[nodeIdx] || null);
+              }
+            } else if (newCellsFrag) {
+              newCellsFrag.appendChild(cellEl);
+            } else {
+              hmGridEl.appendChild(cellEl);
+            }
+          }
+          if (newCellsFrag) {
+            hmGridEl.appendChild(newCellsFrag);
+          }
+          while (hmGridEl.children.length > totalGridCells) {
+            hmGridEl.removeChild(hmGridEl.lastChild);
+          }
+
+          currentHmBucketCells = barView.buckets.map((_, bIdx) =>
+            bucketLitCells[bIdx].length > 0 ? bucketLitCells[bIdx] : bucketBottomCells[bIdx]
+          );
+          currentHmAnchorCells = barView.buckets.map((_, bIdx) => {
+            const tops = bucketTopRowCells[bIdx];
+            return tops.length > 0 ? tops[Math.floor(tops.length / 2)] : null;
           });
-          gridTarget.appendChild(cellEl);
-          currentCellEls[i] = cellEl;
-        }
-        if (gridFrag) {
-          hmGridEl.appendChild(gridFrag);
+          hoveredCellEl =
+            hoveredIdx >= 0 && hoveredIdx < bucketCount
+              ? currentHmAnchorCells[hoveredIdx] || null
+              : null;
+          hoveredHighlightEls =
+            hoveredIdx >= 0 && hoveredIdx < bucketCount
+              ? currentHmBucketCells[hoveredIdx] || []
+              : [];
+          lastHeatmapSummaryText = barView.summaryText;
         }
 
-        if (typeof requestAnimationFrame === 'function') {
+        if (shouldAutoScrollRight && typeof requestAnimationFrame === 'function') {
           requestAnimationFrame(() => {
             if (hmScrollEl.scrollWidth > hmScrollEl.clientWidth) {
               hmScrollEl.scrollLeft = hmScrollEl.scrollWidth;
             }
           });
         }
+      } else if (currentHmMode === 'day') {
+        const peakSlot = slots[peakIdx];
+        lastHeatmapSummaryText =
+          maxTokens > 0 && peakSlot?.label
+            ? t('chart.trend.hmActivePeak', {
+                active: activeDays,
+                total: slots.length,
+                label: peakSlot.label,
+                tokens: formatTokensPrecise(maxTokens),
+              })
+            : t('chart.trend.hmActiveZero', { total: slots.length });
       }
 
-      const peakSlot = slots[peakIdx];
-      const summaryText =
-        maxTokens > 0 && peakSlot?.label
-          ? t('chart.trend.hmActivePeak', {
-              active: activeDays,
-              total: slots.length,
-              label: peakSlot.label,
-              tokens: formatTokensPrecise(maxTokens),
-            })
-          : t('chart.trend.hmActiveZero', { total: slots.length });
-      patchText(hmSummaryEl, summaryText);
+      patchText(hmSummaryEl, lastHeatmapSummaryText);
 
-      if (hoveredIdx >= slots.length) {
+      if (hoveredIdx >= currentHmBuckets.length) {
         clearHover();
       } else if (hoveredIdx >= 0) {
-        showHeatmapHoverAtIndex(hoveredIdx, currentCellEls[hoveredIdx], lastPointer);
+        if (!tooltipEl.hasAttribute('hidden') && currentHmBuckets[hoveredIdx]) {
+          populateTooltipContent(currentHmBuckets[hoveredIdx]);
+        }
+        showHeatmapHoverAtIndex(hoveredIdx, currentHmAnchorCells[hoveredIdx], lastPointer);
       }
       return;
     }
 
-    // --- <= 90 天（或整点小时级）：渲染平滑面积曲线图（1:1 贴边对齐） ---
+    if (hoveredIdx >= 0 && hoveredIdx < slots.length && !tooltipEl.hasAttribute('hidden')) {
+      populateTooltipContent(slots[hoveredIdx]);
+    }
+
+    // --- <= 90 天（或整点/分钟级）：渲染平滑面积曲线图（1:1 贴边对齐 + 连续插值形变过渡） ---
     currentCellEls = [];
     const { leftX, rightX, spanX } = resolvePlotBounds(viewW);
     const denom = Math.max(1, maxTokens);
@@ -1097,26 +1644,46 @@ export function createTrendAreaChart({ onSelectSlot = null } = {}) {
     });
     currentPts = pts;
 
+    const nextSegs = pointsToNormalizedCubicSegs(pts, BOTTOM_Y);
+
     if (sig !== lastRenderSig) {
       lastRenderSig = sig;
       let lineD;
       let areaD;
       if (isSingle) {
-        const yStr = pts[0].y.toFixed(1);
-        lineD = `M ${leftX.toFixed(1)} ${yStr} L ${rightX.toFixed(1)} ${yStr}`;
+        if (maxTokens > 0) {
+          lineD = buildSmoothSplinePath([
+            { x: leftX, y: BOTTOM_Y },
+            pts[0],
+            { x: rightX, y: BOTTOM_Y },
+          ]);
+        } else {
+          const yStr = pts[0].y.toFixed(1);
+          lineD = `M ${leftX.toFixed(1)} ${yStr} L ${rightX.toFixed(1)} ${yStr}`;
+        }
         areaD = `${lineD} L ${rightX.toFixed(1)} ${BOTTOM_Y} L ${leftX.toFixed(1)} ${BOTTOM_Y} Z`;
       } else {
         lineD = buildSmoothSplinePath(pts);
         areaD = `${lineD} L ${pts[pts.length - 1].x.toFixed(1)} ${BOTTOM_Y} L ${pts[0].x.toFixed(1)} ${BOTTOM_Y} Z`;
       }
-      patchAttr(linePath, 'd', lineD);
-      patchAttr(areaPath, 'd', areaD);
 
-      // 渲染与底部刻度对齐的垂直参考网格线及底部 X 轴标签（起止标签严格左右贴边）
+      curveMorphCtrl.morphTo({
+        nextSegs,
+        leftX,
+        spanX,
+        bottomY: BOTTOM_Y,
+        linePath,
+        areaPath,
+        finalLineD: lineD,
+        finalAreaD: areaD,
+        skipMorph: modeChanged,
+      });
+
+      // 就地增量补丁垂直参考网格线及底部 X 轴标签，保持文字常驻不重排不闪烁
       const tickIndices = computeTickIndices(slots);
-      while (vGridGroup.firstChild) vGridGroup.removeChild(vGridGroup.firstChild);
-      while (xAxisEl.firstChild) xAxisEl.removeChild(xAxisEl.firstChild);
       tickElsByIdx = new Map();
+      let vLineCount = 0;
+      let tickCount = 0;
 
       for (let i = 0; i < tickIndices.length; i++) {
         const tIdx = tickIndices[i];
@@ -1125,45 +1692,79 @@ export function createTrendAreaChart({ onSelectSlot = null } = {}) {
         if (!pt || !slot) continue;
 
         if (i > 0 && i < tickIndices.length - 1) {
-          const vLine = document.createElementNS(SVG_NS, 'line');
-          vLine.setAttribute('x1', pt.x.toFixed(1));
-          vLine.setAttribute('y1', '16');
-          vLine.setAttribute('x2', pt.x.toFixed(1));
-          vLine.setAttribute('y2', String(BOTTOM_Y));
-          vGridGroup.appendChild(vLine);
+          let vLine = vGridLinePool[vLineCount];
+          if (!vLine) {
+            vLine = document.createElementNS(SVG_NS, 'line');
+            vLine.setAttribute('y1', '16');
+            vLine.setAttribute('y2', String(BOTTOM_Y));
+            vGridLinePool.push(vLine);
+          }
+          const xFixed = pt.x.toFixed(1);
+          patchAttr(vLine, 'x1', xFixed);
+          patchAttr(vLine, 'x2', xFixed);
+          if (vGridGroup.children[vLineCount] !== vLine) {
+            vGridGroup.insertBefore(vLine, vGridGroup.children[vLineCount] || null);
+          }
+          vLineCount++;
         }
 
         const isFirst = !isSingle && i === 0;
         const isLast = !isSingle && i === tickIndices.length - 1;
         const pct = isFirst ? 0 : isLast ? 100 : (pt.x / viewW) * 100;
-        const tickEl = h('span', {
-          className: `trend-x-tick text-mono${isFirst ? ' is-start' : isLast ? ' is-end' : ''}`,
-          text: slot.label || '',
-          title: slot.fullLabel || slot.label || '',
+        let tickRec = xAxisTickPool[tickCount];
+        if (!tickRec) {
+          const el = h('span', { className: 'trend-x-tick text-mono' });
+          const rec = { el, slotIdx: tIdx };
+          el.onclick = () => {
+            lastPointer = null;
+            showLineHoverAtIndex(rec.slotIdx);
+          };
+          tickRec = rec;
+          xAxisTickPool.push(tickRec);
+        }
+        tickRec.slotIdx = tIdx;
+        patchClasses(tickRec.el, {
+          'is-start': isFirst,
+          'is-end': isLast,
+          'is-hovered': hoveredIdx === tIdx,
         });
-        patchStyleVar(tickEl, '--tick-x', `${pct.toFixed(2)}%`);
-        tickEl.onclick = () => {
-          lastPointer = null;
-          showLineHoverAtIndex(tIdx);
-        };
-        xAxisEl.appendChild(tickEl);
-        tickElsByIdx.set(tIdx, tickEl);
+        patchText(tickRec.el, slot.label || '');
+        patchAttr(tickRec.el, 'title', formatTrendSlotFullLabel(slot) || slot.label || '');
+        patchStyleVar(tickRec.el, '--tick-x', `${pct.toFixed(2)}%`);
+        if (xAxisEl.children[tickCount] !== tickRec.el) {
+          xAxisEl.insertBefore(tickRec.el, xAxisEl.children[tickCount] || null);
+        }
+        tickElsByIdx.set(tIdx, tickRec.el);
+        tickCount++;
+      }
+
+      while (vGridGroup.children.length > vLineCount) {
+        vGridGroup.removeChild(vGridGroup.lastChild);
+      }
+      while (xAxisEl.children.length > tickCount) {
+        xAxisEl.removeChild(xAxisEl.lastChild);
       }
     }
 
-    const peakPt = pts[peakIdx] || { x: viewW / 2, y: BOTTOM_Y };
-
-    const peakSlot = slots[peakIdx];
-    const peakText =
-      maxTokens > 0 && peakSlot?.label
+    if (maxTokens > 0) {
+      const peakPt = pts[peakIdx] || { x: viewW / 2, y: BOTTOM_Y };
+      const peakSlot = slots[peakIdx];
+      const peakText = peakSlot?.label
         ? t('chart.trend.peakPill', {
             label: peakSlot.label,
             tokens: formatTokensPrecise(maxTokens),
           })
         : formatTokensPrecise(maxTokens);
-    patchText(peakPill, peakText);
-    const pctLeft = Math.max(12, Math.min(88, (peakPt.x / viewW) * 100));
-    patchStyleVar(peakPill, '--peak-x', `${pctLeft.toFixed(1)}%`);
+      patchText(peakPill, peakText);
+      const pctLeft = Math.max(12, Math.min(88, (peakPt.x / viewW) * 100));
+      patchStyleVar(peakPill, '--peak-x', `${pctLeft.toFixed(1)}%`);
+      peakReadyArmer.arm();
+      if (hoveredIdx < 0) {
+        patchAttr(peakPill, 'hidden', false);
+      }
+    } else {
+      patchAttr(peakPill, 'hidden', true);
+    }
 
     if (hoveredIdx >= slots.length) {
       clearHover();
@@ -1172,5 +1773,21 @@ export function createTrendAreaChart({ onSelectSlot = null } = {}) {
     }
   }
 
-  return { el: chartWrap, update, destroy };
+  function setHeatmapMode(nextMode) {
+    const norm = normalizeHeatmapMode(nextMode);
+    if (norm === currentHmMode) return;
+    clearHover();
+    currentHmMode = norm;
+    if (currentSlots.length > 0) {
+      update(currentSlots);
+    }
+  }
+
+  return {
+    el: chartWrap,
+    update,
+    setHeatmapMode,
+    getHeatmapMode: () => currentHmMode,
+    destroy,
+  };
 }

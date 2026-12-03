@@ -1,0 +1,131 @@
+{
+  "schemaVersion": 1,
+  "packs": [
+    {
+      "locale": "de-DE",
+      "name": "German",
+      "nativeName": "Deutsch",
+      "version": "1.0.3",
+      "file": "packs/de-DE.json",
+      "sha256": "1649ac7c16f88575375d5532261e5226d883ebb6f8ff436867098bb175e5513b",
+      "bytes": 621973,
+      "depths": [
+        "light",
+        "deep"
+      ],
+      "stats": {
+        "baseExact": 4970,
+        "lightExact": 723,
+        "deepExact": 723,
+        "basePatterns": 972,
+        "lightPatterns": 86,
+        "deepPatterns": 86
+      }
+    },
+    {
+      "locale": "fr-FR",
+      "name": "French",
+      "nativeName": "Français",
+      "version": "1.0.2",
+      "file": "packs/fr-FR.json",
+      "sha256": "fc6a4b4d10f3cbe235a0a9d0f7a0d7d487dd949983d44e927eae822375f888f1",
+      "bytes": 651280,
+      "depths": [
+        "light",
+        "deep"
+      ],
+      "stats": {
+        "baseExact": 4896,
+        "lightExact": 797,
+        "deepExact": 797,
+        "basePatterns": 989,
+        "lightPatterns": 111,
+        "deepPatterns": 111
+      }
+    },
+    {
+      "locale": "ja-JP",
+      "name": "Japanese",
+      "nativeName": "日本語",
+      "version": "1.0.2",
+      "file": "packs/ja-JP.json",
+      "sha256": "f8f27ccf93d0a4bcfbebe40c455a72f6eda1e5ec0792d0417c9213d59c040216",
+      "bytes": 733974,
+      "depths": [
+        "light",
+        "deep"
+      ],
+      "stats": {
+        "baseExact": 4671,
+        "lightExact": 1020,
+        "deepExact": 1020,
+        "basePatterns": 963,
+        "lightPatterns": 137,
+        "deepPatterns": 137
+      }
+    },
+    {
+      "locale": "ko-KR",
+      "name": "Korean",
+      "nativeName": "한국어",
+      "version": "1.0.2",
+      "file": "packs/ko-KR.json",
+      "sha256": "d816299641b729fa2f2bf87de8cc14e5c62fe0dff2687b46b4382d2f0ae2afc3",
+      "bytes": 681510,
+      "depths": [
+        "light",
+        "deep"
+      ],
+      "stats": {
+        "baseExact": 4673,
+        "lightExact": 1018,
+        "deepExact": 1018,
+        "basePatterns": 963,
+        "lightPatterns": 137,
+        "deepPatterns": 137
+      }
+    },
+    {
+      "locale": "zh-CN",
+      "name": "Chinese (Simplified)",
+      "nativeName": "简体中文",
+      "version": "1.0.5",
+      "file": "packs/zh-CN.json",
+      "sha256": "eafe85eb13e5d22fc07c0b2682187e4268af2f360492b905c16a230f52990a1d",
+      "bytes": 605784,
+      "depths": [
+        "light",
+        "deep"
+      ],
+      "stats": {
+        "baseExact": 4668,
+        "lightExact": 1023,
+        "deepExact": 1023,
+        "basePatterns": 940,
+        "lightPatterns": 137,
+        "deepPatterns": 137
+      }
+    },
+    {
+      "locale": "zh-TW",
+      "name": "Chinese (Traditional)",
+      "nativeName": "繁體中文",
+      "version": "1.0.2",
+      "file": "packs/zh-TW.json",
+      "sha256": "0569c86b5a4f60e6f497fccb2e66bcaae00f68f280f00fd1c22a16eff9f9446e",
+      "bytes": 606966,
+      "depths": [
+        "light",
+        "deep"
+      ],
+      "stats": {
+        "baseExact": 4671,
+        "lightExact": 1020,
+        "deepExact": 1020,
+        "basePatterns": 940,
+        "lightPatterns": 137,
+        "deepPatterns": 137
+      }
+    }
+  ]
+}

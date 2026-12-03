@@ -27,6 +27,7 @@ import {
   inFlightRequests,
   loadJson,
   loadSettings,
+  localSummaryMemo,
   lsRuntimeEndpoint,
   roundMetric,
   saveJson,
@@ -35,7 +36,12 @@ import { getEndpointCacheStore } from './endpoint-registry.mjs';
 import { getContextWindowGroups, getContextWindowModels } from './context-windows.mjs';
 import { getCliStatusLineRuntimeStatus } from './cli-statusline-config.mjs';
 import { readLocalSummarySnapshot } from './cli-sqlite-reader.mjs';
-import { enumerateAndSyncConversations } from './local-scanner.mjs';
+import {
+  enumerateAndSyncConversations,
+  getLocalCacheRebuildStatus,
+  getLocalRebuildGeneration,
+  setLocalBackgroundRebuildHook,
+} from './local-scanner.mjs';
 import { ensureLsEndpointDiscovered } from './ls-discovery.mjs';
 import { callLsRpc, getContextModelCatalog, getOfficialQuotaSummary } from './ls-rpc.mjs';
 import {
@@ -46,9 +52,19 @@ import {
   isCarbonModelIdentifier,
 } from './model-pricing.mjs';
 import { getCloudStatus, getPricingPhaseEpoch, pricingCatalogRevision } from './pricing-catalog.mjs';
+import { getFxStatus } from './fx-rates.mjs';
 import { buildOfficialQuotaPools } from './quota-pools.mjs';
+import { recordAccountQuotaSnapshot } from './account-quota-history.mjs';
+import {
+  SM_DAY_MS,
+  SM_RETENTION_MS,
+  correlateSafetyReviewsToSteps,
+  refreshSafetyMonitorTelemetry,
+  summarizeSafetyMonitorForRange,
+} from './safety-monitor-scanner.mjs';
 import { updatePoolQuotaReservationEstimates } from './quota-reservation.mjs';
 import { getDefaultCloudCodeProxyStatus } from './cloudcode-proxy.mjs';
+import { getEffectiveHostTheme } from './host-theme-store.mjs';
 import { getDefaultWindowBridgeStatus } from './window-bridge.mjs';
 import {
   aggregateConsumptionPresetBundle,
@@ -62,12 +78,13 @@ import {
 } from './usage-aggregator.mjs';
 
 const MAX_RECENT_QUICK_STATS = 30;
-const MAX_CONVERSATION_ASSEMBLY_CACHE = 8;
+const MAX_CONVERSATION_ASSEMBLY_CACHE = 4;
+const MAX_CONVERSATION_ASSEMBLY_TOTAL_STEPS = 4000;
 const MAX_TELEMETRY_SNAPSHOT_ENDPOINTS = 8;
+const CLI_STATUS_SNAPSHOT_HEARTBEAT_MS = 8000;
 const POOL_PRIORITY_ORDER = ['Gemini', 'Argon', 'Carbon', 'Claude & GPT'];
 const inFlightTelemetrySources = new Map();
 const trajectoryModelFacts = new WeakMap();
-let agentStepPrepCache = new WeakMap();
 const conversationAssemblyCache = new Map();
 const lastCompletedTelemetrySnapshotsByEndpoint = new Map();
 const accountQuotaSnapshotsByEndpoint = new Map();
@@ -123,7 +140,7 @@ function buildQuotaSnapshotSig(snap) {
   ]);
 }
 
-function recordAccountQuotaSnapshot({ endpointId, isRemote, account, pools, weekly, fetchedAtMs }) {
+function recordCachedAccountQuotaSnapshot({ endpointId, isRemote, account, pools, weekly, fetchedAtMs }) {
   if (!account || account.status !== 'signedIn') return;
   const email = String(account.email || account.name || '').trim();
   const lower = email.toLowerCase();
@@ -207,6 +224,12 @@ export function clearTelemetryBuilderMemo(endpointId = null) {
     if (epKey === LOCAL_ENDPOINT_ID) {
       accountQuotaSnapshotsLoadedLocal = false;
     }
+    const srcPrefix = `[${JSON.stringify(epKey)},`;
+    for (const key of Array.from(inFlightTelemetrySources.keys())) {
+      if (key.startsWith(srcPrefix)) {
+        inFlightTelemetrySources.delete(key);
+      }
+    }
     const prefix = `${epKey}::`;
     for (const key of Array.from(conversationAssemblyCache.keys())) {
       if (key.startsWith(prefix)) {
@@ -216,7 +239,7 @@ export function clearTelemetryBuilderMemo(endpointId = null) {
     clearUsageAggregatorMemo(epKey);
     return;
   }
-  agentStepPrepCache = new WeakMap();
+  inFlightTelemetrySources.clear();
   conversationAssemblyCache.clear();
   lastCompletedTelemetrySnapshotsByEndpoint.clear();
   accountQuotaSnapshotsByEndpoint.clear();
@@ -224,21 +247,35 @@ export function clearTelemetryBuilderMemo(endpointId = null) {
   clearUsageAggregatorMemo();
 }
 
+setLocalBackgroundRebuildHook(({ finished } = {}) => {
+  clearUsageAggregatorMemo(LOCAL_ENDPOINT_ID);
+  if (finished) {
+    clearTelemetryBuilderMemo(LOCAL_ENDPOINT_ID);
+  }
+});
+
 function roundSessionCost(val) {
   if (!Number.isFinite(val) || val <= 0) return 0;
   return val < 0.01 ? +val.toFixed(4) : +val.toFixed(2);
 }
 
-function findTrajectoryCacheEntry(cascadeId, cacheStore = null) {
+function findTrajectoryCacheEntry(cascadeId, cacheStore = null, { hydrate = false } = {}) {
   if (!cascadeId) return null;
   const store = cacheStore || getEndpointCacheStore(null);
+  if (hydrate && typeof store.getHydratedTrajectoryEntryByLower === 'function') {
+    return store.getHydratedTrajectoryEntryByLower(cascadeId)?.entry || null;
+  }
+  if (hydrate && typeof store.getHydratedTrajectory === 'function') {
+    const hit = store.getHydratedTrajectory(cascadeId);
+    if (hit) return hit;
+  }
   if (typeof store.getCachedTrajectoryEntryByLower === 'function') {
     return store.getCachedTrajectoryEntryByLower(cascadeId)?.entry || null;
   }
   const entry = store.getCachedTrajectory(cascadeId);
   if (entry) return entry;
   const targetLower = String(cascadeId).toLowerCase();
-  for (const [k, v] of store.listCachedTrajectoryEntries()) {
+  for (const [k, v] of store.listCachedTrajectoryEntries({ shared: true })) {
     if (k.toLowerCase() === targetLower) return v;
   }
   return null;
@@ -266,7 +303,7 @@ function readTrajectoryModelFacts(steps) {
         fallbackModelKeys.add(step.modelKey);
       }
     }
-    if (!step?.isCompactionStep && step?.reportedContextLimitTokens > 0) {
+    if (!step?.isCompactionStep && !step?.isImageGenStep && step?.reportedContextLimitTokens > 0) {
       sortableLimits &&= Number.isFinite(step.createdAtMs);
       rememberModelContextLimit(limits, step);
     }
@@ -280,11 +317,21 @@ function readTrajectoryModelFacts(steps) {
 function buildKnownUpstreamModelMap(contextLimits, cacheStore = null) {
   const store = cacheStore || getEndpointCacheStore(null);
   const knownUpstreamByModelKey = new Map();
-  for (const [, entry] of store.listCachedTrajectoryEntries()) {
+  for (const [, entry] of store.listCachedTrajectoryEntries({ shared: true })) {
     if (!entry?.steps?.length) continue;
     const facts = readTrajectoryModelFacts(entry.steps);
     for (const [key, model] of facts.upstream) knownUpstreamByModelKey.set(key, model);
     if (entry.subagentSpec) continue;
+    if (Array.isArray(entry._stepFlags?.modelLimits) && entry._stepFlags.modelLimits.length > 0) {
+      for (const [key, tokens, at] of entry._stepFlags.modelLimits) {
+        if (!key || !(tokens > 0)) continue;
+        const previous = contextLimits.get(key);
+        if (!previous || at > previous.at) {
+          contextLimits.set(key, { tokens, at });
+        }
+      }
+      continue;
+    }
     if (facts.limits) {
       for (const [key, limit] of facts.limits) {
         const previous = contextLimits.get(key);
@@ -345,7 +392,15 @@ function enrichActiveConversationSteps(
     const cacheCostUsd = mInfo.pricing
       ? (st.cacheReadTokens / 1_000_000) * mInfo.pricing.cache
       : null;
-    const outCostUsd = mInfo.pricing ? (st.outputTokens / 1_000_000) * mInfo.pricing.output : null;
+    const effectiveOutRate = mInfo.pricing
+      ? st.isImageGenStep &&
+        typeof mInfo.pricing.imageOutput === 'number' &&
+        mInfo.pricing.imageOutput > 0
+        ? mInfo.pricing.imageOutput
+        : mInfo.pricing.output
+      : null;
+    const outCostUsd =
+      effectiveOutRate !== null ? (st.outputTokens / 1_000_000) * effectiveOutRate : null;
     const resolvedResponseModel =
       st.responseModel ||
       (st.modelKey && st.modelKey !== 'unknown'
@@ -390,11 +445,12 @@ function enrichActiveConversationSteps(
     };
   });
 
-  // 关联每轮用户提问摘要与最新轮次标识，供步骤表极简导轨与气泡展示
+  // 关联每轮用户提问摘要与最新轮次标识，供步骤表极简导轨与气泡展示（已回退步骤保持自身历史摘要，不与新分支混并）
   let maxTurnIndex = 0;
   const promptByTurn = new Map();
   const mediaByTurn = new Map();
   for (const st of enrichedActiveSteps) {
+    if (st.isReverted) continue;
     const tIdx = st.turnIndex;
     if (!Number.isInteger(tIdx) || tIdx <= 0) continue;
     if (tIdx > maxTurnIndex) maxTurnIndex = tIdx;
@@ -421,6 +477,15 @@ function enrichActiveConversationSteps(
       st.turnMediaOnly = false;
       continue;
     }
+    if (st.isReverted) {
+      st.isTurnStart = Boolean(st.isTurnStart);
+      st.isLatestTurn = false;
+      st.turnPrompt = st.turnPrompt || '';
+      st.turnPromptClean = st.turnPromptClean ?? '';
+      st.turnHasMedia = Boolean(st.turnHasMedia);
+      st.turnMediaOnly = Boolean(st.turnMediaOnly);
+      continue;
+    }
     const turnMedia = mediaByTurn.get(tIdx);
     st.isTurnStart = Boolean(st.isTurnStart);
     st.isLatestTurn = tIdx === maxTurnIndex;
@@ -432,11 +497,13 @@ function enrichActiveConversationSteps(
 
   const latestEnriched =
     enrichedActiveSteps.length > 0 ? enrichedActiveSteps[enrichedActiveSteps.length - 1] : null;
+  const lastKnownTtftSec = findLastValidStepTtft(enrichedActiveSteps);
   const sessionAvgTokPerSec = roundMetric(sessionSpeed.avgTokPerSec);
 
   return {
     enrichedActiveSteps,
     latestEnriched,
+    lastKnownTtftSec,
     sessionSpeed,
     sessionTtft,
     sessionAvgTokPerSec,
@@ -446,6 +513,21 @@ function enrichActiveConversationSteps(
     sessionCacheReadTokens,
     sessionOutputTokens,
   };
+}
+
+function findLastValidStepTtft(steps) {
+  if (!Array.isArray(steps)) return null;
+  for (let i = steps.length - 1; i >= 0; i -= 1) {
+    const candidateTtft = steps[i]?.ttftSec;
+    if (
+      candidateTtft != null &&
+      Number.isFinite(Number(candidateTtft)) &&
+      Number(candidateTtft) >= 0
+    ) {
+      return Number(candidateTtft);
+    }
+  }
+  return null;
 }
 
 const CONTEXT_CHANNEL_KEYS = [
@@ -460,6 +542,35 @@ const CONTEXT_CHANNEL_KEYS = [
   'systemPrompt',
   'userRules',
 ];
+
+const STATIC_CONTEXT_CHANNEL_KEYS = [
+  'systemTools',
+  'mcpTools',
+  'skills',
+  'systemPrompt',
+  'userRules',
+];
+
+function applyFallbackStaticChannels(channels, fallbackStaticContext, capTotal = 0) {
+  if (!fallbackStaticContext || typeof fallbackStaticContext !== 'object') return 0;
+  let staticMap = {
+    systemTools: Math.max(0, Math.round(Number(fallbackStaticContext.systemToolsTokens || 0))),
+    mcpTools: Math.max(0, Math.round(Number(fallbackStaticContext.mcpToolsTokens || 0))),
+    skills: Math.max(0, Math.round(Number(fallbackStaticContext.skillsTokens || 0))),
+    systemPrompt: Math.max(0, Math.round(Number(fallbackStaticContext.systemPromptTokens || 0))),
+    userRules: Math.max(0, Math.round(Number(fallbackStaticContext.userRulesTokens || 0))),
+  };
+  let staticSum = STATIC_CONTEXT_CHANNEL_KEYS.reduce((sum, k) => sum + staticMap[k], 0);
+  if (staticSum <= 0) return 0;
+  if (capTotal > 0 && staticSum > capTotal) {
+    staticMap = scaleBucketsExact(staticMap, STATIC_CONTEXT_CHANNEL_KEYS, Math.round(capTotal));
+    staticSum = STATIC_CONTEXT_CHANNEL_KEYS.reduce((sum, k) => sum + staticMap[k], 0);
+  }
+  for (const k of STATIC_CONTEXT_CHANNEL_KEYS) {
+    channels[k] = staticMap[k];
+  }
+  return staticSum;
+}
 
 function resolveStepOutputTokens(st) {
   const explicitOut = Number(st?.outputTokens || 0);
@@ -524,7 +635,8 @@ function extractActiveContextTelemetry(
   enrichedActiveSteps,
   latestEnriched,
   sessionInputTokens,
-  sessionCacheReadTokens
+  sessionCacheReadTokens,
+  fallbackStaticContext = null
 ) {
   let lastCompactionIdx = -1;
   for (let i = enrichedActiveSteps.length - 1; i >= 0; i--) {
@@ -563,6 +675,7 @@ function extractActiveContextTelemetry(
         for (let m = breakdownIdx + 1; m < enrichedActiveSteps.length; m++) {
           const stepM = enrichedActiveSteps[m];
           if (!stepM || stepM.isCompactionStep) break;
+          if (stepM.isImageGenStep) continue;
           const mPrompt =
             Number(stepM.inputTokens || 0) + Number(stepM.cacheReadTokens || 0);
           const mOut = resolveStepOutputTokens(stepM);
@@ -606,6 +719,8 @@ function extractActiveContextTelemetry(
       channels.skills = preChannels.skills;
       channels.systemPrompt = preChannels.systemPrompt;
       channels.userRules = preChannels.userRules;
+    } else if (fallbackStaticContext) {
+      applyFallbackStaticChannels(channels, fallbackStaticContext, 0);
     }
     channels.userInput = 0;
     channels.assistant = 0;
@@ -616,7 +731,7 @@ function extractActiveContextTelemetry(
     let runningTotal = CONTEXT_CHANNEL_KEYS.reduce((sum, k) => sum + channels[k], 0);
     for (let m = lastCompactionIdx + 1; m < enrichedActiveSteps.length; m++) {
       const stepM = enrichedActiveSteps[m];
-      if (!stepM || stepM.isCompactionStep) continue;
+      if (!stepM || stepM.isCompactionStep || stepM.isImageGenStep) continue;
       const mPrompt =
         Number(stepM.inputTokens || 0) + Number(stepM.cacheReadTokens || 0);
       const mOut = resolveStepOutputTokens(stepM);
@@ -633,6 +748,59 @@ function extractActiveContextTelemetry(
         }
         channels.assistant += mOut;
         runningTotal = mPrompt + mOut;
+      }
+    }
+  } else if (enrichedActiveSteps.length > 0) {
+    // 当宿主回退或历史裁剪导致全部步骤均无 `contextBreakdown` 且未发生过压缩时，
+    // 基于缓存的 5 通道静态基线（如有）和各步真实计费增量重建上下文通道，避免进度条和 10 项图例全归零。
+    let runningTotal = 0;
+    let seededInitial = false;
+    for (let m = 0; m < enrichedActiveSteps.length; m++) {
+      const stepM = enrichedActiveSteps[m];
+      if (!stepM || stepM.isCompactionStep || stepM.isImageGenStep) continue;
+      const mPrompt =
+        Number(stepM.inputTokens || 0) + Number(stepM.cacheReadTokens || 0);
+      const mOut = resolveStepOutputTokens(stepM);
+      if (!seededInitial) {
+        if (mPrompt <= 0 && mOut <= 0) continue;
+        seededInitial = true;
+        if (mPrompt > 0) {
+          const staticUsed = applyFallbackStaticChannels(
+            channels,
+            fallbackStaticContext,
+            mPrompt
+          );
+          channels.userInput += Math.max(0, mPrompt - staticUsed);
+        }
+        channels.assistant += mOut;
+        runningTotal = mPrompt + mOut;
+      } else if (mPrompt > 0) {
+        if (mPrompt > runningTotal) {
+          const delta = mPrompt - runningTotal;
+          if (enrichedActiveSteps[m - 1]?.hasToolCalls) {
+            channels.toolResults += delta;
+          } else {
+            channels.userInput += delta;
+          }
+        } else if (mPrompt < runningTotal) {
+          channels = scaleBucketsExact(channels, CONTEXT_CHANNEL_KEYS, mPrompt);
+        }
+        channels.assistant += mOut;
+        runningTotal = mPrompt + mOut;
+      }
+    }
+    if (runningTotal === 0) {
+      const estFallback = Math.max(
+        0,
+        Math.round(Number(latestEnriched?.estimatedContextTokens || 0))
+      );
+      if (estFallback > 0) {
+        const staticUsed = applyFallbackStaticChannels(
+          channels,
+          fallbackStaticContext,
+          estFallback
+        );
+        channels.userInput += Math.max(0, estFallback - staticUsed);
       }
     }
   }
@@ -652,25 +820,39 @@ function extractActiveContextTelemetry(
   const ctxBreakdownTotal =
     ctxMessages + ctxSystemTools + ctxMcpTools + ctxSkills + ctxSystemPrompt + ctxUserRules;
 
-  const isLatestCompaction = Boolean(latestEnriched?.isCompactionStep);
-  const ctxCached = latestEnriched?.cacheReadTokens || 0;
-  const ctxFreshInput = latestEnriched?.inputTokens || 0;
-  const ctxThinking = latestEnriched?.thinkingTokens || 0;
-  const ctxResponse = latestEnriched?.responseTokens || 0;
-  const ctxOut = resolveStepOutputTokens(latestEnriched);
+  let ctxRefStep = latestEnriched;
+  if (ctxRefStep?.isImageGenStep) {
+    for (let i = enrichedActiveSteps.length - 1; i >= 0; i--) {
+      if (!enrichedActiveSteps[i]?.isImageGenStep) {
+        ctxRefStep = enrichedActiveSteps[i];
+        break;
+      }
+    }
+  }
+  const isLatestCompaction = Boolean(ctxRefStep?.isCompactionStep);
+  const ctxCached = ctxRefStep?.cacheReadTokens || 0;
+  const ctxFreshInput = ctxRefStep?.inputTokens || 0;
+  const ctxThinking = ctxRefStep?.thinkingTokens || 0;
+  const ctxResponse = ctxRefStep?.responseTokens || 0;
+  const ctxOut = resolveStepOutputTokens(ctxRefStep);
   const ctxTotal = isLatestCompaction
     ? ctxBreakdownTotal
     : ctxBreakdownTotal > 0
       ? ctxBreakdownTotal
-      : ctxCached + ctxFreshInput + ctxOut;
+      : (ctxRefStep?.isImageGenStep ? 0 : ctxCached + ctxFreshInput + ctxOut) ||
+        Number(ctxRefStep?.estimatedContextTokens || 0);
   const compactionLimitTokens = Number(
-    (isLatestCompaction && !latestEnriched?.reportedContextLimitTokens && fallbackPreCompactionLimit > 0
+    (isLatestCompaction && !ctxRefStep?.reportedContextLimitTokens && fallbackPreCompactionLimit > 0
       ? fallbackPreCompactionLimit
-      : latestEnriched?.maxContextBudgetTokens) || 256000
+      : ctxRefStep?.maxContextBudgetTokens) || 256000
   );
   const compactionUsedTokens = isLatestCompaction
     ? Number(ctxTotal)
-    : Number(ctxTotal || latestEnriched?.estimatedContextTokens || ctxCached + ctxFreshInput);
+    : Number(
+        ctxTotal ||
+          ctxRefStep?.estimatedContextTokens ||
+          (ctxRefStep?.isImageGenStep ? 0 : ctxCached + ctxFreshInput)
+      );
   const compactionUsedPct =
     compactionLimitTokens > 0
       ? Math.min(100, +((compactionUsedTokens / compactionLimitTokens) * 100).toFixed(1))
@@ -734,39 +916,58 @@ function sameFallbackUpstreams(prevMap, fallbackModelKeys, upstream) {
   return true;
 }
 
-function prepareAgentSteps(rawSteps, resolveStepModel, upstream, agentFields, reuseInputs) {
+function prepareAgentSteps(
+  rawSteps,
+  resolveStepModel,
+  upstream,
+  agentFields,
+  reuseInputs,
+  fallbackStaticContext = null
+) {
   const facts = readTrajectoryModelFacts(rawSteps);
   for (const [key, model] of facts.upstream) upstream.set(key, model);
-  const canCache = Boolean(reuseInputs && Array.isArray(rawSteps));
+  const agentStepPrepCache = reuseInputs?.preparedAgentSteps;
+  const canCache = Boolean(agentStepPrepCache && Array.isArray(rawSteps));
   if (canCache) {
-    const previous = agentStepPrepCache.get(rawSteps);
+    const previous = agentStepPrepCache.get(rawSteps) || reuseInputs.previousPreparedAgentSteps?.get(rawSteps);
     if (
       previous &&
       isDeepStrictEqual(previous.agentFields, agentFields) &&
       previous.catalogRevision === reuseInputs.catalogRevision &&
       previous.phaseEpoch === reuseInputs.phaseEpoch &&
       isDeepStrictEqual(previous.dynamicModelMap, reuseInputs.dynamicModelMap) &&
+      isDeepStrictEqual(previous.fallbackStaticContext || null, fallbackStaticContext || null) &&
       sameFallbackUpstreams(previous.fallbackUpstreams, facts.fallbackModelKeys, upstream)
     ) {
+      agentStepPrepCache.set(rawSteps, previous);
       return previous.prepared;
     }
   }
   const enrichedRes = enrichActiveConversationSteps(rawSteps, resolveStepModel, upstream, agentFields);
   const taggedSteps = enrichedRes.enrichedActiveSteps;
+  const liveTaggedSteps = taggedSteps.filter((st) => !st?.isReverted);
+  const latestLiveEnriched =
+    liveTaggedSteps.length > 0 ? liveTaggedSteps[liveTaggedSteps.length - 1] : null;
   const prepared = {
     enrichedRes,
     recentSteps: taggedSteps.slice().reverse(),
-    ctxRes: extractActiveContextTelemetry(taggedSteps, enrichedRes.latestEnriched,
-      enrichedRes.sessionInputTokens, enrichedRes.sessionCacheReadTokens),
+    ctxRes: extractActiveContextTelemetry(
+      liveTaggedSteps,
+      latestLiveEnriched,
+      enrichedRes.sessionInputTokens,
+      enrichedRes.sessionCacheReadTokens,
+      fallbackStaticContext
+    ),
     modelBreakdown: buildScopedModelBreakdown(taggedSteps, resolveStepModel),
   };
-  // 按 rawSteps 数组引用缓存各代理（含多代理子代理）步骤富化结果，步骤变更后由 WeakMap 自动淘汰。
+  // 代理的富化步骤随当前会话的组装缓存一起淘汰，轨迹热缓存不延长这些衍生数据的寿命。
   if (canCache) {
     agentStepPrepCache.set(rawSteps, {
       agentFields,
       catalogRevision: reuseInputs.catalogRevision,
       phaseEpoch: reuseInputs.phaseEpoch,
       dynamicModelMap: reuseInputs.dynamicModelMap,
+      fallbackStaticContext: fallbackStaticContext || null,
       fallbackUpstreams: snapshotFallbackUpstreams(facts.fallbackModelKeys, upstream),
       prepared,
     });
@@ -796,6 +997,7 @@ export function buildAgentUnitTelemetry({
   agentLabel,
   status,
   rawSteps,
+  fallbackStaticContext = null,
   liveActivity = null,
   fallbackLastModMs,
   resolveStepModel,
@@ -820,7 +1022,8 @@ export function buildAgentUnitTelemetry({
       isSubagent: !isMain,
       ...(isSideQuestion ? { isSideQuestion: true, sideIndex } : {}),
     },
-    reuseInputs
+    reuseInputs,
+    fallbackStaticContext
   );
   const taggedSteps = enrichedRes.enrichedActiveSteps;
   const lastModifiedMs =
@@ -857,6 +1060,7 @@ export function buildAgentUnitTelemetry({
       stepCount: taggedSteps.length,
       latestTokPerSec: enrichedRes.latestEnriched?.tokPerSec ?? null,
       latestTtftSec: enrichedRes.latestEnriched?.ttftSec ?? null,
+      lastKnownTtftSec: enrichedRes.lastKnownTtftSec ?? null,
       latestSpeedReason: enrichedRes.latestEnriched?.selectedSpeedReason ?? null,
       avgTokPerSec: enrichedRes.sessionAvgTokPerSec,
       speedSummary: enrichedRes.sessionSpeed,
@@ -900,12 +1104,19 @@ async function readTelemetrySources(
   currentAccountName,
   accountScope,
   userStatus,
-  endpoint = null
+  endpoint = null,
+  progressiveLocalSync = false,
+  expectedGeneration = null
 ) {
   const isRemote = Boolean(endpoint && endpoint.isRemote);
+  const skipRedundantSummaryForce =
+    Boolean(localSummaryMemo.available) &&
+    Date.now() - Number(localSummaryMemo.refreshedAtMs || 0) < 1500;
   const localSummaries = isRemote
     ? { available: false, summariesObj: {}, sideQuestionParents: {} }
-    : readLocalSummarySnapshot(undefined, { forceRefresh: forceQuotaRefresh });
+    : readLocalSummarySnapshot(undefined, {
+        forceRefresh: Boolean(forceQuotaRefresh && !skipRedundantSummaryForce),
+      });
   const [allTrajRes, officialQuotaInfo, contextModelCatalog] = await Promise.all([
     localSummaries.available
       ? Promise.resolve(null)
@@ -918,10 +1129,15 @@ async function readTelemetrySources(
     summariesObj: localSummaries.available
       ? localSummaries.summariesObj
       : allTrajRes?.trajectorySummaries || {},
+    summariesFromLocalDb: localSummaries.available,
+    summariesAvailable: Boolean(localSummaries.available || allTrajRes?.trajectorySummaries),
+    localSummaryIndex: localSummaries.available ? localSummaries.byId : null,
     sideQuestionParents: localSummaries.available ? localSummaries.sideQuestionParents : {},
     currentAccountName: accountScope,
     requestedConvId,
     forceRefresh: forceQuotaRefresh,
+    progressiveLocalSync,
+    expectedGeneration,
     endpoint,
   });
   return { officialQuotaInfo, contextModelCatalog, sessions };
@@ -933,14 +1149,30 @@ function getTelemetrySources(
   currentAccountName,
   accountScope,
   userStatus,
-  endpoint = null
+  endpoint = null,
+  progressiveLocalSync = false,
+  expectedGeneration = null
 ) {
   const endpointKey = endpoint?.isRemote ? String(endpoint.id || 'remote') : LOCAL_ENDPOINT_ID;
   const read = () => readTelemetrySources(
-    requestedConvId, forceQuotaRefresh, currentAccountName, accountScope, userStatus, endpoint
+    requestedConvId,
+    forceQuotaRefresh,
+    currentAccountName,
+    accountScope,
+    userStatus,
+    endpoint,
+    progressiveLocalSync,
+    expectedGeneration
   );
   if (forceQuotaRefresh) return read();
-  const key = JSON.stringify([endpointKey, requestedConvId || '', accountScope, Boolean(userStatus)]);
+  const key = JSON.stringify([
+    endpointKey,
+    requestedConvId || '',
+    accountScope,
+    Boolean(userStatus),
+    Boolean(progressiveLocalSync),
+    expectedGeneration,
+  ]);
   const existing = inFlightTelemetrySources.get(key);
   if (existing) return existing;
   const pending = read().finally(() => {
@@ -1049,6 +1281,149 @@ function classifySubagentDisplayMeta(subSum, subEntry, idx, counters) {
   };
 }
 
+function collectExternalActiveToolIntervals({
+  activeFamilyCascadeIds,
+  conversations,
+  cacheStore,
+  minSpanMs,
+  maxSpanMs,
+}) {
+  if (!Array.isArray(conversations) || conversations.length === 0) return null;
+  if (!(minSpanMs > 0) || !(maxSpanMs >= minSpanMs)) return null;
+  const intervals = [];
+  const checkCascade = (cid, lastModMs) => {
+    const cleanId = String(cid || '').trim().toLowerCase();
+    if (!cleanId || activeFamilyCascadeIds?.has(cleanId)) return;
+    if (lastModMs > 0 && lastModMs < minSpanMs - 180_000) return;
+    const entry = findTrajectoryCacheEntry(cid, cacheStore);
+    const steps = entry?.steps;
+    if (Array.isArray(steps) && steps.length > 0) {
+      for (let i = 0; i < steps.length; i += 1) {
+        const st = steps[i];
+        if (!st || st.hasToolCalls !== true || st.isCompactionStep || st.isImageGenStep) continue;
+        const t0 = Number(st.createdAtMs) || 0;
+        if (!(t0 > 0) || t0 > maxSpanMs + 500 || t0 + 180_000 < minSpanMs) continue;
+        const nextT0 = i + 1 < steps.length ? Number(steps[i + 1]?.createdAtMs) || 0 : 0;
+        const genSec = Math.max(0, Number(st.totalDurationSec ?? st.streamDurationSec ?? 0) || 0);
+        const maxEnd =
+          t0 + (genSec > 0 ? Math.min(180_000, Math.round(genSec * 1000) + 45_000) : 75_000);
+        const winEnd = nextT0 > t0 ? Math.min(nextT0 + 500, maxEnd) : maxEnd;
+        intervals.push([t0 - 500, winEnd]);
+      }
+      return;
+    }
+    if (lastModMs > 0 && lastModMs >= minSpanMs - 60_000 && lastModMs <= maxSpanMs + 60_000) {
+      intervals.push([Math.max(0, lastModMs - 90_000), lastModMs + 1000]);
+    }
+  };
+  for (let i = 0; i < conversations.length; i += 1) {
+    const c = conversations[i];
+    if (!c) continue;
+    checkCascade(c.cascadeId, Number(c.groupLastModifiedMs || c.lastModifiedMs) || 0);
+    if (Array.isArray(c.subagents)) {
+      for (let j = 0; j < c.subagents.length; j += 1) {
+        const sub = c.subagents[j];
+        if (sub) checkCascade(sub.cascadeId, Number(sub.lastModifiedMs) || 0);
+      }
+    }
+  }
+  return intervals.length > 0 ? intervals : null;
+}
+
+function attachSafetyReviewsToActiveConversation(
+  activeConversation,
+  {
+    enabled = false,
+    isRemote = false,
+    safetyMonitorSnapshot = null,
+    activeFamilyCascadeIds = null,
+    conversations = null,
+    cacheStore = null,
+  } = {}
+) {
+  if (!enabled || isRemote || !activeConversation) return activeConversation;
+  const reviewEvents = safetyMonitorSnapshot?.recentReviewEvents;
+  if (!Array.isArray(reviewEvents) || reviewEvents.length === 0) return activeConversation;
+
+  const agentStepLists = [];
+  const mainSteps = Array.isArray(activeConversation.recentSteps)
+    ? activeConversation.recentSteps
+    : [];
+  if (mainSteps.length > 0) {
+    agentStepLists.push({ agentId: 'main', steps: mainSteps });
+  }
+  const agents = Array.isArray(activeConversation.agents) ? activeConversation.agents : [];
+  for (let i = 0; i < agents.length; i += 1) {
+    const ag = agents[i];
+    if (
+      ag &&
+      Array.isArray(ag.recentSteps) &&
+      ag.recentSteps.length > 0 &&
+      ag.recentSteps !== mainSteps
+    ) {
+      agentStepLists.push({ agentId: ag.agentId || String(i), steps: ag.recentSteps });
+    }
+  }
+  if (agentStepLists.length === 0) return activeConversation;
+
+  let minSpanMs = Infinity;
+  let maxSpanMs = 0;
+  for (let a = 0; a < agentStepLists.length; a += 1) {
+    const list = agentStepLists[a].steps;
+    for (let i = 0; i < list.length; i += 1) {
+      const ts = Number(list[i]?.createdAtMs) || 0;
+      if (ts > 0) {
+        if (ts < minSpanMs) minSpanMs = ts;
+        if (ts > maxSpanMs) maxSpanMs = ts;
+      }
+    }
+  }
+  if (!(maxSpanMs > 0) || !Number.isFinite(minSpanMs)) return activeConversation;
+
+  const otherActiveIntervals = collectExternalActiveToolIntervals({
+    activeFamilyCascadeIds,
+    conversations,
+    cacheStore,
+    minSpanMs,
+    maxSpanMs,
+  });
+  const matchedByStep = correlateSafetyReviewsToSteps(agentStepLists, reviewEvents, {
+    otherActiveIntervals,
+  });
+  if (matchedByStep.size === 0) return activeConversation;
+
+  const mapSteps = (list) => {
+    if (!Array.isArray(list) || list.length === 0) return list;
+    let changed = false;
+    const next = list.map((st) => {
+      const hit = matchedByStep.get(st);
+      if (!hit) return st;
+      changed = true;
+      return { ...st, safetyReview: hit.safetyReview, safetyReviewSig: hit.safetyReviewSig };
+    });
+    return changed ? next : list;
+  };
+
+  const nextMainSteps = mapSteps(activeConversation.recentSteps);
+  let agentsChanged = false;
+  const nextAgents = agents.map((ag) => {
+    if (!ag || !Array.isArray(ag.recentSteps) || ag.recentSteps.length === 0) return ag;
+    const mapped = ag.recentSteps === mainSteps ? nextMainSteps : mapSteps(ag.recentSteps);
+    if (mapped === ag.recentSteps) return ag;
+    agentsChanged = true;
+    return { ...ag, recentSteps: mapped };
+  });
+
+  if (nextMainSteps === activeConversation.recentSteps && !agentsChanged) {
+    return activeConversation;
+  }
+  return {
+    ...activeConversation,
+    recentSteps: nextMainSteps,
+    agents: agentsChanged ? nextAgents : activeConversation.agents,
+  };
+}
+
 function buildActiveConversationAssembly({
   activeCascadeId,
   activeConvSummary,
@@ -1066,7 +1441,7 @@ function buildActiveConversationAssembly({
   const cacheKey = `${epKey}::${String(activeCascadeId || '__empty__').toLowerCase()}`;
 
   const subEntries = subagentSummaries.map((subSum) =>
-    findTrajectoryCacheEntry(subSum.cascadeId, cacheStore)
+    findTrajectoryCacheEntry(subSum.cascadeId, cacheStore, { hydrate: true })
   );
   const subRawStepsList = subEntries.map((entry) => entry?.steps || []);
   const combinedFallbackKeys = new Set();
@@ -1079,6 +1454,10 @@ function buildActiveConversationAssembly({
     }
   }
 
+  const taskStepsMetaSig = (ts) =>
+    ts && Number(ts.total) > 0
+      ? `${ts.done}/${ts.total}:${ts.inProgress || 0}:${ts.failed || 0}:${ts.skipped || 0}:${ts.currentTitle || ''}:${(ts.items || []).map((x) => `${x.status}:${x.title}`).join('|')}`
+      : '';
   const assemblyMetaSig = JSON.stringify([
     activeCascadeId || '',
     activeConvSummary?.title || '',
@@ -1087,6 +1466,8 @@ function buildActiveConversationAssembly({
     activeConvSummary?.lastModifiedMs || activeEntry?.lastModifiedMs || 0,
     activeConvSummary?.liveActivity?.signature || '',
     activeConvSummary?.liveActivity?.startedAtMs || 0,
+    taskStepsMetaSig(activeConvSummary?.liveActivity?.taskSteps),
+    activeEntry?.lastKnownStaticContext || null,
     subagentSummaries.map((subSum, idx) => {
       const subEntry = subEntries[idx];
       const subSpec = subSum.subagentSpec || subEntry?.subagentSpec || null;
@@ -1103,6 +1484,8 @@ function buildActiveConversationAssembly({
         subSum.lastModifiedMs || subEntry?.lastModifiedMs || 0,
         subSum.liveActivity?.signature || '',
         subSum.liveActivity?.startedAtMs || 0,
+        taskStepsMetaSig(subSum.liveActivity?.taskSteps),
+        subEntry?.lastKnownStaticContext || null,
         subSpec?.role || '',
         subSpec?.typeName || '',
       ];
@@ -1130,7 +1513,15 @@ function buildActiveConversationAssembly({
     return cachedAssembly.result;
   }
 
-  const agentReuseInputs = { ...modelInputs, endpointId: epKey, activeCascadeId, accountScope };
+  const preparedAgentSteps = new WeakMap();
+  const agentReuseInputs = {
+    ...modelInputs,
+    endpointId: epKey,
+    activeCascadeId,
+    accountScope,
+    preparedAgentSteps,
+    previousPreparedAgentSteps: cachedAssembly?.preparedAgentSteps,
+  };
   const mainUnit = buildAgentUnitTelemetry({
     agentId: 'main',
     cascadeId: activeCascadeId,
@@ -1143,6 +1534,7 @@ function buildActiveConversationAssembly({
     agentLabel: '主代理',
     status: activeConvSummary?.status || 'IDLE',
     rawSteps: activeSteps,
+    fallbackStaticContext: activeEntry?.lastKnownStaticContext || null,
     liveActivity: activeConvSummary?.liveActivity || null,
     fallbackLastModMs: activeConvSummary?.lastModifiedMs || activeEntry?.lastModifiedMs || 0,
     resolveStepModel,
@@ -1224,6 +1616,7 @@ function buildActiveConversationAssembly({
       agentLabel,
       status: subSum.status || 'IDLE',
       rawSteps: subRawSteps,
+      fallbackStaticContext: subEntry?.lastKnownStaticContext || null,
       liveActivity: subSum.liveActivity || null,
       fallbackLastModMs: subSum.lastModifiedMs || subEntry?.lastModifiedMs || 0,
       resolveStepModel,
@@ -1264,6 +1657,7 @@ function buildActiveConversationAssembly({
     const mainTurnByIdx = new Map();
     let maxRootTurn = 0;
     for (const mSt of mainStepsForFamily) {
+      if (mSt.isReverted) continue;
       const tIdx = mSt.turnIndex;
       if (!Number.isInteger(tIdx) || tIdx <= 0) continue;
       if (tIdx > maxRootTurn) maxRootTurn = tIdx;
@@ -1284,6 +1678,18 @@ function buildActiveConversationAssembly({
     if (mainTurns.length > 0) {
       const seenRootStarts = new Set();
       for (const st of allCombinedEnrichedSteps) {
+        if (st.isReverted) {
+          if (Number.isInteger(st.turnIndex) && st.turnIndex > 0) {
+            st.rootTurnIndex = st.turnIndex;
+            st.isRootLatestTurn = false;
+            st.isRootTurnStart = Boolean(st.isTurnStart);
+            st.rootTurnPrompt = st.turnPrompt || '';
+            st.rootTurnPromptClean = st.turnPromptClean ?? '';
+            st.rootTurnHasMedia = Boolean(st.turnHasMedia);
+            st.rootTurnMediaOnly = Boolean(st.turnMediaOnly);
+          }
+          continue;
+        }
         let matched = null;
         if (!st.isSubagent && Number.isInteger(st.turnIndex) && st.turnIndex > 0) {
           matched = mainTurnByIdx.get(st.turnIndex) || null;
@@ -1405,6 +1811,11 @@ function buildActiveConversationAssembly({
         }
       : null;
 
+    const combinedLastKnownTtftSec =
+      findLastValidStepTtft(allCombinedEnrichedSteps) ??
+      latestMetricAgent.lastKnownTtftSec ??
+      null;
+
     aggregatedTelemetry = {
       agentId: 'all',
       cascadeId: activeCascadeId,
@@ -1428,6 +1839,7 @@ function buildActiveConversationAssembly({
       stepCount: allCombinedEnrichedSteps.length,
       latestTokPerSec: latestMetricAgent.latestTokPerSec,
       latestTtftSec: latestMetricAgent.latestTtftSec,
+      lastKnownTtftSec: combinedLastKnownTtftSec,
       latestSpeedReason: latestMetricAgent.latestSpeedReason,
       avgTokPerSec: combinedAvgTokPerSec,
       speedSummary: combinedSpeed,
@@ -1477,6 +1889,8 @@ function buildActiveConversationAssembly({
       : enrichedActiveSteps.length,
     latestTokPerSec: latestEnriched?.tokPerSec ?? null,
     latestTtftSec: latestEnriched?.ttftSec ?? null,
+    lastKnownTtftSec:
+      mainAgentTelemetry.lastKnownTtftSec ?? findLastValidStepTtft(enrichedActiveSteps),
     latestSpeedReason: latestEnriched?.selectedSpeedReason ?? null,
     avgTokPerSec: sessionAvgTokPerSec,
     speedSummary: sessionSpeed,
@@ -1513,23 +1927,38 @@ function buildActiveConversationAssembly({
     latestFamilyStep,
   };
 
-  if (
-    !conversationAssemblyCache.has(cacheKey) &&
-    conversationAssemblyCache.size >= MAX_CONVERSATION_ASSEMBLY_CACHE
-  ) {
-    conversationAssemblyCache.delete(conversationAssemblyCache.keys().next().value);
+  let assemblyStepBudget = Array.isArray(activeSteps) ? activeSteps.length : 0;
+  for (const subSteps of subRawStepsList) {
+    if (Array.isArray(subSteps)) assemblyStepBudget += subSteps.length;
   }
   conversationAssemblyCache.delete(cacheKey);
   conversationAssemblyCache.set(cacheKey, {
     activeSteps,
     subRawStepsList,
+    preparedAgentSteps,
     assemblyMetaSig,
     catalogRevision: modelInputs.catalogRevision,
     phaseEpoch: modelInputs.phaseEpoch,
     dynamicModelMap: modelInputs.dynamicModelMap,
     fallbackUpstreams: snapshotFallbackUpstreams(combinedFallbackKeys, knownUpstreamByModelKey),
+    stepBudget: assemblyStepBudget,
     result,
   });
+  let totalAssemblySteps = 0;
+  for (const rec of conversationAssemblyCache.values()) {
+    totalAssemblySteps += Number(rec?.stepBudget || 0);
+  }
+  while (
+    conversationAssemblyCache.size > MAX_CONVERSATION_ASSEMBLY_CACHE ||
+    (conversationAssemblyCache.size > 1 &&
+      totalAssemblySteps > MAX_CONVERSATION_ASSEMBLY_TOTAL_STEPS)
+  ) {
+    const oldestKey = conversationAssemblyCache.keys().next().value;
+    if (oldestKey === undefined) break;
+    const evicted = conversationAssemblyCache.get(oldestKey);
+    conversationAssemblyCache.delete(oldestKey);
+    totalAssemblySteps -= Number(evicted?.stepBudget || 0);
+  }
 
   return result;
 }
@@ -1631,10 +2060,14 @@ function buildActivePoolAndWeeklyQuotas({
     remainingPct: activeLive5h?.remainingPct ?? null,
     remainingIntPct: activeLive5h?.remainingIntPct ?? null,
     usedPct: activeLive5h?.usedPct ?? null,
+    externalUsedPct: 0,
+    safetyReviewUsedPct: 0,
     resetTime: activeLive5h?.resetTime || null,
     weeklyRemainingPct: activeLiveWeekly?.remainingPct ?? null,
     weeklyRemainingIntPct: activeLiveWeekly?.remainingIntPct ?? null,
     weeklyUsedPct: activeLiveWeekly?.usedPct ?? null,
+    weeklyExternalUsedPct: 0,
+    weeklySafetyReviewUsedPct: 0,
     weeklyResetTime: activeLiveWeekly?.resetTime || null,
     cycle5h: createEmptyCycleSummary(),
     cycleWeekly: createEmptyCycleSummary(),
@@ -1727,6 +2160,7 @@ export async function buildTelemetryPayloadInternal(
   const endpointId = isRemote ? String(endpoint.id || 'remote') : LOCAL_ENDPOINT_ID;
   const endpointLabel = isRemote ? String(endpoint.label || 'SSH') : '';
   const cacheStore = getEndpointCacheStore(endpoint);
+  const buildGeneration = isRemote ? 0 : getLocalRebuildGeneration();
 
   const settings = loadSettings();
   let userStatus = await callLsRpc('GetUserStatus', {}, 5000, endpoint)
@@ -1758,9 +2192,16 @@ export async function buildTelemetryPayloadInternal(
     userStatus && !userStatus.userTier && !userStatus.planStatus ? 'signedOut' : 'unknown';
   const accountScope = accountStatus === 'signedOut' ? null : currentAccountName;
   const { officialQuotaInfo, contextModelCatalog, sessions } = await getTelemetrySources(
-    requestedConvId, forceQuotaRefresh, currentAccountName, accountScope, userStatus, endpoint
+    requestedConvId,
+    forceQuotaRefresh,
+    currentAccountName,
+    accountScope,
+    userStatus,
+    endpoint,
+    Boolean(filterOpts?.progressiveLocalSync),
+    isRemote ? null : buildGeneration
   );
-  const { conversations, activeConvSummary, activeCascadeId } = sessions;
+  const { conversations, activeConvSummary, activeCascadeId, deferredCascadeIds } = sessions;
 
   const officialQuota = officialQuotaInfo?.data || null;
   const clientConfigs = userStatus?.cascadeModelConfigData?.clientModelConfigs || [];
@@ -1776,7 +2217,7 @@ export async function buildTelemetryPayloadInternal(
   // 3. 计算当前活跃根会话及其子代理的步骤指标、10 通道上下文拆解与按模型汇总
   const reportedContextLimits = new Map();
   const knownUpstreamByModelKey = buildKnownUpstreamModelMap(reportedContextLimits, cacheStore);
-  const activeEntry = findTrajectoryCacheEntry(activeCascadeId, cacheStore);
+  const activeEntry = findTrajectoryCacheEntry(activeCascadeId, cacheStore, { hydrate: true });
   const modelInputs = {
     catalogRevision: pricingCatalogRevision,
     phaseEpoch: getPricingPhaseEpoch(),
@@ -1868,33 +2309,50 @@ export async function buildTelemetryPayloadInternal(
     poolObj.cycleWeekly = pStats?.cycleWeekly || createEmptyCycleSummary();
   }
 
-  updatePoolQuotaReservationEstimates({
-    endpointId,
-    accountScope: accountScope || '',
-    quotaPoolsMap,
-    poolCycleStats,
-    quotaFetchedAtMs: officialQuotaInfo?.fetchedAtMs || 0,
-    nowMs: Date.now(),
-  });
+  const runningPoolKeys = new Set();
+  let hasUnknownRunningPool = false;
+  for (const rootConv of conversations) {
+    const isMainRunning = rootConv?.status === 'CASCADE_RUN_STATUS_RUNNING';
+    const rawSubs = Array.isArray(rootConv?.subagents) ? rootConv.subagents : [];
+    const runningSubs = rawSubs.filter((s) => s?.status === 'CASCADE_RUN_STATUS_RUNNING');
+    if (!isMainRunning && runningSubs.length === 0) continue;
 
-  // 6. 组装当前活跃配额池与每周限额视图数据
-  const { activePoolQuota, weeklyQuota } = buildActivePoolAndWeeklyQuotas({
-    activePoolKey,
-    activeLive5h,
-    activeLiveWeekly,
-    quotaPoolsMap,
-    isCustomWeeklyMode,
-    settings,
-    weekBucket,
-    quotaWeekBucket,
-    poolsWeeklySummary,
-  });
+    const recordRunningPool = (cid) => {
+      const entry = findTrajectoryCacheEntry(cid, cacheStore);
+      const steps = Array.isArray(entry?.steps) ? entry.steps : [];
+      const lastStep = steps.length > 0 ? steps[steps.length - 1] : null;
+      if (!lastStep) {
+        hasUnknownRunningPool = true;
+        return;
+      }
+      const mInfo = resolveStepModel(lastStep);
+      const { activePoolKey: pKey } = resolveActivePoolKeyFromStep(
+        {
+          modelKey: lastStep.modelKey || mInfo.modelId || 'unknown',
+          family: mInfo.family,
+          modelLabel: mInfo.label,
+          modelShort: mInfo.shortName,
+          modelUpstream: mInfo.modelId,
+        },
+        quotaPoolsMap
+      );
+      if (pKey && pKey !== 'Unknown') {
+        runningPoolKeys.add(pKey);
+      } else {
+        hasUnknownRunningPool = true;
+      }
+    };
 
-  const g1CreditEntry = (userStatus?.userTier?.availableCredits || []).find(
-    (c) => c?.creditType === 'GOOGLE_ONE_AI'
+    if (isMainRunning && !rootConv?.isBackgroundTaskOnly) recordRunningPool(rootConv.cascadeId);
+    for (const sub of runningSubs) {
+      recordRunningPool(sub.cascadeId);
+    }
+  }
+
+  const localScanIncomplete = Boolean(
+    (!isRemote && getLocalCacheRebuildStatus()?.active) ||
+      (deferredCascadeIds instanceof Set && deferredCascadeIds.size > 0)
   );
-  const realAiCredits = Number(g1CreditEntry?.creditAmount || 0);
-  const uiBundleVersion = computeRuntimeCodeVersion();
 
   const rawTierId = String(userStatus?.userTier?.id || '').trim();
   const rawTierName = String(userStatus?.userTier?.name || '').trim();
@@ -1929,15 +2387,68 @@ export async function buildTelemetryPayloadInternal(
     ? resolvedTierMultiplier ||
       (rawPlanName && !/^pro$/i.test(rawPlanName) ? rawPlanName : 'Ultra')
     : rawPlanName || inferredPlanFallback;
+  const hasExplicitPlanInfo = Boolean(rawTierId || rawTierName || rawPlanName);
+  const quotaPlanTier = !hasExplicitPlanInfo
+    ? ''
+    : isUltraTier
+      ? resolvedTierMultiplier
+        ? `ultra-${resolvedTierMultiplier}`
+        : 'ultra'
+      : /\bfree\b|standard/i.test(`${rawTierId} ${resolvedTierName} ${rawPlanName}`)
+        ? 'free'
+        : /\bpro\b/i.test(`${rawTierId} ${resolvedTierName} ${rawPlanName}`)
+          ? 'pro'
+          : String(rawTierId || resolvedPlanName || resolvedTierName)
+              .trim()
+              .toLowerCase()
+              .replace(/\s+/g, '-')
+              .slice(0, 32);
 
-  // 预计算近期会话与运行中会话的轻量缓存速览指标（零额外 RPC 开销）
+  const nowMs = Date.now();
+  const safetyMonitorSnapshot = !isRemote ? refreshSafetyMonitorTelemetry({ nowMs }) : null;
+
+  updatePoolQuotaReservationEstimates({
+    endpointId,
+    accountScope: accountScope || '',
+    planTier: quotaPlanTier,
+    quotaPoolsMap,
+    poolCycleStats,
+    runningPoolKeys,
+    hasUnknownRunningPool,
+    localScanIncomplete,
+    detectExternalUsage: settings.detectExternalQuotaUsage === true,
+    safetyMonitor: safetyMonitorSnapshot,
+    quotaFetchedAtMs: officialQuotaInfo?.fetchedAtMs || 0,
+    nowMs,
+  });
+
+  // 6. 组装当前活跃配额池与每周限额视图数据
+  const { activePoolQuota, weeklyQuota } = buildActivePoolAndWeeklyQuotas({
+    activePoolKey,
+    activeLive5h,
+    activeLiveWeekly,
+    quotaPoolsMap,
+    isCustomWeeklyMode,
+    settings,
+    weekBucket,
+    quotaWeekBucket,
+    poolsWeeklySummary,
+  });
+
+  const g1CreditEntry = (userStatus?.userTier?.availableCredits || []).find(
+    (c) => c?.creditType === 'GOOGLE_ONE_AI'
+  );
+  const realAiCredits = Number(g1CreditEntry?.creditAmount || 0);
+  const uiBundleVersion = computeRuntimeCodeVersion();
+
+  // 预计算近期会话与运行中会话的轻量缓存速览指标（零额外 RPC 与零 SQLite 冷会话水合开销）
   const quickStatsMemo = new Map();
   const getConversationQuickStats = (rootConv) => {
     const cidKey = String(rootConv?.cascadeId || '').toLowerCase();
     if (cidKey && quickStatsMemo.has(cidKey)) {
       return quickStatsMemo.get(cidKey);
     }
-    const rootEntry = findTrajectoryCacheEntry(rootConv?.cascadeId, cacheStore);
+    const rootEntry = findTrajectoryCacheEntry(rootConv?.cascadeId, cacheStore, { hydrate: false });
     const rootSteps = rootEntry?.steps || [];
     const rawSubs = Array.isArray(rootConv?.subagents) ? rootConv.subagents : [];
 
@@ -1977,8 +2488,34 @@ export async function buildTelemetryPayloadInternal(
 
     let contextUsedPct = null;
     if (lastRootStep) {
-      contextUsedPct = extractActiveContextTelemetry(rootSteps, lastRootStep, 0, 0).context
-        .compactionUsedPct;
+      let quickLastStep = lastRootStep;
+      if (rootEntry?._coldSteps && !lastRootStep.maxContextBudgetTokens) {
+        let coldLimit = 0;
+        const limitsList = Array.isArray(rootEntry._stepFlags?.modelLimits)
+          ? rootEntry._stepFlags.modelLimits
+          : [];
+        for (let i = 0; i < limitsList.length; i += 1) {
+          const item = limitsList[i];
+          if (item && item[0] === lastRootStep.modelKey && Number(item[1]) > 0) {
+            coldLimit = Number(item[1]);
+            break;
+          }
+        }
+        if (coldLimit > 0) {
+          quickLastStep = {
+            ...lastRootStep,
+            maxContextBudgetTokens: coldLimit,
+            reportedContextLimitTokens: coldLimit,
+          };
+        }
+      }
+      contextUsedPct = extractActiveContextTelemetry(
+        rootSteps,
+        quickLastStep,
+        0,
+        0,
+        rootEntry?.lastKnownStaticContext || null
+      ).context.compactionUsedPct;
     }
 
     let modelShort = '';
@@ -2232,7 +2769,7 @@ export async function buildTelemetryPayloadInternal(
     });
   }
 
-  const sortedPools = Array.from(quotaPoolsMap.values()).sort((a, b) => {
+  const sortedQuotaPools = Array.from(quotaPoolsMap.values()).sort((a, b) => {
     const order = { Gemini: 0, Argon: 1, Carbon: 2, 'Claude & GPT': 3 };
     return (order[a.family] ?? 99) - (order[b.family] ?? 99);
   });
@@ -2244,12 +2781,12 @@ export async function buildTelemetryPayloadInternal(
     tierName: userStatus?.userTier?.name || '',
     planName: userStatus?.planStatus?.planInfo?.planName || '',
   };
-  if (officialQuotaInfo?.data && sortedPools.length > 0) {
-    recordAccountQuotaSnapshot({
+  if (officialQuotaInfo?.data && sortedQuotaPools.length > 0) {
+    recordCachedAccountQuotaSnapshot({
       endpointId,
       isRemote,
       account: accountObj,
-      pools: sortedPools,
+      pools: sortedQuotaPools,
       weekly: weeklyQuota,
       fetchedAtMs: officialQuotaInfo?.fetchedAtMs || Date.now(),
     });
@@ -2259,19 +2796,85 @@ export async function buildTelemetryPayloadInternal(
     isRemote,
     currentAccountName
   );
+  if (
+    !isRemote &&
+    accountStatus === 'signedIn' &&
+    userStatus?.email &&
+    officialQuotaInfo?.data &&
+    !officialQuotaInfo.isStale
+  ) {
+    recordAccountQuotaSnapshot(
+      userStatus.email,
+      sortedQuotaPools,
+      officialQuotaInfo.fetchedAtMs || Date.now(),
+      { isActiveHost: true }
+    );
+  }
+  const weeklyCapacityEstimate = buildWeeklyCapacityEstimate({
+    sortedPools: sortedQuotaPools,
+    isCustomWeeklyMode,
+    hasOfficialData: Boolean(officialQuotaInfo?.data),
+  });
+
+  const hasSafetyMonitorData = Boolean(
+    safetyMonitorSnapshot &&
+      (safetyMonitorSnapshot.hasActiveSources ||
+        (safetyMonitorSnapshot.window5h?.flashLiteCalls || 0) > 0 ||
+        (safetyMonitorSnapshot.window5h?.heavyCalls || 0) > 0 ||
+        (safetyMonitorSnapshot.window24h?.flashLiteCalls || 0) > 0 ||
+        (safetyMonitorSnapshot.window24h?.heavyCalls || 0) > 0 ||
+        (safetyMonitorSnapshot.window7d?.flashLiteCalls || 0) > 0 ||
+        (safetyMonitorSnapshot.window7d?.heavyCalls || 0) > 0)
+  );
+  const selectedSafetyRange = hasSafetyMonitorData
+    ? summarizeSafetyMonitorForRange(
+        safetyMonitorSnapshot,
+        { key: selectedWindow.key, startMs: trendStartMs, endMs: trendEndMs },
+        nowMs
+      )
+    : null;
+
+  const activeConversationWithSafety = attachSafetyReviewsToActiveConversation(
+    assembledActiveConversation,
+    {
+      enabled: settings.showStepSafetyReview === true,
+      isRemote: isRemote && !endpoint.isLocalVsCode,
+      safetyMonitorSnapshot,
+      activeFamilyCascadeIds,
+      conversations,
+      cacheStore,
+    }
+  );
 
   const finalPayload = {
     timestamp: new Date().toISOString(),
     hostPlatform: process.platform || 'unknown',
     endpoint: {
       id: endpointId,
-      isRemote,
-      label: endpointLabel,
+      isRemote: isRemote && !endpoint.isLocalVsCode,
+      label: endpoint?.isLocalVsCode ? '' : endpointLabel,
     },
     uiBundleVersion,
     windowBridge: getDefaultWindowBridgeStatus(),
+    hostTheme: getEffectiveHostTheme(),
     cloudCodeProxy: getDefaultCloudCodeProxyStatus(),
     cliStatusLine: getCliStatusLineRuntimeStatus(),
+    ...(hasSafetyMonitorData
+      ? {
+          safetyMonitor: {
+            scannedAtMs: safetyMonitorSnapshot.scannedAtMs,
+            sourceCount: safetyMonitorSnapshot.sourceCount,
+            retentionDays: Math.round(SM_RETENTION_MS / SM_DAY_MS),
+            window5h: safetyMonitorSnapshot.window5h,
+            window24h: safetyMonitorSnapshot.window24h,
+            window7d: safetyMonitorSnapshot.window7d,
+            lastHeavyEventAtMs: safetyMonitorSnapshot.lastHeavyEventAtMs,
+            lastFallbackAtMs: safetyMonitorSnapshot.lastFallbackAtMs,
+            last429AtMs: safetyMonitorSnapshot.last429AtMs,
+            alerts: safetyMonitorSnapshot.alerts,
+          },
+        }
+      : {}),
     settings,
     contextWindowModels: getContextWindowGroups(getContextWindowModels(clientConfigs, contextModelCatalog)).map((group) => {
       const latest = group.members.reduce((previous, id) => {
@@ -2281,6 +2884,7 @@ export async function buildTelemetryPayloadInternal(
       return { ...group, reportedLimitTokens: latest?.tokens ?? null };
     }),
     cloudStatus: getCloudStatus(),
+    fxStatus: getFxStatus(),
     account: {
       status: accountStatus,
       email: userStatus?.email || '',
@@ -2338,7 +2942,7 @@ export async function buildTelemetryPayloadInternal(
           : {}),
       };
     }),
-    activeConversation: assembledActiveConversation,
+    activeConversation: activeConversationWithSafety,
     consumption: {
       revision: usageRevision,
       accountFilter,
@@ -2346,6 +2950,9 @@ export async function buildTelemetryPayloadInternal(
       hasUnattributedAccounts,
       selectedRange: {
         key: selectedWindow.key,
+        ...(selectedWindow.pool ? { pool: selectedWindow.pool } : {}),
+        ...(selectedWindow.poolLabel ? { poolLabel: selectedWindow.poolLabel } : {}),
+        ...(selectedWindow.isFallbackWeek ? { isFallbackWeek: true } : {}),
         label: selectedWindow.label,
         startMs: trendStartMs,
         endMs: trendEndMs,
@@ -2357,6 +2964,7 @@ export async function buildTelemetryPayloadInternal(
       sourcesBreakdown,
       topConversations: enrichTopConversationTitles(topConversations, conversations),
       topWorkspaces: enrichTopWorkspaces(topWorkspaces, conversations),
+      ...(selectedSafetyRange ? { safetyRange: selectedSafetyRange } : {}),
       monthlyYear: currentYear,
       monthlySeries,
     },
@@ -2370,62 +2978,75 @@ export async function buildTelemetryPayloadInternal(
         errorMessage: officialQuotaInfo?.error || null,
       },
       activePool: activePoolQuota,
-      pools: sortedPools,
+      pools: sortedQuotaPools,
       weekly: weeklyQuota,
+      weeklyCapacityEstimate,
       accountSnapshots,
     },
+    ...(!isRemote ? { cacheRebuild: getLocalCacheRebuildStatus() } : {}),
     modelBreakdown,
   };
 
   const endpointSig = isRemote
     ? `${Number(endpoint?.instanceId || 0)}|${String(endpoint?.baseUrl || '')}|${String(endpoint?.csrfToken || '')}`
     : String(lsRuntimeEndpoint.addr || '');
-  lastCompletedTelemetrySnapshotsByEndpoint.delete(endpointId);
-  if (lastCompletedTelemetrySnapshotsByEndpoint.size >= MAX_TELEMETRY_SNAPSHOT_ENDPOINTS) {
-    const oldestKey = lastCompletedTelemetrySnapshotsByEndpoint.keys().next().value;
-    if (oldestKey !== undefined) {
-      lastCompletedTelemetrySnapshotsByEndpoint.delete(oldestKey);
+  if (isRemote || buildGeneration === getLocalRebuildGeneration()) {
+    lastCompletedTelemetrySnapshotsByEndpoint.delete(endpointId);
+    if (lastCompletedTelemetrySnapshotsByEndpoint.size >= MAX_TELEMETRY_SNAPSHOT_ENDPOINTS) {
+      const oldestKey = lastCompletedTelemetrySnapshotsByEndpoint.keys().next().value;
+      if (oldestKey !== undefined) {
+        lastCompletedTelemetrySnapshotsByEndpoint.delete(oldestKey);
+      }
     }
-  }
-  lastCompletedTelemetrySnapshotsByEndpoint.set(endpointId, {
-    endpointId,
-    isRemote,
-    endpointSig,
-    weeklyLimitMode: settings.weeklyLimitMode,
-    weeklyTokenBudget: settings.weeklyTokenBudget,
-    weeklyCostBudget: settings.weeklyCostBudget,
-    catalogRevision: modelInputs.catalogRevision,
-    phaseEpoch: modelInputs.phaseEpoch,
-    basePayload: finalPayload,
-    sessions: {
-      conversations,
-    },
-    knownUpstreamByModelKey,
-    quotaContext: {
-      quotaPoolsMap,
-      isCustomWeeklyMode,
-      weekBucket,
-      quotaWeekBucket,
-      poolsWeeklySummary,
-    },
-    aggContext: {
-      cycleAnchors,
-      isCustomWeeklyMode,
-      currentAccountName: accountScope,
-      activeCascadeId,
-      activeFamilyCascadeIds,
-      resolveStepModel,
-      quotaPoolsMap,
-      modelInputs,
-      endpoint,
-    },
-  });
+    lastCompletedTelemetrySnapshotsByEndpoint.set(endpointId, {
+      endpointId,
+      isRemote,
+      endpointSig,
+      weeklyLimitMode: settings.weeklyLimitMode,
+      weeklyTokenBudget: settings.weeklyTokenBudget,
+      weeklyCostBudget: settings.weeklyCostBudget,
+      catalogRevision: modelInputs.catalogRevision,
+      phaseEpoch: modelInputs.phaseEpoch,
+      basePayload: {
+        endpoint: finalPayload.endpoint,
+        uiBundleVersion: finalPayload.uiBundleVersion,
+        account: finalPayload.account,
+        quotas: {
+          weeklyCapacityEstimate: finalPayload.quotas?.weeklyCapacityEstimate || null,
+        },
+      },
+      deferredCascadeIds: deferredCascadeIds instanceof Set ? deferredCascadeIds : null,
+      sessions: {
+        conversations,
+      },
+      knownUpstreamByModelKey,
+      quotaContext: {
+        quotaPoolsMap,
+        isCustomWeeklyMode,
+        weekBucket,
+        quotaWeekBucket,
+        poolsWeeklySummary,
+      },
+      safetyMonitorSnapshot: hasSafetyMonitorData ? safetyMonitorSnapshot : null,
+      aggContext: {
+        cycleAnchors,
+        isCustomWeeklyMode,
+        currentAccountName: accountScope,
+        activeCascadeId,
+        activeFamilyCascadeIds,
+        resolveStepModel,
+        quotaPoolsMap,
+        modelInputs,
+        endpoint,
+      },
+    });
 
-  if (!isRemote && lsRuntimeEndpoint.addr !== 'test.invalid') {
-    try {
-      saveJson(CLI_STATUS_SNAPSHOT_FILE, buildCliStatusSnapshot(finalPayload, Date.now()));
-    } catch {
-      // 快照落盘属于旁路辅助能力，任何异常绝不阻断主遥测响应
+    if (!isRemote && lsRuntimeEndpoint.addr !== 'test.invalid') {
+      try {
+        persistCliStatusSnapshot(finalPayload);
+      } catch {
+        // 快照落盘属于旁路辅助能力，任何异常绝不阻断主遥测响应
+      }
     }
   }
 
@@ -2459,11 +3080,16 @@ function resolveValidFastSnapshot(endpoint = null) {
 }
 
 function entryNeedsLazyTelemetryUpgrade(entry) {
-  if (!entry || !Array.isArray(entry.steps) || entry.steps.length === 0) return false;
+  if (!entry || entry.archived || !Array.isArray(entry.steps) || entry.steps.length === 0) {
+    return false;
+  }
+  const grpVer = Number(entry.contextGroupsTelemetry || 0);
+  const needsUndoCtxUpgrade =
+    grpVer < 2 || (grpVer === 2 && !entry.steps.some((st) => Boolean(st?.contextBreakdown)));
   return (
     !entry.turnRailTelemetry ||
     !entry.anomalyTelemetry ||
-    entry.contextGroupsTelemetry !== 2
+    needsUndoCtxUpgrade
   );
 }
 
@@ -2486,7 +3112,14 @@ function tryBuildFastConversationPayload(requestedConvId, filterOpts = {}) {
   if (!activeConvSummary?.cascadeId) return null;
 
   const activeCascadeId = activeConvSummary.cascadeId;
-  const activeEntry = findTrajectoryCacheEntry(activeCascadeId, cacheStore);
+  if (
+    snap.deferredCascadeIds instanceof Set &&
+    (snap.deferredCascadeIds.has(String(activeCascadeId).toLowerCase()) ||
+      (reqLower && snap.deferredCascadeIds.has(reqLower)))
+  ) {
+    return null;
+  }
+  const activeEntry = findTrajectoryCacheEntry(activeCascadeId, cacheStore, { hydrate: true });
   if (!activeEntry) return null;
 
   const subagentSummaries = Array.isArray(activeConvSummary.subagents)
@@ -2501,7 +3134,7 @@ function tryBuildFastConversationPayload(requestedConvId, filterOpts = {}) {
         needsBackgroundSync = true;
         break;
       }
-      const subEntry = findTrajectoryCacheEntry(subSum?.cascadeId, cacheStore);
+      const subEntry = findTrajectoryCacheEntry(subSum?.cascadeId, cacheStore, { hydrate: true });
       if (!subEntry || entryNeedsLazyTelemetryUpgrade(subEntry)) {
         needsBackgroundSync = true;
         break;
@@ -2511,7 +3144,7 @@ function tryBuildFastConversationPayload(requestedConvId, filterOpts = {}) {
 
   const settings = loadSettings();
   const {
-    activeConversation,
+    activeConversation: assembledFastConversation,
     activeFamilyCascadeIds,
     latestFamilyStep,
   } = buildActiveConversationAssembly({
@@ -2523,6 +3156,14 @@ function tryBuildFastConversationPayload(requestedConvId, filterOpts = {}) {
     modelInputs: snap.aggContext.modelInputs,
     accountScope: snap.aggContext.currentAccountName,
     endpointId,
+    cacheStore,
+  });
+  const activeConversation = attachSafetyReviewsToActiveConversation(assembledFastConversation, {
+    enabled: settings.showStepSafetyReview === true,
+    isRemote: Boolean(snap.basePayload?.endpoint?.isRemote),
+    safetyMonitorSnapshot: snap.safetyMonitorSnapshot,
+    activeFamilyCascadeIds,
+    conversations: snap.sessions?.conversations,
     cacheStore,
   });
 
@@ -2565,12 +3206,127 @@ function tryBuildFastConversationPayload(requestedConvId, filterOpts = {}) {
     quotas: {
       activePool: activePoolQuota,
       weekly: weeklyQuota,
+      weeklyCapacityEstimate: snap.basePayload.quotas?.weeklyCapacityEstimate || null,
     },
     consumption: {
       session: sessionUsage.finalizedSelectedSession,
       sessionPresets: sessionUsage.sessionPresets,
     },
     needsBackgroundSync,
+  };
+}
+
+function buildWeeklyCapacityEstimate({
+  sortedPools = [],
+  isCustomWeeklyMode = false,
+  hasOfficialData = false,
+} = {}) {
+  if (isCustomWeeklyMode) {
+    return {
+      status: 'custom_mode',
+      totalEqWeeklyUsd: null,
+      totalEqWeeklyTokens: null,
+      readyPoolCount: 0,
+      totalPoolCount: 0,
+      hasPreliminary: false,
+      pools: [],
+    };
+  }
+  const rawPools = Array.isArray(sortedPools) ? sortedPools : [];
+  const candidatePools = rawPools.filter(
+    (p) =>
+      p &&
+      (p.hasWeekly ||
+        p.weeklyUsedPct != null ||
+        Number.isFinite(p.rateEstimate?.eqFullWeeklyUsd))
+  );
+  const targetPools = candidatePools.length > 0 ? candidatePools : rawPools;
+  if (!hasOfficialData && targetPools.length === 0) {
+    return {
+      status: 'unavailable',
+      totalEqWeeklyUsd: null,
+      totalEqWeeklyTokens: null,
+      readyPoolCount: 0,
+      totalPoolCount: 0,
+      hasPreliminary: false,
+      pools: [],
+    };
+  }
+
+  let sumUsd = 0;
+  let sumTokens = 0;
+  let readyPoolCount = 0;
+  let tokenReadyPoolCount = 0;
+  let hasPreliminary = false;
+  const pools = [];
+
+  for (const p of targetPools) {
+    const est = p?.rateEstimate && typeof p.rateEstimate === 'object' ? p.rateEstimate : null;
+    let eqUsd =
+      Number.isFinite(est?.eqFullWeeklyUsd) && est.eqFullWeeklyUsd > 0
+        ? Number(est.eqFullWeeklyUsd)
+        : null;
+    let eqTok =
+      Number.isFinite(est?.eqFullWeeklyTokens) && est.eqFullWeeklyTokens > 0
+        ? Math.round(Number(est.eqFullWeeklyTokens))
+        : null;
+    if (eqUsd === null && Array.isArray(est?.models) && est.models.length > 0) {
+      const wkModels = est.models.filter(
+        (m) => Number.isFinite(m?.eqFullWeeklyUsd) && m.eqFullWeeklyUsd > 0
+      );
+      if (wkModels.length > 0) {
+        eqUsd =
+          wkModels.reduce((acc, m) => acc + Number(m.eqFullWeeklyUsd), 0) / wkModels.length;
+        const tokModels = wkModels.filter(
+          (m) => Number.isFinite(m?.eqFullWeeklyTokens) && m.eqFullWeeklyTokens > 0
+        );
+        if (tokModels.length === wkModels.length) {
+          eqTok = Math.round(
+            tokModels.reduce((acc, m) => acc + Number(m.eqFullWeeklyTokens), 0) / tokModels.length
+          );
+        }
+      }
+    }
+
+    const isPrelim = Boolean(est?.isPreliminaryWeekly);
+    if (eqUsd !== null) {
+      readyPoolCount += 1;
+      sumUsd += eqUsd;
+      if (isPrelim) hasPreliminary = true;
+      if (eqTok !== null) {
+        tokenReadyPoolCount += 1;
+        sumTokens += eqTok;
+      }
+    }
+
+    pools.push({
+      poolKey: p.poolKey || p.family || '',
+      poolLabel: p.poolLabel || p.family || p.poolKey || 'Pool',
+      usedWeeklyPct: Number.isFinite(Number(p.weeklyUsedPct)) ? +Number(p.weeklyUsedPct).toFixed(1) : null,
+      eqFullWeeklyUsd: eqUsd !== null ? +eqUsd.toFixed(1) : null,
+      eqFullWeeklyTokens: eqTok,
+      source: est?.sourceWeekly || null,
+      isPreliminary: isPrelim,
+    });
+  }
+
+  const totalPoolCount = pools.length;
+  const status =
+    readyPoolCount === 0
+      ? 'collecting'
+      : readyPoolCount < totalPoolCount
+        ? 'partial'
+        : 'ready';
+
+  return {
+    status,
+    totalEqWeeklyUsd: readyPoolCount > 0 ? +sumUsd.toFixed(1) : null,
+    totalEqWeeklyTokens:
+      readyPoolCount > 0 && tokenReadyPoolCount === readyPoolCount ? Math.round(sumTokens) : null,
+    readyPoolCount,
+    totalPoolCount,
+    hasPreliminary,
+    pools,
   };
 }
 
@@ -2631,14 +3387,22 @@ function tryBuildFastConsumptionPayload(filterOpts = {}) {
   const endpoint = filterOpts?.endpoint && filterOpts.endpoint.isRemote ? filterOpts.endpoint : null;
   const snap = resolveValidFastSnapshot(endpoint);
   if (!snap) return null;
+  const nowMs = Date.now();
   const agg = aggregateSelectedWindowUsage({
     filterOpts,
     ...snap.aggContext,
     endpoint,
   });
+  const safetyRange = snap.safetyMonitorSnapshot
+    ? summarizeSafetyMonitorForRange(
+        snap.safetyMonitorSnapshot,
+        { key: agg.selectedWindow.key, startMs: agg.trendStartMs, endMs: agg.trendEndMs },
+        nowMs
+      )
+    : null;
   return {
     scope: 'consumption',
-    timestamp: new Date().toISOString(),
+    timestamp: new Date(nowMs).toISOString(),
     endpoint: snap.basePayload.endpoint,
     uiBundleVersion: snap.basePayload.uiBundleVersion || computeRuntimeCodeVersion(),
     usageRevision: agg.usageRevision,
@@ -2649,6 +3413,9 @@ function tryBuildFastConsumptionPayload(filterOpts = {}) {
       hasUnattributedAccounts: agg.hasUnattributedAccounts,
       selectedRange: {
         key: agg.selectedWindow.key,
+        ...(agg.selectedWindow.pool ? { pool: agg.selectedWindow.pool } : {}),
+        ...(agg.selectedWindow.poolLabel ? { poolLabel: agg.selectedWindow.poolLabel } : {}),
+        ...(agg.selectedWindow.isFallbackWeek ? { isFallbackWeek: true } : {}),
         label: agg.selectedWindow.label,
         startMs: agg.trendStartMs,
         endMs: agg.trendEndMs,
@@ -2664,6 +3431,7 @@ function tryBuildFastConsumptionPayload(filterOpts = {}) {
       topWorkspaces: enrichTopWorkspaces(agg.topWorkspaces, snap.sessions?.conversations),
       monthlyYear: agg.currentYear,
       monthlySeries: agg.monthlySeries,
+      ...(safetyRange ? { safetyRange } : {}),
     },
     modelBreakdown: agg.modelBreakdown,
   };
@@ -2673,6 +3441,7 @@ function tryBuildConsumptionPresetsPayload(filterOpts = {}) {
   const endpoint = filterOpts?.endpoint && filterOpts.endpoint.isRemote ? filterOpts.endpoint : null;
   const snap = resolveValidFastSnapshot(endpoint);
   if (!snap) return null;
+  const nowMs = Date.now();
   const bundle = aggregateConsumptionPresetBundle({
     ...snap.aggContext,
     filterOpts,
@@ -2680,6 +3449,17 @@ function tryBuildConsumptionPresetsPayload(filterOpts = {}) {
   });
   const enrichedRanges = {};
   for (const [rangeKey, entry] of Object.entries(bundle.ranges || {})) {
+    const safetyRange = snap.safetyMonitorSnapshot
+      ? summarizeSafetyMonitorForRange(
+          snap.safetyMonitorSnapshot,
+          {
+            key: entry?.selectedRange?.key || rangeKey,
+            startMs: entry?.selectedRange?.startMs || 0,
+            endMs: entry?.selectedRange?.endMs || 0,
+          },
+          nowMs
+        )
+      : null;
     enrichedRanges[rangeKey] = {
       ...entry,
       topConversations: enrichTopConversationTitles(
@@ -2687,11 +3467,12 @@ function tryBuildConsumptionPresetsPayload(filterOpts = {}) {
         snap.sessions?.conversations
       ),
       topWorkspaces: enrichTopWorkspaces(entry?.topWorkspaces, snap.sessions?.conversations),
+      ...(safetyRange ? { safetyRange } : {}),
     };
   }
   return {
     scope: 'consumption-presets',
-    timestamp: new Date().toISOString(),
+    timestamp: new Date(nowMs).toISOString(),
     endpoint: snap.basePayload.endpoint,
     uiBundleVersion: snap.basePayload.uiBundleVersion || computeRuntimeCodeVersion(),
     usageRevision: bundle.usageRevision,
@@ -2702,6 +3483,21 @@ function tryBuildConsumptionPresetsPayload(filterOpts = {}) {
     monthlySeries: bundle.monthlySeries,
     ranges: enrichedRanges,
   };
+}
+
+export function persistCliStatusSnapshot(finalPayload, updatedAtMs = Date.now()) {
+  const snapshot = buildCliStatusSnapshot(finalPayload, updatedAtMs);
+  const previous = loadJson(CLI_STATUS_SNAPSHOT_FILE, null);
+  const ageMs = updatedAtMs - previous?.updatedAtMs;
+  // 与磁盘上的快照比较，兼容同一数据目录下的其他写入者，并给 CLI 的 20 秒有效期留出轮询余量。
+  if (
+    ageMs >= 0 &&
+    ageMs < CLI_STATUS_SNAPSHOT_HEARTBEAT_MS &&
+    JSON.stringify({ ...previous, updatedAtMs }) === JSON.stringify(snapshot)
+  ) {
+    return;
+  }
+  saveJson(CLI_STATUS_SNAPSHOT_FILE, snapshot);
 }
 
 export function buildCliStatusSnapshot(finalPayload, updatedAtMs = Date.now()) {
@@ -2763,6 +3559,7 @@ export function buildCliStatusSnapshot(finalPayload, updatedAtMs = Date.now()) {
       latestTokPerSec: capSource.latestTokPerSec ?? ac.latestTokPerSec ?? null,
       avgTokPerSec: capSource.avgTokPerSec ?? ac.avgTokPerSec ?? null,
       latestTtftSec: capSource.latestTtftSec ?? ac.latestTtftSec ?? null,
+      lastKnownTtftSec: capSource.lastKnownTtftSec ?? ac.lastKnownTtftSec ?? null,
       latestStepCostUsd: capSource.latestStepCostUsd ?? ac.latestStepCostUsd ?? null,
       sessionCostUsd: capSource.sessionCostUsd ?? ac.sessionCostUsd ?? null,
       latestCacheHitPct: capSource.latestCacheHitPct ?? ac.latestCacheHitPct ?? null,
@@ -2827,7 +3624,7 @@ export function buildTelemetryPayload(
       }
     }
   }
-  const rangeSig = `${filterOpts.range || 'all'}:${filterOpts.startMs || 0}:${filterOpts.endMs || 0}:${filterOpts.accountFilter || 'all'}`;
+  const rangeSig = `${filterOpts.range || 'all'}:${filterOpts.pool || 'all'}:${filterOpts.startMs || 0}:${filterOpts.endMs || 0}:${filterOpts.accountFilter || 'all'}`;
   const key = `${endpointKey}::${requestedConvId || '__auto__'}::${forceQuotaRefresh ? 'force' : 'normal'}::${rangeSig}`;
   if (inFlightRequests.has(key)) {
     return inFlightRequests.get(key);

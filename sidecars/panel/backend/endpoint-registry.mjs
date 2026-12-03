@@ -18,6 +18,9 @@ import {
   flushTrajectoryCacheNow,
   getCachedTrajectory,
   getCachedTrajectoryEntryByLower,
+  getHydratedTrajectory,
+  getHydratedTrajectoryEntryByLower,
+  getLocalTrajectoryCacheStore,
   hasPendingTrajectoryCacheSave,
   listCachedTrajectoryEntries,
   loadJson,
@@ -108,8 +111,8 @@ export function buildRemoteEndpointIdentity({ origin = '', hostLabel = '', stabl
   };
 }
 
-function buildRemoteCacheFilePath(stableHostKey) {
-  if (!stableHostKey) return '';
+function buildRemoteCacheFilePaths(stableHostKey) {
+  if (!stableHostKey) return { cacheFilePath: '', sqliteFilePath: '' };
   const safePrefix = stableHostKey
     .toLowerCase()
     .replace(/[^a-z0-9._-]+/g, '_')
@@ -117,7 +120,10 @@ function buildRemoteCacheFilePath(stableHostKey) {
     .slice(0, 32) || 'ssh';
   const hash = createHash('sha256').update(stableHostKey.toLowerCase()).digest('hex').slice(0, 12);
   // 前缀加上 `ssh-` 可彻底规避 Windows 保留文件名（CON/NUL/PRN/AUX/COM1 等）
-  return join(ENDPOINT_REMOTE_CACHE_DIR, `ssh-${safePrefix}-${hash}.json`);
+  return {
+    cacheFilePath: join(ENDPOINT_REMOTE_CACHE_DIR, `ssh-${safePrefix}-${hash}.json`),
+    sqliteFilePath: join(ENDPOINT_REMOTE_CACHE_DIR, `ssh-${safePrefix}-${hash}.sqlite`),
+  };
 }
 
 function createRemoteQuotaCache() {
@@ -131,17 +137,20 @@ function createRemoteQuotaCache() {
   };
 }
 
-function createRemoteEndpointStore(cacheFilePath) {
+function createRemoteEndpointStore(cacheFilePath, sqliteFilePath = '') {
   return createTrajectoryCacheStore({
     cacheFilePath,
+    sqliteFilePath,
     loadJsonFn: loadJson,
     shouldBypassThrottleFn: (allowThrottleInTest) =>
       lsRuntimeEndpoint.addr === 'test.invalid' && !allowThrottleInTest,
   });
 }
 
+const LOOPBACK_HTTP_ORIGIN_RE = /^https?:\/\/(?:127\.0\.0\.1|localhost|\[::1\]):\d+$/i;
+
 /**
- * 注册或更新一个 SSH / 远端窗口端点（幂等；同一远端主机多窗口共享端点并保留独立 `wsUrl` 列表）。
+ * 注册或更新一个 SSH / 远端窗口端点（幂等；同一远端主机多窗口共享端点并分离保活 UI 目标与可发起同源 RPC 的回环目标）。
  *
  * @param {{
  *   id?: string,
@@ -149,6 +158,15 @@ function createRemoteEndpointStore(cacheFilePath) {
  *   baseUrl?: string,
  *   csrfToken?: string,
  *   wsUrl?: string,
+ *   canInvokeRpc?: boolean,
+ *   rpcWsUrls?: string[],
+ *   clearRpcTargets?: boolean,
+ *   tier1Verified?: boolean,
+ *   tier1Only?: boolean,
+ *   isLocalVsCode?: boolean,
+ *   clearConnection?: boolean,
+ *   onDisposeKey?: string,
+ *   onDispose?: (() => void)|null,
  *   label?: string,
  *   stableHostKey?: string,
  * }} info
@@ -172,63 +190,101 @@ export function registerRemoteEndpoint(info = {}) {
   const cleanBaseUrl = String(info.baseUrl || cleanOrigin).trim().replace(/\/+$/, '');
   const cleanCsrf = String(info.csrfToken || '').trim();
   const cleanWsUrl = String(info.wsUrl || '').trim();
+  const inferredCanRpc =
+    typeof info.canInvokeRpc === 'boolean'
+      ? info.canInvokeRpc
+      : LOOPBACK_HTTP_ORIGIN_RE.test(cleanOrigin || cleanBaseUrl);
 
   let entry = remoteEndpointRegistry.get(identity.id);
   if (!entry) {
-    const cacheFilePath = identity.hasStableHostKey
-      ? buildRemoteCacheFilePath(identity.stableHostKey)
-      : '';
+    const { cacheFilePath, sqliteFilePath } = identity.hasStableHostKey
+      ? buildRemoteCacheFilePaths(identity.stableHostKey)
+      : { cacheFilePath: '', sqliteFilePath: '' };
     entry = {
       id: identity.id,
       instanceId: ++nextEndpointInstanceId,
       isRemote: true,
+      isLocalVsCode: info.isLocalVsCode === true,
       label: identity.label,
       stableHostKey: identity.stableHostKey,
       hasStableHostKey: identity.hasStableHostKey,
       origin: cleanOrigin,
       baseUrl: cleanBaseUrl,
       csrfToken: cleanCsrf,
+      tier1Verified: Boolean(info.tier1Verified),
+      tier1Only: info.tier1Only === true,
       targets: new Map(),
+      disposeCallbacks: new Map(),
       lastSeenMs: nowMs,
       preferTier2UntilMs: 0,
       inFlightCount: 0,
-      store: createRemoteEndpointStore(cacheFilePath),
+      store: createRemoteEndpointStore(cacheFilePath, sqliteFilePath),
       quotaSummaryCache: createRemoteQuotaCache(),
       contextModelCatalog: null,
       failedFetchCooldownMap: new Map(),
       liveActivityMemo: new Map(),
+      lastKnownLiveCascadeIds: null,
     };
     remoteEndpointRegistry.set(identity.id, entry);
   } else {
     entry.lastSeenMs = nowMs;
     if (identity.label) entry.label = identity.label;
-    if (cleanOrigin) entry.origin = cleanOrigin;
-
-    const existingTarget = cleanWsUrl ? entry.targets.get(cleanWsUrl) : null;
-    const isAlreadyKnownPair = Array.from(entry.targets.values()).some(
-      (t) =>
-        (!cleanBaseUrl || t.baseUrl === cleanBaseUrl) &&
-        (!cleanCsrf || t.csrfToken === cleanCsrf)
-    );
-    const baseUrlChanged = Boolean(cleanBaseUrl && entry.baseUrl && entry.baseUrl !== cleanBaseUrl);
-
-    if (cleanBaseUrl) {
-      if (baseUrlChanged && !isAlreadyKnownPair) {
-        entry.preferTier2UntilMs = 0;
-        if (!cleanCsrf) {
-          // 远端隧道换端口重连且 2.33.0+ 未暴露 csrfToken 时清除旧端口残留令牌
-          entry.csrfToken = '';
-        }
-      }
-      entry.baseUrl = cleanBaseUrl;
-    }
-    if (cleanCsrf) {
-      if (entry.csrfToken !== cleanCsrf && !isAlreadyKnownPair) {
-        entry.preferTier2UntilMs = 0;
-      }
-      entry.csrfToken = cleanCsrf;
-    } else if (existingTarget && baseUrlChanged && !isAlreadyKnownPair) {
+    if (info.clearConnection === true && !cleanOrigin && !cleanBaseUrl) {
+      entry.origin = '';
+      entry.baseUrl = '';
       entry.csrfToken = '';
+      entry.preferTier2UntilMs = 0;
+    } else {
+      if (cleanOrigin) entry.origin = cleanOrigin;
+
+      const existingTarget = cleanWsUrl ? entry.targets.get(cleanWsUrl) : null;
+      const isAlreadyKnownPair = Array.from(entry.targets.values()).some(
+        (t) =>
+          (!cleanBaseUrl || t.baseUrl === cleanBaseUrl) &&
+          (!cleanCsrf || t.csrfToken === cleanCsrf)
+      );
+      const baseUrlChanged = Boolean(cleanBaseUrl && entry.baseUrl && entry.baseUrl !== cleanBaseUrl);
+
+      if (cleanBaseUrl) {
+        if (baseUrlChanged && !isAlreadyKnownPair) {
+          entry.preferTier2UntilMs = 0;
+          if (!cleanCsrf) {
+            // 远端隧道换端口重连且 2.33.0+ 未暴露 csrfToken 时清除旧端口残留令牌
+            entry.csrfToken = '';
+          }
+          if (typeof info.tier1Verified !== 'boolean') {
+            entry.tier1Verified = false;
+          }
+        }
+        entry.baseUrl = cleanBaseUrl;
+      }
+      if (cleanCsrf) {
+        if (entry.csrfToken !== cleanCsrf && !isAlreadyKnownPair) {
+          entry.preferTier2UntilMs = 0;
+        }
+        entry.csrfToken = cleanCsrf;
+      } else if (entry.isLocalVsCode || (existingTarget && baseUrlChanged && !isAlreadyKnownPair)) {
+        entry.csrfToken = '';
+      }
+    }
+    if (typeof info.tier1Verified === 'boolean') {
+      entry.tier1Verified = info.tier1Verified;
+    }
+    if (typeof info.tier1Only === 'boolean') {
+      entry.tier1Only = info.tier1Only;
+    }
+  }
+
+  if (typeof info.onDispose === 'function') {
+    const disposeKey = String(info.onDisposeKey || 'default');
+    entry.disposeCallbacks.set(disposeKey, info.onDispose);
+  }
+
+  if (info.clearRpcTargets === true) {
+    for (const [k, rec] of entry.targets.entries()) {
+      if (rec?.canInvokeRpc === true && k !== cleanWsUrl) {
+        entry.targets.delete(k);
+      }
     }
   }
 
@@ -238,8 +294,24 @@ export function registerRemoteEndpoint(info = {}) {
       origin: cleanOrigin || entry.origin,
       baseUrl: cleanBaseUrl || entry.baseUrl,
       csrfToken: cleanCsrf,
+      canInvokeRpc: inferredCanRpc,
       lastSeenMs: nowMs,
     });
+  }
+
+  if (Array.isArray(info.rpcWsUrls)) {
+    for (const rawRpcWs of info.rpcWsUrls) {
+      const rpcWs = String(rawRpcWs || '').trim();
+      if (!rpcWs) continue;
+      entry.targets.set(rpcWs, {
+        wsUrl: rpcWs,
+        origin: cleanOrigin || entry.origin,
+        baseUrl: cleanBaseUrl || entry.baseUrl,
+        csrfToken: cleanCsrf || entry.csrfToken,
+        canInvokeRpc: true,
+        lastSeenMs: nowMs,
+      });
+    }
   }
 
   return entry;
@@ -310,17 +382,24 @@ export function getEndpointCacheStore(endpointOrId = null) {
       ...ep.store,
     };
   }
+  const localStore = getLocalTrajectoryCacheStore();
   return {
     isRemote: false,
     endpointId: LOCAL_ENDPOINT_ID,
+    isSqliteBacked: Boolean(localStore?.isSqliteBacked),
     getCachedTrajectory,
     getCachedTrajectoryEntryByLower,
+    getHydratedTrajectory,
+    getHydratedTrajectoryEntryByLower,
     listCachedTrajectoryEntries,
     setCachedTrajectory,
     removeCachedTrajectory,
     hasPendingTrajectoryCacheSave,
     persistTrajectoryCacheIfNeeded,
     flushTrajectoryCacheNow,
+    getDirtySessionCount: () => localStore.getDirtySessionCount(),
+    getHotSessionCount: () => localStore.getHotSessionCount(),
+    isConversationCold: (cid) => localStore.isConversationCold(cid),
     clearCache: clearRuntimeCaches,
   };
 }
@@ -344,15 +423,21 @@ export function getEndpointQuotaCache(endpointOrId = null) {
  * 清空目标远端端点的内存与持久化缓存（包含配额、模型目录、扫描冷却表与实时活动缓存）。
  *
  * @param {string} endpointId
+ * @param {{ liveCascadeIds?: Iterable<string> | null }} [options]
  * @returns {boolean}
  */
-export function clearRemoteEndpointCaches(endpointId) {
+export function clearRemoteEndpointCaches(endpointId, options = {}) {
   const ep = getRegisteredRemoteEndpoint(endpointId);
   if (!ep) return false;
-  const ok = ep.store.clearCache();
+  const liveCascadeIds =
+    options && Object.prototype.hasOwnProperty.call(options, 'liveCascadeIds')
+      ? options.liveCascadeIds
+      : ep.lastKnownLiveCascadeIds;
+  const ok = ep.store.clearCache({ liveCascadeIds });
   if (!ok) return false;
   ep.failedFetchCooldownMap.clear();
   ep.liveActivityMemo.clear();
+  ep.lastKnownLiveCascadeIds = null;
   ep.contextModelCatalog = null;
   ep.quotaSummaryCache.ts = 0;
   ep.quotaSummaryCache.lastAttemptTs = 0;
@@ -372,9 +457,9 @@ export function clearRemoteEndpointCaches(endpointId) {
 export function getRemoteEndpointTargetWsUrls(endpoint) {
   if (!endpoint?.targets || !(endpoint.targets instanceof Map)) return [];
   return Array.from(endpoint.targets.values())
+    .filter((t) => Boolean(t?.wsUrl) && t.canInvokeRpc !== false)
     .sort((a, b) => (b.lastSeenMs || 0) - (a.lastSeenMs || 0))
-    .map((t) => t.wsUrl)
-    .filter(Boolean);
+    .map((t) => t.wsUrl);
 }
 
 /**
@@ -411,6 +496,24 @@ export function trackEndpointRequestEnd(endpoint) {
  * @param {Set<string>} activeRemoteWsUrls
  * @param {number} [ttlMs=60000]
  */
+function runEndpointDisposeHooks(ep) {
+  if (!ep?.disposeCallbacks) return;
+  const fns =
+    ep.disposeCallbacks instanceof Map
+      ? Array.from(ep.disposeCallbacks.values())
+      : ep.disposeCallbacks instanceof Set
+        ? Array.from(ep.disposeCallbacks)
+        : [];
+  ep.disposeCallbacks.clear?.();
+  for (const fn of fns) {
+    try {
+      fn();
+    } catch {
+      // 忽略单个清理回调异常
+    }
+  }
+}
+
 export function pruneStaleRemoteEndpoints(activeRemoteWsUrls, ttlMs = ENDPOINT_STALE_TTL_MS) {
   const nowMs = Date.now();
   const activeSet = activeRemoteWsUrls instanceof Set ? activeRemoteWsUrls : new Set();
@@ -432,6 +535,7 @@ export function pruneStaleRemoteEndpoints(activeRemoteWsUrls, ttlMs = ENDPOINT_S
         ep.store.flushTrajectoryCacheNow();
       }
       ep.store.cancelFlushTimer();
+      runEndpointDisposeHooks(ep);
       remoteEndpointRegistry.delete(id);
     }
   }
@@ -444,6 +548,7 @@ export function listRegisteredRemoteEndpoints() {
 export function clearRemoteEndpointRegistry() {
   for (const ep of remoteEndpointRegistry.values()) {
     ep.store.cancelFlushTimer();
+    runEndpointDisposeHooks(ep);
   }
   remoteEndpointRegistry.clear();
 }
@@ -461,13 +566,28 @@ export function getRemoteWindowRpcInvoker() {
   return registeredWindowRpcInvoker;
 }
 
-if (typeof process !== 'undefined' && typeof process?.once === 'function') {
-  process.once('exit', () => {
-    for (const ep of remoteEndpointRegistry.values()) {
+export function flushAllEndpointCachesNow() {
+  try {
+    if (hasPendingTrajectoryCacheSave()) {
+      flushTrajectoryCacheNow();
+    }
+  } catch {
+    // 忽略关闭阶段本机刷盘异常
+  }
+  for (const ep of remoteEndpointRegistry.values()) {
+    try {
       if (ep.store.hasPendingTrajectoryCacheSave()) {
         ep.store.flushTrajectoryCacheNow();
       }
       ep.store.cancelFlushTimer();
+    } catch {
+      // 忽略关闭阶段远端端点刷盘异常
     }
+  }
+}
+
+if (typeof process !== 'undefined' && typeof process?.once === 'function') {
+  process.once('exit', () => {
+    flushAllEndpointCachesNow();
   });
 }

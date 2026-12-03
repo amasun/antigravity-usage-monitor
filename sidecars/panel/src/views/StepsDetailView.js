@@ -5,7 +5,7 @@
  * - 总汇总视图提供会话线性走势图、多模型同图趋势拟合曲线与极简高密度模型总览卡片。
  */
 
-import { resolveSettingsModernUi } from '../core/appearance.js';
+import { normalizeClientFontScale, resolveSettingsModernUi } from '../core/appearance.js';
 import { defineComponent } from '../core/component.js';
 import {
   h,
@@ -27,10 +27,8 @@ import {
   formatUsd,
   mergeModelsByDisplayName,
   normalizeModelDisplayMode,
-  normalizeOrchestratorIdDisplayMode,
   resolveModelAnomalySummary,
   resolveModelDisplayInfo,
-  speedReasonText,
 } from '../core/formatters.js';
 import {
   computeStepQuickChipCounts,
@@ -91,6 +89,7 @@ export function mergeSelectedAgentUnits(units) {
         acc = {
           label: m.label || gk,
           shortName: m.shortName || gk,
+          shortNameCounts: new Map(),
           rawModel: m.rawModel || '',
           upstreamName: m.upstreamName || m.upstreamModel || '',
           upstreamSet: new Set(
@@ -133,6 +132,12 @@ export function mergeSelectedAgentUnits(units) {
         }
       }
       const calls = Math.max(0, Number(m.calls || 0));
+      if (m.shortName) {
+        acc.shortNameCounts.set(
+          m.shortName,
+          (acc.shortNameCounts.get(m.shortName) || 0) + Math.max(1, calls)
+        );
+      }
       const inTok = Math.max(0, Number(m.inputTokens || 0));
       const cacheTok = Math.max(0, Number(m.cacheReadTokens || 0));
       const outTok = Math.max(0, Number(m.outputTokens || 0));
@@ -217,9 +222,22 @@ export function mergeSelectedAgentUnits(units) {
     .map((acc) => {
       const promptTok = acc.inputTokens + acc.cacheReadTokens;
       const rawAvgTps = acc._speedSeconds > 0 ? acc._speedTokens / acc._speedSeconds : null;
+      let primaryShortName = acc.shortName;
+      let bestShortCount = -1;
+      for (const [sn, cnt] of acc.shortNameCounts.entries()) {
+        if (
+          cnt > bestShortCount ||
+          (cnt === bestShortCount &&
+            (sn.length < primaryShortName.length ||
+              (sn.length === primaryShortName.length && sn < primaryShortName)))
+        ) {
+          primaryShortName = sn;
+          bestShortCount = cnt;
+        }
+      }
       return {
         label: acc.label,
-        shortName: acc.shortName,
+        shortName: primaryShortName,
         rawModel: acc.rawModel,
         upstreamName: acc.upstreamName,
         upstreamModels: Array.from(acc.upstreamSet),
@@ -286,7 +304,9 @@ function getFitMetricSwitchOptions() {
 
 export const StepsDetailView = defineComponent({
   name: 'StepsDetailView',
-  setup({ onCleanup }) {
+  setup({ getProps, onCleanup }) {
+    const onLayoutChange =
+      typeof getProps?.()?.onLayoutChange === 'function' ? getProps().onLayoutChange : null;
     let selectedAgentScopes = [uiStore.getState().selectedAgentScope || 'all'];
     let lastSyncedUiScope = uiStore.getState().selectedAgentScope || 'all';
     let selectedTableModels = ['__all__'];
@@ -459,41 +479,33 @@ export const StepsDetailView = defineComponent({
     const stepSearchClearBtn = stepSearchBox.clearBtnEl;
 
     const QUICK_CHIP_DEFS = [
-      { key: 'anomaly', i18nKey: 'steps.chipAnomaly', tone: 'is-warn' },
-      { key: 'compaction', i18nKey: 'steps.chipCompaction', tone: 'is-info' },
-      { key: 'low_cache', i18nKey: 'steps.chipLowCache', tipKey: 'steps.chipLowCacheTip', tone: 'is-warn' },
-      { key: 'slow_ttft', i18nKey: 'steps.chipSlowTtft', tipKey: 'steps.chipSlowTtftTip', tone: 'is-danger' },
+      { key: 'anomaly', i18nKey: 'steps.chipAnomaly' },
+      { key: 'compaction', i18nKey: 'steps.chipCompaction' },
+      { key: 'low_cache', i18nKey: 'steps.chipLowCache', tipKey: 'steps.chipLowCacheTip' },
+      { key: 'slow_ttft', i18nKey: 'steps.chipSlowTtft', tipKey: 'steps.chipSlowTtftTip' },
     ];
-    const quickChipBtns = QUICK_CHIP_DEFS.map((def) => {
-      const btn = h('button', {
-        type: 'button',
-        className: `steps-chip-btn ${def.tone}`,
-        'data-chip': def.key,
-        hidden: true,
-        onclick: () => {
-          if (def.key === 'anomaly') {
-            const nextOn = !(onlyAnomalies || stepQuickChip === 'anomaly');
-            onlyAnomalies = nextOn;
-            anomalyKindFilter = '';
-            stepQuickChip = nextOn ? 'anomaly' : '';
-          } else {
-            const nextKey = stepQuickChip === def.key ? '' : def.key;
-            stepQuickChip = nextKey;
-            if (nextKey) {
-              onlyAnomalies = false;
-              anomalyKindFilter = '';
-            }
-          }
-          if (latestSlice) renderStepsData(latestSlice);
-        },
-      });
-      return { def, btn };
+    const stepQuickFilterSwitch = SegmentedControl({
+      ariaLabel: t('steps.quickFilterAria'),
+      modelValue: '',
+      deselectToValue: '',
+      options: [],
+      onUpdateModelValue: (val) => {
+        const nextKey = String(val || '');
+        if (nextKey === 'anomaly') {
+          onlyAnomalies = true;
+          anomalyKindFilter = '';
+          stepQuickChip = 'anomaly';
+        } else {
+          onlyAnomalies = false;
+          anomalyKindFilter = '';
+          stepQuickChip = nextKey;
+        }
+        if (latestSlice) renderStepsData(latestSlice);
+      },
     });
-    const stepQuickChipsEl = h(
-      'div',
-      { className: 'steps-quick-chips', hidden: true },
-      quickChipBtns.map((c) => c.btn)
-    );
+    const stepQuickChipsEl = stepQuickFilterSwitch.el;
+    stepQuickChipsEl.classList?.add('steps-quick-chips');
+    patchAttr(stepQuickChipsEl, 'hidden', true);
     const stepsExportMenu = ActionMenu({
       ariaLabel: t('steps.exportMenuAria'),
       className: 'steps-export-menu',
@@ -693,21 +705,27 @@ export const StepsDetailView = defineComponent({
       inlineScopeSelect.el,
       stepsModelSelect.el,
     ]);
+    const headerRightEl = h('div', { className: 'steps-header-right', hidden: true }, [
+      headerFiltersEl,
+      stepsExportMenu.el,
+    ]);
+    function syncHeaderRightVisibility() {
+      const hasVisibleRightControl =
+        !headerFiltersEl.hasAttribute('hidden') || !stepsExportMenu.el.hasAttribute('hidden');
+      patchAttr(headerRightEl, 'hidden', !hasVisibleRightControl);
+    }
 
     const panelEl = h(
       'section',
       {
-        className: 'panel',
+        className: 'panel steps-panel',
         style: 'flex: 1; min-height: 0; display: flex; flex-direction: column; position: relative;',
       },
       [
         h('div', { className: 'panel-header steps-panel-header' }, [
           h('div', { className: 'steps-header-controls' }, [
             subTabSwitch.el,
-            h('div', { className: 'steps-header-right' }, [
-              headerFiltersEl,
-              stepsExportMenu.el,
-            ]),
+            headerRightEl,
           ]),
         ]),
         stepsFilterToolbarEl,
@@ -935,7 +953,6 @@ export const StepsDetailView = defineComponent({
           slice.showUpstreamModel
         ),
         showUpstreamModel: Boolean(slice.showUpstreamModel),
-        orchestratorIdMode: slice.orchestratorIdMode,
       };
 
       const showAgentPrefix = isMergedMultiAgents;
@@ -1054,22 +1071,29 @@ export const StepsDetailView = defineComponent({
       const showFilterToolbar = filterToolbarEnabled && !showModels && steps.length > 0;
       patchAttr(stepsFilterToolbarEl, 'hidden', !showFilterToolbar);
       stepsExportMenu.refs.setHidden(showModels || steps.length === 0);
+      syncHeaderRightVisibility();
       if (showFilterToolbar) {
-        let visibleChipsCount = 0;
-        for (const { def, btn } of quickChipBtns) {
+        const activeFilterOpts = [];
+        for (const def of QUICK_CHIP_DEFS) {
           const cnt = chipCounts[def.key] || 0;
           const isActive = effectiveQuickChip === def.key;
-          const showChip = cnt > 0 || isActive;
-          patchAttr(btn, 'hidden', !showChip);
-          if (showChip) {
-            visibleChipsCount += 1;
-            patchText(btn, t(def.i18nKey, { count: cnt }));
-            if (def.tipKey) patchAttr(btn, 'title', t(def.tipKey));
-            patchClasses(btn, { 'is-active': isActive });
-            patchAttr(btn, 'aria-pressed', isActive ? 'true' : 'false');
+          if (cnt > 0 || isActive) {
+            activeFilterOpts.push({
+              value: def.key,
+              label: t(def.i18nKey, { count: cnt }),
+              ...(def.tipKey ? { title: t(def.tipKey) } : {}),
+            });
           }
         }
-        patchAttr(stepQuickChipsEl, 'hidden', visibleChipsCount === 0);
+        const hasFilters = activeFilterOpts.length > 0;
+        patchAttr(stepQuickChipsEl, 'hidden', !hasFilters);
+        if (hasFilters) {
+          stepQuickFilterSwitch.setProps({
+            ariaLabel: t('steps.quickFilterAria'),
+            modelValue: effectiveQuickChip,
+            options: [{ value: '', label: t('steps.chipAll') }, ...activeFilterOpts],
+          });
+        }
       }
 
       const filteredTableSteps = filterStepsBySearchAndChip(modelFilteredSteps, {
@@ -1080,7 +1104,7 @@ export const StepsDetailView = defineComponent({
       });
 
       const normTokenFmt = normalizeClientStepTokenComboFormat(slice.stepTokenComboFormat);
-      const sortSig = `${sortKey}:${sortDir}:${normTokenFmt}:${displaySettings.modelDisplayMode}:${displaySettings.showUpstreamModel ? 1 : 0}:${displaySettings.orchestratorIdMode}`;
+      const sortSig = `${sortKey}:${sortDir}:${normTokenFmt}:${displaySettings.modelDisplayMode}:${displaySettings.showUpstreamModel ? 1 : 0}`;
       let tableSteps = filteredTableSteps;
       if (sortKey && sortDir) {
         if (cachedSortSrc === filteredTableSteps && cachedSortSig === sortSig) {
@@ -1143,15 +1167,18 @@ export const StepsDetailView = defineComponent({
           showStepTurnRail: slice.showStepTurnRail === true,
           showStepAgentBadge: slice.showStepAgentBadge !== false,
           showStepSpeedColor: slice.showStepSpeedColor === true,
+          showStepSafetyReview: slice.showStepSafetyReview === true,
           stepTokenComboFormat: slice.stepTokenComboFormat,
           displaySettings,
           allConversationSteps,
           allowNewRowFade: shouldAnimateNewRows,
+          fontScale: slice.fontScale,
           sortKey,
           sortDir,
         });
         stepsScroll.refresh();
         fitPinnedWhileVisible = false;
+        onLayoutChange?.();
         return;
       }
 
@@ -1348,6 +1375,10 @@ export const StepsDetailView = defineComponent({
         const sortedKinds = Object.entries(sumAnomalyByKind)
           .filter(([, v]) => v > 0)
           .sort((a, b) => b[1] - a[1]);
+        const hasDangerKind = sortedKinds.some(
+          ([kind]) => kind === 'rate_limit' || kind === 'auth_or_model'
+        );
+        patchClasses(modelsAnomalyStripEl, { 'has-danger': hasDangerKind });
         const stripSig = `${locale}:${sumAnomalyCount}:${sumAnomalySteps}:${sortedKinds.map(([k, v]) => `${k}=${v}`).join(',')}`;
         if (stripSig !== lastAnomalyStripSig) {
           lastAnomalyStripSig = stripSig;
@@ -1430,15 +1461,19 @@ export const StepsDetailView = defineComponent({
           return `${locale}:${m.displayText}:${m.displayTitle}:${m.calls}:${sumCalls}:${sumTokens}:${displayModels.length}:${m.avgTokPerSec}:${avgTtft}:${m.cacheHitPct}:${m.inputTokens}:${m.cacheReadTokens}:${m.thinkingTokens}:${m.responseTokens}:${m.totalTokens}:${m.costUsd}:${m.unpricedCalls}:${isActiveFit}:${hasMultipleModels}:${anomSig}`;
         },
         createRow: () => {
-          const nameEl = h('strong', { className: 'smodel-name' });
-          const callsPillEl = h('span', { className: 'smodel-calls-pill text-mono' });
+          const nameEl = h('strong', { className: 'cons-row-title-text smodel-name' });
           const anomalyTagEl = h('span', {
             className: 'step-anomaly-tag smodel-anomaly-tag text-mono',
             title: '',
             hidden: true,
           });
-          const tokEl = h('span', { className: 'smodel-tok text-mono' });
-          const costEl = h('strong', { className: 'smodel-cost text-mono' });
+          const titleWrapEl = h('strong', { className: 'cons-row-title smodel-ident' }, [
+            nameEl,
+            anomalyTagEl,
+          ]);
+          const pctBadgeEl = h('span', { className: 'cons-share-pill text-mono', text: '0%' });
+          const tokEl = h('span', { className: 'cons-row-tok smodel-tok text-mono' });
+          const costEl = h('strong', { className: 'cons-row-cost smodel-cost text-mono' });
           const segBar = createFourSegmentBar();
           segBar.el.classList.add('smodel-seg-bar');
 
@@ -1446,11 +1481,13 @@ export const StepsDetailView = defineComponent({
           const cacheLbl = h('span', { text: t('cons.footCache') });
           const thinkLbl = h('span', { text: t('cons.footThinking') });
           const outLbl = h('span', { text: t('cons.footOutput') });
+          const callsLbl = h('span', { text: t('cons.footCalls') });
           const inVal = h('strong', { className: 'text-mono' });
           const cacheVal = h('strong', { className: 'text-mono' });
           const thinkVal = h('strong', { className: 'text-mono' });
           const outVal = h('strong', { className: 'text-mono' });
-          const splitEl = h('div', { className: 'smodel-split' }, [
+          const callsVal = h('strong', { className: 'text-mono' });
+          const footEl = h('div', { className: 'cons-item-foot smodel-foot' }, [
             h('span', { className: 'legend-left' }, [
               h('span', { className: 'dot-swatch seg-input' }),
               inLbl,
@@ -1471,18 +1508,29 @@ export const StepsDetailView = defineComponent({
               outLbl,
               outVal,
             ]),
+            h('span', { className: 'legend-left' }, [callsLbl, callsVal]),
           ]);
-          const perfEl = h('span', { className: 'smodel-perf text-mono' });
-          const unitCostEl = h('span', { className: 'smodel-unit-cost text-mono', hidden: true });
-          const perfFootEl = h('div', { className: 'smodel-perf-foot' }, [perfEl, unitCostEl]);
+          const perfEl = h('span', { className: 'cons-model-perf-main smodel-perf text-mono' });
+          const unitCostEl = h('span', {
+            className: 'cons-model-unit-cost smodel-unit-cost text-mono',
+            hidden: true,
+          });
+          const perfFootEl = h('div', { className: 'cons-model-perf-foot smodel-perf-foot' }, [
+            perfEl,
+            unitCostEl,
+          ]);
 
-          const cardEl = h('div', { className: 'smodel-card' }, [
-            h('div', { className: 'smodel-head' }, [
-              h('div', { className: 'smodel-ident' }, [nameEl, callsPillEl, anomalyTagEl]),
-              h('div', { className: 'smodel-totals' }, [tokEl, costEl]),
+          const cardEl = h('div', { className: 'cons-item-row smodel-card' }, [
+            h('div', { className: 'panel-header smodel-head' }, [
+              titleWrapEl,
+              h('span', { className: 'cons-row-metrics smodel-totals' }, [
+                pctBadgeEl,
+                tokEl,
+                costEl,
+              ]),
             ]),
             segBar.el,
-            h('div', { className: 'smodel-foot' }, [splitEl]),
+            footEl,
             perfFootEl,
           ]);
 
@@ -1490,22 +1538,23 @@ export const StepsDetailView = defineComponent({
             el: cardEl,
             refs: {
               nameEl,
-              callsPillEl,
+              pctBadgeEl,
               anomalyTagEl,
               tokEl,
               costEl,
               segBar,
               perfEl,
               unitCostEl,
-              splitEl,
               inLbl,
               cacheLbl,
               thinkLbl,
               outLbl,
+              callsLbl,
               inVal,
               cacheVal,
               thinkVal,
               outVal,
+              callsVal,
               cardTitle: '',
               isHoveringAnomaly: false,
             },
@@ -1525,13 +1574,6 @@ export const StepsDetailView = defineComponent({
           patchAttr(refs.nameEl, 'title', dispTitle);
 
           const calls = Math.max(0, Number(m.calls || 0));
-          const callSharePct = sumCalls > 0 ? Math.round((calls / sumCalls) * 100) : 0;
-          patchText(
-            refs.callsPillEl,
-            displayModels.length > 1
-              ? t('steps.modelCallsShare', { calls, pct: callSharePct })
-              : t('steps.modelCallsOnly', { calls })
-          );
 
           const effM = effectiveAnomalyModels.get(m) || m;
           const anomSum = resolveModelAnomalySummary(effM);
@@ -1577,6 +1619,9 @@ export const StepsDetailView = defineComponent({
               : Math.max(0, outTok - thinkTok);
 
           const modelTok = Math.max(0, Number(m.totalTokens || 0));
+          const tokSharePct =
+            sumTokens > 0 ? (modelTok / sumTokens) * 100 : sumCalls > 0 ? (calls / sumCalls) * 100 : 0;
+          patchText(refs.pctBadgeEl, formatPctNumber(tokSharePct, { withSymbol: true }));
           patchText(refs.tokEl, formatTokensPrecise(modelTok));
           const costNum = Number(m.costUsd || 0);
           const isAllUnpriced =
@@ -1617,10 +1662,12 @@ export const StepsDetailView = defineComponent({
           patchText(refs.cacheLbl, t('cons.footCache'));
           patchText(refs.thinkLbl, t('cons.footThinking'));
           patchText(refs.outLbl, t('cons.footOutput'));
+          patchText(refs.callsLbl, t('cons.footCalls'));
           patchText(refs.inVal, formatTokensPrecise(inTok));
           patchText(refs.cacheVal, formatTokensPrecise(cacheTok));
           patchText(refs.thinkVal, formatTokensPrecise(thinkTok));
           patchText(refs.outVal, formatTokensPrecise(respTok));
+          patchText(refs.callsVal, String(calls));
 
           patchText(
             refs.perfEl,
@@ -1681,6 +1728,7 @@ export const StepsDetailView = defineComponent({
       });
 
       modelsScroll.refresh();
+      onLayoutChange?.();
     }
 
     const unsubUi = uiStore.subscribe(
@@ -1696,7 +1744,12 @@ export const StepsDetailView = defineComponent({
           'hidden',
           tab !== 'steps' || !toolbarAllowed || (currentTableSteps.length === 0 && !stepSearchQuery && !stepQuickChip)
         );
+        if (tab !== 'steps') {
+          patchAttr(stepsModelSelect.el, 'hidden', true);
+          patchAttr(headerFiltersEl, 'hidden', inlineScopeSelect.el.hasAttribute('hidden'));
+        }
         stepsExportMenu.refs.setHidden(tab !== 'steps' || currentAllConvSteps.length === 0);
+        syncHeaderRightVisibility();
         patchAttr(stepsScroll.el, 'hidden', tab !== 'steps');
         patchAttr(modelsScroll.el, 'hidden', tab !== 'models');
         if (getVisibleMonitorView() === 'steps' && latestSlice) {
@@ -1721,17 +1774,16 @@ export const StepsDetailView = defineComponent({
           st.telemetry?.settings?.showUpstreamModel
         ),
         showUpstreamModel: Boolean(st.telemetry?.settings?.showUpstreamModel),
-        orchestratorIdMode: normalizeOrchestratorIdDisplayMode(
-          st.telemetry?.settings?.orchestratorIdMode
-        ),
         showStepTurnRail: st.telemetry?.settings?.showStepTurnRail === true,
         showStepAgentBadge: st.telemetry?.settings?.showStepAgentBadge !== false,
         showStepSpeedColor: st.telemetry?.settings?.showStepSpeedColor === true,
         showStepFilterToolbar: st.telemetry?.settings?.showStepFilterToolbar === true,
+        showStepSafetyReview: st.telemetry?.settings?.showStepSafetyReview === true,
         stepTokenComboFormat: normalizeClientStepTokenComboFormat(
           st.telemetry?.settings?.stepTokenComboFormat
         ),
         stepTableColumns: st.telemetry?.settings?.stepTableColumns,
+        fontScale: normalizeClientFontScale(st.telemetry?.settings?.fontScale),
         experimentalModernUi: resolveSettingsModernUi(st.telemetry?.settings),
       }),
       (slice) => {
@@ -1805,6 +1857,7 @@ export const StepsDetailView = defineComponent({
       modelFitChart.destroy?.();
       inlineScopeSelect.destroy();
       stepsModelSelect.destroy();
+      stepQuickFilterSwitch.destroy();
       subTabSwitch.destroy();
       lineModelSelect.destroy();
       lineMetricSwitch.destroy();

@@ -17,6 +17,7 @@ import {
   speedReasonText,
 } from '../src/core/formatters.js';
 import { createReactiveStore } from '../src/core/reactive.js';
+import { i18nStore, setI18nLanguage } from '../src/i18n/index.js';
 import { buildBundle, stripModuleSyntax } from '../scripts/build-bundle.mjs';
 
 const nowMs = Date.now();
@@ -464,11 +465,17 @@ test('BUG-09, BUG-14 & BUG-15: SemVer 2.0 prerelease/build ordering, future-only
   assert.equal(claudePool.remainingPct, 40);
   assert.equal(claudePool.weeklyRemainingPct, 80);
 
-  assert.equal(formatCountdown(new Date(nowMs + 30_000).toISOString(), nowMs), '<1分钟后重置');
-  assert.equal(formatCountdown('1969-12-31T23:59:59Z', nowMs), '未知重置时间');
-  assert.equal(formatUsd(0.0004, { precise: true }), '<$0.001');
-  assert.equal(formatUsd(12.34, { unpricedCalls: 1, compactPending: true }), '$12.34');
-  assert.equal(speedReasonText('short_timing'), '耗时过短 (<0.5s)');
+  const prevLang = i18nStore.getState().language;
+  setI18nLanguage('zh-CN');
+  try {
+    assert.equal(formatCountdown(new Date(nowMs + 30_000).toISOString(), nowMs), '<1分钟后重置');
+    assert.equal(formatCountdown('1969-12-31T23:59:59Z', nowMs), '未知重置时间');
+    assert.equal(formatUsd(0.0004, { precise: true }), '<$0.001');
+    assert.equal(formatUsd(12.34, { unpricedCalls: 1, compactPending: true }), '$12.34');
+    assert.equal(speedReasonText('short_timing'), '耗时过短 (<0.5s)');
+  } finally {
+    setI18nLanguage(prevLang);
+  }
 });
 
 test('BUG-17 & CANCEL-06: extractContextBreakdown classifies messagePrompts when children are empty and blocks post-compaction carryover', () => {
@@ -571,6 +578,27 @@ test('BUG-20 & BUG-24: reactive store microtask deduplication, stripModuleSyntax
   const appBundle = fs.readFileSync(new URL('../app.js', import.meta.url), 'utf8');
   assert.ok(appBundle.startsWith('(() => {\n\'use strict\';'));
   assert.ok(appBundle.trimEnd().endsWith('})();'));
+});
+
+test('production bundle compaction preserves template content, line terminators, and token boundaries', () => {
+  const source = [
+    'const spaced = `first',
+    '    second  ${1 + +2}`;',
+    'function optional() {',
+    '  return',
+    '    { value: 3 };',
+    '}',
+    'const regex = /[ {},]+/;',
+    'const \\u{61} = [];',
+    'const result = [spaced, optional(), regex.test(" , "), 1 .toString(), 3 - -2, \\u{61} instanceof Array];',
+    'JSON.stringify(result);',
+  ].join('\n');
+  const compact = stripModuleSyntax(source, undefined, undefined, {
+    stripComments: true,
+    compactWhitespace: true,
+  });
+  assert.ok(compact.length < source.length);
+  assert.equal(vm.runInNewContext(compact), vm.runInNewContext(source));
 });
 
 test('bundle validation rejects incompatible imports and duplicate bindings before touching output', (t) => {
@@ -798,8 +826,8 @@ test('panel typography scales all view/table/chart CSS rules via --fs-* tokens w
     );
   }
   const tokensCss = fs.readFileSync(join(stylesDir, 'tokens.css'), 'utf8');
-  assert.match(tokensCss, /--font-sans\s*:[^;]+"SF Pro Text"/);
-  assert.match(tokensCss, /--font-mono\s*:\s*ui-monospace,\s*SFMono-Regular,\s*"SF Mono"/);
+  assert.match(tokensCss, /--font-sans\s*:\s*var\(--host-font-sans,\s*[^;]+"SF Pro Text"/);
+  assert.match(tokensCss, /--font-mono\s*:\s*var\(--host-font-mono,\s*ui-monospace,\s*SFMono-Regular,\s*"SF Mono"/);
   assert.match(tokensCss, /:host\(\[data-font-scale="xl"\]\)/);
   assert.match(tokensCss, /\[data-font-scale\]\s*\{[\s\S]*?--fs-base-sm:/);
   assert.doesNotMatch(tokensCss, /:root,\s*:host\s*\{[^}]*--ui-font-scale\s*:\s*1\s*;/);
@@ -1106,7 +1134,8 @@ test('P0 audit fixes: main/bridge-daemon import isolation, standalone lsAddr, du
     new URL('../src/views/settings/SettingsStructureTab.js', import.meta.url),
     'utf8'
   );
-  assert.match(structureTabSrc, /options:\s*getStepColumnOptions[\s\S]{0,120}?maxItems:\s*14\b/);
+  assert.match(structureTabSrc, /draftStepColumns\.length\s*<\s*14\b/);
+  assert.match(structureTabSrc, /getStepColumnOptions\(/);
 
   const cliStatusSrc = fs.readFileSync(new URL('../cli-statusline.mjs', import.meta.url), 'utf8');
   assert.match(cliStatusSrc, /\bwithReadOnlySqliteDb\b/);
@@ -1123,7 +1152,7 @@ test('P0 audit fixes: main/bridge-daemon import isolation, standalone lsAddr, du
   assert.doesNotMatch(renderBody, /\buiStore\.setState\b/);
 });
 
-test('P1 audit fixes: shared third-party pool & route single-source, pure frozen resolveScopedConversation, mock schema alignment, and dead SettingsAccountTab exclusion', async () => {
+test('P1 audit fixes: shared third-party pool & route single-source, pure frozen resolveScopedConversation, mock schema alignment, and account preferences inclusion', async () => {
   const { normalizeI18nLanguage } = await import('../src/i18n/index.js');
   const { resolveSpecificQuotaSlotSummary } = await import('../src/registries/metricRegistry.js');
   const { resolveScopedConversation, isEquivalentTelemetry } = await import(
@@ -1136,13 +1165,21 @@ test('P1 audit fixes: shared third-party pool & route single-source, pure frozen
 
   assert.equal(normalizeI18nLanguage('system'), 'auto');
   assert.equal(typeof isEquivalentTelemetry, 'function');
-  assert.equal(BRIDGE_API_ROUTE_DEFS.length, 15);
+  assert.equal(BRIDGE_API_ROUTE_DEFS.length, 23);
+  assert.ok(BRIDGE_API_ROUTE_DEFS.some((r) => r.path === '/api/fx-sync' && r.method === 'POST'));
   assert.ok(BRIDGE_API_ROUTE_DEFS.some((r) => r.path === '/api/bridge/relaunch'));
   assert.ok(BRIDGE_API_ROUTE_DEFS.some((r) => r.path === '/api/session-migration/catalog'));
   assert.ok(BRIDGE_API_ROUTE_DEFS.some((r) => r.path === '/api/session-migration/migrate'));
   assert.ok(BRIDGE_API_ROUTE_DEFS.some((r) => r.path === '/api/export-file'));
   assert.ok(BRIDGE_API_ROUTE_DEFS.some((r) => r.path === '/api/reveal-file'));
   assert.ok(BRIDGE_API_ROUTE_DEFS.some((r) => r.path === '/api/quota-reservation/log'));
+  assert.ok(BRIDGE_API_ROUTE_DEFS.some((r) => r.path === '/api/host-i18n' && r.method === 'GET'));
+  assert.ok(BRIDGE_API_ROUTE_DEFS.some((r) => r.path === '/api/host-i18n' && r.method === 'POST'));
+  assert.ok(BRIDGE_API_ROUTE_DEFS.some((r) => r.path === '/api/sessions/list' && r.method === 'GET'));
+  assert.ok(BRIDGE_API_ROUTE_DEFS.some((r) => r.path === '/api/sessions/cleanup-preview' && r.method === 'POST'));
+  assert.ok(BRIDGE_API_ROUTE_DEFS.some((r) => r.path === '/api/sessions/delete' && r.method === 'POST'));
+  assert.ok(BRIDGE_API_ROUTE_DEFS.some((r) => r.path === '/api/sessions/redact-ledger' && r.method === 'POST'));
+  assert.ok(BRIDGE_API_ROUTE_DEFS.some((r) => r.path === '/api/sessions/reveal' && r.method === 'POST'));
 
   // 1. Third-party pool parity across backend, CLI statusline, and frontend metricRegistry
   const h = backendHarness();
@@ -1188,7 +1225,7 @@ test('P1 audit fixes: shared third-party pool & route single-source, pure frozen
   assert.equal(scoped.aggregated.recentSteps.length, 2);
   assert.equal(scoped.mainAgent.recentSteps.length, 1);
 
-  // 3. structurePreviewMock schema completeness & dead SettingsAccountTab exclusion from app.js
+  // 3. structurePreviewMock schema completeness & account preferences bundled for use
   const mock = buildStructurePreviewTelemetry();
   assert.equal(typeof mock.activeConversation.context.compactionUsedTokens, 'number');
   assert.equal(mock.activeConversation.aggregated.agentId, 'all');
@@ -1196,8 +1233,8 @@ test('P1 audit fixes: shared third-party pool & route single-source, pure frozen
   assert.equal(mock.quotas.meta.hasOfficialData, true);
 
   const appJs = fs.readFileSync(new URL('../app.js', import.meta.url), 'utf8');
-  assert.equal(appJs.includes('SettingsAccountTab.js'), false);
-  assert.equal(appJs.includes('function renderQuotaRows('), false);
+  assert.equal(appJs.includes('SettingsAccountTab.js'), true);
+  assert.equal(appJs.includes('function renderQuotaRows('), true);
 });
 
 test('P2 audit fixes: standalone sqlite/proto-wire primitives, structured liveActivity/agent/media i18n, full en-US SVG charts, controlled LiveActivityWidget reuse, and shared Mock DOM', async () => {
@@ -1217,6 +1254,23 @@ test('P2 audit fixes: standalone sqlite/proto-wire primitives, structured liveAc
   assert.equal(protoWire.unescapePbtxtString('\\344\\275\\240\\345\\245\\275'), '你好');
   const varState = { off: 0 };
   assert.equal(protoWire.readProtoVarint(new Uint8Array([0xac, 0x02]), varState), 300n);
+  for (const [bytes, end] of [
+    [[0xac, 0x02, 0x01], 3],
+    [[0xff, 0xff, 0xff, 0xff, 0x0f], 5],
+    [[0x81, 0x80, 0x80, 0x80, 0xf0, 0xff, 0xff, 0xff, 0xff, 0x01], 10],
+    [[...Array(13).fill(0x81), 0, 0x01], 15],
+    [[0x81, 0x82, 0x83, 0x04], 3],
+  ]) {
+    const buf = Uint8Array.from(bytes);
+    const wide = { off: 0 };
+    const narrow = { off: 0 };
+    assert.equal(protoWire.readProtoUint32(buf, narrow, end), Number(BigInt.asUintN(32, protoWire.readProtoVarint(buf, wide, end))));
+    assert.equal(narrow.off, wide.off);
+  }
+  const firstTimestamp = protoWire.encodeProtoTimestamp(Date.parse('2026-11-29T08:00:00.125Z'));
+  const secondTimestamp = protoWire.encodeProtoTimestamp(Date.parse('2026-11-29T08:00:00.500Z'));
+  assert.equal(protoWire.decodeProtoTimestampSlice(firstTimestamp, { off: 0 }, firstTimestamp.length), '2026-11-29T08:00:00.125Z');
+  assert.equal(protoWire.decodeProtoTimestampSlice(secondTimestamp, { off: 0 }, secondTimestamp.length), '2026-11-29T08:00:00.5Z');
 
   // 2. Bilingual dictionary 100% key parity
   const { I18N_MESSAGES_ZH_CN } = await import('../src/i18n/zh-CN.js');
@@ -1658,4 +1712,1406 @@ test('quotas.accountSnapshots records per-account quota snapshots across account
   assert.equal(pBob.quotas.accountSnapshots[1].email, 'alice@example.com');
   assert.equal(pBob.quotas.accountSnapshots[1].pools[0].remainingPct, 80);
   assert.equal(pBob.quotas.accountSnapshots[1].tierName, 'Google AI Ultra');
+});
+
+test('i18n static t(...) key completeness guard across all supported locales, backend copy, currency, and localized trend/export outputs', async () => {
+  const { I18N_DICTIONARIES, setI18nLanguage } = await import('../src/i18n/index.js');
+  const {
+    SUPPORTED_LOCALE_ENTRIES,
+    SUPPORTED_LOCALES,
+    normalizeLanguageSetting,
+    resolveLocaleFromLanguageTag,
+  } = await import('../shared/settings-normalization.mjs');
+  const {
+    LOCALE_DEFAULT_CURRENCY,
+    SUPPORTED_CURRENCY_CODES,
+  } = await import('../shared/currency-catalog.mjs');
+  const { LOGIN_CALLBACK_COPY } = await import('../backend/account-login.mjs');
+  const { CLI_STATUS_COPY } = await import('../backend/cli-statusline-config.mjs');
+  const { STANDALONE_LOCALE_COPY } = await import('../backend/standalone-server.mjs');
+  const {
+    formatAgentBadgeText,
+    formatAgentLabel,
+    formatDateSpanBadge,
+    formatQuotaPoolLabel,
+    formatShortMonthName,
+    formatShortWeekdayName,
+    formatTrendSlotFullLabel,
+  } = await import('../src/core/formatters.js');
+  const { buildStructurePreviewTelemetry } = await import('../src/components/settings/structurePreviewMock.js');
+  const {
+    buildConsumptionCsv,
+    buildStepsCsv,
+    buildStepsMarkdownReport,
+    buildStepsXlsx,
+  } = await import('../src/core/reportExporter.js');
+  const { TopLongPillNav } = await import('../src/components/ui/TopLongPillNav.js');
+  const { createTrendAreaChart } = await import('../src/components/charts/TrendAreaChart.js');
+  const { createMockDom } = await import('./mock-dom.mjs');
+
+  // 1. Every registered locale in SUPPORTED_LOCALE_ENTRIES has full end-to-end coverage
+  const srcRoot = fileURLToPath(new URL('../src', import.meta.url));
+  const walkJs = (dir) => {
+    const out = [];
+    for (const ent of fs.readdirSync(dir, { withFileTypes: true })) {
+      const p = join(dir, ent.name);
+      if (ent.isDirectory()) out.push(...walkJs(p));
+      else if (ent.name.endsWith('.js') || ent.name.endsWith('.mjs')) out.push(p);
+    }
+    return out;
+  };
+  assert.equal(new Set(SUPPORTED_LOCALES).size, SUPPORTED_LOCALES.length, 'SUPPORTED_LOCALES must have no duplicates');
+  for (const entry of SUPPORTED_LOCALE_ENTRIES) {
+    assert.equal(typeof entry.locale === 'string' && entry.locale.length > 0, true);
+    assert.equal(typeof entry.nativeName === 'string' && entry.nativeName.trim().length > 0, true);
+  }
+  assert.deepEqual(
+    Object.keys(I18N_DICTIONARIES).sort(),
+    [...SUPPORTED_LOCALES].sort(),
+    'I18N_DICTIONARIES must register every supported locale'
+  );
+  const enDict = I18N_DICTIONARIES['en-US'];
+  const enKeys = new Set(Object.keys(enDict));
+  const extractPh = (str) => [...String(str).matchAll(/\{(\w+)\}/g)].map((m) => m[1]).sort().join(',');
+  const emojiRe = /\p{Extended_Pictographic}/u;
+  const currencyCodeSet = new Set(SUPPORTED_CURRENCY_CODES);
+  const sampleMs = new Date(2026, 10, 24, 10, 0, 0, 0).getTime();
+  for (const loc of SUPPORTED_LOCALES) {
+    assert.equal(
+      fs.existsSync(join(srcRoot, 'i18n', `${loc}.js`)),
+      true,
+      `src/i18n/${loc}.js must exist for build-bundle.mjs`
+    );
+    assert.equal(resolveLocaleFromLanguageTag(loc), loc, `${loc} must round-trip in resolveLocaleFromLanguageTag`);
+    assert.equal(normalizeLanguageSetting(loc), loc, `${loc} must round-trip in normalizeLanguageSetting`);
+    assert.equal(
+      currencyCodeSet.has(LOCALE_DEFAULT_CURRENCY[loc]),
+      true,
+      `LOCALE_DEFAULT_CURRENCY[${loc}] must map to a supported currency`
+    );
+
+    const loginCopy = LOGIN_CALLBACK_COPY[loc];
+    assert.ok(loginCopy, `LOGIN_CALLBACK_COPY missing ${loc}`);
+    for (const field of ['htmlLang', 'okTitle', 'failTitle', 'detail']) {
+      assert.equal(typeof loginCopy[field] === 'string' && loginCopy[field].length > 0, true, `LOGIN_CALLBACK_COPY.${loc}.${field}`);
+    }
+
+    const standaloneCopy = STANDALONE_LOCALE_COPY[loc];
+    assert.ok(standaloneCopy, `STANDALONE_LOCALE_COPY missing ${loc}`);
+    for (const field of ['htmlLang', 'title', 'authTitle', 'desc', 'err', 'placeholder', 'submit']) {
+      assert.equal(typeof standaloneCopy[field] === 'string' && standaloneCopy[field].length > 0, true, `STANDALONE_LOCALE_COPY.${loc}.${field}`);
+    }
+
+    const cliCopy = CLI_STATUS_COPY[loc];
+    assert.ok(cliCopy, `CLI_STATUS_COPY missing ${loc}`);
+    for (const field of ['ctx', 'gen', 'idle', 'avg', 'sum', 'cache', 'quotaAuto', 'quotaEmpty', 'wk', 'idleZero']) {
+      assert.equal(typeof cliCopy[field] === 'string' && cliCopy[field].length > 0, true, `CLI_STATUS_COPY.${loc}.${field}`);
+    }
+    assert.equal(typeof cliCopy.active, 'function', `CLI_STATUS_COPY.${loc}.active`);
+    assert.equal(typeof cliCopy.activeSub, 'function', `CLI_STATUS_COPY.${loc}.activeSub`);
+    assert.ok(cliCopy.anom && typeof cliCopy.anom.error === 'function', `CLI_STATUS_COPY.${loc}.anom`);
+
+    assert.ok(formatShortMonthName(0, loc).length > 0, `${loc} short month name`);
+    assert.ok(formatShortWeekdayName(1, loc).length > 0, `${loc} short weekday name`);
+    assert.ok(formatDateSpanBadge(sampleMs, sampleMs + 86400_000, { locale: loc }).length > 0, `${loc} date span`);
+
+    const dict = I18N_DICTIONARIES[loc];
+    const locKeys = new Set(Object.keys(dict));
+    assert.deepEqual([...enKeys].filter((k) => !locKeys.has(k)), [], `${loc} missing keys`);
+    assert.deepEqual([...locKeys].filter((k) => !enKeys.has(k)), [], `${loc} extra keys`);
+    for (const k of enKeys) {
+      const val = dict[k];
+      assert.equal(typeof val === 'string' && val.length > 0, true, `${loc}.${k} must be non-empty`);
+      assert.equal(extractPh(val), extractPh(enDict[k]), `${loc}.${k} placeholder mismatch`);
+      assert.equal(emojiRe.test(val), false, `${loc}.${k} must not contain emoji`);
+      if (k.startsWith('report.sheet')) {
+        assert.equal(val.length <= 31 && !/[\[\]:*?\/\\]/.test(val), true, `${loc}.${k} invalid Excel sheet name`);
+      }
+    }
+  }
+
+  // Registered & unlisted locales format month/weekday names cleanly (with Intl.DateTimeFormat fallback)
+  assert.equal(formatShortMonthName(2, 'de-DE', { stripTrailingDot: true }), 'Mär');
+  assert.equal(formatShortMonthName(0, 'fr-FR', { stripTrailingDot: true }), 'janv');
+  assert.equal(formatShortMonthName(0, 'vi-VN'), 'Th1');
+  assert.equal(formatShortWeekdayName(1, 'vi-VN'), 'T2');
+  assert.equal(formatShortMonthName(0, 'ru-RU'), 'янв');
+  assert.equal(formatShortWeekdayName(1, 'ru-RU'), 'Пн');
+  assert.ok(formatShortMonthName(0, 'es-ES').length > 0);
+  assert.ok(formatShortWeekdayName(1, 'es-ES').length > 0);
+
+  // BCP-47 tag normalization + regional aliases
+  assert.equal(resolveLocaleFromLanguageTag('zh-HK'), 'zh-TW');
+  assert.equal(resolveLocaleFromLanguageTag('zh-Hant-TW'), 'zh-TW');
+  assert.equal(resolveLocaleFromLanguageTag('zh-Hans-CN'), 'zh-CN');
+  assert.equal(resolveLocaleFromLanguageTag('ja'), 'ja-JP');
+  assert.equal(resolveLocaleFromLanguageTag('ko'), 'ko-KR');
+  assert.equal(resolveLocaleFromLanguageTag('de-AT'), 'de-DE');
+  assert.equal(resolveLocaleFromLanguageTag('fr-CA'), 'fr-FR');
+  assert.equal(resolveLocaleFromLanguageTag('vi'), 'vi-VN');
+  assert.equal(resolveLocaleFromLanguageTag('ru'), 'ru-RU');
+
+  const missingKeys = [];
+  for (const filePath of walkJs(srcRoot)) {
+    const srcText = fs.readFileSync(filePath, 'utf8');
+    const re = /(?<![.\w])t\(\s*(['"])([^'"]+)\1/g;
+    let m;
+    while ((m = re.exec(srcText)) !== null) {
+      const k = m[2];
+      for (const loc of SUPPORTED_LOCALES) {
+        if (!(k in I18N_DICTIONARIES[loc])) {
+          missingKeys.push(`${filePath}:${loc}:${k}`);
+        }
+      }
+    }
+  }
+  assert.deepEqual(missingKeys, []);
+
+  // 2. agentKind === 'all' & structurePreviewMock never leak raw key strings
+  const prevDoc = globalThis.document;
+  const prevWin = globalThis.window;
+  const { document } = createMockDom();
+  globalThis.document = document;
+  globalThis.window = {
+    location: { origin: 'http://127.0.0.1:41234', href: 'http://127.0.0.1:41234/' },
+    addEventListener() {},
+    removeEventListener() {},
+  };
+
+  try {
+    setI18nLanguage('zh-CN');
+    assert.equal(formatAgentBadgeText({ agentKind: 'all' }), '全');
+    assert.equal(formatAgentLabel({ agentKind: 'all' }), '全部代理');
+    assert.equal(buildStructurePreviewTelemetry().activeConversation.aggregated.badgeText, '全');
+
+    setI18nLanguage('en-US');
+    assert.equal(formatAgentBadgeText({ agentKind: 'all' }), 'All');
+    assert.equal(formatAgentLabel({ agentKind: 'all' }), 'All Agents');
+    assert.equal(buildStructurePreviewTelemetry().activeConversation.aggregated.badgeText, 'All');
+
+    // 3. TrendAreaChart tooltip + X-axis tick title & CSV export localize dates in en-US without hardcoded Chinese
+    const localStart = new Date(new Date().getFullYear(), 10, 24, 10, 0, 0, 0).getTime();
+    const localEnd = localStart + 3600_000;
+    const hourlySlot = {
+      index: 0,
+      startMs: localStart,
+      endMs: localEnd,
+      granularity: 'hour',
+      label: '10:00',
+      fullLabel: '11月24日 10:00 - 11:00',
+      tokens: 12_000,
+      inputTokens: 8_000,
+      cacheReadTokens: 3_000,
+      outputTokens: 1_000,
+      costUsd: 0.05,
+      calls: 2,
+    };
+    const dailySlot = {
+      index: 0,
+      startMs: new Date(2025, 10, 24, 0, 0, 0, 0).getTime(),
+      endMs: new Date(2025, 10, 25, 0, 0, 0, 0).getTime(),
+      granularity: 'day',
+      label: '11/24',
+      fullLabel: '2025年11月24日 (周一)',
+      tokens: 25_000,
+      calls: 4,
+      costUsd: 0.12,
+    };
+
+    assert.equal(formatTrendSlotFullLabel(hourlySlot, { locale: 'en-US' }), 'Nov 24, 10:00 - 11:00');
+    assert.equal(formatTrendSlotFullLabel(hourlySlot, { locale: 'zh-CN' }), '11月24日 10:00 - 11:00');
+    assert.equal(formatTrendSlotFullLabel(dailySlot, { locale: 'en-US' }), 'Nov 24, 2025 (Mon)');
+    assert.equal(formatTrendSlotFullLabel(dailySlot, { locale: 'zh-CN' }), '2025年11月24日 (周一)');
+
+    const chart = createTrendAreaChart();
+    setI18nLanguage('en-US');
+    chart.update([hourlySlot, { ...hourlySlot, index: 1, startMs: localEnd, endMs: localEnd + 3600_000, label: '11:00', fullLabel: '11月24日 11:00 - 12:00' }]);
+    const enTicks = chart.el.querySelectorAll('.trend-x-tick');
+    assert.equal(enTicks[0].getAttribute('title'), 'Nov 24, 10:00 - 11:00');
+    enTicks[0].onclick?.();
+    assert.match(chart.el.textContent, /Nov 24, 10:00 - 11:00/);
+    assert.doesNotMatch(chart.el.textContent, /11月24日/);
+
+    setI18nLanguage('zh-CN');
+    chart.update([hourlySlot, { ...hourlySlot, index: 1, startMs: localEnd, endMs: localEnd + 3600_000, label: '11:00', fullLabel: '11月24日 11:00 - 12:00' }]);
+    const zhTicks = chart.el.querySelectorAll('.trend-x-tick');
+    assert.equal(zhTicks[0].getAttribute('title'), '11月24日 10:00 - 11:00');
+    chart.destroy();
+
+    const csvEn = buildConsumptionCsv(
+      {
+        selectedRange: { key: 'cycle', label: '当前周期' },
+        account: { calls: 2, inputTokens: 8000, cacheReadTokens: 3000, outputTokens: 1000, totalTokens: 12000, cacheHitPct: 27.3, costUsd: 0.05, savedCostUsd: 0.01 },
+        trendSeries: [hourlySlot],
+      },
+      [],
+      { locale: 'en-US', includeBom: false }
+    );
+    assert.match(csvEn, /summary,Current Cycle,/);
+    assert.match(csvEn, /trend,"Nov 24, 10:00 - 11:00",/);
+    assert.doesNotMatch(csvEn, /[\u4e00-\u9fff]/);
+
+    // 4. TopLongPillNav aria-label, structurePreviewMock, formatQuotaPoolLabel & explicit en-US step exports never leak Chinese
+    setI18nLanguage('zh-CN');
+    const pillNav = TopLongPillNav({
+      modelValue: 'overview',
+      items: [{ value: 'overview', label: '实时监控' }],
+    });
+    assert.equal(pillNav.el.getAttribute('aria-label'), '主功能视图分割导航');
+    assert.equal(formatQuotaPoolLabel('未知'), '未知');
+
+    setI18nLanguage('en-US');
+    pillNav.setProps({ items: [{ value: 'overview', label: 'Live' }] });
+    assert.equal(pillNav.el.getAttribute('aria-label'), 'Main navigation views');
+    assert.equal(formatQuotaPoolLabel('未知'), 'Unknown');
+    pillNav.destroy();
+
+    const enPreview = buildStructurePreviewTelemetry();
+    assert.doesNotMatch(JSON.stringify(enPreview), /[\u4e00-\u9fff]/);
+
+    // Even when global i18nStore is zh-CN, explicit { locale: 'en-US' } step exports must not leak Chinese agent/compaction labels
+    setI18nLanguage('zh-CN');
+    const backendLikeSteps = [
+      {
+        stepIndex: 1,
+        createdAtMs: localStart,
+        agentKind: 'main',
+        agentLabel: '主代理',
+        agentBadge: '主',
+        isSubagent: false,
+        isCompactionStep: true,
+        modelLabel: 'Gemini 4 Carbon (High) [自动压缩]',
+        modelShort: 'carbon-4-high·压缩',
+        modelUpstream: 'gemini-4-carbon-high·压缩',
+        inputTokens: 1000,
+        cacheReadTokens: 4000,
+        outputTokens: 300,
+        costUsd: 0.02,
+      },
+      {
+        stepIndex: 2,
+        createdAtMs: localStart + 5000,
+        agentKind: 'subagent',
+        agentOrdinal: 1,
+        agentLabel: '子代理 #1',
+        agentBadge: '子1',
+        isSubagent: true,
+        modelLabel: 'Gemini 3.8 Flash',
+        modelShort: 'flash-3.8',
+        inputTokens: 500,
+        cacheReadTokens: 1500,
+        outputTokens: 200,
+        costUsd: 0.005,
+      },
+    ];
+    const stepsCsvEn = buildStepsCsv(backendLikeSteps, { locale: 'en-US', includeBom: false });
+    assert.match(stepsCsvEn, /,Main,carbon-4-high·compact,/);
+    assert.match(stepsCsvEn, /,Subagent #1,flash-3\.8,/);
+    assert.doesNotMatch(stepsCsvEn, /[\u4e00-\u9fff]/);
+
+    const stepsMdEn = buildStepsMarkdownReport(backendLikeSteps, {
+      title: 'Session Audit',
+      locale: 'en-US',
+    });
+    assert.match(stepsMdEn, /carbon-4-high·compact/);
+    assert.doesNotMatch(stepsMdEn, /[\u4e00-\u9fff]/);
+
+    const stepsXlsxEnBytes = buildStepsXlsx(backendLikeSteps, { locale: 'en-US' });
+    const stepsXlsxEnRaw = Buffer.from(stepsXlsxEnBytes).toString('utf8');
+    assert.match(stepsXlsxEnRaw, /carbon-4-high·compact/);
+    assert.match(stepsXlsxEnRaw, />Main</);
+    assert.match(stepsXlsxEnRaw, />Subagent #1</);
+    assert.doesNotMatch(stepsXlsxEnRaw, /[\u4e00-\u9fff]/);
+
+    // Non-binary locales (ja-JP / ko-KR / de-DE / fr-FR / zh-TW) export cleanly with localized labels
+    const stepsCsvJa = buildStepsCsv(backendLikeSteps, { locale: 'ja-JP', includeBom: false });
+    assert.match(stepsCsvJa, /carbon-4-high·圧縮/);
+    const stepsCsvDe = buildStepsCsv(backendLikeSteps, { locale: 'de-DE', includeBom: false });
+    assert.match(stepsCsvDe, /carbon-4-high·komp\./);
+    assert.doesNotMatch(stepsCsvDe, /[\u4e00-\u9fff]/);
+    const stepsCsvFr = buildStepsCsv(backendLikeSteps, { locale: 'fr-FR', includeBom: false });
+    assert.match(stepsCsvFr, /carbon-4-high·comp\./);
+    assert.doesNotMatch(stepsCsvFr, /[\u4e00-\u9fff]/);
+    const stepsCsvKo = buildStepsCsv(backendLikeSteps, { locale: 'ko-KR', includeBom: false });
+    assert.match(stepsCsvKo, /carbon-4-high·압축/);
+    assert.doesNotMatch(stepsCsvKo, /[\u4e00-\u9fff]/);
+    const stepsCsvTw = buildStepsCsv(backendLikeSteps, { locale: 'zh-TW', includeBom: false });
+    assert.match(stepsCsvTw, /carbon-4-high·壓縮/);
+
+    // Every registered locale exports cleanly without leaking raw Chinese in non-CJK locales
+    for (const loc of SUPPORTED_LOCALES) {
+      const csv = buildStepsCsv(backendLikeSteps, { locale: loc, includeBom: false });
+      assert.ok(csv.length > 0, `${loc} CSV export non-empty`);
+      if (loc !== 'zh-CN' && loc !== 'zh-TW' && loc !== 'ja-JP') {
+        assert.doesNotMatch(csv, /[\u4e00-\u9fff]/, `${loc} CSV must not leak Chinese characters`);
+      }
+    }
+  } finally {
+    setI18nLanguage('zh-CN');
+    globalThis.document = prevDoc;
+    globalThis.window = prevWin;
+  }
+});
+
+test('xlsxBuilder enforces 32,767 UTF-16 cell limit without splitting surrogate pairs or emitting lone surrogates', async () => {
+  const { buildXlsxWorkbookBytes, MAX_EXCEL_CELL_CHARS } = await import('../src/core/xlsxBuilder.js');
+  assert.equal(MAX_EXCEL_CELL_CHARS, 32767);
+
+  // Place an emoji ('😀' = \uD83D\uDE00, 2 UTF-16 code units) straddling index 32765..32766
+  const boundaryEmojiText = `${'A'.repeat(32765)}😀${'B'.repeat(500)}`;
+  const loneSurrogateText = `ok\uD800mid\uDC00end`;
+  const bytes = buildXlsxWorkbookBytes([
+    {
+      name: 'OverflowGuard',
+      columns: [{ header: 'TextCol', type: 'text' }],
+      rows: [[boundaryEmojiText], [loneSurrogateText]],
+    },
+  ]);
+
+  const rawArchiveStr = Buffer.from(bytes).toString('utf8');
+  const cellMatches = [...rawArchiveStr.matchAll(/<c r="A[23]"[^>]*><is><t[^>]*>([\s\S]*?)<\/t><\/is><\/c>/g)];
+  assert.equal(cellMatches.length, 2);
+
+  const cellA2 = cellMatches[0][1];
+  assert.ok(
+    cellA2.length <= MAX_EXCEL_CELL_CHARS,
+    `Expected <= 32767 UTF-16 code units, got ${cellA2.length}`
+  );
+  assert.equal(cellA2.length, 32766, 'Backs off by 1 code unit before emoji high surrogate + ellipsis');
+  assert.ok(cellA2.endsWith('…'));
+  assert.equal(/[\uD800-\uDFFF]/.test(cellA2), false, 'No split surrogate code unit remains');
+
+  const cellA3 = cellMatches[1][1];
+  assert.equal(cellA3, 'ok\uFFFDmid\uFFFDend');
+});
+
+test('ConsumptionView and TrendAreaChart patch text DOM nodes in-place without opacity flicker classes on date range switches', async () => {
+  const consCss = fs.readFileSync(
+    fileURLToPath(new URL('../src/styles/views-consumption.css', import.meta.url)),
+    'utf8'
+  );
+  for (const bannedToken of [
+    'is-range-switching',
+    'is-tab-entering',
+    'is-switching',
+    'is-stage-entering',
+    'anim-cons-content-switch',
+    'anim-cons-axis-fade',
+    'anim-cons-stage-in',
+  ]) {
+    assert.equal(
+      consCss.includes(bannedToken),
+      false,
+      `Expected views-consumption.css not to contain text-opacity flicker rule "${bannedToken}"`
+    );
+  }
+
+  const { createMockDom } = await import('./mock-dom.mjs');
+  const prevDoc = globalThis.document;
+  const prevWin = globalThis.window;
+  const { document } = createMockDom();
+  globalThis.document = document;
+  globalThis.window = {
+    location: { origin: 'http://127.0.0.1:41234', href: 'http://127.0.0.1:41234/' },
+    getComputedStyle: () => ({ overflow: 'visible', overflowX: 'visible', overflowY: 'visible' }),
+    matchMedia: () => ({ matches: false }),
+    requestAnimationFrame: (cb) => setTimeout(() => cb(performance.now()), 0),
+    cancelAnimationFrame: (id) => clearTimeout(id),
+    addEventListener() {},
+    removeEventListener() {},
+  };
+
+  try {
+    const { ConsumptionView } = await import('../src/views/ConsumptionView.js');
+    const { telemetryStore } = await import('../src/store/telemetryStore.js');
+    const { uiStore } = await import('../src/store/uiStore.js');
+    const prevTelState = { ...telemetryStore.getState() };
+    const prevUiState = { ...uiStore.getState() };
+
+    uiStore.setState(
+      { activeView: 'consumption', monitorVisible: true, settingsOpen: false },
+      { sync: true }
+    );
+    const view = ConsumptionView();
+    document.body.appendChild(view.el);
+
+    const makeRangePayload = (rangeKey, tokBase, labels) => ({
+      settings: { modelDisplayMode: 'short', showUpstreamModel: false },
+      consumption: {
+        revision: 0,
+        selectedRange: {
+          key: rangeKey,
+          label: rangeKey,
+          startMs: 1_760_000_000_000,
+          endMs: 1_760_086_400_000,
+        },
+        account: {
+          totalTokens: tokBase,
+          inputTokens: Math.round(tokBase * 0.2),
+          cacheReadTokens: Math.round(tokBase * 0.7),
+          outputTokens: Math.round(tokBase * 0.1),
+          responseTokens: Math.round(tokBase * 0.07),
+          thinkingTokens: Math.round(tokBase * 0.03),
+          calls: 12,
+          costUsd: 1.25,
+          savedCostUsd: 0.85,
+          cacheHitPct: 77.8,
+        },
+        trendSeries: labels.map((lbl, idx) => ({
+          index: idx,
+          startMs: 1_760_000_000_000 + idx * 3_600_000,
+          endMs: 1_760_000_000_000 + (idx + 1) * 3_600_000,
+          granularity: labels.length > 90 ? 'day' : 'hour',
+          label: lbl,
+          fullLabel: lbl,
+          tokens: 1_000 * (idx + 1),
+          calls: 1,
+          costUsd: 0.05,
+        })),
+        sourcesBreakdown: [
+          {
+            name: 'antigravity',
+            label: 'Antigravity IDE',
+            totalTokens: tokBase,
+            calls: 12,
+            costUsd: 1.25,
+            models: [{ label: 'Claude Opus 4.6', shortName: 'Claude Opus 4.6', totalTokens: tokBase, calls: 12 }],
+          },
+        ],
+        topConversations: [],
+        topWorkspaces: [],
+        monthlyYear: 2026,
+        monthlySeries: Array.from({ length: 12 }, (_, m) => ({
+          month: m + 1,
+          totalTokens: m === 10 ? tokBase : 0,
+          costUsd: m === 10 ? 1.25 : 0,
+          calls: m === 10 ? 12 : 0,
+        })),
+      },
+      modelBreakdown: [
+        {
+          label: 'Claude Opus 4.6',
+          shortName: 'Claude Opus 4.6',
+          totalTokens: tokBase,
+          inputTokens: Math.round(tokBase * 0.2),
+          cacheReadTokens: Math.round(tokBase * 0.7),
+          responseTokens: Math.round(tokBase * 0.07),
+          thinkingTokens: Math.round(tokBase * 0.03),
+          outputTokens: Math.round(tokBase * 0.1),
+          calls: 12,
+          costUsd: 1.25,
+        },
+      ],
+    });
+
+    telemetryStore.setState(
+      {
+        selectedTimeRange: 'today',
+        telemetry: makeRangePayload('today', 100_000, ['00:00', '06:00', '12:00', '18:00']),
+      },
+      { sync: true }
+    );
+
+    const matrixEl = view.el.querySelector('.cons-unified-matrix');
+    const heroNumEl = view.el.querySelector('.cons-hero-num');
+    const modelRowEl = view.el.querySelector('.cons-item-row');
+    const modelTitleTextEl = modelRowEl.querySelector('.cons-row-title-text');
+    const sourceRowEl = view.el.querySelector('.cons-source-row');
+    const xAxisEl = view.el.querySelector('.trend-x-axis');
+    const initialTicks = xAxisEl.querySelectorAll('.trend-x-tick');
+    assert.equal(initialTicks.length, 4);
+
+    // Switch to 7d: same model, same source, updated numbers & tick labels -> all DOM nodes reused in-place, zero opacity flicker classes
+    telemetryStore.setState(
+      {
+        selectedTimeRange: '7d',
+        telemetry: makeRangePayload('7d', 450_000, ['11/18', '11/20', '11/22', '11/24']),
+      },
+      { sync: true }
+    );
+
+    assert.equal(view.el.querySelector('.cons-hero-num'), heroNumEl, 'Hero token element persists');
+    assert.equal(view.el.querySelector('.cons-item-row'), modelRowEl, 'Model row element persists');
+    assert.equal(
+      view.el.querySelector('.cons-item-row .cons-row-title-text'),
+      modelTitleTextEl,
+      'Model title text node persists'
+    );
+    assert.equal(view.el.querySelector('.cons-source-row'), sourceRowEl, 'Source row element persists');
+
+    const nextTicks = xAxisEl.querySelectorAll('.trend-x-tick');
+    assert.equal(nextTicks.length, 4);
+    for (let i = 0; i < 4; i++) {
+      assert.equal(nextTicks[i], initialTicks[i], `Trend X-axis tick #${i} reused in-place`);
+    }
+    assert.equal(nextTicks[0].textContent, '11/18');
+
+    for (const cls of ['is-range-switching', 'is-tab-entering', 'is-switching', 'is-stage-entering']) {
+      assert.equal(matrixEl.classList.contains(cls), false);
+      assert.equal(modelRowEl.parentNode.classList.contains(cls), false);
+      assert.equal(sourceRowEl.parentNode.classList.contains(cls), false);
+      assert.equal(xAxisEl.classList.contains(cls), false);
+    }
+
+    // Switch to >90d heatmap and update counts -> month labels and grid cells reuse pooled nodes in-place
+    const hmLabelsA = Array.from({ length: 95 }, (_, idx) => `08/${String((idx % 28) + 1).padStart(2, '0')}`);
+    telemetryStore.setState(
+      {
+        selectedTimeRange: 'all',
+        telemetry: makeRangePayload('all', 900_000, hmLabelsA),
+      },
+      { sync: true }
+    );
+    const hmGridEl = view.el.querySelector('.trend-hm-grid');
+    const firstGridCells = [...hmGridEl.children];
+    assert.ok(firstGridCells.length >= 95);
+
+    telemetryStore.setState(
+      {
+        selectedTimeRange: 'all',
+        telemetry: makeRangePayload('all', 950_000, hmLabelsA),
+      },
+      { sync: true }
+    );
+    const secondGridCells = [...hmGridEl.children];
+    assert.equal(secondGridCells.length, firstGridCells.length);
+    assert.equal(secondGridCells[10], firstGridCells[10], 'Heatmap cell DOM node reused in-place');
+
+    // Switch to 'cycle' with multiple quota pools -> compact inline pool selector becomes visible (and stays hidden on 'today'/'all')
+    assert.equal(view.refs.cyclePoolSelect.el.hasAttribute('hidden'), true, 'Hidden outside cycle range');
+    const cyclePoolsFixture = [
+      {
+        poolKey: 'Gemini',
+        poolLabel: 'Gemini',
+        weeklyRemainingPct: 99.7,
+        cycleWeekly: { calls: 12, tokens: 2_480_000, costUsd: 0.86 },
+      },
+      {
+        poolKey: 'Claude & GPT',
+        poolLabel: 'Claude & GPT',
+        weeklyRemainingPct: 38.0,
+        cycleWeekly: { calls: 690, tokens: 172_580_000, costUsd: 61.38 },
+      },
+    ];
+    const baseCyclePayload = makeRangePayload('cycle', 2_480_000, ['12:00', '14:00', '16:00', '18:00']);
+    baseCyclePayload.quotas = { pools: cyclePoolsFixture };
+    baseCyclePayload.consumption.selectedRange = {
+      key: 'cycle',
+      pool: 'Gemini',
+      poolLabel: 'Gemini',
+      label: '当前周期 · Gemini',
+      startMs: 1_760_040_000_000,
+      endMs: 1_760_061_600_000,
+    };
+    telemetryStore.setState(
+      {
+        selectedTimeRange: 'cycle',
+        selectedCyclePool: 'Gemini',
+        telemetry: baseCyclePayload,
+      },
+      { sync: true }
+    );
+    assert.equal(view.refs.cyclePoolSelect.el.hasAttribute('hidden'), false, 'Shown on cycle with >=2 pools');
+    assert.equal(view.refs.cyclePoolSelect.refs.triggerLabel.textContent, 'Gemini');
+    const badges = view.el.querySelectorAll('.cons-badge');
+    assert.match(badges[1]?.textContent || '', /当前周期 · Gemini/);
+
+    // Open dropdown and verify localized pool metadata + switch back to 'today' hides dropdown
+    view.refs.cyclePoolSelect.open();
+    const optTexts = [...view.refs.cyclePoolSelect.refs.optionsListEl.children].map(
+      (btn) => btn.textContent
+    );
+    assert.equal(optTexts.length, 3);
+    assert.match(optTexts[0], /全部池.*\$62\.24/);
+    assert.match(optTexts[1], /Gemini.*剩 99\.7% · \$0\.86/);
+    assert.match(optTexts[2], /Claude & GPT.*剩 38\.0% · \$61\.38/);
+
+    telemetryStore.setState(
+      {
+        selectedTimeRange: 'today',
+        telemetry: makeRangePayload('today', 100_000, ['00:00', '06:00', '12:00', '18:00']),
+      },
+      { sync: true }
+    );
+    assert.equal(view.refs.cyclePoolSelect.el.hasAttribute('hidden'), true, 'Re-hidden on today');
+
+    view.destroy();
+    telemetryStore.setState(prevTelState, { sync: true });
+    uiStore.setState(prevUiState, { sync: true });
+  } finally {
+    globalThis.document = prevDoc;
+    globalThis.window = prevWin;
+  }
+});
+
+test('Issue #45: grouped modelBreakdown, trend bucket models, and merged agent units pick dominant shortName (tie-breaking to shorter base alias)', async () => {
+  const { buildScopedModelBreakdown, aggregateSelectedWindowUsage } = await import(
+    '../backend/usage-aggregator.mjs'
+  );
+  const { mergeSelectedAgentUnits } = await import('../src/views/StepsDetailView.js');
+
+  const mkStep = (tier, createdAtMs) => ({
+    modelKey: tier,
+    inputTokens: 1000,
+    cacheReadTokens: 2000,
+    outputTokens: 300,
+    thinkingTokens: 100,
+    createdAtMs,
+  });
+  const resolveTier = (st) => {
+    if (st.modelKey === 'low') {
+      return {
+        label: 'Gemini 4 Neon (Low)',
+        baseLabel: 'Gemini 4 Neon',
+        shortName: 'neon-4-low',
+        modelId: 'gemini-4-neon',
+        family: 'Gemini',
+        pricing: null,
+      };
+    }
+    return {
+      label: 'Gemini 4 Neon (Medium)',
+      baseLabel: 'Gemini 4 Neon',
+      shortName: 'neon-4',
+      modelId: 'gemini-4-neon',
+      family: 'Gemini',
+      pricing: null,
+    };
+  };
+
+  // 1. Dominant tier wins even when minority tier appears first
+  const now = Date.now();
+  const mixedSteps = [
+    mkStep('low', now - 5000),
+    mkStep('medium', now - 4000),
+    mkStep('medium', now - 3000),
+    mkStep('medium', now - 2000),
+    mkStep('medium', now - 1000),
+  ];
+  const dominantBreakdown = buildScopedModelBreakdown(mixedSteps, resolveTier);
+  assert.equal(dominantBreakdown.length, 1);
+  assert.equal(dominantBreakdown[0].calls, 5);
+  assert.equal(dominantBreakdown[0].shortName, 'neon-4');
+
+  // 2. Tie breaks in favor of shorter base alias regardless of scan order
+  const tiedSteps = [
+    mkStep('low', now - 4000),
+    mkStep('low', now - 3000),
+    mkStep('medium', now - 2000),
+    mkStep('medium', now - 1000),
+  ];
+  const tiedBreakdown = buildScopedModelBreakdown(tiedSteps, resolveTier);
+  assert.equal(tiedBreakdown[0].shortName, 'neon-4');
+
+  // 3. Trend series bucket perModelStats also resolves dominant shortName
+  const rangeRes = aggregateSelectedWindowUsage({
+    precollectedEntries: [
+      {
+        cascadeId: 'cid-issue-45',
+        steps: mixedSteps,
+        stepCount: mixedSteps.length,
+        lastModifiedMs: now,
+      },
+    ],
+    filterOpts: { range: 'today' },
+    resolveStepModel: resolveTier,
+  });
+  assert.equal(rangeRes.modelBreakdown[0].shortName, 'neon-4');
+  const activeTrendBuckets = (rangeRes.trendSeries || []).filter(
+    (b) => Array.isArray(b.models) && b.models.length > 0
+  );
+  assert.ok(activeTrendBuckets.length > 0, 'Trend bucket populated');
+  assert.equal(activeTrendBuckets[0].models[0].shortName, 'neon-4');
+
+  // 4. StepsDetailView mergeSelectedAgentUnits weights shortName by calls
+  const merged = mergeSelectedAgentUnits([
+    {
+      modelBreakdown: [
+        { label: 'Gemini 4 Neon', shortName: 'neon-4-low', calls: 2, inputTokens: 2000, outputTokens: 400, totalTokens: 2400, costUsd: 0.01 },
+      ],
+    },
+    {
+      modelBreakdown: [
+        { label: 'Gemini 4 Neon', shortName: 'neon-4', calls: 10, inputTokens: 10000, outputTokens: 2000, totalTokens: 12000, costUsd: 0.05 },
+      ],
+    },
+  ]);
+  assert.equal(merged.models.length, 1);
+  assert.equal(merged.models[0].shortName, 'neon-4');
+});
+
+test('Conversation undo UI & SQLite persistence: reverted steps keep distinct keys, render gray .is-reverted rows, break turn rails, and round-trip via SQLite flags', async () => {
+  const { createMockDom } = await import('./mock-dom.mjs');
+  const { getStepSelectionKey } = await import('../src/core/stepInspector.js');
+  const { StepTableWidget } = await import('../src/components/widgets/StepTableWidget.js');
+  const {
+    splitStepForStorage,
+    buildSlimStepFromAccounting,
+  } = await import('../backend/trajectory-sqlite-ledger.mjs');
+
+  // 1. SQLite bitmask round-trips isReverted cleanly without touching detail_json
+  const activeStep = {
+    stepIndex: 5,
+    createdAtMs: 1767225645000,
+    modelKey: 'MODEL_PLACEHOLDER_M37',
+    modelShort: 'Gemini 3.1 Pro',
+    modelLabel: 'Gemini 3.1 Pro',
+    inputTokens: 3000,
+    cacheReadTokens: 26000,
+    outputTokens: 1200,
+    thinkingTokens: 200,
+    responseTokens: 1000,
+    contextTokens: 30200,
+    turnIndex: 3,
+    isTurnStart: true,
+    isLatestTurn: true,
+    turnPrompt: 'new branch prompt',
+  };
+  const revertedStep = {
+    ...activeStep,
+    createdAtMs: 1767225620000,
+    inputTokens: 4000,
+    cacheReadTokens: 27500,
+    outputTokens: 800,
+    contextTokens: 32300,
+    isReverted: true,
+    isLatestTurn: false,
+    turnPrompt: 'reverted prompt',
+  };
+  const packedRev = splitStepForStorage(revertedStep);
+  const unpackedRev = buildSlimStepFromAccounting(packedRev.accountingTuple);
+  assert.equal(unpackedRev.isReverted, true);
+  assert.equal(packedRev.detailObj?.isReverted, undefined, 'isReverted stored in compact flags bitmask');
+  const packedAct = splitStepForStorage(activeStep);
+  const unpackedAct = buildSlimStepFromAccounting(packedAct.accountingTuple);
+  assert.equal(Boolean(unpackedAct.isReverted), false);
+
+  // 2. Distinct selection keys when reverted & active steps share the same stepIndex
+  const kAct = getStepSelectionKey(activeStep, 'conv-undo-ui');
+  const kRev = getStepSelectionKey(revertedStep, 'conv-undo-ui');
+  assert.notEqual(kAct, kRev);
+
+  // 3. StepTableWidget renders both rows, applies .is-reverted only to reverted row, and isolates turn rails
+  const prevDoc = globalThis.document;
+  const prevWin = globalThis.window;
+  const { document: doc } = createMockDom();
+  globalThis.document = doc;
+  globalThis.window = {
+    innerWidth: 960,
+    innerHeight: 720,
+    addEventListener() {},
+    removeEventListener() {},
+    requestAnimationFrame: (cb) => setTimeout(cb, 0),
+    cancelAnimationFrame: (id) => clearTimeout(id),
+  };
+  try {
+    const host = doc.createElement('div');
+    doc.body.appendChild(host);
+    const widget = StepTableWidget({ standalone: true });
+    host.appendChild(widget.el);
+    widget.refs.renderStepTable(
+      [activeStep, revertedStep],
+      'conv-undo-ui',
+      ['step', 'model', 'tokens_combo', 'cost'],
+      'zh-CN',
+      {
+        showStepTurnRail: true,
+        allConversationSteps: [activeStep, revertedStep],
+      }
+    );
+    const rows = host.querySelectorAll('tbody tr');
+    assert.equal(rows.length, 2, 'Both active and reverted rows with same stepIndex render without key collision');
+    assert.equal(rows[0].classList.contains('is-reverted'), false);
+    assert.equal(rows[1].classList.contains('is-reverted'), true);
+    const rail0 = rows[0].querySelector('.turn-rail');
+    const rail1 = rows[1].querySelector('.turn-rail');
+    assert.equal(rail0.classList.contains('has-down'), false, 'Active turn rail does not weld into reverted row below');
+    assert.equal(rail1.classList.contains('has-up'), false, 'Reverted turn rail does not weld into active row above');
+    widget.destroy();
+  } finally {
+    globalThis.document = prevDoc;
+    globalThis.window = prevWin;
+  }
+
+  // 4. Compiled CSS bundle includes classic & modern-ui gray/dimmed styles for .is-reverted
+  const { readFileSync: readBundleFileSync } = await import('node:fs');
+  const stylesCss = readBundleFileSync(new URL('../styles.css', import.meta.url), 'utf8');
+  assert.match(stylesCss, /\.data-table\s+tbody\s+tr\.is-reverted\s*\{/);
+  assert.match(stylesCss, /\.data-table\s+tbody\s+tr\.is-reverted\s+td\s*\{[^}]*opacity:\s*0\.62/);
+  assert.match(stylesCss, /\[data-modern-ui="true"\]\s+\.data-table\s+tbody\s+tr\.is-reverted/);
+});
+
+test('Running sessions 3-way mode, update_steps forwarding/UI, bracketless progress pills, and 7-locale i18n', async () => {
+  const {
+    TOPBAR_MULTI_SESSION_MODES,
+    normalizeTopbarMultiSessionMode,
+    isTopbarMultiSessionVisible,
+    SUPPORTED_LOCALES,
+  } = await import('../shared/settings-normalization.mjs');
+  const { normalizeFullSettings } = await import('../backend/settings-schema.mjs');
+  const { formatCliStatusLineCapsule } = await import('../backend/cli-statusline-config.mjs');
+  const { I18N_DICTIONARIES, setI18nLanguage } = await import('../src/i18n/index.js');
+  const { LiveActivityWidget } = await import('../src/components/widgets/LiveActivityWidget.js');
+  const { createMockDom } = await import('./mock-dom.mjs');
+
+  // 1. Shared normalization & legacy showTopbarMultiSession compatibility
+  assert.deepEqual(TOPBAR_MULTI_SESSION_MODES, ['show', 'running_only', 'hide']);
+  assert.equal(normalizeTopbarMultiSessionMode(undefined, undefined), 'show');
+  assert.equal(normalizeTopbarMultiSessionMode(undefined, false), 'hide');
+  assert.equal(normalizeTopbarMultiSessionMode(undefined, true), 'show');
+  assert.equal(normalizeTopbarMultiSessionMode('running_only', false), 'running_only');
+  assert.equal(isTopbarMultiSessionVisible('show', 0), true);
+  assert.equal(isTopbarMultiSessionVisible('running_only', 0), false);
+  assert.equal(isTopbarMultiSessionVisible('running_only', 2), true);
+  assert.equal(isTopbarMultiSessionVisible('hide', 5), false);
+
+  // 2. Settings schema normalizer reconciles explicit mode and legacy boolean configs
+  const sRunOnly = normalizeFullSettings({ topbarMultiSessionMode: 'running_only', showTopbarMultiSession: false });
+  assert.equal(sRunOnly.topbarMultiSessionMode, 'running_only');
+  assert.equal(sRunOnly.showTopbarMultiSession, true);
+  const sLegacyHide = normalizeFullSettings({ showTopbarMultiSession: false });
+  assert.equal(sLegacyHide.topbarMultiSessionMode, 'hide');
+  assert.equal(sLegacyHide.showTopbarMultiSession, false);
+  const sLegacyShow = normalizeFullSettings({ showTopbarMultiSession: true });
+  assert.equal(sLegacyShow.topbarMultiSessionMode, 'show');
+  assert.equal(sLegacyShow.showTopbarMultiSession, true);
+
+  // 3. CLI statusLine omits multiCore when running_only & runningCount === 0, shows when > 0
+  const cliIdle = formatCliStatusLineCapsule(
+    { hasTelemetry: true, runningCount: 0, usedPct: 42 },
+    { language: 'zh-CN', multiSessionMode: 'running_only', slots: ['context'], color: false }
+  );
+  assert.equal(cliIdle.includes('运行中'), false, 'running_only hides 0 running badge in CLI statusLine');
+  assert.match(cliIdle, /42%/);
+
+  const cliBusy = formatCliStatusLineCapsule(
+    { hasTelemetry: true, runningCount: 2, usedPct: 42 },
+    { language: 'zh-CN', multiSessionMode: 'running_only', slots: ['context'], color: false }
+  );
+  assert.match(cliBusy, /2 运行中/, 'running_only shows running badge when runningCount > 0');
+
+  // 4. Backend telemetry-builder forwards taskSteps into activeConversation & runningConversations and invalidates cache on update
+  const stepUpdate1 = {
+    type: 'CORTEX_STEP_TYPE_PLANNER_RESPONSE',
+    status: 'CORTEX_STEP_STATUS_DONE',
+    metadata: { createdAt: '2026-01-01T00:00:05Z' },
+    plannerResponse: {
+      toolCalls: [
+        {
+          name: 'update_steps',
+          argumentsJson: JSON.stringify({
+            steps: [
+              { title: 'Audit anchors', status: 'done' },
+              { title: 'Render steps bar', status: 'in_progress' },
+            ],
+          }),
+        },
+      ],
+    },
+  };
+  const stepUpdate2 = {
+    type: 'CORTEX_STEP_TYPE_PLANNER_RESPONSE',
+    status: 'CORTEX_STEP_STATUS_DONE',
+    metadata: { createdAt: '2026-01-01T00:00:12Z' },
+    plannerResponse: {
+      toolCalls: [
+        {
+          name: 'update_steps',
+          argumentsJson: JSON.stringify({
+            steps: [
+              { title: 'Audit anchors', status: 'done' },
+              { title: 'Render steps bar', status: 'done' },
+            ],
+          }),
+        },
+      ],
+    },
+  };
+  const stepsRef = [stepUpdate1];
+  const h = backendHarness({
+    summaries: {
+      'conv-steps': {
+        summary: 'Steps Pipeline Session',
+        stepCount: 2,
+        lastModifiedTime: new Date().toISOString(),
+        status: 'CASCADE_RUN_STATUS_RUNNING',
+      },
+    },
+    trajectories: {
+      'conv-steps': { trajectory: { steps: stepsRef } },
+    },
+  });
+  const payload1 = await h.buildTelemetryPayloadInternal('conv-steps', false, {});
+  assert.equal(payload1.activeConversation.liveActivity?.taskSteps?.done, 1);
+  assert.equal(payload1.activeConversation.liveActivity?.taskSteps?.total, 2);
+  assert.equal(payload1.runningConversations[0]?.mainActivity?.taskSteps?.currentTitle, 'Render steps bar');
+
+  stepsRef.push(stepUpdate2);
+  const payload2 = await h.buildTelemetryPayloadInternal('conv-steps', false, {});
+  assert.equal(payload2.activeConversation.liveActivity?.taskSteps?.done, 2);
+  assert.equal(payload2.runningConversations[0]?.mainActivity?.taskSteps?.done, 2);
+
+  // 5. All 7 locales have updated multiToggle label and new runningOnly/update_steps/update_focus/steps keys
+  assert.equal(I18N_DICTIONARIES['zh-CN']['settings.str.multiToggle'], '实时运行会话');
+  assert.equal(I18N_DICTIONARIES['zh-TW']['settings.str.multiToggle'], '即時執行工作階段');
+  assert.equal(I18N_DICTIONARIES['en-US']['settings.str.multiToggle'], 'Running sessions');
+  for (const loc of SUPPORTED_LOCALES) {
+    const d = I18N_DICTIONARIES[loc];
+    for (const k of [
+      'settings.str.multiToggle',
+      'settings.str.runningOnly',
+      'live.act.update_steps',
+      'live.act.update_focus',
+      'live.stepsProgress',
+      'live.stepsExpandTitle',
+      'live.stepsCollapseTitle',
+      'live.stepsAllDone',
+    ]) {
+      assert.equal(typeof d[k] === 'string' && d[k].length > 0, true, `${loc}.${k} missing`);
+    }
+  }
+
+  // 6. LiveActivityWidget renders bracketless progress (5/5, not [5/5]) and expandable .live-steps-box
+  const prevDoc = globalThis.document;
+  const prevWin = globalThis.window;
+  const { document: doc } = createMockDom();
+  globalThis.document = doc;
+  globalThis.window = {
+    innerWidth: 960,
+    innerHeight: 720,
+    getComputedStyle: () => ({}),
+    addEventListener() {},
+    removeEventListener() {},
+  };
+  try {
+    setI18nLanguage('zh-CN');
+    const widget = LiveActivityWidget({
+      interactive: true,
+      defaultExpandRunningSubs: true,
+      showSessionExtras: true,
+    });
+    doc.body.appendChild(widget.el);
+    widget.refs.update({
+      items: [
+        {
+          cascadeId: 'conv-ui-steps',
+          title: 'Long Running Refactor Session',
+          isRunning: true,
+          isMainRunning: true,
+          latestTokPerSec: 88.4,
+          contextUsedPct: 41,
+          subagentCount: 1,
+          runningSubagentCount: 1,
+          mainActivity: {
+            phase: 'tool',
+            actionKey: 'edit_file',
+            label: '修改文件',
+            detail: 'LiveActivityWidget.js',
+            stepProgress: '5/5',
+            startedAtMs: Date.now() - 5000,
+            signature: 'edit:5/5',
+            taskSteps: {
+              total: 3,
+              done: 1,
+              inProgress: 1,
+              failed: 0,
+              skipped: 0,
+              currentTitle: 'Fix progress pill alignment',
+              items: [
+                { title: 'Rename running sessions toggle', status: 'done' },
+                { title: 'Fix progress pill alignment', status: 'in_progress' },
+                { title: 'Verify build and tests', status: 'pending' },
+              ],
+            },
+          },
+          subagents: [
+            {
+              cascadeId: 'conv-ui-steps:sub1',
+              index: 1,
+              role: 'UI Verifier',
+              isRunning: true,
+              stepCount: 4,
+              liveActivity: {
+                phase: 'tool',
+                actionKey: 'read_file',
+                label: '读取文件',
+                detail: 'overlay.css',
+                stepProgress: '2/3',
+                startedAtMs: Date.now() - 2000,
+                signature: 'sub:2/3',
+              },
+            },
+          ],
+        },
+      ],
+    });
+
+    const card = widget.el.querySelector('.live-task-card');
+    assert.ok(card);
+    // Bracketless progress on both main pill and subagent summary
+    assert.equal(card.querySelector('.live-activity-progress').textContent, '5/5');
+    assert.equal(card.querySelector('.live-activity-progress').textContent.includes('['), false);
+    const subSummaryText = card.querySelector('.live-sub-summary').textContent;
+    assert.match(subSummaryText, /读取文件 2\/3 · overlay\.css/);
+    assert.equal(subSummaryText.includes('['), false);
+
+    // Compact header keeps metrics + subagent toggle in secondary .live-task-meta-row
+    assert.equal(card.querySelector('.live-task-header-right').querySelector('.wm-task-metrics'), null);
+    assert.equal(card.querySelector('.live-task-header-right').querySelector('.live-sub-toggle'), null);
+    assert.equal(card.querySelector('.live-task-meta-row .wm-task-metrics').textContent, '88.4 t/s · 41%');
+    assert.ok(card.querySelector('.live-task-meta-row .live-sub-toggle'));
+
+    // Expandable .live-steps-box
+    const stepsBox = card.querySelector('.live-steps-box');
+    assert.equal(stepsBox.hasAttribute('hidden'), false);
+    assert.equal(stepsBox.querySelector('.live-steps-count').textContent, '步骤 1/3');
+    assert.equal(stepsBox.querySelector('.live-steps-current').textContent, 'Fix progress pill alignment');
+    assert.equal(stepsBox.querySelector('.live-steps-list').hasAttribute('hidden'), true, 'Steps list collapsed by default');
+
+    stepsBox.querySelector('.live-steps-summary').onclick({ stopPropagation() {} });
+    assert.equal(stepsBox.querySelector('.live-steps-list').hasAttribute('hidden'), false, 'Clicking steps summary expands checklist');
+    const stepRows = stepsBox.querySelectorAll('.live-step-item');
+    assert.equal(stepRows.length, 3);
+    assert.equal(stepRows[0].classList.contains('is-done'), true);
+    assert.equal(stepRows[1].classList.contains('is-in-progress'), true);
+    assert.equal(stepRows[2].classList.contains('is-pending'), true);
+
+    widget.destroy();
+  } finally {
+    setI18nLanguage('zh-CN');
+    globalThis.document = prevDoc;
+    globalThis.window = prevWin;
+  }
+});
+
+test('Background task tracking: SQLite not_fully_idle + RUNNING task_details preserves runningConversations, taskSteps across fast-path polls, and clears on completion', async () => {
+  const { DatabaseSync } = await import('node:sqlite');
+  const { execFileSync } = await import('node:child_process');
+  const { mkdirSync, mkdtempSync, rmSync, writeFileSync } = await import('node:fs');
+  const { join } = await import('node:path');
+  const { tmpdir } = await import('node:os');
+  const { decodeProtoTaskDetails, readLocalSqliteActiveTasks } = await import(
+    '../backend/cli-sqlite-reader.mjs'
+  );
+  const { formatLiveActivityLabel } = await import('../src/core/formatters.js');
+  const { setI18nLanguage } = await import('../src/i18n/index.js');
+
+  const encodeVarint = (val) => {
+    let v = BigInt(val);
+    const out = [];
+    do {
+      let b = Number(v & 0x7fn);
+      v >>= 7n;
+      if (v > 0n) b |= 0x80;
+      out.push(b);
+    } while (v > 0n);
+    return Buffer.from(out);
+  };
+  const encodeLen = (fieldNum, bytes) => {
+    const buf = Buffer.isBuffer(bytes) ? bytes : Buffer.from(String(bytes), 'utf8');
+    return Buffer.concat([encodeVarint((fieldNum << 3) | 2), encodeVarint(buf.length), buf]);
+  };
+  const encodeTs = (sec) =>
+    Buffer.concat([encodeVarint((1 << 3) | 0), encodeVarint(sec)]);
+  const encodeToolCall = (name, argsObj) =>
+    Buffer.concat([
+      encodeLen(2, name),
+      encodeLen(3, JSON.stringify(argsObj)),
+    ]);
+  const encodeStepMeta = ({ createdSec, toolCall, stepIndex }) =>
+    Buffer.concat([
+      ...(createdSec ? [encodeLen(1, encodeTs(createdSec))] : []),
+      ...(toolCall ? [encodeLen(4, toolCall)] : []),
+      encodeLen(20, Buffer.concat([encodeVarint((2 << 3) | 0), encodeVarint(stepIndex)])),
+    ]);
+  const encodeTaskDetails = ({ id, logUri, progress, description, title, movedSec }) =>
+    Buffer.concat([
+      ...(id ? [encodeLen(1, id)] : []),
+      ...(logUri ? [encodeLen(2, logUri)] : []),
+      ...(progress ? [encodeLen(3, progress)] : []),
+      ...(description ? [encodeLen(4, description)] : []),
+      ...(title ? [encodeLen(7, title)] : []),
+      ...(movedSec ? [encodeLen(8, encodeTs(movedSec))] : []),
+    ]);
+  const encodePlannerPayload = (responseText) =>
+    encodeLen(1, responseText);
+
+  const cid = 'a1b2c3d4-1111-4222-8333-444455556666';
+  const baseSec = Math.floor(Date.now() / 1000) - 20;
+
+  // 1. decodeProtoTaskDetails skips progress/logUri and decodes id/title/description/movedToBackgroundAt
+  const rawTd = encodeTaskDetails({
+    id: `${cid}/task-2`,
+    logUri: 'file:///tmp/huge.log',
+    progress: 'x'.repeat(2048),
+    description: 'node --test sidecars/panel/test/*.test.mjs',
+    title: 'Rebuild bundle and run all regression tests',
+    movedSec: baseSec + 5,
+  });
+  const decodedTd = decodeProtoTaskDetails(rawTd);
+  assert.equal(decodedTd.id, `${cid}/task-2`);
+  assert.equal(decodedTd.title, 'Rebuild bundle and run all regression tests');
+  assert.equal(decodedTd.description, 'node --test sidecars/panel/test/*.test.mjs');
+  assert.equal(Date.parse(decodedTd.movedToBackgroundAt), (baseSec + 5) * 1000);
+  assert.equal('progress' in decodedTd, false, 'Must skip large progress buffer');
+  assert.equal('logUri' in decodedTd, false);
+
+  const root = mkdtempSync(join(tmpdir(), 'ag-bg-task-track-'));
+  const geminiDir = join(root, '.gemini');
+  const agyDir = join(geminiDir, 'antigravity');
+  const convDir = join(agyDir, 'conversations');
+  const logsDir = join(agyDir, 'brain', cid, '.system_generated', 'logs');
+  mkdirSync(convDir, { recursive: true });
+  mkdirSync(logsDir, { recursive: true });
+
+  try {
+    const sumDbPath = join(agyDir, 'conversation_summaries.db');
+    const sumDb = new DatabaseSync(sumDbPath);
+    sumDb.exec(`
+      CREATE TABLE conversation_summaries (
+        conversation_id TEXT PRIMARY KEY,
+        title TEXT, preview TEXT, status TEXT, source TEXT,
+        parent_conversation_id TEXT, nesting_depth INTEGER, agent_name TEXT,
+        not_fully_idle INTEGER, killed INTEGER, step_count INTEGER,
+        last_modified_time TEXT, app_data_dir TEXT, raw_summary BLOB
+      );
+      CREATE TABLE conversation_parents (conversation_id TEXT, parent_id TEXT);
+    `);
+    sumDb
+      .prepare(
+        `INSERT INTO conversation_summaries
+         (conversation_id, title, preview, status, source, parent_conversation_id, nesting_depth, agent_name, not_fully_idle, killed, step_count, last_modified_time, app_data_dir)
+         VALUES (?, ?, '', 'CASCADE_RUN_STATUS_IDLE', 'CORTEX_TRAJECTORY_SOURCE_INTERACTIVE_CASCADE', '', 0, '', 1, 0, 5, ?, 'antigravity')`
+      )
+      .run(cid, 'Bento Grid Verification', new Date((baseSec + 10) * 1000).toISOString());
+    sumDb.close();
+
+    const convDbPath = join(convDir, `${cid}.db`);
+    const convDb = new DatabaseSync(convDbPath);
+    convDb.exec(`
+      CREATE TABLE trajectory_meta (trajectory_id TEXT PRIMARY KEY, cascade_id TEXT, trajectory_type INTEGER, source INTEGER);
+      CREATE TABLE steps (
+        idx INTEGER PRIMARY KEY, step_type INTEGER, status INTEGER,
+        metadata BLOB, task_details BLOB, step_payload BLOB
+      );
+      CREATE TABLE gen_metadata (idx INTEGER PRIMARY KEY, data BLOB);
+    `);
+    convDb.prepare('INSERT INTO trajectory_meta VALUES (?, ?, 4, 12)').run(cid, cid);
+    const insStep = convDb.prepare(
+      'INSERT INTO steps (idx, step_type, status, metadata, task_details, step_payload) VALUES (?, ?, ?, ?, ?, ?)'
+    );
+    // idx 0: USER_INPUT
+    insStep.run(
+      0,
+      14,
+      3,
+      encodeStepMeta({ createdSec: baseSec, stepIndex: 0 }),
+      null,
+      encodeLen(1, 'Rebuild bundle and verify all tests')
+    );
+    // idx 1: update_steps (1/4 steps)
+    insStep.run(
+      1,
+      132,
+      3,
+      encodeStepMeta({
+        createdSec: baseSec + 1,
+        stepIndex: 1,
+        toolCall: encodeToolCall('update_steps', {
+          steps: [
+            { title: 'Bundle frontend assets', status: 'done' },
+            { title: 'Run regression suites', status: 'in_progress' },
+            { title: 'Sync installed plugin', status: 'pending' },
+            { title: 'Summarize status', status: 'pending' },
+          ],
+        }),
+      }),
+      null,
+      null
+    );
+    // idx 2: RUNNING non-daemon background run_command
+    insStep.run(
+      2,
+      132,
+      2,
+      encodeStepMeta({
+        createdSec: baseSec + 3,
+        stepIndex: 2,
+        toolCall: encodeToolCall('run_command', {
+          CommandLine: 'node --test',
+          toolSummary: 'Rebuild bundle and run all regression tests',
+        }),
+      }),
+      rawTd,
+      null
+    );
+    // idx 3: RUNNING daemon task (must be excluded)
+    insStep.run(
+      3,
+      132,
+      2,
+      encodeStepMeta({
+        createdSec: baseSec + 4,
+        stepIndex: 3,
+        toolCall: encodeToolCall('run_command', {
+          CommandLine: 'npm run dev',
+          IsDaemon: true,
+          toolSummary: 'Persistent dev server',
+        }),
+      }),
+      encodeTaskDetails({
+        id: `${cid}/task-3`,
+        title: 'Persistent dev server',
+        movedSec: baseSec + 4,
+      }),
+      null
+    );
+    // idx 4: Final PLANNER_RESPONSE DONE (turn ended while task-2 is still running)
+    insStep.run(
+      4,
+      15,
+      3,
+      encodeStepMeta({ createdSec: baseSec + 8, stepIndex: 4 }),
+      null,
+      encodePlannerPayload('回归套件正在后台跑完剩余用例，稍等片刻拿到全绿结果后再同步。')
+    );
+    convDb.close();
+
+    // Also write append-only transcript.jsonl ending with PLANNER_RESPONSE DONE at idx 4
+    writeFileSync(
+      join(logsDir, 'transcript.jsonl'),
+      [
+        JSON.stringify({
+          step_index: 2,
+          source: 'MODEL',
+          type: 'GENERIC',
+          status: 'RUNNING',
+          created_at: new Date((baseSec + 3) * 1000).toISOString(),
+          content: 'Tool is running as a background task',
+        }),
+        JSON.stringify({
+          step_index: 4,
+          source: 'MODEL',
+          type: 'PLANNER_RESPONSE',
+          status: 'DONE',
+          created_at: new Date((baseSec + 8) * 1000).toISOString(),
+          content: '回归套件正在后台跑完剩余用例，稍等片刻拿到全绿结果后再同步。',
+        }),
+      ].join('\n') + '\n',
+      'utf8'
+    );
+
+    const activeTasks = readLocalSqliteActiveTasks(convDbPath);
+    assert.equal(activeTasks.length, 1, 'Only non-daemon active background task is returned');
+    assert.equal(activeTasks[0].idx, 2);
+    assert.equal(activeTasks[0].taskDetails.title, 'Rebuild bundle and run all regression tests');
+
+    // 2. Full isolated ESM runtime: LS RPC returns CASCADE_RUN_STATUS_IDLE (without notFullyIdle),
+    //    yet SQLite not_fully_idle=1 + active task_details keeps runningConversations + taskSteps alive
+    const dataDir = join(root, 'um-data');
+    mkdirSync(dataDir, { recursive: true });
+    const telUrl = new URL('../backend/telemetry-builder.mjs', import.meta.url).href;
+    const cfgUrl = new URL('../backend/config.mjs', import.meta.url).href;
+    const childScript = `
+      import http from 'node:http';
+      import { buildTelemetryPayloadInternal } from ${JSON.stringify(telUrl)};
+      import { setLsRuntimeEndpoint } from ${JSON.stringify(cfgUrl)};
+      const { DatabaseSync } = process.getBuiltinModule('node:sqlite');
+
+      const cid = ${JSON.stringify(cid)};
+      const baseSec = ${baseSec};
+      const srv = http.createServer((req, res) => {
+        req.resume();
+        if (String(req.url || '').includes('GetAllCascadeTrajectories')) {
+          res.writeHead(200, { 'Content-Type': 'application/json' });
+          res.end(JSON.stringify({
+            trajectorySummaries: {
+              [cid]: {
+                summary: 'Bento Grid Verification',
+                stepCount: 5,
+                status: 'CASCADE_RUN_STATUS_IDLE',
+                lastModifiedTime: new Date((baseSec + 10) * 1000).toISOString(),
+                createdTime: new Date(baseSec * 1000).toISOString(),
+              },
+            },
+          }));
+          return;
+        }
+        res.writeHead(200, { 'Content-Type': 'application/json' });
+        res.end('{}');
+      });
+      await new Promise((r) => srv.listen(0, '127.0.0.1', r));
+      setLsRuntimeEndpoint('http://127.0.0.1:' + srv.address().port, 'test-csrf', { isDynamic: false });
+
+      try {
+        const t1 = await buildTelemetryPayloadInternal(cid, { range: 'all', forceRefresh: true });
+        const t2 = await buildTelemetryPayloadInternal(cid, { range: 'all', forceRefresh: false });
+
+        const updConvDb = new DatabaseSync(${JSON.stringify(convDbPath)});
+        updConvDb.prepare('UPDATE steps SET status = 3 WHERE idx = 2').run();
+        updConvDb.close();
+        const updSumDb = new DatabaseSync(${JSON.stringify(sumDbPath)});
+        updSumDb
+          .prepare('UPDATE conversation_summaries SET not_fully_idle = 0, last_modified_time = ? WHERE conversation_id = ?')
+          .run(new Date((baseSec + 25) * 1000).toISOString(), cid);
+        updSumDb.close();
+
+        const t3 = await buildTelemetryPayloadInternal(cid, { range: 'all', forceRefresh: false });
+        console.log(JSON.stringify({
+          rc1: t1.runningConversations,
+          rc2: t2.runningConversations,
+          rc3: t3.runningConversations,
+        }));
+      } finally {
+        srv.closeAllConnections?.();
+        srv.close();
+      }
+      process.exit(0);
+    `;
+    const childOut = execFileSync(process.execPath, ['--input-type=module', '-e', childScript], {
+      encoding: 'utf8',
+      env: {
+        ...process.env,
+        ANTIGRAVITY_GEMINI_DIR: geminiDir,
+        ANTIGRAVITY_APP_DATA_DIR: '',
+        USAGE_MONITOR_APP_DATA_DIR: '',
+        ANTIGRAVITY_EXECUTABLE_DATA_DIR: dataDir,
+        ANTIGRAVITY_LS_ADDRESS: 'test.invalid',
+      },
+      timeout: 20_000,
+    });
+    const parsed = JSON.parse(childOut.trim().split('\n').pop());
+    assert.equal(parsed.rc1.length, 1, 'Background task session stays in runningConversations');
+    const rc1 = parsed.rc1[0];
+    assert.equal(rc1.cascadeId, cid);
+    assert.equal(rc1.mainActivity?.actionKey, 'background_task');
+    assert.equal(rc1.mainActivity?.detail, 'Rebuild bundle and run all regression tests');
+    assert.equal(rc1.mainActivity?.startedAtMs, (baseSec + 3) * 1000);
+    assert.ok(rc1.mainActivity?.taskSteps, 'update_steps checklist preserved alongside background task');
+    assert.equal(rc1.mainActivity.taskSteps.done, 1);
+    assert.equal(rc1.mainActivity.taskSteps.total, 4);
+
+    // Second poll with unchanged SQLite file (fast-skip path) must retain both bg-task & 1/4 taskSteps
+    assert.equal(parsed.rc2.length, 1);
+    assert.equal(parsed.rc2[0].mainActivity?.actionKey, 'background_task');
+    assert.equal(
+      parsed.rc2[0].mainActivity?.signature,
+      rc1.mainActivity.signature,
+      'Fast-path poll keeps identical signature so elapsed timer never resets'
+    );
+    assert.equal(parsed.rc2[0].mainActivity?.taskSteps?.done, 1);
+    assert.equal(parsed.rc2[0].mainActivity?.taskSteps?.total, 4);
+
+    // Once task-2 finishes (status -> 3 DONE, not_fully_idle -> 0), session immediately exits runningConversations
+    assert.equal(parsed.rc3.length, 0, 'Completed background task clears runningConversations');
+
+    // 4. Verify localized label for background_task
+    setI18nLanguage('zh-CN');
+    assert.equal(formatLiveActivityLabel({ actionKey: 'background_task' }), '后台任务');
+    setI18nLanguage('en-US');
+    assert.equal(formatLiveActivityLabel({ actionKey: 'background_task' }), 'Background Task');
+    setI18nLanguage('zh-CN');
+  } finally {
+    rmSync(root, { recursive: true, force: true });
+  }
 });

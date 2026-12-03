@@ -776,6 +776,56 @@ test('telemetry reuses display rows only for a matching revision', async (t) => 
   assert.equal(telemetryStore.getState().telemetry, telemetryBeforeMismatch);
 });
 
+test('display telemetry omits a matching conversation list and resends renamed sessions', async () => {
+  const h = backendHarness({
+    trajectories: { live: raw },
+    summaries: { live: { summary: 'Original session', stepCount: 1, lastModifiedTime: '2026-01-01T00:00:10Z' } },
+  });
+  const get = async (conversationsRevision) => JSON.parse((await h.executeTelemetryAction({
+    conversationId: 'live', stepDetails: 'display', stepRevision: '', conversationsRevision,
+  })).body);
+  const first = await get('');
+  assert.ok(first.conversationsRevision);
+  assert.equal(first.conversationsUnchanged, false);
+  assert.equal(first.conversations[0].title, 'Original session');
+  const unchanged = await get(first.conversationsRevision);
+  assert.equal(unchanged.conversationsRevision, first.conversationsRevision);
+  assert.equal(unchanged.conversationsUnchanged, true);
+  assert.equal(Object.hasOwn(unchanged, 'conversations'), false);
+
+  h.state.summaries.live.summary = 'Renamed session';
+  const renamed = await get(first.conversationsRevision);
+  assert.notEqual(renamed.conversationsRevision, first.conversationsRevision);
+  assert.equal(renamed.conversationsUnchanged, false);
+  assert.equal(renamed.conversations[0].title, 'Renamed session');
+  const legacy = await get();
+  assert.deepEqual(legacy.conversations, renamed.conversations);
+  assert.equal(legacy.conversationsRevision, undefined);
+});
+
+test('the panel restores unchanged conversations and recovers from a list revision mismatch', async (t) => {
+  const { fetchTelemetry, resetTelemetryForEndpointSwitch } = await import('../src/store/telemetryStore.js');
+  resetTelemetryForEndpointSwitch();
+  t.after(resetTelemetryForEndpointSwitch);
+  let response = { conversationsRevision: 'test-list', conversations: [{ cascadeId: 'live', title: 'Session' }] };
+  const requestedRevisions = [];
+  t.mock.method(globalThis, 'fetch', async (url) => {
+    requestedRevisions.push(new URL(url, 'http://localhost').searchParams.get('conversationsRevision'));
+    return { ok: true, json: async () => structuredClone(response) };
+  });
+  const first = await fetchTelemetry();
+  response = { conversationsRevision: 'test-list', conversationsUnchanged: true };
+  const unchanged = await fetchTelemetry();
+  assert.equal(requestedRevisions[1], 'test-list');
+  assert.equal(unchanged.conversations, first.conversations);
+
+  response.conversationsRevision = 'invalid-list';
+  assert.equal(await fetchTelemetry(), null);
+  response = { conversationsRevision: 'next-list', conversations: [] };
+  assert.deepEqual((await fetchTelemetry()).conversations, []);
+  assert.equal(requestedRevisions[3], '');
+});
+
 test('simultaneous ranges share the trajectory scan while keeping their own totals', async () => {
   const h = backendHarness({
     trajectories: { live: raw },
@@ -1894,6 +1944,50 @@ test('Antigravity CLI annotations.pbtxt + SQLite trajectory reader recovers titl
   }
 });
 
+test('CLI snapshot writes only on content changes, heartbeat expiry, or missing disk state', (t) => {
+  const dataDir = mkdtempSync(fileURLToPath(new URL('./.cli-snapshot-', import.meta.url)));
+  t.after(() => rmSync(dataDir, { recursive: true, force: true }));
+  const builderUrl = new URL('../backend/telemetry-builder.mjs', import.meta.url).href;
+  const script = `
+    import assert from 'node:assert/strict';
+    import { readFileSync, unlinkSync, writeFileSync } from 'node:fs';
+    import { join } from 'node:path';
+    import { persistCliStatusSnapshot } from ${JSON.stringify(builderUrl)};
+
+    const file = join(process.env.USAGE_MONITOR_DATA_DIR, 'cli-status-snapshot.json');
+    const read = () => JSON.parse(readFileSync(file, 'utf8'));
+    const payload = { runningConversations: [], quotas: { activePool: null } };
+    persistCliStatusSnapshot(payload, 1000);
+    persistCliStatusSnapshot(payload, 7500);
+    assert.equal(read().updatedAtMs, 1000);
+    persistCliStatusSnapshot(payload, 9000);
+    assert.equal(read().updatedAtMs, 9000);
+
+    payload.runningConversations.push({ cascadeId: 'background', runningSubagentCount: 1 });
+    persistCliStatusSnapshot(payload, 9001);
+    assert.equal(read().updatedAtMs, 9001);
+    assert.equal(read().runningCount, 1);
+    assert.equal(read().runningSubCount, 1);
+
+    writeFileSync(file, JSON.stringify({ ...read(), runningCount: 3 }));
+    persistCliStatusSnapshot(payload, 9002);
+    assert.equal(read().runningCount, 1);
+    assert.equal(read().updatedAtMs, 9002);
+
+    unlinkSync(file);
+    persistCliStatusSnapshot(payload, 9003);
+    assert.equal(read().updatedAtMs, 9003);
+  `;
+  execFileSync(process.execPath, ['--input-type=module', '-e', script], {
+    env: {
+      ...process.env,
+      USAGE_MONITOR_DATA_DIR: dataDir,
+      ANTIGRAVITY_GEMINI_DIR: dataDir,
+      ANTIGRAVITY_LS_ADDRESS: 'test.invalid',
+    },
+  });
+});
+
 test('provisions Antigravity CLI statusLine safely and renders live capsule from stdin + SQLite + quota snapshot', async (t) => {
   const DatabaseSync = getNodeSqliteDatabaseSync();
   if (!DatabaseSync) {
@@ -2857,11 +2951,27 @@ test('v1.5 feedback settings schema: custom token combo DSL, 3-way model display
   assert.equal(h.normalizeModelDisplayMode(undefined, true), 'upstream');
   assert.equal(h.normalizeModelDisplayMode(undefined, false), 'short');
 
+  assert.equal(h.loadSettings().developerModeEnabled, false);
+  assert.equal(h.loadSettings().riskyFeaturesEnabled, false);
   assert.equal(h.loadSettings().contextWindowRiskAccepted, false);
+
+  // Without developerModeEnabled + riskyFeaturesEnabled, risk flags stay hard-locked false
+  const blockedRiskRes = h.executeSettingsAction({
+    contextWindowRiskAccepted: true,
+    accountSwitchRiskAccepted: true,
+    contextWindowSwarmEnabled: true,
+  });
+  assert.equal(blockedRiskRes.ok, true);
+  assert.equal(blockedRiskRes.updated.contextWindowRiskAccepted, false);
+  assert.equal(blockedRiskRes.updated.accountSwitchRiskAccepted, false);
+  assert.equal(blockedRiskRes.updated.contextWindowSwarmEnabled, false);
+
   const compactRes = h.executeSettingsAction({
     modelDisplayMode: 'upstream_compact',
     popoverWidthMode: 'custom',
     popoverWidth: 1500,
+    developerModeEnabled: true,
+    riskyFeaturesEnabled: true,
     contextWindowRiskAccepted: true,
     stepTokenComboFormat: 'in:out:cache',
     stepTableColumns: ['step', 'model', 'tokens_io_cache', 'tokens_custom', 'cost'],
@@ -2871,6 +2981,8 @@ test('v1.5 feedback settings schema: custom token combo DSL, 3-way model display
   assert.equal(compactRes.updated.showUpstreamModel, true);
   assert.equal(compactRes.updated.popoverWidthMode, 'custom');
   assert.equal(compactRes.updated.popoverWidth, 1080, 'Clamped to MAX_POPOVER_WIDTH 1080');
+  assert.equal(compactRes.updated.developerModeEnabled, true);
+  assert.equal(compactRes.updated.riskyFeaturesEnabled, true);
   assert.equal(compactRes.updated.contextWindowRiskAccepted, true);
   assert.equal(compactRes.updated.stepTokenComboFormat, 'in:out:cache');
   assert.deepEqual([...compactRes.updated.stepTableColumns], [
@@ -2880,6 +2992,15 @@ test('v1.5 feedback settings schema: custom token combo DSL, 3-way model display
     'tokens_custom',
     'cost',
   ]);
+
+  // Disabling developerModeEnabled cascades riskyFeaturesEnabled & risk acceptance flags back to false
+  const relockRes = h.executeSettingsAction({ developerModeEnabled: false });
+  assert.equal(relockRes.ok, true);
+  assert.equal(relockRes.updated.developerModeEnabled, false);
+  assert.equal(relockRes.updated.riskyFeaturesEnabled, false);
+  assert.equal(relockRes.updated.contextWindowRiskAccepted, false);
+  assert.equal(relockRes.updated.accountSwitchRiskAccepted, false);
+  assert.equal(relockRes.updated.contextWindowSwarmEnabled, false);
 
   // Legacy caller passing { showUpstreamModel: false } cleanly resets modelDisplayMode -> 'short'
   const legacyReset = h.executeSettingsAction({ showUpstreamModel: false, popoverWidth: 320 });
@@ -3455,4 +3576,552 @@ test('CLI statusLine supports --style pill|bar|compact switching, flag persisten
   assert.equal(jsonSnap.quotas.pools[0].poolKey, 'Gemini');
   assert.equal(jsonSnap.quotas.pools[0].remaining5hPct, 40);
   assert.equal(jsonSnap.quotas.pools[0].remainingWeeklyPct, 80);
+});
+
+test('conversation undo preserves 10-channel context breakdown across unindexed tail gen_metadata, stripped history, and cold fallback', async () => {
+  const baseMs = Date.parse('2026-11-23T17:00:00.000Z');
+  const iso = (offsetSec) => new Date(baseMs + offsetSec * 1000).toISOString();
+
+  // Case 1: Undo after a prior compaction leaves trailing gen_metadata with stepIndices: [] and full tokenBreakdown
+  const undoPostCompactSteps = [
+    {
+      type: 'CORTEX_STEP_TYPE_PLANNER_RESPONSE',
+      status: 'CORTEX_STEP_STATUS_DONE',
+      metadata: {
+        createdAt: iso(0),
+        completedAt: iso(2),
+        sourceTrajectoryStepInfo: { stepIndex: 10 },
+        modelUsage: { model: 'MODEL_PLACEHOLDER_M37', inputTokens: '180000', cacheReadTokens: '0', outputTokens: '800' },
+      },
+      plannerResponse: { response: 'before compact' },
+    },
+    {
+      type: 'CORTEX_STEP_TYPE_CHECKPOINT',
+      status: 'CORTEX_STEP_STATUS_DONE',
+      metadata: {
+        createdAt: iso(5),
+        completedAt: iso(7),
+        sourceTrajectoryStepInfo: { stepIndex: 11 },
+        modelUsage: { model: 'MODEL_PLACEHOLDER_M37', inputTokens: '181000', cacheReadTokens: '0', outputTokens: '3200', responseOutputTokens: '3100' },
+      },
+    },
+    {
+      type: 'CORTEX_STEP_TYPE_PLANNER_RESPONSE',
+      status: 'CORTEX_STEP_STATUS_DONE',
+      metadata: {
+        createdAt: iso(15),
+        completedAt: iso(18),
+        sourceTrajectoryStepInfo: { stepIndex: 14 },
+        modelUsage: { model: 'MODEL_PLACEHOLDER_M37', inputTokens: '5000', cacheReadTokens: '95000', outputTokens: '1200' },
+      },
+      plannerResponse: { response: 'post compact step' },
+    },
+    {
+      type: 'CORTEX_STEP_TYPE_USER_INPUT',
+      status: 'CORTEX_STEP_STATUS_DONE',
+      metadata: { createdAt: iso(25), sourceTrajectoryStepInfo: { stepIndex: 15 } },
+      userInput: { userResponse: 'undone prompt' },
+    },
+  ];
+  const undoPostCompactGen = [
+    {
+      stepIndices: [14],
+      chatModel: {
+        model: 'MODEL_PLACEHOLDER_M37',
+        chatStartMetadata: { contextWindowMetadata: { estimatedTokensUsed: 99000, maxContextTokens: 256000 } },
+      },
+    },
+    {
+      stepIndices: [],
+      chatModel: {
+        model: 'MODEL_PLACEHOLDER_M37',
+        chatStartMetadata: {
+          contextWindowMetadata: {
+            estimatedTokensUsed: 101200,
+            maxContextTokens: 256000,
+            tokenBreakdown: {
+              groups: [
+                { type: 'TOKEN_TYPE_SYSTEM_PROMPT', numTokens: 6000 },
+                { type: 'TOKEN_TYPE_SKILLS', numTokens: 1800 },
+                { type: 'TOKEN_TYPE_USER_RULES', numTokens: 2200 },
+                {
+                  type: 'TOKEN_TYPE_TOOLS',
+                  numTokens: 7000,
+                  children: [
+                    { name: 'read_file', numTokens: 6500 },
+                    { name: 'mcp_custom_tool', numTokens: 500 },
+                  ],
+                },
+                {
+                  type: 'TOKEN_TYPE_CHAT_MESSAGES',
+                  numTokens: 84200,
+                  children: [
+                    { name: '11: CHECKPOINT', numTokens: 3200 },
+                    { name: '12: USER_INPUT', numTokens: 1000 },
+                    { name: '13: GENERIC', numTokens: 45000 },
+                    { name: '14: PLANNER_RESPONSE', numTokens: 35000 },
+                  ],
+                },
+              ],
+            },
+          },
+        },
+      },
+    },
+  ];
+
+  const h1 = backendHarness({
+    trajectories: {
+      'conv-undo-si-empty': {
+        trajectory: { steps: undoPostCompactSteps, generatorMetadata: undoPostCompactGen },
+      },
+    },
+    summaries: {
+      'conv-undo-si-empty': {
+        annotations: { title: 'Undo Post Compact' },
+        stepCount: 4,
+        lastModifiedTime: iso(25),
+        status: 'IDLE',
+      },
+    },
+  });
+  const p1 = await h1.buildTelemetryPayloadInternal('conv-undo-si-empty');
+  const ctx1 = p1.activeConversation.context;
+  assert.equal(ctx1.totalTokens, 101200);
+  assert.ok(ctx1.systemPromptTokens > 5500, `sysPrompt=${ctx1.systemPromptTokens}`);
+  assert.ok(ctx1.systemToolsTokens > 6000, `sysTools=${ctx1.systemToolsTokens}`);
+  assert.ok(ctx1.mcpToolsTokens > 400, `mcpTools=${ctx1.mcpToolsTokens}`);
+  assert.ok(ctx1.skillsTokens > 1500, `skills=${ctx1.skillsTokens}`);
+  assert.ok(ctx1.userRulesTokens > 2000, `rules=${ctx1.userRulesTokens}`);
+  assert.equal(
+    ctx1.userInputTokens +
+      ctx1.assistantTokens +
+      ctx1.toolResultsTokens +
+      ctx1.subagentTokens +
+      ctx1.checkpointTokens +
+      ctx1.systemToolsTokens +
+      ctx1.mcpToolsTokens +
+      ctx1.skillsTokens +
+      ctx1.systemPromptTokens +
+      ctx1.userRulesTokens,
+    101200
+  );
+
+  // Case 2: Trailing compaction step with unindexed pre-compaction gen_metadata inherits static channels without inflating checkpoint
+  const h2 = backendHarness({
+    trajectories: {
+      'conv-undo-tail-compact': {
+        trajectory: {
+          steps: undoPostCompactSteps.slice(0, 2),
+          generatorMetadata: [
+            {
+              stepIndices: [10],
+              chatModel: {
+                model: 'MODEL_PLACEHOLDER_M37',
+                chatStartMetadata: { contextWindowMetadata: { estimatedTokensUsed: 180000, maxContextTokens: 512000 } },
+              },
+            },
+            {
+              stepIndices: [],
+              chatModel: {
+                model: 'MODEL_PLACEHOLDER_M37',
+                chatStartMetadata: {
+                  contextWindowMetadata: {
+                    estimatedTokensUsed: 180000,
+                    maxContextTokens: 512000,
+                    tokenBreakdown: {
+                      groups: [
+                        { type: 'TOKEN_TYPE_SYSTEM_PROMPT', numTokens: 10000 },
+                        { type: 'TOKEN_TYPE_TOOLS', numTokens: 8000 },
+                        { type: 'TOKEN_TYPE_SKILLS', numTokens: 2000 },
+                        { type: 'TOKEN_TYPE_USER_RULES', numTokens: 3000 },
+                        { type: 'TOKEN_TYPE_CHAT_MESSAGES', numTokens: 157000 },
+                      ],
+                    },
+                  },
+                },
+              },
+            },
+          ],
+        },
+      },
+    },
+    summaries: {
+      'conv-undo-tail-compact': {
+        annotations: { title: 'Tail Compact' },
+        stepCount: 2,
+        lastModifiedTime: iso(7),
+        status: 'IDLE',
+      },
+    },
+  });
+  const p2 = await h2.buildTelemetryPayloadInternal('conv-undo-tail-compact');
+  const ctx2 = p2.activeConversation.context;
+  assert.equal(ctx2.checkpointTokens, 3100);
+  assert.equal(ctx2.systemPromptTokens, 10000);
+  assert.equal(ctx2.systemToolsTokens, 8000);
+  assert.equal(ctx2.skillsTokens, 2000);
+  assert.equal(ctx2.userRulesTokens, 3000);
+  assert.equal(ctx2.userInputTokens, 0);
+  assert.equal(ctx2.totalTokens, 26100);
+
+  // Case 3: Live multi-turn undo deletes tail gen_metadata leaving only stripped 1KB rows -> cached breakdown + static baseline survive
+  const step1 = {
+    type: 'CORTEX_STEP_TYPE_PLANNER_RESPONSE',
+    status: 'CORTEX_STEP_STATUS_DONE',
+    metadata: {
+      createdAt: iso(0),
+      completedAt: iso(2),
+      sourceTrajectoryStepInfo: { stepIndex: 1 },
+      modelUsage: { model: 'MODEL_PLACEHOLDER_M37', inputTokens: '20000', cacheReadTokens: '0', outputTokens: '1000' },
+    },
+    plannerResponse: { response: 'turn 1', toolCalls: [{ name: 'read_file' }] },
+  };
+  const step2 = {
+    type: 'CORTEX_STEP_TYPE_PLANNER_RESPONSE',
+    status: 'CORTEX_STEP_STATUS_DONE',
+    metadata: {
+      createdAt: iso(10),
+      completedAt: iso(12),
+      sourceTrajectoryStepInfo: { stepIndex: 3 },
+      modelUsage: { model: 'MODEL_PLACEHOLDER_M37', inputTokens: '5000', cacheReadTokens: '21000', outputTokens: '1500' },
+    },
+    plannerResponse: { response: 'turn 2' },
+  };
+  const step3 = {
+    type: 'CORTEX_STEP_TYPE_PLANNER_RESPONSE',
+    status: 'CORTEX_STEP_STATUS_DONE',
+    metadata: {
+      createdAt: iso(20),
+      completedAt: iso(22),
+      sourceTrajectoryStepInfo: { stepIndex: 5 },
+      modelUsage: { model: 'MODEL_PLACEHOLDER_M37', inputTokens: '4000', cacheReadTokens: '27500', outputTokens: '800' },
+    },
+    plannerResponse: { response: 'turn 3' },
+  };
+  const liveTraj = {
+    trajectory: {
+      steps: [step1, step2, step3],
+      generatorMetadata: [
+        { stepIndices: [1], chatModel: { model: 'MODEL_PLACEHOLDER_M37', chatStartMetadata: { contextWindowMetadata: { estimatedTokensUsed: 20000, maxContextTokens: 256000 } } } },
+        { stepIndices: [3], chatModel: { model: 'MODEL_PLACEHOLDER_M37', chatStartMetadata: { contextWindowMetadata: { estimatedTokensUsed: 26000, maxContextTokens: 256000 } } } },
+        {
+          stepIndices: [5],
+          chatModel: {
+            model: 'MODEL_PLACEHOLDER_M37',
+            chatStartMetadata: {
+              contextWindowMetadata: {
+                estimatedTokensUsed: 31500,
+                maxContextTokens: 256000,
+                tokenBreakdown: {
+                  groups: [
+                    { type: 'TOKEN_TYPE_SYSTEM_PROMPT', numTokens: 6000 },
+                    { type: 'TOKEN_TYPE_TOOLS', numTokens: 7000 },
+                    { type: 'TOKEN_TYPE_SKILLS', numTokens: 1500 },
+                    { type: 'TOKEN_TYPE_USER_RULES', numTokens: 2000 },
+                    { type: 'TOKEN_TYPE_CHAT_MESSAGES', numTokens: 15000 },
+                  ],
+                },
+              },
+            },
+          },
+        },
+      ],
+    },
+  };
+  const liveSum = {
+    annotations: { title: 'Live Undo Session' },
+    stepCount: 3,
+    lastModifiedTime: iso(22),
+    status: 'IDLE',
+  };
+  const h3 = backendHarness({
+    trajectories: { 'conv-live-undo': liveTraj },
+    summaries: { 'conv-live-undo': liveSum },
+  });
+  const beforeUndo = await h3.buildTelemetryPayloadInternal('conv-live-undo');
+  assert.equal(beforeUndo.activeConversation.context.totalTokens, 32300);
+
+  // User clicks Confirm Undo back to step 2 -> step3 and its full gen_metadata[2] are deleted!
+  liveTraj.trajectory.steps = [step1, step2];
+  liveTraj.trajectory.generatorMetadata = liveTraj.trajectory.generatorMetadata.slice(0, 2);
+  liveSum.stepCount = 2;
+  liveSum.lastModifiedTime = iso(30);
+
+  const afterUndo = await h3.buildTelemetryPayloadInternal('conv-live-undo');
+  const ctx3 = afterUndo.activeConversation.context;
+  assert.equal(ctx3.totalTokens, 27500);
+  assert.equal(ctx3.systemPromptTokens, 6000);
+  assert.equal(ctx3.systemToolsTokens, 7000);
+  assert.equal(ctx3.skillsTokens, 1500);
+  assert.equal(ctx3.userRulesTokens, 2000);
+  assert.equal(ctx3.assistantTokens, 2500);
+  assert.equal(ctx3.toolResultsTokens, 5000);
+  assert.equal(ctx3.userInputTokens, 3500);
+  assert.equal(
+    ctx3.userInputTokens +
+      ctx3.assistantTokens +
+      ctx3.toolResultsTokens +
+      ctx3.subagentTokens +
+      ctx3.checkpointTokens +
+      ctx3.systemToolsTokens +
+      ctx3.mcpToolsTokens +
+      ctx3.skillsTokens +
+      ctx3.systemPromptTokens +
+      ctx3.userRulesTokens,
+    27500
+  );
+  // Accounting & usage totals never shrink after undo; reverted step stays in recentSteps with isReverted: true
+  assert.equal(afterUndo.activeConversation.totalTokens, beforeUndo.activeConversation.totalTokens);
+  assert.equal(afterUndo.activeConversation.sessionCostUsd, beforeUndo.activeConversation.sessionCostUsd);
+  assert.equal(afterUndo.consumption.session.totalTokens, beforeUndo.consumption.session.totalTokens);
+  assert.equal(afterUndo.consumption.account.totalTokens, beforeUndo.consumption.account.totalTokens);
+  assert.equal(afterUndo.activeConversation.stepCount, 3);
+  assert.equal(afterUndo.activeConversation.recentSteps.length, 3);
+  assert.equal(afterUndo.activeConversation.recentSteps[0].stepIndex, 5);
+  assert.equal(afterUndo.activeConversation.recentSteps[0].isReverted, true);
+  assert.equal(Boolean(afterUndo.activeConversation.recentSteps[1].isReverted), false);
+  assert.equal(Boolean(afterUndo.activeConversation.recentSteps[2].isReverted), false);
+
+  // Branching after undo: new turn reuses stepIndex 5 with a newer timestamp -> both reverted & new active step coexist
+  const step3Branched = {
+    type: 'CORTEX_STEP_TYPE_PLANNER_RESPONSE',
+    status: 'CORTEX_STEP_STATUS_DONE',
+    metadata: {
+      createdAt: iso(45),
+      completedAt: iso(47),
+      sourceTrajectoryStepInfo: { stepIndex: 5 },
+      modelUsage: { model: 'MODEL_PLACEHOLDER_M37', inputTokens: '3000', cacheReadTokens: '26000', outputTokens: '1200' },
+    },
+    plannerResponse: { response: 'branched turn 3' },
+  };
+  liveTraj.trajectory.steps = [step1, step2, step3Branched];
+  liveSum.stepCount = 3;
+  liveSum.lastModifiedTime = iso(47);
+
+  const afterBranch = await h3.buildTelemetryPayloadInternal('conv-live-undo');
+  assert.equal(afterBranch.activeConversation.stepCount, 4);
+  assert.equal(afterBranch.activeConversation.recentSteps.length, 4);
+  assert.equal(
+    afterBranch.activeConversation.totalTokens,
+    beforeUndo.activeConversation.totalTokens + 3000 + 26000 + 1200
+  );
+  assert.equal(
+    afterBranch.consumption.account.totalTokens,
+    beforeUndo.consumption.account.totalTokens + 3000 + 26000 + 1200
+  );
+  assert.equal(afterBranch.activeConversation.recentSteps[0].stepIndex, 5);
+  assert.equal(Boolean(afterBranch.activeConversation.recentSteps[0].isReverted), false);
+  assert.equal(afterBranch.activeConversation.recentSteps[1].stepIndex, 5);
+  assert.equal(afterBranch.activeConversation.recentSteps[1].isReverted, true);
+  assert.equal(afterBranch.activeConversation.context.totalTokens, 30200);
+
+  // Case 4: Cold start on an already-undone session with zero breakdowns and no compaction still populates channels (never all-0)
+  const h4 = backendHarness({
+    trajectories: {
+      'conv-cold-undo': {
+        trajectory: {
+          steps: [step1, step2],
+          generatorMetadata: [
+            { stepIndices: [1], chatModel: { model: 'MODEL_PLACEHOLDER_M37', chatStartMetadata: { contextWindowMetadata: { estimatedTokensUsed: 20000, maxContextTokens: 256000 } } } },
+            { stepIndices: [3], chatModel: { model: 'MODEL_PLACEHOLDER_M37', chatStartMetadata: { contextWindowMetadata: { estimatedTokensUsed: 26000, maxContextTokens: 256000 } } } },
+          ],
+        },
+      },
+    },
+    summaries: {
+      'conv-cold-undo': {
+        annotations: { title: 'Cold Undo Session' },
+        stepCount: 2,
+        lastModifiedTime: iso(12),
+        status: 'IDLE',
+      },
+    },
+  });
+  const coldPayload = await h4.buildTelemetryPayloadInternal('conv-cold-undo');
+  const ctx4 = coldPayload.activeConversation.context;
+  assert.equal(ctx4.totalTokens, 27500);
+  assert.equal(ctx4.assistantTokens, 2500);
+  assert.equal(ctx4.toolResultsTokens, 5000);
+  assert.equal(ctx4.userInputTokens, 20000);
+  assert.equal(ctx4.userInputTokens + ctx4.assistantTokens + ctx4.toolResultsTokens, 27500);
+});
+
+test('trendSeries respects strict window bounds without 6h out-of-window padding and subdivides <2h spans into 1m/5m/15m slots', async () => {
+  const mkStep = (atMs, tok) => ({
+    status: 'CORTEX_STEP_STATUS_DONE',
+    metadata: {
+      createdAt: new Date(atMs).toISOString(),
+      finishedGeneratingAt: new Date(atMs + 4000).toISOString(),
+      modelUsage: {
+        model: 'MODEL_PLACEHOLDER_M37',
+        inputTokens: String(tok),
+        cacheReadTokens: '0',
+        outputTokens: '0',
+      },
+    },
+    plannerResponse: { response: 'ok' },
+  });
+
+  // Anchor clock to local 2026-11-24 03:27:40 (3h 27m into 'today'; 27m into a cycle reset at 03:00:00)
+  const dayStart = new Date(2026, 10, 24, 0, 0, 0, 0).getTime();
+  let fakeNowMs = dayStart + 3 * 3600_000 + 27 * 60_000 + 40_000;
+
+  const cycleStartMs = dayStart + 3 * 3600_000;
+  const weeklyResetIso = new Date(cycleStartMs + 7 * 24 * 3600_000).toISOString();
+  const fiveHourResetIso = new Date(cycleStartMs + 5 * 3600_000).toISOString();
+
+  const h = backendHarness({
+    clock: () => fakeNowMs,
+    userStatus: {
+      email: 'trend@example.com',
+      cascadeModelConfigData: {
+        clientModelConfigs: [
+          {
+            label: 'Gemini 3.8 Flash (High)',
+            modelOrAlias: { model: 'MODEL_PLACEHOLDER_M37' },
+            quotaInfo: { remainingFraction: 0.9, resetTime: fiveHourResetIso },
+          },
+        ],
+      },
+    },
+    quotaSummary: {
+      groups: [
+        {
+          displayName: 'Gemini',
+          buckets: [
+            { remainingFraction: 0.9, resetTime: fiveHourResetIso },
+            { remainingFraction: 0.95, resetTime: weeklyResetIso },
+          ],
+        },
+      ],
+    },
+    trajectories: {
+      cTrend: {
+        trajectory: {
+          steps: [
+            mkStep(dayStart + 2 * 3600_000 + 10 * 60_000, 30_000), // 02:10 (previous cycle)
+            mkStep(cycleStartMs + 18 * 60_000, 5_000), // 03:18 (current cycle)
+          ],
+          generatorMetadata: [],
+        },
+      },
+    },
+    summaries: {
+      cTrend: { stepCount: 2, lastModifiedTime: new Date(fakeNowMs).toISOString(), status: 'IDLE' },
+    },
+  });
+
+  // 1. 'today' at 03:27 (>= 2h): strictly 4 hourly slots (00:00..03:00), never padded to future 04:00/05:00
+  const pToday = await h.buildTelemetryPayloadInternal('cTrend', false, { range: 'today' });
+  assert.deepEqual(
+    Array.from(pToday.consumption.trendSeries, (s) => s.label),
+    ['00:00', '01:00', '02:00', '03:00']
+  );
+  assert.equal(pToday.consumption.trendSeries[0].granularity, 'hour');
+  assert.equal(pToday.consumption.trendSeries[2].tokens, 30_000);
+  assert.equal(pToday.consumption.trendSeries[3].tokens, 5_000);
+
+  // 2. 'cycle' 27m after reset (< 1h): 6 five-minute slots (03:00..03:25), never reaching back to 22:00..02:00
+  const pCycle = await h.buildTelemetryPayloadInternal('cTrend', false, { range: 'cycle' });
+  assert.deepEqual(
+    Array.from(pCycle.consumption.trendSeries, (s) => s.label),
+    ['03:00', '03:05', '03:10', '03:15', '03:20', '03:25']
+  );
+  assert.equal(pCycle.consumption.trendSeries[0].granularity, 'minute');
+  assert.equal(pCycle.consumption.trendSeries[0].stepMinutes, 5);
+  assert.equal(pCycle.consumption.trendSeries[3].tokens, 5_000); // 03:18 falls in 03:15 - 03:20
+
+  // 3. Rewind to 01:20 (< 2h) on a fresh harness and verify 15m -> 1h cache invalidation across the 2h boundary
+  fakeNowMs = dayStart + 1 * 3600_000 + 20 * 60_000;
+  const hTransition = backendHarness({
+    clock: () => fakeNowMs,
+    trajectories: {
+      cEarly: {
+        trajectory: {
+          steps: [mkStep(dayStart + 35 * 60_000, 8_000)],
+          generatorMetadata: [],
+        },
+      },
+    },
+    summaries: {
+      cEarly: { stepCount: 1, lastModifiedTime: new Date(fakeNowMs).toISOString(), status: 'IDLE' },
+    },
+  });
+  const pEarly = await hTransition.buildTelemetryPayloadInternal('cEarly', false, { range: 'today' });
+  assert.deepEqual(
+    Array.from(pEarly.consumption.trendSeries, (s) => s.label),
+    ['00:00', '00:15', '00:30', '00:45', '01:00', '01:15']
+  );
+  assert.equal(pEarly.consumption.trendSeries[0].granularity, 'minute');
+  assert.equal(pEarly.consumption.trendSeries[0].stepMinutes, 15);
+  assert.equal(pEarly.consumption.trendSeries[2].tokens, 8_000);
+
+  // Advance clock to 02:05 (>= 2h): snapshot cache must invalidate stepMs and switch to 3 hourly slots
+  fakeNowMs = dayStart + 2 * 3600_000 + 5 * 60_000;
+  const pAfter2h = await hTransition.buildTelemetryPayloadInternal('cEarly', false, { range: 'today' });
+  assert.deepEqual(
+    Array.from(pAfter2h.consumption.trendSeries, (s) => s.label),
+    ['00:00', '01:00', '02:00']
+  );
+  assert.equal(pAfter2h.consumption.trendSeries[0].granularity, 'hour');
+  assert.equal(pAfter2h.consumption.trendSeries[0].tokens, 8_000);
+});
+
+test('executeSettingsAction preserves 1-row mixed Bento layout when adding/reordering metrics while still supporting genuine legacy style-only upgrades', () => {
+  const h = backendHarness();
+
+  // Save 1-row mixed Bento layout: 2x1 + 1x1 + 1x1 (derived overviewMetricStyle === 'hybrid')
+  const r1 = JSON.parse(
+    h.executeSettingsAction({
+      overviewMetricRows: 1,
+      overviewMetricSizes: { tps: 'wide' },
+      overviewMetrics: ['tps', 'ttft', 'cache_hit'],
+    }).body
+  );
+  assert.equal(r1.overviewMetricRows, 1);
+  assert.deepEqual(r1.overviewMetricSizes, { tps: 'wide' });
+  assert.equal(r1.overviewMetricStyle, 'hybrid');
+
+  // Adding a 4th metric or reordering MUST keep overviewMetricRows === 1 & sizes (even if derived style 'hybrid' is sent without rows/sizes)
+  const r2 = JSON.parse(
+    h.executeSettingsAction({
+      overviewMetrics: ['tps', 'ttft', 'cache_hit', 'step_cost'],
+      overviewMetricStyle: 'hybrid',
+    }).body
+  );
+  assert.equal(r2.overviewMetricRows, 1, 'Adding 4th metric must NOT force 2 rows');
+  assert.deepEqual(r2.overviewMetricSizes, { tps: 'wide' }, 'Adding 4th metric must NOT reset card sizes to tall');
+
+  // Reordering with explicit Bento rows & sizes keeps middle wide card intact
+  const r3 = JSON.parse(
+    h.executeSettingsAction({
+      overviewMetrics: ['ttft', 'tps', 'cache_hit', 'step_cost'],
+      overviewMetricRows: 1,
+      overviewMetricSizes: { tps: 'wide' },
+      overviewMetricStyle: 'hybrid',
+    }).body
+  );
+  assert.equal(r3.overviewMetricRows, 1);
+  assert.deepEqual(r3.overviewMetricSizes, { tps: 'wide' });
+  assert.deepEqual(r3.overviewMetrics, ['ttft', 'tps', 'cache_hit', 'step_cost']);
+
+  // Genuine legacy style-only upgrade (e.g. changing style to 'large' without rows/sizes) migrates cleanly to 1/3 ('third') cards
+  const r4 = JSON.parse(h.executeSettingsAction({ overviewMetricStyle: 'large' }).body);
+  assert.equal(r4.overviewMetricRows, 1);
+  assert.equal(r4.overviewMetricStyle, 'large');
+  assert.equal(r4.overviewMetricSizes.ttft, 'third');
+  assert.equal(r4.overviewMetricSizes.tps, 'third');
+
+  // Metric card text visibility mode defaults to 'title' and persists cleanly across both overview & hover
+  assert.equal(r4.overviewMetricTextMode, 'title');
+  assert.equal(r4.hoverMetricTextMode, 'title');
+  const r5 = JSON.parse(
+    h.executeSettingsAction({
+      overviewMetricTextMode: 'none',
+      hoverMetricTextMode: 'both',
+    }).body
+  );
+  assert.equal(r5.overviewMetricTextMode, 'none');
+  assert.equal(r5.hoverMetricTextMode, 'both');
 });

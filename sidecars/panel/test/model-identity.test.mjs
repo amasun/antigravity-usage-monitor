@@ -1,12 +1,20 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { isEquivalentTelemetry } from '../src/store/telemetryStore.js';
-import { extractModelSteps, normalizeCachedStep, MODEL_IDENTITY_VERSION } from '../trajectory-metrics.mjs';
 import {
+  estimateImageGenStepUsage,
+  extractModelSteps,
+  normalizeCachedStep,
+  MODEL_IDENTITY_VERSION,
+} from '../trajectory-metrics.mjs';
+import {
+  formatLiveActivityLabel,
   formatUsd,
   mergeModelsByDisplayName,
   resolveModelDisplayInfo,
 } from '../src/core/formatters.js';
+import { buildStepsMarkdownReport } from '../src/core/reportExporter.js';
+import { i18nStore, setI18nLanguage } from '../src/i18n/index.js';
 import { backendHarness } from './backend-harness.mjs';
 
 const FLASH = 'MODEL_PLACEHOLDER_M318', ARGON = 'MODEL_PLACEHOLDER_M418';
@@ -182,8 +190,15 @@ test('empty session does not invent an Argon model or a model quota pool', async
 });
 
 test('unknown single-step cost renders as pending while aggregate subtotals omit pending suffix', () => {
-  assert.equal(formatUsd(null),'待定'); assert.equal(formatUsd(0),'$0.00');
-  assert.equal(formatUsd(0.1,{unpricedCalls:1}),'$0.10');
+  const prevLang = i18nStore.getState().language;
+  setI18nLanguage('zh-CN');
+  try {
+    assert.equal(formatUsd(null), '待定');
+    assert.equal(formatUsd(0), '$0.00');
+    assert.equal(formatUsd(0.1, { unpricedCalls: 1 }), '$0.10');
+  } finally {
+    setI18nLanguage(prevLang);
+  }
 });
 
 test('custom cost budget cannot claim a complete remaining percentage when prices are missing', async () => {
@@ -406,23 +421,24 @@ test('future uncatalogued Orchestrator variants never fall back to Carbon identi
   assert.notEqual(s2.modelShort, 'orch-carbon');
 
   // Frontend dynamically renders orchestrator-<variant> without silently falling back to orchestrator-carbon
-  assert.equal(resolveModelDisplayInfo(s1, { orchestratorIdMode: 'compact' }).text, 'orchestrator-xenon');
-  assert.equal(resolveModelDisplayInfo(s1, { orchestratorIdMode: 'full' }).text, 'gemini-pro-orchestrator-xenon');
-  assert.equal(resolveModelDisplayInfo(s2, { orchestratorIdMode: 'compact' }).text, 'orchestrator-helium');
-  assert.equal(resolveModelDisplayInfo(s2, { orchestratorIdMode: 'full' }).text, 'gemini-pro-orchestrator (helium)');
+  assert.equal(resolveModelDisplayInfo(s1, { modelDisplayMode: 'short' }).text, 'orchestrator-xenon');
+  assert.equal(resolveModelDisplayInfo(s1, { modelDisplayMode: 'upstream_compact' }).text, 'orchestrator-xenon');
+  assert.equal(resolveModelDisplayInfo(s1, { modelDisplayMode: 'upstream' }).text, 'gemini-pro-orchestrator-xenon');
+  assert.equal(resolveModelDisplayInfo(s2, { modelDisplayMode: 'short' }).text, 'orchestrator-helium');
+  assert.equal(resolveModelDisplayInfo(s2, { modelDisplayMode: 'upstream' }).text, 'gemini-pro-orchestrator (helium)');
 
   // Direct non-Orchestrator Carbon/Argon/Neon models remain unaffected
   assert.equal(
     resolveModelDisplayInfo(
       { modelKey: 'MODEL_PLACEHOLDER_M429', modelShort: 'carbon-4-high', modelLabel: 'Gemini 4 Carbon (High)', modelUpstream: 'gemini-4-carbon-high' },
-      { showUpstreamModel: false, orchestratorIdMode: 'compact' }
+      { showUpstreamModel: false }
     ).text,
     'carbon-4-high'
   );
   assert.equal(
     resolveModelDisplayInfo(
       { modelKey: 'MODEL_PLACEHOLDER_M535', modelShort: 'neon-4-xhigh', modelLabel: 'Gemini 4 Neon (XHigh)', modelUpstream: 'gemini-4-neon-xhigh' },
-      { showUpstreamModel: false, orchestratorIdMode: 'compact' }
+      { showUpstreamModel: false }
     ).text,
     'neon-4-xhigh'
   );
@@ -522,24 +538,24 @@ test('Orchestrator (Opus 5.5) resolves Claude family, Opus 5.5 pricing, distinct
   assert.ok(quotaPoolsMap.get('Claude & GPT').models.includes('Orchestrator (Opus 5.5)'));
   assert.equal(quotaPoolsMap.get('Gemini').models.includes('Orchestrator (Opus 5.5)'), false);
 
-  // Frontend compact/full Orchestrator display works cleanly and stays separate from standalone Opus 5.5
-  assert.equal(resolveModelDisplayInfo(s1, { orchestratorIdMode: 'compact' }).text, 'orchestrator-opus-5.5');
-  assert.equal(resolveModelDisplayInfo(s1, { orchestratorIdMode: 'full' }).text, 'claude-opus-5-5');
-  assert.equal(resolveModelDisplayInfo(s2, { orchestratorIdMode: 'compact' }).text, 'orchestrator-opus-5.5');
-  assert.equal(resolveModelDisplayInfo(s2, { orchestratorIdMode: 'full' }).text, 'claude-opus-5-5-orchestrator (opus-5.5)');
-  assert.equal(resolveModelDisplayInfo(s3, { orchestratorIdMode: 'compact' }).text, 'orchestrator-opus-5.5');
-  assert.equal(resolveModelDisplayInfo(s3, { orchestratorIdMode: 'full' }).text, 'claude-orchestrator (opus-5.5)');
+  // Frontend Orchestrator display follows modelDisplayMode cleanly and stays separate from standalone Opus 5.5
+  assert.equal(resolveModelDisplayInfo(s1, { modelDisplayMode: 'short' }).text, 'orchestrator-opus-5.5');
+  assert.equal(resolveModelDisplayInfo(s1, { modelDisplayMode: 'upstream' }).text, 'claude-opus-5-5');
+  assert.equal(resolveModelDisplayInfo(s2, { modelDisplayMode: 'short' }).text, 'orchestrator-opus-5.5');
+  assert.equal(resolveModelDisplayInfo(s2, { modelDisplayMode: 'upstream' }).text, 'claude-opus-5-5-orchestrator (opus-5.5)');
+  assert.equal(resolveModelDisplayInfo(s3, { modelDisplayMode: 'short' }).text, 'orchestrator-opus-5.5');
+  assert.equal(resolveModelDisplayInfo(s3, { modelDisplayMode: 'upstream' }).text, 'claude-orchestrator (opus-5.5)');
   assert.equal(
     resolveModelDisplayInfo(
       { modelKey: OPUS_ORCH_PH, modelLabel: 'Orchestrator (Opus 5.5)' },
-      { orchestratorIdMode: 'full' }
+      { modelDisplayMode: 'upstream' }
     ).text,
     'orchestrator-opus-5.5',
     'Non-Gemini Orchestrator without upstream never fabricates gemini-pro-orchestrator-*'
   );
   const mergedCompact = mergeModelsByDisplayName(
     p.modelBreakdown,
-    { modelDisplayMode: 'short', orchestratorIdMode: 'compact' },
+    { modelDisplayMode: 'short' },
     { preferLabelInShort: true }
   );
   assert.ok(mergedCompact.some((m) => m.displayText === 'orchestrator-opus-5.5'));
@@ -639,8 +655,8 @@ test('Orchestrator executionModel supports Neon and Claude workers without hijac
   assert.equal(s2.modelUpstream, 'gemini-neon-worker-agy (neon-4)');
   assert.equal(s2.family, 'Gemini');
   assert.equal(s2.costUsd, 0.0193);
-  assert.equal(resolveModelDisplayInfo(s2, { orchestratorIdMode: 'compact' }).text, 'worker-agy-neon');
-  assert.equal(resolveModelDisplayInfo(s2, { orchestratorIdMode: 'full' }).text, 'gemini-neon-worker-agy (neon-4)');
+  assert.equal(resolveModelDisplayInfo(s2, { modelDisplayMode: 'short' }).text, 'worker-agy-neon');
+  assert.equal(resolveModelDisplayInfo(s2, { modelDisplayMode: 'upstream' }).text, 'gemini-neon-worker-agy (neon-4)');
 
   // Direct M535 Neon execution step with leaked planner name clears leaked label and resolves as Gemini 4 Neon (XHigh)
   assert.equal(s3.modelLabel, 'Gemini 4 Neon (XHigh)');
@@ -652,14 +668,14 @@ test('Orchestrator executionModel supports Neon and Claude workers without hijac
   assert.equal(s4.modelLabel, 'Orchestrator Worker (Sonnet 5.5)');
   assert.equal(s4.family, 'Claude');
   assert.equal(s4.costUsd, 0.0129);
-  assert.equal(resolveModelDisplayInfo(s4, { orchestratorIdMode: 'compact' }).text, 'worker-agy-sonnet-5.5');
-  assert.equal(resolveModelDisplayInfo(s4, { orchestratorIdMode: 'full' }).text, 'claude-sonnet-5-5');
+  assert.equal(resolveModelDisplayInfo(s4, { modelDisplayMode: 'short' }).text, 'worker-agy-sonnet-5.5');
+  assert.equal(resolveModelDisplayInfo(s4, { modelDisplayMode: 'upstream' }).text, 'claude-sonnet-5-5');
 
   // Unknown future worker remains unpriced and renders worker-agy-krypton instead of worker-agy-hydrogen
   assert.equal(s5.modelLabel, 'Orchestrator Worker (Krypton)');
   assert.equal(s5.costUsd, null);
-  assert.equal(resolveModelDisplayInfo(s5, { orchestratorIdMode: 'compact' }).text, 'worker-agy-krypton');
-  assert.equal(resolveModelDisplayInfo(s5, { orchestratorIdMode: 'full' }).text, 'mystery-worker-agy (krypton)');
+  assert.equal(resolveModelDisplayInfo(s5, { modelDisplayMode: 'short' }).text, 'worker-agy-krypton');
+  assert.equal(resolveModelDisplayInfo(s5, { modelDisplayMode: 'upstream' }).text, 'mystery-worker-agy (krypton)');
 });
 
 test('real-world M669 worker steps (responseModel gemini-flash-worker-agy, displayName Gemini Flash) and uncatalogued executionModel resolve to Hydrogen', async () => {
@@ -780,16 +796,13 @@ test('new Carbon (M427/M437/M438) and Hydrogen XHigh/High/Medium/Low (M525-M528)
   assert.equal(getBaseModelLabel('Orchestrator Worker (Hydrogen)'), 'Orchestrator Worker (Hydrogen)');
 });
 
-test('orchestratorIdMode defaults to compact, persists via settings action, and controls Orchestrator series independently of showUpstreamModel', () => {
+test('Orchestrator series display follows modelDisplayMode cleanly and legacy orchestratorIdMode setting is ignored', () => {
   const h = backendHarness();
-  assert.equal(h.loadSettings().orchestratorIdMode, 'compact');
+  assert.equal('orchestratorIdMode' in h.loadSettings(), false);
 
-  const resFull = h.executeSettingsAction({ orchestratorIdMode: 'full' });
-  assert.equal(resFull.ok, true);
-  assert.equal(resFull.updated.orchestratorIdMode, 'full');
-
-  const resInvalid = h.executeSettingsAction({ orchestratorIdMode: 'unexpected' });
-  assert.equal(resInvalid.updated.orchestratorIdMode, 'compact');
+  const resLegacy = h.executeSettingsAction({ orchestratorIdMode: 'full' });
+  assert.equal(resLegacy.ok, true);
+  assert.equal('orchestratorIdMode' in resLegacy.updated, false);
 
   const orchCarbon = {
     modelKey: ORCH_CARBON,
@@ -835,60 +848,77 @@ test('orchestratorIdMode defaults to compact, persists via settings action, and 
     modelUpstream: 'gemini-4-hydrogen-xhigh',
   };
 
-  for (const showUpstreamModel of [false, true]) {
-    assert.equal(
-      resolveModelDisplayInfo(orchCarbon, { showUpstreamModel, orchestratorIdMode: 'compact' }).text,
-      'orchestrator-carbon'
-    );
-    assert.equal(
-      resolveModelDisplayInfo(orchArgon, { showUpstreamModel, orchestratorIdMode: 'compact' }).text,
-      'orchestrator-argon'
-    );
-    assert.equal(
-      resolveModelDisplayInfo(orchNeon, { showUpstreamModel, orchestratorIdMode: 'compact' }).text,
-      'orchestrator-neon'
-    );
-    assert.equal(
-      resolveModelDisplayInfo(orchNeonCompaction, { showUpstreamModel, orchestratorIdMode: 'compact' }).text,
-      'orchestrator-neon·压缩'
-    );
-    assert.equal(
-      resolveModelDisplayInfo(orchWorkerCompaction, { showUpstreamModel, orchestratorIdMode: 'compact' }).text,
-      'worker-agy-hydrogen·压缩'
-    );
-    assert.equal(
-      resolveModelDisplayInfo(orchCarbon, { showUpstreamModel, orchestratorIdMode: 'full' }).text,
-      'gemini-pro-orchestrator (carbon-4)'
-    );
-    assert.equal(
-      resolveModelDisplayInfo(orchArgon, { showUpstreamModel, orchestratorIdMode: 'full' }).text,
-      'gemini-pro-orchestrator-argon (argon-4)'
-    );
-    assert.equal(
-      resolveModelDisplayInfo(orchNeon, { showUpstreamModel, orchestratorIdMode: 'full' }).text,
-      'gemini-pro-orchestrator-neon (neon-4)'
-    );
-    assert.equal(
-      resolveModelDisplayInfo(orchNeonCompaction, { showUpstreamModel, orchestratorIdMode: 'full' }).text,
-      'gemini-pro-orchestrator-neon (neon-4)·压缩'
-    );
-    assert.equal(
-      resolveModelDisplayInfo(orchWorkerCompaction, { showUpstreamModel, orchestratorIdMode: 'full' }).text,
-      'gemini-flash-worker-agy (hydrogen-4)·压缩'
-    );
+  const prevLang = i18nStore.getState().language;
+  setI18nLanguage('zh-CN');
+  try {
+    for (const compactMode of ['short', 'upstream_compact']) {
+      assert.equal(
+        resolveModelDisplayInfo(orchCarbon, { modelDisplayMode: compactMode }).text,
+        'orchestrator-carbon'
+      );
+      assert.equal(
+        resolveModelDisplayInfo(orchArgon, { modelDisplayMode: compactMode }).text,
+        'orchestrator-argon'
+      );
+      assert.equal(
+        resolveModelDisplayInfo(orchNeon, { modelDisplayMode: compactMode }).text,
+        'orchestrator-neon'
+      );
+      assert.equal(
+        resolveModelDisplayInfo(orchNeonCompaction, { modelDisplayMode: compactMode }).text,
+        'orchestrator-neon·压缩'
+      );
+      assert.equal(
+        resolveModelDisplayInfo(orchWorkerCompaction, { modelDisplayMode: compactMode }).text,
+        'worker-agy-hydrogen·压缩'
+      );
+      assert.equal(
+        resolveModelDisplayInfo(orchCarbon, { modelDisplayMode: compactMode }).title,
+        'gemini-pro-orchestrator (carbon-4)'
+      );
+    }
+
+    for (const fullSettings of [{ modelDisplayMode: 'upstream' }, { showUpstreamModel: true }, true]) {
+      assert.equal(
+        resolveModelDisplayInfo(orchCarbon, fullSettings).text,
+        'gemini-pro-orchestrator (carbon-4)'
+      );
+      assert.equal(
+        resolveModelDisplayInfo(orchArgon, fullSettings).text,
+        'gemini-pro-orchestrator-argon (argon-4)'
+      );
+      assert.equal(
+        resolveModelDisplayInfo(orchNeon, fullSettings).text,
+        'gemini-pro-orchestrator-neon (neon-4)'
+      );
+      assert.equal(
+        resolveModelDisplayInfo(orchNeonCompaction, fullSettings).text,
+        'gemini-pro-orchestrator-neon (neon-4)·压缩'
+      );
+      assert.equal(
+        resolveModelDisplayInfo(orchWorkerCompaction, fullSettings).text,
+        'gemini-flash-worker-agy (hydrogen-4)·压缩'
+      );
+    }
+  } finally {
+    setI18nLanguage(prevLang);
   }
 
-  // Non-Orchestrator direct Hydrogen still follows showUpstreamModel regardless of orchestratorIdMode
+  // Non-Orchestrator direct Hydrogen continues to follow modelDisplayMode cleanly
   assert.equal(
-    resolveModelDisplayInfo(directHydrogen, { showUpstreamModel: false, orchestratorIdMode: 'compact' }).text,
+    resolveModelDisplayInfo(directHydrogen, { modelDisplayMode: 'short' }).text,
     'hydrogen-4-xhigh'
   );
   assert.equal(
-    resolveModelDisplayInfo(directHydrogen, { showUpstreamModel: true, orchestratorIdMode: 'compact' }).text,
+    resolveModelDisplayInfo(directHydrogen, { modelDisplayMode: 'upstream_compact' }).text,
+    '4-hydrogen-xhigh'
+  );
+  assert.equal(
+    resolveModelDisplayInfo(directHydrogen, { modelDisplayMode: 'upstream' }).text,
     'gemini-4-hydrogen-xhigh'
   );
   assert.equal(
-    resolveModelDisplayInfo(directHydrogen, { showUpstreamModel: false, orchestratorIdMode: 'full' }, { preferLabelInShort: true }).text,
+    resolveModelDisplayInfo(directHydrogen, { modelDisplayMode: 'short' }, { preferLabelInShort: true }).text,
     'Gemini 4 Hydrogen (XHigh)'
   );
 });
@@ -1101,4 +1131,413 @@ test('mergeModelsByDisplayName collapses distinct backend buckets that share the
     { preferLabelInShort: true }
   );
   assert.equal(mergedShort.length, 2);
+});
+
+test('Google AI Studio image resolution tiers and pricing map cleanly across Gemini 3.1 Flash Image, 3 Pro Image, and 2.5 Flash Image', () => {
+  const h = backendHarness({ clock: () => PROMO_CLOCK_MS });
+
+  // 1. Gemini 3.1 Flash Image: 0.5K (747), 1K (1120), 2K (1680), 4K (2520) @ $60/1M image output
+  const flash31_05k = estimateImageGenStepUsage({
+    generateImage: {
+      modelName: 'gemini-3.1-flash-image',
+      prompt: 'tiny icon',
+      imageDimensions: { width: 512, height: 512 },
+    },
+  });
+  assert.equal(flash31_05k.resolutionTier, '0.5K');
+  assert.equal(flash31_05k.outputTokens, 747);
+
+  const flash31_1k = estimateImageGenStepUsage({
+    generateImage: {
+      modelName: 'gemini-3.1-flash-image',
+      prompt: 'cozy cat by rainy window',
+      aspectRatio: '4:3',
+      imageDimensions: { width: 1200, height: 896 },
+    },
+  });
+  assert.equal(flash31_1k.resolutionTier, '1K');
+  assert.equal(flash31_1k.outputTokens, 1120);
+
+  const flash31_2k = estimateImageGenStepUsage({
+    generateImage: {
+      modelName: 'gemini-3.1-flash-image-preview',
+      prompt: 'detailed wallpaper',
+      imageDimensions: { width: 2048, height: 1536 },
+    },
+  });
+  assert.equal(flash31_2k.resolutionTier, '2K');
+  assert.equal(flash31_2k.outputTokens, 1680);
+
+  const flash31_4k = estimateImageGenStepUsage({
+    metadata: {
+      toolCall: {
+        argumentsJson: JSON.stringify({
+          Prompt: 'edit reference scene',
+          ImagePaths: ['a.png', 'b.png'],
+        }),
+      },
+    },
+    generateImage: {
+      modelName: 'gemini-3.1-flash-image',
+      imageDimensions: { width: 4096, height: 3072 },
+    },
+  });
+  assert.equal(flash31_4k.resolutionTier, '4K');
+  assert.equal(flash31_4k.outputTokens, 2520);
+  assert.ok(flash31_4k.inputTokens >= 1120, '2 reference images add 2 * 560 = 1120 input tokens');
+
+  // Canceled or failed step without generated result yields 0 image output tokens
+  const failedUsage = estimateImageGenStepUsage(
+    { generateImage: { modelName: 'gemini-3.1-flash-image', prompt: 'failed prompt' } },
+    false
+  );
+  assert.equal(failedUsage.outputTokens, 0);
+
+  const mFlash31 = h.resolveModelInfo('gemini-3.1-flash-image');
+  assert.equal(mFlash31.label, 'Gemini 3.1 Flash Image');
+  assert.equal(mFlash31.shortName, 'flash-3.1-img');
+  assert.equal(mFlash31.pricing.input, 0.5);
+  assert.equal(mFlash31.pricing.imageOutput, 60);
+  // 200 input * $0.50/M ($0.0001) + 1120 image output * $60/M ($0.0672) = $0.0673
+  const costFlash31 = h.computeStepCost(
+    { isImageGenStep: true, inputTokens: 200, cacheReadTokens: 0, outputTokens: 1120 },
+    mFlash31.pricing
+  );
+  assert.ok(Math.abs(costFlash31 - 0.0673) < 1e-9);
+
+  // 2. Gemini 3 Pro Image: 1K/2K -> 1120, 4K -> 2000 @ $120/1M image output ($0.1344 and $0.24)
+  const pro3_2k = estimateImageGenStepUsage({
+    generateImage: {
+      modelName: 'gemini-3-pro-image-preview',
+      prompt: 'studio product render',
+      imageDimensions: { width: 2048, height: 2048 },
+    },
+  });
+  const pro3_4k = estimateImageGenStepUsage({
+    generateImage: {
+      modelName: 'gemini-3-pro-image',
+      prompt: 'studio product render 4k',
+      imageDimensions: { width: 4096, height: 4096 },
+    },
+  });
+  assert.equal(pro3_2k.outputTokens, 1120);
+  assert.equal(pro3_4k.outputTokens, 2000);
+  const mPro3 = h.resolveModelInfo('MODEL_GOOGLE_GEMINI_3_PRO_IMAGE_PREVIEW');
+  assert.equal(mPro3.shortName, 'pro-3-img');
+  assert.equal(mPro3.pricing.imageOutput, 120);
+  assert.ok(
+    Math.abs(
+      h.computeStepCost(
+        { isImageGenStep: true, inputTokens: 0, cacheReadTokens: 0, outputTokens: 1120 },
+        mPro3.pricing
+      ) - 0.1344
+    ) < 1e-9
+  );
+  assert.ok(
+    Math.abs(
+      h.computeStepCost(
+        { isImageGenStep: true, inputTokens: 0, cacheReadTokens: 0, outputTokens: 2000 },
+        mPro3.pricing
+      ) - 0.24
+    ) < 1e-9
+  );
+
+  // 3. Gemini 2.5 Flash Image: 1290 output tokens @ $30/1M ($0.0387)
+  const flash25 = estimateImageGenStepUsage({
+    generateImage: {
+      modelName: 'gemini-2.5-flash-image',
+      prompt: 'sketch',
+      imageDimensions: { width: 1024, height: 1024 },
+    },
+  });
+  assert.equal(flash25.outputTokens, 1290);
+  const mFlash25 = h.resolveModelInfo('MODEL_GOOGLE_GEMINI_2_5_FLASH_IMAGE_PREVIEW');
+  assert.equal(mFlash25.label, 'Gemini 2.5 Flash Image');
+  assert.equal(mFlash25.shortName, 'flash-2.5-img');
+  assert.equal(mFlash25.pricing.imageOutput, 30);
+  assert.ok(
+    Math.abs(
+      h.computeStepCost(
+        { isImageGenStep: true, inputTokens: 0, cacheReadTokens: 0, outputTokens: 1290 },
+        mFlash25.pricing
+      ) - 0.0387
+    ) < 1e-9
+  );
+
+  // 4. Structured live activity i18n + reportExporter null-TTFT isolation
+  const prevLang = i18nStore.getState().language;
+  try {
+    setI18nLanguage('zh-CN');
+    assert.equal(formatLiveActivityLabel({ actionKey: 'generate_image' }), '生成图片');
+    setI18nLanguage('en-US');
+    assert.equal(formatLiveActivityLabel({ actionKey: 'generate_image' }), 'Generate Image');
+  } finally {
+    setI18nLanguage(prevLang);
+  }
+
+  const md = buildStepsMarkdownReport(
+    [
+      {
+        stepIndex: 1,
+        modelLabel: 'Gemini 4 Hydrogen (High)',
+        modelShort: 'hydrogen-4-high',
+        inputTokens: 1000,
+        cacheReadTokens: 0,
+        outputTokens: 200,
+        tokPerSec: 50,
+        ttftSec: 4.0,
+        totalDurationSec: 4.0,
+        costUsd: 0.008,
+      },
+      {
+        stepIndex: 2,
+        isImageGenStep: true,
+        modelLabel: 'Gemini 3.1 Flash Image',
+        modelShort: 'flash-3.1-img',
+        inputTokens: 200,
+        cacheReadTokens: 0,
+        outputTokens: 1120,
+        tokPerSec: 17.8,
+        selectedSpeedReason: 'image_gen',
+        ttftSec: null,
+        totalDurationSec: 62.785,
+        costUsd: 0.0673,
+      },
+    ],
+    { locale: 'en-US' }
+  );
+  // Avg TTFT must remain 4.0s (from step #1 only), NOT diluted to 2.0s by Number(null) === 0!
+  assert.match(md, /\*\*Avg Speed\*\*: 50\.0 tok\/s · \*\*Avg TTFT\*\*: 4\.0s/);
+});
+
+test('image-generator subagent surfaces generate_image step, isolates text TPS/TTFT/compaction/context, and auto-upgrades legacy cache', async () => {
+  const HYDROGEN_HIGH = 'MODEL_PLACEHOLDER_M424';
+  const mainId = '57963098-ddca-4441-a6f1-c931bbf600d8';
+  const subId = 'd369e740-1f52-4f06-90a3-2f88bc623e2e';
+  const t0 = PROMO_CLOCK_MS - 120_000;
+
+  const mainTraj = {
+    trajectory: {
+      steps: [
+        {
+          type: 'CORTEX_STEP_TYPE_PLANNER_RESPONSE',
+          status: 'CORTEX_STEP_STATUS_DONE',
+          metadata: {
+            sourceTrajectoryStepInfo: { stepIndex: 1 },
+            createdAt: new Date(t0).toISOString(),
+            completedAt: new Date(t0 + 5_000).toISOString(),
+            modelUsage: {
+              model: ARGON,
+              apiProvider: 'API_PROVIDER_GOOGLE_GEMINI',
+              inputTokens: '15000',
+              cacheReadTokens: '0',
+              outputTokens: '500',
+            },
+          },
+          plannerResponse: {
+            toolCalls: [{ name: 'invoke_subagent', argumentsJson: '{"TypeName":"image-generator"}' }],
+          },
+        },
+        {
+          type: 'CORTEX_STEP_TYPE_INVOKE_SUBAGENT',
+          status: 'CORTEX_STEP_STATUS_DONE',
+          metadata: {
+            sourceTrajectoryStepInfo: { stepIndex: 2 },
+            createdAt: new Date(t0 + 5_100).toISOString(),
+            completedAt: new Date(t0 + 75_000).toISOString(),
+          },
+          invokeSubagent: { conversationId: subId },
+        },
+      ],
+    },
+  };
+
+  const subTraj = {
+    trajectory: {
+      steps: [
+        {
+          type: 'CORTEX_STEP_TYPE_PLANNER_RESPONSE',
+          status: 'CORTEX_STEP_STATUS_DONE',
+          metadata: {
+            sourceTrajectoryStepInfo: { stepIndex: 1 },
+            createdAt: new Date(t0 + 6_000).toISOString(),
+            completedAt: new Date(t0 + 10_000).toISOString(),
+            modelUsage: {
+              model: HYDROGEN_HIGH,
+              apiProvider: 'API_PROVIDER_GOOGLE_GEMINI',
+              inputTokens: '3000',
+              cacheReadTokens: '0',
+              outputTokens: '400',
+            },
+          },
+        },
+        {
+          type: 'CORTEX_STEP_TYPE_GENERATE_IMAGE',
+          status: 'CORTEX_STEP_STATUS_DONE',
+          metadata: {
+            sourceTrajectoryStepInfo: { stepIndex: 2 },
+            createdAt: new Date(t0 + 11_000).toISOString(),
+            // finishedGeneratingAt is tool-call emission (~0.12s), whereas startedAt -> completedAt is 62.785s
+            finishedGeneratingAt: new Date(t0 + 11_120).toISOString(),
+            startedAt: new Date(t0 + 11_125).toISOString(),
+            completedAt: new Date(t0 + 73_910).toISOString(),
+            toolCall: {
+              name: 'generate_image',
+              argumentsJson: JSON.stringify({
+                Prompt:
+                  'Warm cozy orange tabby cat sitting on wooden windowsill watching gentle rain outside, cinematic warm lamp lighting, detailed illustration',
+                AspectRatio: '4:3',
+                ImageName: 'cozy_cat_window',
+              }),
+            },
+          },
+          generateImage: {
+            prompt:
+              'Warm cozy orange tabby cat sitting on wooden windowsill watching gentle rain outside, cinematic warm lamp lighting, detailed illustration',
+            aspectRatio: '4:3',
+            modelName: 'gemini-3.1-flash-image',
+            imageName: 'cozy_cat_window',
+            fileSizeBytes: 983509,
+            imageDimensions: { width: 1200, height: 896 },
+          },
+        },
+        // Checkpoint right after generate_image must inherit HYDROGEN_HIGH, NOT gemini-3.1-flash-image!
+        {
+          type: 'CORTEX_STEP_TYPE_CHECKPOINT',
+          status: 'CORTEX_STEP_STATUS_DONE',
+          metadata: {
+            sourceTrajectoryStepInfo: { stepIndex: 3 },
+            createdAt: new Date(t0 + 74_000).toISOString(),
+            completedAt: new Date(t0 + 74_500).toISOString(),
+            modelUsage: {
+              apiProvider: 'API_PROVIDER_GOOGLE_GEMINI',
+              inputTokens: '4000',
+              cacheReadTokens: '0',
+              outputTokens: '150',
+            },
+          },
+        },
+        {
+          type: 'CORTEX_STEP_TYPE_PLANNER_RESPONSE',
+          status: 'CORTEX_STEP_STATUS_DONE',
+          metadata: {
+            sourceTrajectoryStepInfo: { stepIndex: 5 },
+            createdAt: new Date(t0 + 74_600).toISOString(),
+            completedAt: new Date(t0 + 76_600).toISOString(),
+            modelUsage: {
+              model: HYDROGEN_HIGH,
+              apiProvider: 'API_PROVIDER_GOOGLE_GEMINI',
+              inputTokens: '2800',
+              cacheReadTokens: '2200',
+              outputTokens: '200',
+            },
+          },
+        },
+      ],
+      generatorMetadata: [
+        {
+          stepIndices: [1],
+          chatModel: {
+            model: HYDROGEN_HIGH,
+            responseModel: 'gemini-4-hydrogen-preview',
+            modelDisplayName: 'Gemini 4 Hydrogen (High)',
+            timeToFirstToken: '2.0s',
+            chatStartMetadata: {
+              contextWindowMetadata: { estimatedTokensUsed: 3400, maxContextTokens: 512000 },
+            },
+          },
+        },
+        {
+          stepIndices: [5],
+          chatModel: {
+            model: HYDROGEN_HIGH,
+            responseModel: 'gemini-4-hydrogen-preview',
+            modelDisplayName: 'Gemini 4 Hydrogen (High)',
+            timeToFirstToken: '1.0s',
+            chatStartMetadata: {
+              contextWindowMetadata: { estimatedTokensUsed: 5200, maxContextTokens: 512000 },
+            },
+          },
+        },
+      ],
+    },
+  };
+
+  // Seed legacy pre-image-gen cache entry lacking `imageGenTelemetry` to verify automatic cache upgrade
+  const h = backendHarness({
+    clock: () => PROMO_CLOCK_MS,
+    cache: {
+      [subId]: {
+        stepCount: 6,
+        lastModifiedTime: new Date(t0 + 76_600).toISOString(),
+        parentConversationId: mainId,
+        agentTypeName: 'image-generator',
+        steps: [
+          {
+            stepIndex: 1,
+            modelKey: HYDROGEN_HIGH,
+            inputTokens: 3000,
+            cacheReadTokens: 0,
+            outputTokens: 400,
+          },
+        ],
+      },
+    },
+    summaries: {
+      [mainId]: {
+        stepCount: 3,
+        lastModifiedTime: new Date(t0 + 76_600).toISOString(),
+      },
+      [subId]: {
+        stepCount: 6,
+        lastModifiedTime: new Date(t0 + 76_600).toISOString(),
+        parentConversationId: mainId,
+        trajectoryMetadata: {
+          parentConversationId: mainId,
+          subagentSpec: { typeName: 'image-generator', role: 'Image Generator' },
+        },
+      },
+    },
+    trajectories: {
+      [mainId]: mainTraj,
+      [subId]: subTraj,
+    },
+  });
+
+  const p = await h.buildTelemetryPayloadInternal(mainId);
+  const subAgent = p.activeConversation.agents.find((a) => !a.isMain);
+  assert.ok(subAgent, 'image-generator subagent should be attached to activeConversation.agents');
+
+  const imgStep = subAgent.recentSteps.find((s) => s.stepIndex === 2);
+  assert.ok(imgStep, 'step #2 (generate_image) should be surfaced after auto-upgrading legacy cache');
+  assert.equal(imgStep.isImageGenStep, true);
+  assert.equal(imgStep.modelShort, 'flash-3.1-img');
+  assert.equal(imgStep.modelLabel, 'Gemini 3.1 Flash Image');
+  assert.equal(imgStep.outputTokens, 1120);
+  assert.equal(imgStep.ttftSec, null);
+  assert.equal(imgStep.selectedSpeedReason, 'image_gen');
+  assert.ok(Math.abs(imgStep.totalDurationSec - 62.785) < 0.01);
+  assert.equal(imgStep.tokPerSec, 17.8);
+  assert.equal(imgStep.outCostUsd, 0.0672);
+  assert.ok(imgStep.costUsd >= 0.0672 && imgStep.costUsd <= 0.0674);
+
+  // Compaction step #3 must inherit Hydrogen High, NOT Gemini 3.1 Flash Image!
+  const cpStep = subAgent.recentSteps.find((s) => s.stepIndex === 3);
+  assert.ok(cpStep);
+  assert.equal(cpStep.modelKey, HYDROGEN_HIGH);
+  assert.equal(cpStep.modelSource, 'inferred_compaction');
+
+  // Subagent text LLM TPS & TTFT averages must exclude image-gen step #2 and compaction step #3
+  assert.equal(subAgent.speedSummary.sampleCount, 2);
+  assert.equal(subAgent.ttftSummary.sampleCount, 2);
+  assert.equal(subAgent.ttftSummary.avgSec, 1.5);
+  assert.equal(subAgent.context.compactionLimitTokens, 512000);
+
+  // Account & session model breakdowns include Gemini 3.1 Flash Image with 0 unpriced calls
+  const imgBreakdown = p.modelBreakdown.find((m) => m.shortName === 'flash-3.1-img');
+  assert.ok(imgBreakdown);
+  assert.equal(imgBreakdown.label, 'Gemini 3.1 Flash Image');
+  assert.equal(imgBreakdown.calls, 1);
+  assert.equal(imgBreakdown.outputTokens, 1120);
+  assert.equal(imgBreakdown.unpricedCalls, 0);
 });

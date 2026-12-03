@@ -6,9 +6,9 @@
 
 :root,
 :host {
-  /* Cross-Platform Typography Stacks (macOS SF Pro / SF Mono + Windows / Linux Fallbacks) */
-  --font-sans: -apple-system, BlinkMacSystemFont, "SF Pro Text", "Segoe UI", "PingFang SC", "Hiragino Sans GB", "Microsoft YaHei", Roboto, sans-serif;
-  --font-mono: ui-monospace, SFMono-Regular, "SF Mono", Menlo, Monaco, "Cascadia Mono", Consolas, monospace;
+  /* Cross-Platform Typography Stacks (mirrored host font first, then macOS/Windows/Linux fallbacks) */
+  --font-sans: var(--host-font-sans, -apple-system, BlinkMacSystemFont, "SF Pro Text", "Segoe UI", "PingFang SC", "Hiragino Sans GB", "Microsoft YaHei", Roboto, sans-serif);
+  --font-mono: var(--host-font-mono, ui-monospace, SFMono-Regular, "SF Mono", Menlo, Monaco, "Cascadia Mono", Consolas, monospace);
 
   /* Architectural Geometry: Only Top Nav uses --radius-pill */
   --radius-pill: 999px;
@@ -55,7 +55,12 @@
   --fs-base: calc(13px * var(--ui-font-scale, 1));
   --fs-body: calc(13px * var(--ui-font-scale, 1));
   --fs-lg: calc(15px * var(--ui-font-scale, 1));
+  --fs-hero-sm: calc(17.5px * var(--ui-font-scale, 1));
   --fs-hero: calc(18px * var(--ui-font-scale, 1));
+  --fs-hero-md: calc(19px * var(--ui-font-scale, 1));
+  --fs-xl: calc(20px * var(--ui-font-scale, 1));
+  --fs-2xl: calc(22px * var(--ui-font-scale, 1));
+  --fs-3xl: calc(24px * var(--ui-font-scale, 1));
 
   --text-primary: var(--foreground, var(--vscode-foreground, var(--vscode-editor-foreground, hsl(215 22% 15%))));
   --text-secondary: var(--muted-foreground, var(--vscode-descriptionForeground, hsl(215 12% 44%)));
@@ -171,6 +176,7 @@
   --ui-panel-scale: 1.18;
 }
 
+:host([data-font-scale]),
 [data-font-scale] {
   --fs-2xs: calc(10.5px * var(--ui-font-scale, 1));
   --fs-xs: calc(11px * var(--ui-font-scale, 1));
@@ -180,7 +186,22 @@
   --fs-base: calc(13px * var(--ui-font-scale, 1));
   --fs-body: calc(13px * var(--ui-font-scale, 1));
   --fs-lg: calc(15px * var(--ui-font-scale, 1));
+  --fs-hero-sm: calc(17.5px * var(--ui-font-scale, 1));
   --fs-hero: calc(18px * var(--ui-font-scale, 1));
+  --fs-hero-md: calc(19px * var(--ui-font-scale, 1));
+  --fs-xl: calc(20px * var(--ui-font-scale, 1));
+  --fs-2xl: calc(22px * var(--ui-font-scale, 1));
+  --fs-3xl: calc(24px * var(--ui-font-scale, 1));
+}
+
+html[data-host-theme-fallback="dark"] {
+  color-scheme: dark;
+  --background: hsl(222 18% 10%);
+  --card: hsl(222 16% 13%);
+  --border: hsl(220 14% 21%);
+  --foreground: hsl(214 24% 92%);
+  --muted-foreground: hsl(215 14% 63%);
+  --primary: hsl(217 86% 61%);
 }
 
 @media (prefers-color-scheme: dark) {

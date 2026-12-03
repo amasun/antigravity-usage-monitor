@@ -17,8 +17,10 @@ import {
   formatLiveActivityDetail,
   formatLiveActivityLabel,
   getAgentBadgeClass,
+  getTaskStepsSignature,
 } from '../core/formatters.js';
 import { normalizeI18nLanguage, t } from '../i18n/index.js';
+import { normalizeDisplayCurrency } from '../../shared/currency-catalog.mjs';
 import {
   normalizeClientFontScale,
   normalizeClientModernUi,
@@ -29,39 +31,84 @@ import {
   CLI_STATUSLINE_PRESETS,
   DEFAULT_CLI_STATUSLINE_SLOTS,
   DEFAULT_CONTEXT_AGENT_MODE,
+  DEFAULT_HOVER_METRICS,
+  DEFAULT_HOVER_METRIC_ROWS,
+  DEFAULT_HOVER_METRIC_SIZES,
+  DEFAULT_HOVER_METRIC_STYLE,
+  DEFAULT_HOVER_METRIC_TEXT_MODE,
   DEFAULT_HOVER_MODULES,
+  DEFAULT_HOVER_SYNC_OVERVIEW_METRICS,
+  DEFAULT_METRIC_ROWS,
+  DEFAULT_METRIC_TEXT_MODE,
   DEFAULT_OVERVIEW_METRICS,
+  DEFAULT_OVERVIEW_METRIC_ROWS,
+  DEFAULT_OVERVIEW_METRIC_SIZES,
+  DEFAULT_OVERVIEW_METRIC_STYLE,
+  DEFAULT_OVERVIEW_METRIC_TEXT_MODE,
   DEFAULT_OVERVIEW_MODULES,
   DEFAULT_POPOVER_WIDTH,
   DEFAULT_QUOTA_DISPLAY_MODE,
   DEFAULT_STEP_TABLE_COLUMNS,
   DEFAULT_STEP_TOKEN_COMBO_FORMAT,
+  DEFAULT_TOPBAR_MULTI_SESSION_MODE,
   DEFAULT_TOPBAR_SLOTS,
+  MAX_LARGE_METRIC_SLOTS,
+  MAX_OVERVIEW_METRICS,
   MAX_POPOVER_WIDTH,
+  METRIC_CARD_SIZES,
+  METRIC_GRID_COLS,
+  METRIC_GRID_ROWS,
+  METRIC_TEXT_MODES,
   MIN_POPOVER_WIDTH,
   OVERVIEW_METRIC_KEYS,
   OVERVIEW_MODULE_KEYS,
   STEP_TABLE_COLUMN_KEYS,
+  TOPBAR_MULTI_SESSION_MODES,
   TOPBAR_SLOT_KEYS,
+  deriveMetricCardStyleFromLayout,
+  isRiskyFeaturesGateOpen,
+  isTopbarMultiSessionVisible,
+  normalizeAccountQuotaRefreshMinutes,
+  normalizeAutoConfigureLaunch,
   normalizeCliStatusLineSlots,
   normalizeContextAgentMode,
+  normalizeDeveloperModeEnabled,
+  normalizeEnableRemoteSshTelemetry,
   normalizeExperimentalQuotaReservation,
+  normalizeHoverMetricRows,
+  normalizeHoverMetricSizes,
+  normalizeHoverMetricStyle,
+  normalizeHoverMetricTextMode,
+  normalizeHoverMetrics,
   normalizeHoverModules,
+  normalizeHoverSyncOverviewMetrics,
+  normalizeMetricCardSize,
+  normalizeMetricCardSizes,
+  normalizeMetricGridRows,
+  normalizeMetricTextMode,
   normalizeModelDisplayMode,
-  normalizeOrchestratorIdMode,
+  normalizeOverviewMetricRows,
+  normalizeOverviewMetricSizes,
+  normalizeOverviewMetricStyle,
+  normalizeOverviewMetricTextMode,
   normalizeOverviewMetrics,
   normalizeOverviewModules,
   normalizePluginUpdateMode,
   normalizePopoverWidth,
   normalizePopoverWidthMode,
   normalizeQuotaDisplayMode,
+  normalizeRiskyFeaturesEnabled,
   normalizeStepTableColumns,
   normalizeStepTokenComboFormat,
   normalizeTopbarCapsuleSlots,
+  normalizeTopbarMultiSessionMode,
+  normalizeVsCodeMountMode,
   normalizeWeeklyLimitMode,
   normalizeWindowMountMode,
+  packMetricBentoLayout,
   parseStepTokenComboSegments,
   resolveEffectiveCliStatusLineSlots,
+  resolveEffectiveMetricMatrixConfig,
 } from '../../shared/settings-normalization.mjs';
 import {
   LOCAL_ENDPOINT_ID,
@@ -69,6 +116,7 @@ import {
   WINDOW_BRIDGE_ROUTE_KEY,
   readInjectedWindowBridge,
 } from '../../shared/window-bridge-protocol.mjs';
+import { getHostThemeSignature } from '../../shared/host-theme.mjs';
 
 const CASCADE_UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
@@ -82,63 +130,71 @@ const CASCADE_UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-
  */
 export function extractHostRouteCascadeId() {
   if (typeof window === 'undefined' || !isWindowOverlayMode()) return '';
+  const bridge = readInjectedWindowBridge();
+  const isExtView =
+    bridge?.isIdeChatFrame === true ||
+    /[?&]extension(?:View|Variant)=/i.test(String(window.location?.search || ''));
   const pathname = String(window.location?.pathname || '');
   const m = pathname.match(/^\/c\/([a-f0-9-]{36})(?:\/|$)/i);
-  if (m && CASCADE_UUID_RE.test(m[1])) {
-    return m[1];
+  const pathId = m && CASCADE_UUID_RE.test(m[1]) ? m[1] : '';
+  if (!isExtView && pathId) {
+    return pathId;
   }
-  const extBridgeRouteId = String(readInjectedWindowBridge()?.[WINDOW_BRIDGE_ROUTE_KEY] || '').trim();
-  if (extBridgeRouteId && CASCADE_UUID_RE.test(extBridgeRouteId)) {
+  const extBridgeRouteId = String(bridge?.[WINDOW_BRIDGE_ROUTE_KEY] || '').trim();
+  if (!isExtView && extBridgeRouteId && CASCADE_UUID_RE.test(extBridgeRouteId)) {
     return extBridgeRouteId;
   }
   try {
-    if (typeof document === 'undefined' || typeof document.querySelector !== 'function') {
-      return '';
-    }
-    const selectedRow = document.querySelector(
-      '[data-testid^="conversation-row-"][data-selected="true"][data-cascade-id]'
-    );
-    const selectedRowId = String(selectedRow?.getAttribute?.('data-cascade-id') || '').trim();
+    if (typeof document !== 'undefined' && typeof document.querySelector === 'function') {
+      const selectedRow = document.querySelector(
+        '[data-testid^="conversation-row-"][data-selected="true"][data-cascade-id]'
+      );
+      const selectedRowId = String(selectedRow?.getAttribute?.('data-cascade-id') || '').trim();
 
-    if (typeof document.querySelectorAll === 'function') {
-      const views = document.querySelectorAll('[data-testid="conversation-view"][data-cascade-id]');
-      const visibleIds = [];
-      let focusedId = '';
-      const activeEl = document.activeElement || null;
-      for (const viewEl of views) {
-        const cid = String(viewEl?.getAttribute?.('data-cascade-id') || '').trim();
-        if (!CASCADE_UUID_RE.test(cid)) continue;
-        if (viewEl.hasAttribute?.('hidden')) continue;
-        if (viewEl.getBoundingClientRect) {
-          const r = viewEl.getBoundingClientRect();
-          if (r.width <= 0 && r.height <= 0) continue;
+      if (typeof document.querySelectorAll === 'function') {
+        const views = document.querySelectorAll('[data-testid="conversation-view"][data-cascade-id]');
+        const visibleIds = [];
+        let focusedId = '';
+        const activeEl = document.activeElement || null;
+        for (const viewEl of views) {
+          const cid = String(viewEl?.getAttribute?.('data-cascade-id') || '').trim();
+          if (!CASCADE_UUID_RE.test(cid)) continue;
+          if (viewEl.hasAttribute?.('hidden')) continue;
+          if (viewEl.getBoundingClientRect) {
+            const r = viewEl.getBoundingClientRect();
+            if (r.width <= 0 && r.height <= 0) continue;
+          }
+          visibleIds.push(cid);
+          if (activeEl && viewEl.contains?.(activeEl)) {
+            focusedId = cid;
+          }
         }
-        visibleIds.push(cid);
-        if (activeEl && viewEl.contains?.(activeEl)) {
-          focusedId = cid;
+        if (focusedId) return focusedId;
+        if (
+          selectedRowId &&
+          CASCADE_UUID_RE.test(selectedRowId) &&
+          visibleIds.some((id) => id.toLowerCase() === selectedRowId.toLowerCase())
+        ) {
+          return selectedRowId;
         }
+        if (visibleIds.length > 0) return visibleIds[0];
       }
-      if (focusedId) return focusedId;
-      if (
-        selectedRowId &&
-        CASCADE_UUID_RE.test(selectedRowId) &&
-        visibleIds.some((id) => id.toLowerCase() === selectedRowId.toLowerCase())
-      ) {
+
+      const singleView = document.querySelector('[data-testid="conversation-view"][data-cascade-id]');
+      const singleViewId = String(singleView?.getAttribute?.('data-cascade-id') || '').trim();
+      if (CASCADE_UUID_RE.test(singleViewId)) {
+        return singleViewId;
+      }
+      if (CASCADE_UUID_RE.test(selectedRowId)) {
         return selectedRowId;
       }
-      if (visibleIds.length > 0) return visibleIds[0];
-    }
-
-    const singleView = document.querySelector('[data-testid="conversation-view"][data-cascade-id]');
-    const singleViewId = String(singleView?.getAttribute?.('data-cascade-id') || '').trim();
-    if (CASCADE_UUID_RE.test(singleViewId)) {
-      return singleViewId;
-    }
-    if (CASCADE_UUID_RE.test(selectedRowId)) {
-      return selectedRowId;
     }
   } catch {
     // 忽略宿主 DOM 查询异常
+  }
+  if (pathId) return pathId;
+  if (extBridgeRouteId && CASCADE_UUID_RE.test(extBridgeRouteId)) {
+    return extBridgeRouteId;
   }
   return '';
 }
@@ -152,6 +208,7 @@ export const telemetryStore = createReactiveStore({
   selectedTimeRange: 'today',
   selectedConsumptionAccount: 'all',
   selectedQuotaAccount: 'current',
+  selectedCyclePool: 'all',
   customStartMs: Date.now() - 24 * 3600 * 1000,
   customEndMs: Date.now(),
   syncState: 'idle', // 'idle' | 'syncing' | 'synced' | 'error'
@@ -182,6 +239,7 @@ export function selectQuotaAccount(nextAccount) {
 }
 
 let pollTimer = null;
+let pollDueAtMs = 0;
 let feedbackTimer = null;
 let deferredConvSyncTimer = null;
 let activeBundleVersion = 0;
@@ -198,13 +256,16 @@ let lastPrefetchedAccountFilter = 'all';
 let consumptionCacheScopeSig = '';
 const MAX_CONSUMPTION_RANGE_CACHE = 24;
 const MAX_CONVERSATION_VIEW_CACHE = 12;
+const MAX_CONVERSATION_VIEW_CACHE_STEPS = 10000;
 const CONSUMPTION_PRESET_KEYS = ['cycle', 'today', '24h', '7d', '14d', '30d', 'all'];
 const consumptionRangeCache = new Map();
 const conversationViewCache = new Map();
 let lastReceivedSteps = null;
+let lastReceivedConversationList = null;
 let loopActive = false;
 let loopIntervalMs = 2000;
 let loopTickFn = null;
+let removePollVisibilityListener = null;
 let settingsRevision = 0;
 let settingsWriteChain = Promise.resolve();
 const pendingSettingsMutations = new Map();
@@ -215,19 +276,28 @@ const TELEMETRY_RECOMPUTE_SETTING_KEYS = new Set([
   'weeklyTokenBudget',
   'weeklyCostBudget',
   'windowMountMode',
+  'vsCodeMountMode',
   'enableWindowOverlay',
+  'autoConfigureLaunch',
+  'enableRemoteSshTelemetry',
+  'detectExternalQuotaUsage',
+  'showStepSafetyReview',
 ]);
 
 function makeConsumptionRangeCacheKey(
   range,
   customStartMs = 0,
   customEndMs = 0,
-  accountFilter = 'all'
+  accountFilter = 'all',
+  cyclePool = 'all'
 ) {
   const acct = normalizeClientConsumptionAccountFilter(accountFilter);
   const key = String(range || 'all');
   if (key === 'custom') {
     return `acct:${acct}|custom:${Number(customStartMs || 0)}:${Number(customEndMs || 0)}`;
+  }
+  if (key === 'cycle' && cyclePool && cyclePool !== 'all') {
+    return `acct:${acct}|cycle:${String(cyclePool)}`;
   }
   return `acct:${acct}|${key}`;
 }
@@ -256,6 +326,17 @@ function buildConsumptionScopeSig(payload) {
   return `${String(ep.id || LOCAL_ENDPOINT_ID)}|${String(acct.status || '')}|${String(acct.email || acct.name || '').toLowerCase()}|${String(set.weeklyLimitMode || '')}|${String(cloud.catalogVersion || '')}`;
 }
 
+function reconcileSelectedCyclePool(payload) {
+  const curPool = telemetryStore.getState().selectedCyclePool || 'all';
+  if (curPool === 'all') return;
+  const pools = payload?.quotas?.pools;
+  if (!Array.isArray(pools) || pools.length === 0) return;
+  const exists = pools.some((p) => String(p?.poolKey || p?.family || '') === curPool);
+  if (!exists) {
+    telemetryStore.setState({ selectedCyclePool: 'all' });
+  }
+}
+
 function syncConsumptionCacheScope(payload) {
   const nextSig = buildConsumptionScopeSig(payload);
   if (!nextSig) return;
@@ -264,12 +345,19 @@ function syncConsumptionCacheScope(payload) {
     clearConversationViewCache();
   }
   consumptionCacheScopeSig = nextSig;
+  reconcileSelectedCyclePool(payload);
 }
 
 function recordConversationViewToCache(payload) {
   const active = payload?.activeConversation;
   const cidLower = String(active?.cascadeId || '').trim().toLowerCase();
   if (!cidLower || !Array.isArray(active?.recentSteps)) return;
+  let stepCount = Array.isArray(active?.recentSteps) ? active.recentSteps.length : 0;
+  if (Array.isArray(active?.agents)) {
+    for (const ag of active.agents) {
+      if (Array.isArray(ag?.recentSteps)) stepCount += ag.recentSteps.length;
+    }
+  }
   const entry = {
     cascadeId: active.cascadeId,
     activeConversation: active,
@@ -284,12 +372,24 @@ function recordConversationViewToCache(payload) {
           )
         : null),
     stepRevision: String(payload.stepRevision || ''),
+    stepCount,
     cachedAtMs: Date.now(),
   };
   conversationViewCache.delete(cidLower);
   conversationViewCache.set(cidLower, entry);
-  while (conversationViewCache.size > MAX_CONVERSATION_VIEW_CACHE) {
-    conversationViewCache.delete(conversationViewCache.keys().next().value);
+  let totalCachedSteps = 0;
+  for (const rec of conversationViewCache.values()) {
+    totalCachedSteps += Number(rec?.stepCount || 0);
+  }
+  while (
+    conversationViewCache.size > MAX_CONVERSATION_VIEW_CACHE ||
+    (conversationViewCache.size > 2 && totalCachedSteps > MAX_CONVERSATION_VIEW_CACHE_STEPS)
+  ) {
+    const oldestKey = conversationViewCache.keys().next().value;
+    if (oldestKey === undefined) break;
+    const evicted = conversationViewCache.get(oldestKey);
+    conversationViewCache.delete(oldestKey);
+    totalCachedSteps -= Number(evicted?.stepCount || 0);
   }
 }
 
@@ -382,6 +482,7 @@ function recordConsumptionSliceToCache(
   {
     customStartMs = 0,
     customEndMs = 0,
+    cyclePool = 'all',
     usageRevision = 0,
     accountFilter = undefined,
     availableAccounts = undefined,
@@ -395,11 +496,16 @@ function recordConsumptionSliceToCache(
   const effAcct = normalizeClientConsumptionAccountFilter(
     accountFilter ?? cons?.accountFilter ?? 'all'
   );
+  const resolvedPool =
+    rangeKey === 'cycle'
+      ? String(cons?.selectedRange?.pool || cyclePool || 'all')
+      : 'all';
   const cacheKey = makeConsumptionRangeCacheKey(
     rangeKey,
     rangeKey === 'custom' ? customStartMs || cons.selectedRange?.startMs || 0 : 0,
     rangeKey === 'custom' ? customEndMs || cons.selectedRange?.endMs || 0 : 0,
-    effAcct
+    effAcct,
+    resolvedPool
   );
   putConsumptionRangeCacheEntry(cacheKey, {
     revision: Number(cons.revision ?? usageRevision ?? 0),
@@ -428,6 +534,7 @@ function recordConsumptionSliceToCache(
     sourcesBreakdown: Array.isArray(cons.sourcesBreakdown) ? cons.sourcesBreakdown : [],
     topConversations: Array.isArray(cons.topConversations) ? cons.topConversations : [],
     topWorkspaces: Array.isArray(cons.topWorkspaces) ? cons.topWorkspaces : [],
+    safetyRange: cons.safetyRange ?? null,
     modelBreakdown: Array.isArray(modelBreakdown) ? modelBreakdown : [],
   });
 }
@@ -461,6 +568,11 @@ function applyCachedConsumptionSlice(baseTelemetry, cachedEntry, targetRevision 
         ? cachedEntry.topConversations
         : [],
       topWorkspaces: Array.isArray(cachedEntry.topWorkspaces) ? cachedEntry.topWorkspaces : [],
+      ...(cachedEntry.safetyRange !== undefined
+        ? { safetyRange: cachedEntry.safetyRange }
+        : prevCons.safetyRange !== undefined
+          ? { safetyRange: prevCons.safetyRange }
+          : {}),
     },
     modelBreakdown: cachedEntry.modelBreakdown,
   };
@@ -525,6 +637,8 @@ function reconcileIncomingTelemetrySettings(payload, reqSettingsRev) {
 
 export const CLIENT_TOPBAR_SLOT_KEYS = TOPBAR_SLOT_KEYS;
 export const DEFAULT_CLIENT_TOPBAR_SLOTS = DEFAULT_TOPBAR_SLOTS;
+export const CLIENT_TOPBAR_MULTI_SESSION_MODES = TOPBAR_MULTI_SESSION_MODES;
+export const DEFAULT_CLIENT_TOPBAR_MULTI_SESSION_MODE = DEFAULT_TOPBAR_MULTI_SESSION_MODE;
 export const DEFAULT_CLIENT_CONTEXT_AGENT_MODE = DEFAULT_CONTEXT_AGENT_MODE;
 export const DEFAULT_CLIENT_QUOTA_DISPLAY_MODE = DEFAULT_QUOTA_DISPLAY_MODE;
 export const CLIENT_CLI_STATUSLINE_PRESETS = CLI_STATUSLINE_PRESETS;
@@ -532,6 +646,24 @@ export const DEFAULT_CLIENT_CLI_STATUSLINE_SLOTS = DEFAULT_CLI_STATUSLINE_SLOTS;
 export const CLIENT_OVERVIEW_MODULE_KEYS = OVERVIEW_MODULE_KEYS;
 export const DEFAULT_CLIENT_OVERVIEW_MODULES = DEFAULT_OVERVIEW_MODULES;
 export const DEFAULT_CLIENT_HOVER_MODULES = DEFAULT_HOVER_MODULES;
+export const DEFAULT_CLIENT_HOVER_SYNC_OVERVIEW_METRICS = DEFAULT_HOVER_SYNC_OVERVIEW_METRICS;
+export const DEFAULT_CLIENT_HOVER_METRIC_STYLE = DEFAULT_HOVER_METRIC_STYLE;
+export const DEFAULT_CLIENT_HOVER_METRIC_ROWS = DEFAULT_HOVER_METRIC_ROWS;
+export const DEFAULT_CLIENT_HOVER_METRIC_SIZES = DEFAULT_HOVER_METRIC_SIZES;
+export const DEFAULT_CLIENT_HOVER_METRIC_TEXT_MODE = DEFAULT_HOVER_METRIC_TEXT_MODE;
+export const DEFAULT_CLIENT_HOVER_METRICS = DEFAULT_HOVER_METRICS;
+export const DEFAULT_CLIENT_OVERVIEW_METRIC_STYLE = DEFAULT_OVERVIEW_METRIC_STYLE;
+export const DEFAULT_CLIENT_OVERVIEW_METRIC_ROWS = DEFAULT_OVERVIEW_METRIC_ROWS;
+export const DEFAULT_CLIENT_OVERVIEW_METRIC_SIZES = DEFAULT_OVERVIEW_METRIC_SIZES;
+export const DEFAULT_CLIENT_OVERVIEW_METRIC_TEXT_MODE = DEFAULT_OVERVIEW_METRIC_TEXT_MODE;
+export const DEFAULT_CLIENT_METRIC_ROWS = DEFAULT_METRIC_ROWS;
+export const DEFAULT_CLIENT_METRIC_TEXT_MODE = DEFAULT_METRIC_TEXT_MODE;
+export const CLIENT_METRIC_GRID_COLS = METRIC_GRID_COLS;
+export const CLIENT_METRIC_GRID_ROWS = METRIC_GRID_ROWS;
+export const CLIENT_METRIC_CARD_SIZES = METRIC_CARD_SIZES;
+export const CLIENT_METRIC_TEXT_MODES = METRIC_TEXT_MODES;
+export const MAX_CLIENT_OVERVIEW_METRICS = MAX_OVERVIEW_METRICS;
+export const MAX_CLIENT_LARGE_METRIC_SLOTS = MAX_LARGE_METRIC_SLOTS;
 export const CLIENT_OVERVIEW_METRIC_KEYS = OVERVIEW_METRIC_KEYS;
 export const DEFAULT_CLIENT_OVERVIEW_METRICS = DEFAULT_OVERVIEW_METRICS;
 export const CLIENT_STEP_COLUMN_KEYS = STEP_TABLE_COLUMN_KEYS;
@@ -547,9 +679,12 @@ export const normalizeClientPopoverWidthMode = normalizePopoverWidthMode;
 export const normalizeClientPopoverWidth = normalizePopoverWidth;
 export const normalizeClientModelDisplayMode = normalizeModelDisplayMode;
 export const normalizeClientTopbarSlots = normalizeTopbarCapsuleSlots;
+export const normalizeClientTopbarMultiSessionMode = normalizeTopbarMultiSessionMode;
+export const isClientTopbarMultiSessionVisible = isTopbarMultiSessionVisible;
 export const normalizeClientContextAgentMode = normalizeContextAgentMode;
 export const normalizeClientQuotaDisplayMode = normalizeQuotaDisplayMode;
 export const normalizeClientExperimentalQuotaReservation = normalizeExperimentalQuotaReservation;
+export const normalizeClientAccountQuotaRefreshMinutes = normalizeAccountQuotaRefreshMinutes;
 export const normalizeClientCliStatusLineSlots = normalizeCliStatusLineSlots;
 
 /**
@@ -579,12 +714,30 @@ export function resolveOverlayCtxInspectorAgentId(telemetry, ctxInspectorAgentId
 }
 export const resolveEffectiveClientCliStatusLineSlots = resolveEffectiveCliStatusLineSlots;
 export const normalizeClientHoverModules = normalizeHoverModules;
+export const normalizeClientHoverSyncOverviewMetrics = normalizeHoverSyncOverviewMetrics;
+export const normalizeClientHoverMetricStyle = normalizeHoverMetricStyle;
+export const normalizeClientHoverMetricRows = normalizeHoverMetricRows;
+export const normalizeClientHoverMetricSizes = normalizeHoverMetricSizes;
+export const normalizeClientHoverMetricTextMode = normalizeHoverMetricTextMode;
+export const normalizeClientHoverMetrics = normalizeHoverMetrics;
 export const normalizeClientOverviewModules = normalizeOverviewModules;
+export const normalizeClientOverviewMetricStyle = normalizeOverviewMetricStyle;
+export const normalizeClientOverviewMetricRows = normalizeOverviewMetricRows;
+export const normalizeClientOverviewMetricSizes = normalizeOverviewMetricSizes;
+export const normalizeClientOverviewMetricTextMode = normalizeOverviewMetricTextMode;
 export const normalizeClientOverviewMetrics = normalizeOverviewMetrics;
+export const normalizeClientMetricCardSize = normalizeMetricCardSize;
+export const normalizeClientMetricCardSizes = normalizeMetricCardSizes;
+export const normalizeClientMetricGridRows = normalizeMetricGridRows;
+export const normalizeClientMetricTextMode = normalizeMetricTextMode;
+export const deriveClientMetricCardStyle = deriveMetricCardStyleFromLayout;
+export const packClientMetricBentoLayout = packMetricBentoLayout;
+export const resolveEffectiveClientMetricMatrixConfig = resolveEffectiveMetricMatrixConfig;
 export const normalizeClientStepColumns = normalizeStepTableColumns;
 export const normalizeClientUpdateMode = normalizePluginUpdateMode;
-export const normalizeClientOrchestratorIdMode = normalizeOrchestratorIdMode;
 export const normalizeClientWindowMountMode = normalizeWindowMountMode;
+export const normalizeClientVsCodeMountMode = normalizeVsCodeMountMode;
+export const normalizeClientDisplayCurrency = normalizeDisplayCurrency;
 
 export function isEquivalentTelemetry(prev, next) {
   if (!prev || !next) return false;
@@ -606,14 +759,27 @@ export function isEquivalentTelemetry(prev, next) {
   const nSet = next.settings;
 
   if ((pSet?.language ?? 'auto') !== (nSet?.language ?? 'auto')) return false;
+  if (
+    normalizeDisplayCurrency(pSet?.displayCurrency) !==
+    normalizeDisplayCurrency(nSet?.displayCurrency)
+  ) {
+    return false;
+  }
   if ((pSet?.themeAccent ?? 'host') !== (nSet?.themeAccent ?? 'host')) return false;
   if ((pSet?.fontScale ?? 'md') !== (nSet?.fontScale ?? 'md')) return false;
   if (resolveSettingsModernUi(pSet) !== resolveSettingsModernUi(nSet)) return false;
   if ((prev.hostPlatform || '') !== (next.hostPlatform || '')) return false;
+  if (getHostThemeSignature(prev.hostTheme) !== getHostThemeSignature(next.hostTheme)) return false;
   if (
     (prev.endpoint?.id || LOCAL_ENDPOINT_ID) !== (next.endpoint?.id || LOCAL_ENDPOINT_ID) ||
     Boolean(prev.endpoint?.isRemote) !== Boolean(next.endpoint?.isRemote) ||
     (prev.endpoint?.label || '') !== (next.endpoint?.label || '')
+  ) {
+    return false;
+  }
+  if (
+    Boolean(pSet?.developerModeEnabled) !== Boolean(nSet?.developerModeEnabled) ||
+    Boolean(pSet?.riskyFeaturesEnabled) !== Boolean(nSet?.riskyFeaturesEnabled)
   ) {
     return false;
   }
@@ -659,12 +825,6 @@ export function isEquivalentTelemetry(prev, next) {
   ) {
     return false;
   }
-  if (
-    normalizeOrchestratorIdMode(pSet?.orchestratorIdMode) !==
-    normalizeOrchestratorIdMode(nSet?.orchestratorIdMode)
-  ) {
-    return false;
-  }
   if (pSet?.weeklyLimitMode !== nSet?.weeklyLimitMode) return false;
   if (pSet?.weeklyTokenBudget !== nSet?.weeklyTokenBudget) return false;
   if (pSet?.weeklyCostBudget !== nSet?.weeklyCostBudget) return false;
@@ -676,11 +836,29 @@ export function isEquivalentTelemetry(prev, next) {
   ) {
     return false;
   }
+  if (
+    normalizeClientVsCodeMountMode(pSet?.vsCodeMountMode) !==
+    normalizeClientVsCodeMountMode(nSet?.vsCodeMountMode)
+  ) {
+    return false;
+  }
   if (pSet?.enableWindowOverlay !== nSet?.enableWindowOverlay) return false;
   if ((pSet?.enableCliStatusLine !== false) !== (nSet?.enableCliStatusLine !== false)) {
     return false;
   }
   if (!sameArr(pSet?.cliStatusLineSlots, nSet?.cliStatusLineSlots)) return false;
+  if (
+    normalizeClientTopbarMultiSessionMode(
+      pSet?.topbarMultiSessionMode,
+      pSet?.showTopbarMultiSession
+    ) !==
+    normalizeClientTopbarMultiSessionMode(
+      nSet?.topbarMultiSessionMode,
+      nSet?.showTopbarMultiSession
+    )
+  ) {
+    return false;
+  }
   if ((pSet?.showTopbarMultiSession !== false) !== (nSet?.showTopbarMultiSession !== false)) {
     return false;
   }
@@ -702,10 +880,7 @@ export function isEquivalentTelemetry(prev, next) {
   if (Boolean(pSet?.showStepFilterToolbar) !== Boolean(nSet?.showStepFilterToolbar)) {
     return false;
   }
-  if (
-    normalizeClientExperimentalQuotaReservation(pSet?.experimentalQuotaReservation) !==
-    normalizeClientExperimentalQuotaReservation(nSet?.experimentalQuotaReservation)
-  ) {
+  if (Boolean(pSet?.showStepSafetyReview) !== Boolean(nSet?.showStepSafetyReview)) {
     return false;
   }
   if (
@@ -714,9 +889,98 @@ export function isEquivalentTelemetry(prev, next) {
   ) {
     return false;
   }
+  if (
+    normalizeClientExperimentalQuotaReservation(pSet?.experimentalQuotaReservation) !==
+    normalizeClientExperimentalQuotaReservation(nSet?.experimentalQuotaReservation)
+  ) {
+    return false;
+  }
+  if (
+    normalizeClientAccountQuotaRefreshMinutes(pSet?.accountQuotaRefreshMinutes) !==
+    normalizeClientAccountQuotaRefreshMinutes(nSet?.accountQuotaRefreshMinutes)
+  ) {
+    return false;
+  }
+  if (Boolean(pSet?.accountSwitchRiskAccepted) !== Boolean(nSet?.accountSwitchRiskAccepted)) {
+    return false;
+  }
+  if (Number(pSet?.standalonePort || 0) !== Number(nSet?.standalonePort || 0)) {
+    return false;
+  }
+  if (
+    normalizeAutoConfigureLaunch(pSet?.autoConfigureLaunch) !==
+    normalizeAutoConfigureLaunch(nSet?.autoConfigureLaunch)
+  ) {
+    return false;
+  }
+  if (
+    normalizeEnableRemoteSshTelemetry(pSet?.enableRemoteSshTelemetry) !==
+    normalizeEnableRemoteSshTelemetry(nSet?.enableRemoteSshTelemetry)
+  ) {
+    return false;
+  }
+  if (Boolean(pSet?.detectExternalQuotaUsage) !== Boolean(nSet?.detectExternalQuotaUsage)) {
+    return false;
+  }
   if (!sameArr(pSet?.topbarCapsuleSlots, nSet?.topbarCapsuleSlots)) return false;
   if (!sameArr(pSet?.hoverModules, nSet?.hoverModules)) return false;
+  if (
+    normalizeClientHoverSyncOverviewMetrics(pSet?.hoverSyncOverviewMetrics) !==
+    normalizeClientHoverSyncOverviewMetrics(nSet?.hoverSyncOverviewMetrics)
+  ) {
+    return false;
+  }
+  const sameSizeMap = (a, b) => {
+    const na = normalizeClientMetricCardSizes(a);
+    const nb = normalizeClientMetricCardSizes(b);
+    const ka = Object.keys(na);
+    const kb = Object.keys(nb);
+    if (ka.length !== kb.length) return false;
+    for (let i = 0; i < ka.length; i += 1) {
+      if (na[ka[i]] !== nb[ka[i]]) return false;
+    }
+    return true;
+  };
+  if (
+    normalizeClientHoverMetricStyle(pSet?.hoverMetricStyle) !==
+    normalizeClientHoverMetricStyle(nSet?.hoverMetricStyle)
+  ) {
+    return false;
+  }
+  if (
+    normalizeClientHoverMetricRows(pSet?.hoverMetricRows, pSet?.hoverMetricStyle) !==
+    normalizeClientHoverMetricRows(nSet?.hoverMetricRows, nSet?.hoverMetricStyle)
+  ) {
+    return false;
+  }
+  if (!sameSizeMap(pSet?.hoverMetricSizes, nSet?.hoverMetricSizes)) return false;
+  if (
+    normalizeClientHoverMetricTextMode(pSet?.hoverMetricTextMode) !==
+    normalizeClientHoverMetricTextMode(nSet?.hoverMetricTextMode)
+  ) {
+    return false;
+  }
+  if (!sameArr(pSet?.hoverMetrics, nSet?.hoverMetrics)) return false;
   if (!sameArr(pSet?.overviewModules, nSet?.overviewModules)) return false;
+  if (
+    normalizeClientOverviewMetricStyle(pSet?.overviewMetricStyle) !==
+    normalizeClientOverviewMetricStyle(nSet?.overviewMetricStyle)
+  ) {
+    return false;
+  }
+  if (
+    normalizeClientOverviewMetricRows(pSet?.overviewMetricRows, pSet?.overviewMetricStyle) !==
+    normalizeClientOverviewMetricRows(nSet?.overviewMetricRows, nSet?.overviewMetricStyle)
+  ) {
+    return false;
+  }
+  if (!sameSizeMap(pSet?.overviewMetricSizes, nSet?.overviewMetricSizes)) return false;
+  if (
+    normalizeClientOverviewMetricTextMode(pSet?.overviewMetricTextMode) !==
+    normalizeClientOverviewMetricTextMode(nSet?.overviewMetricTextMode)
+  ) {
+    return false;
+  }
   if (!sameArr(pSet?.overviewMetrics, nSet?.overviewMetrics)) return false;
   if (!sameArr(pSet?.stepTableColumns, nSet?.stepTableColumns)) return false;
 
@@ -728,6 +992,12 @@ export function isEquivalentTelemetry(prev, next) {
     Boolean(pWb?.argvUpdatedThisBoot) !== Boolean(nWb?.argvUpdatedThisBoot) ||
     Boolean(pWb?.argvConfigured) !== Boolean(nWb?.argvConfigured) ||
     Boolean(pWb?.launcherConfigured) !== Boolean(nWb?.launcherConfigured) ||
+    Boolean(pWb?.hasReadOnlyShortcuts) !== Boolean(nWb?.hasReadOnlyShortcuts) ||
+    Boolean(pWb?.stalePortDetected) !== Boolean(nWb?.stalePortDetected) ||
+    String(pWb?.targetProduct || 'auto') !== String(nWb?.targetProduct || 'auto') ||
+    Boolean(pWb?.macWrapperExists) !== Boolean(nWb?.macWrapperExists) ||
+    Boolean(pWb?.macDesktopWrapperExists) !== Boolean(nWb?.macDesktopWrapperExists) ||
+    Boolean(pWb?.macIdeWrapperExists) !== Boolean(nWb?.macIdeWrapperExists) ||
     Boolean(pWb?.canRelaunch) !== Boolean(nWb?.canRelaunch) ||
     Number(pWb?.aliveCount || 0) !== Number(nWb?.aliveCount || 0)
   ) {
@@ -742,6 +1012,58 @@ export function isEquivalentTelemetry(prev, next) {
     String(pCli?.managedFlags || '') !== String(nCli?.managedFlags || '')
   ) {
     return false;
+  }
+  const pSm = prev.safetyMonitor;
+  const nSm = next.safetyMonitor;
+  if (Boolean(pSm) !== Boolean(nSm)) {
+    return false;
+  }
+  if (pSm && nSm) {
+    const p5 = pSm.window5h;
+    const n5 = nSm.window5h;
+    const p24 = pSm.window24h;
+    const n24 = nSm.window24h;
+    if (
+      Number(pSm.sourceCount || 0) !== Number(nSm.sourceCount || 0) ||
+      Number(p5?.totalStreamGen || 0) !== Number(n5?.totalStreamGen || 0) ||
+      Number(p5?.hiddenStreamGen || 0) !== Number(n5?.hiddenStreamGen || 0) ||
+      Number(p5?.flashLiteCalls || 0) !== Number(n5?.flashLiteCalls || 0) ||
+      Number(p5?.heavyCalls || 0) !== Number(n5?.heavyCalls || 0) ||
+      Number(p5?.heavyTrajChars || 0) !== Number(n5?.heavyTrajChars || 0) ||
+      Number(p5?.blockedMs || 0) !== Number(n5?.blockedMs || 0) ||
+      Number(p5?.rateLimit429Count || 0) !== Number(n5?.rateLimit429Count || 0) ||
+      Number(p5?.fallbackCount || 0) !== Number(n5?.fallbackCount || 0) ||
+      Number(p24?.flashLiteCalls || 0) !== Number(n24?.flashLiteCalls || 0) ||
+      Number(p24?.heavyCalls || 0) !== Number(n24?.heavyCalls || 0) ||
+      Number(p24?.heavyTrajChars || 0) !== Number(n24?.heavyTrajChars || 0) ||
+      Boolean(pSm.alerts?.has429Fallback) !== Boolean(nSm.alerts?.has429Fallback) ||
+      Boolean(pSm.alerts?.hasHeavyBurst) !== Boolean(nSm.alerts?.hasHeavyBurst) ||
+      Boolean(pSm.alerts?.nearFlashLiteLimit) !== Boolean(nSm.alerts?.nearFlashLiteLimit)
+    ) {
+      return false;
+    }
+  }
+  const pSr = prev.consumption?.safetyRange;
+  const nSr = next.consumption?.safetyRange;
+  if (Boolean(pSr) !== Boolean(nSr)) {
+    return false;
+  }
+  if (pSr && nSr) {
+    if (
+      String(pSr.rangeKey || '') !== String(nSr.rangeKey || '') ||
+      Boolean(pSr.isRetentionCapped) !== Boolean(nSr.isRetentionCapped) ||
+      Number(pSr.totalStreamGen || 0) !== Number(nSr.totalStreamGen || 0) ||
+      Number(pSr.hiddenStreamGen || 0) !== Number(nSr.hiddenStreamGen || 0) ||
+      Number(pSr.flashLiteCalls || 0) !== Number(nSr.flashLiteCalls || 0) ||
+      Number(pSr.heavyCalls || 0) !== Number(nSr.heavyCalls || 0) ||
+      Number(pSr.heavyTriggered || 0) !== Number(nSr.heavyTriggered || 0) ||
+      Number(pSr.heavyTrajChars || 0) !== Number(nSr.heavyTrajChars || 0) ||
+      Number(pSr.blockedMs || 0) !== Number(nSr.blockedMs || 0) ||
+      Number(pSr.rateLimit429Count || 0) !== Number(nSr.rateLimit429Count || 0) ||
+      Number(pSr.fallbackCount || 0) !== Number(nSr.fallbackCount || 0)
+    ) {
+      return false;
+    }
   }
   const pCloud = prev.cloudStatus;
   const nCloud = next.cloudStatus;
@@ -765,6 +1087,28 @@ export function isEquivalentTelemetry(prev, next) {
     return false;
   }
 
+  const pFx = prev.fxStatus;
+  const nFx = next.fxStatus;
+  if (
+    pFx?.source !== nFx?.source ||
+    pFx?.date !== nFx?.date ||
+    Number(pFx?.fetchedAtMs || 0) !== Number(nFx?.fetchedAtMs || 0) ||
+    Boolean(pFx?.isSyncing) !== Boolean(nFx?.isSyncing) ||
+    (pFx?.lastError || null) !== (nFx?.lastError || null)
+  ) {
+    return false;
+  }
+
+  const pReb = prev.cacheRebuild;
+  const nReb = next.cacheRebuild;
+  if (
+    Boolean(pReb?.active) !== Boolean(nReb?.active) ||
+    Number(pReb?.completed || 0) !== Number(nReb?.completed || 0) ||
+    Number(pReb?.total || 0) !== Number(nReb?.total || 0)
+  ) {
+    return false;
+  }
+
   // 3. 比对活跃会话的实时测速指标
   if (pAct?.cascadeId !== nAct?.cascadeId) return false;
   if (pAct?.stepCount !== nAct?.stepCount) return false;
@@ -783,7 +1127,9 @@ export function isEquivalentTelemetry(prev, next) {
   }
   if (
     pAct?.liveActivity?.signature !== nAct?.liveActivity?.signature ||
-    pAct?.liveActivity?.startedAtMs !== nAct?.liveActivity?.startedAtMs
+    pAct?.liveActivity?.startedAtMs !== nAct?.liveActivity?.startedAtMs ||
+    getTaskStepsSignature(pAct?.liveActivity?.taskSteps) !==
+      getTaskStepsSignature(nAct?.liveActivity?.taskSteps)
   ) {
     return false;
   }
@@ -798,7 +1144,9 @@ export function isEquivalentTelemetry(prev, next) {
   }
   if (
     pAct?.aggregated?.liveActivity?.signature !== nAct?.aggregated?.liveActivity?.signature ||
-    pAct?.aggregated?.liveActivity?.startedAtMs !== nAct?.aggregated?.liveActivity?.startedAtMs
+    pAct?.aggregated?.liveActivity?.startedAtMs !== nAct?.aggregated?.liveActivity?.startedAtMs ||
+    getTaskStepsSignature(pAct?.aggregated?.liveActivity?.taskSteps) !==
+      getTaskStepsSignature(nAct?.aggregated?.liveActivity?.taskSteps)
   ) {
     return false;
   }
@@ -807,6 +1155,7 @@ export function isEquivalentTelemetry(prev, next) {
   if (pAct?.aggregated?.activeAgentBadge !== nAct?.aggregated?.activeAgentBadge) return false;
   if (pAct?.aggregated?.latestTokPerSec !== nAct?.aggregated?.latestTokPerSec) return false;
   if (pAct?.aggregated?.latestTtftSec !== nAct?.aggregated?.latestTtftSec) return false;
+  if (pAct?.aggregated?.lastKnownTtftSec !== nAct?.aggregated?.lastKnownTtftSec) return false;
   if (pAct?.aggregated?.avgTokPerSec !== nAct?.aggregated?.avgTokPerSec) return false;
   if (pAct?.aggregated?.latestStepCostUsd !== nAct?.aggregated?.latestStepCostUsd) return false;
   if (pAct?.aggregated?.sessionCostUsd !== nAct?.aggregated?.sessionCostUsd) return false;
@@ -818,6 +1167,7 @@ export function isEquivalentTelemetry(prev, next) {
   if (pAct?.aggregated?.latestSpeedReason !== nAct?.aggregated?.latestSpeedReason) return false;
   if (pAct?.latestTokPerSec !== nAct?.latestTokPerSec) return false;
   if (pAct?.latestTtftSec !== nAct?.latestTtftSec) return false;
+  if (pAct?.lastKnownTtftSec !== nAct?.lastKnownTtftSec) return false;
   if (pAct?.avgTokPerSec !== nAct?.avgTokPerSec) return false;
   if (pAct?.latestCacheHitPct !== nAct?.latestCacheHitPct) return false;
   if (pAct?.sessionCacheHitPct !== nAct?.sessionCacheHitPct) return false;
@@ -854,8 +1204,11 @@ export function isEquivalentTelemetry(prev, next) {
       pa?.stepCount !== na?.stepCount ||
       pa?.isRunning !== na?.isRunning ||
       pa?.liveActivity?.signature !== na?.liveActivity?.signature ||
+      getTaskStepsSignature(pa?.liveActivity?.taskSteps) !==
+        getTaskStepsSignature(na?.liveActivity?.taskSteps) ||
       pa?.latestTokPerSec !== na?.latestTokPerSec ||
       pa?.latestTtftSec !== na?.latestTtftSec ||
+      pa?.lastKnownTtftSec !== na?.lastKnownTtftSec ||
       pa?.avgTokPerSec !== na?.avgTokPerSec ||
       pa?.latestCacheHitPct !== na?.latestCacheHitPct ||
       pa?.sessionCacheHitPct !== na?.sessionCacheHitPct ||
@@ -915,6 +1268,7 @@ export function isEquivalentTelemetry(prev, next) {
         bs?.cacheHitPct !== as?.cacheHitPct ||
         bs?.selectedSpeedReason !== as?.selectedSpeedReason ||
         bs?.anomalySig !== as?.anomalySig ||
+        bs?.safetyReviewSig !== as?.safetyReviewSig ||
         bs?.turnIndex !== as?.turnIndex ||
         bs?.rootTurnIndex !== as?.rootTurnIndex ||
         bs?.isTurnStart !== as?.isTurnStart ||
@@ -975,6 +1329,7 @@ export function isEquivalentTelemetry(prev, next) {
       before.cacheHitPct !== after.cacheHitPct ||
       before.selectedSpeedReason !== after.selectedSpeedReason ||
       before.anomalySig !== after.anomalySig ||
+      before.safetyReviewSig !== after.safetyReviewSig ||
       before.turnIndex !== after.turnIndex ||
       before.rootTurnIndex !== after.rootTurnIndex ||
       before.isTurnStart !== after.isTurnStart ||
@@ -1006,11 +1361,13 @@ export function isEquivalentTelemetry(prev, next) {
   for (let i = 0; i < pAvailAccts.length; i++) {
     if (pAvailAccts[i] !== nAvailAccts[i]) return false;
   }
-
   const pRange = prev.consumption?.selectedRange;
   const nRange = next.consumption?.selectedRange;
   if (pRange?.key !== nRange?.key) return false;
-  if (nRange?.key === 'custom') {
+  if ((pRange?.pool || 'all') !== (nRange?.pool || 'all')) return false;
+  if ((pRange?.label || '') !== (nRange?.label || '')) return false;
+  if (Boolean(pRange?.isFallbackWeek) !== Boolean(nRange?.isFallbackWeek)) return false;
+  if (nRange?.key === 'custom' || nRange?.key === 'cycle') {
     if (pRange?.startMs !== nRange?.startMs || pRange?.endMs !== nRange?.endMs) return false;
   }
 
@@ -1073,6 +1430,8 @@ export function isEquivalentTelemetry(prev, next) {
       pTrend[i]?.thinkingTokens !== nTrend[i]?.thinkingTokens ||
       pTrend[i]?.responseTokens !== nTrend[i]?.responseTokens ||
       pTrend[i]?.calls !== nTrend[i]?.calls ||
+      pTrend[i]?.granularity !== nTrend[i]?.granularity ||
+      pTrend[i]?.stepMinutes !== nTrend[i]?.stepMinutes ||
       pTrend[i]?.label !== nTrend[i]?.label ||
       pTrend[i]?.fullLabel !== nTrend[i]?.fullLabel ||
       !areModelSlicesEqual(pTrend[i]?.models, nTrend[i]?.models)
@@ -1212,11 +1571,13 @@ export function isEquivalentTelemetry(prev, next) {
       pPools[i]?.remainingPct !== nPools[i]?.remainingPct ||
       pPools[i]?.reservedPct !== nPools[i]?.reservedPct ||
       pPools[i]?.reservedLeaseCount !== nPools[i]?.reservedLeaseCount ||
+      pPools[i]?.externalUsedPct !== nPools[i]?.externalUsedPct ||
       pPools[i]?.resetTime !== nPools[i]?.resetTime ||
       pPools[i]?.weeklyUsedPct !== nPools[i]?.weeklyUsedPct ||
       pPools[i]?.weeklyRemainingPct !== nPools[i]?.weeklyRemainingPct ||
       pPools[i]?.weeklyReservedPct !== nPools[i]?.weeklyReservedPct ||
       pPools[i]?.weeklyReservedLeaseCount !== nPools[i]?.weeklyReservedLeaseCount ||
+      pPools[i]?.weeklyExternalUsedPct !== nPools[i]?.weeklyExternalUsedPct ||
       pPools[i]?.weeklyResetTime !== nPools[i]?.weeklyResetTime ||
       pPools[i]?.cycle5h?.tokens !== nPools[i]?.cycle5h?.tokens ||
       pPools[i]?.cycle5h?.costUsd !== nPools[i]?.cycle5h?.costUsd ||
@@ -1229,6 +1590,12 @@ export function isEquivalentTelemetry(prev, next) {
     ) {
       return false;
     }
+  }
+  if (
+    JSON.stringify(prev.quotas?.weeklyCapacityEstimate || null) !==
+    JSON.stringify(next.quotas?.weeklyCapacityEstimate || null)
+  ) {
+    return false;
   }
 
   const pConvs = prev.conversations || [];
@@ -1266,7 +1633,9 @@ export function isEquivalentTelemetry(prev, next) {
       pr?.runningSubagentCount !== nr?.runningSubagentCount ||
       (pr?.runningSwarmCount || 0) !== (nr?.runningSwarmCount || 0) ||
       pr?.mainActivity?.signature !== nr?.mainActivity?.signature ||
-      pr?.mainActivity?.startedAtMs !== nr?.mainActivity?.startedAtMs
+      pr?.mainActivity?.startedAtMs !== nr?.mainActivity?.startedAtMs ||
+      getTaskStepsSignature(pr?.mainActivity?.taskSteps) !==
+        getTaskStepsSignature(nr?.mainActivity?.taskSteps)
     ) {
       return false;
     }
@@ -1282,7 +1651,9 @@ export function isEquivalentTelemetry(prev, next) {
         pSubs[j]?.isRunning !== nSubs[j]?.isRunning ||
         pSubs[j]?.stepCount !== nSubs[j]?.stepCount ||
         pSubs[j]?.liveActivity?.signature !== nSubs[j]?.liveActivity?.signature ||
-        pSubs[j]?.liveActivity?.startedAtMs !== nSubs[j]?.liveActivity?.startedAtMs
+        pSubs[j]?.liveActivity?.startedAtMs !== nSubs[j]?.liveActivity?.startedAtMs ||
+        getTaskStepsSignature(pSubs[j]?.liveActivity?.taskSteps) !==
+          getTaskStepsSignature(nSubs[j]?.liveActivity?.taskSteps)
       ) {
         return false;
       }
@@ -1298,6 +1669,7 @@ export function resetTelemetryForEndpointSwitch() {
   latestConsumptionReqSeq += 1;
   latestConversationSwitchSeq += 1;
   lastReceivedSteps = null;
+  lastReceivedConversationList = null;
   inFlightTelemetryPoll = null;
   consecutivePollFailures = 0;
   consumptionCacheScopeSig = '';
@@ -1343,6 +1715,13 @@ export async function fetchTelemetry({ force = false } = {}) {
   if (current.selectedTimeRange) params.set('range', current.selectedTimeRange);
   const selectedAcct = normalizeClientConsumptionAccountFilter(current.selectedConsumptionAccount);
   if (selectedAcct !== 'all') params.set('accountFilter', selectedAcct);
+  if (
+    current.selectedTimeRange === 'cycle' &&
+    current.selectedCyclePool &&
+    current.selectedCyclePool !== 'all'
+  ) {
+    params.set('pool', current.selectedCyclePool);
+  }
   if (current.selectedTimeRange === 'custom') {
     if (current.customStartMs > 0) params.set('startMs', String(current.customStartMs));
     if (current.customEndMs > 0) params.set('endMs', String(current.customEndMs));
@@ -1386,10 +1765,18 @@ function readDisplaySteps(payload) {
   };
 }
 
+function clearCachesIfRebuildFinished(prevTelemetry, nextPayload) {
+  if (Boolean(prevTelemetry?.cacheRebuild?.active) && !nextPayload?.cacheRebuild?.active) {
+    clearConsumptionRangeCache();
+    clearConversationViewCache();
+  }
+}
+
 async function requestTelemetry(params, force) {
   const reqSeq = ++latestRequestSeq;
   const reqSettingsRev = settingsRevision;
   const reqRange = String(params.get('range') || '');
+  const reqPool = String(params.get('pool') || 'all');
   const reqStartMs = Number(params.get('startMs') || 0);
   const reqEndMs = Number(params.get('endMs') || 0);
   const startMs = Date.now();
@@ -1406,6 +1793,8 @@ async function requestTelemetry(params, force) {
   try {
     const previousSteps = lastReceivedSteps || readDisplaySteps(telemetryStore.getState().telemetry);
     params.set('stepRevision', previousSteps?.revision || '');
+    const previousList = force ? null : lastReceivedConversationList;
+    params.set('conversationsRevision', previousList?.revision || '');
     const payload = await callSidecarApi(`/api/telemetry?${params}`, {
       method: 'GET',
       abortKey: force ? 'telemetry-force' : 'telemetry-poll',
@@ -1422,10 +1811,20 @@ async function requestTelemetry(params, force) {
         if (steps) agent.recentSteps = steps;
       });
     }
+    if (payload?.conversationsUnchanged) {
+      if (!previousList || payload.conversationsRevision !== previousList.revision) {
+        if (reqSeq === latestRequestSeq) lastReceivedConversationList = null;
+        throw new Error('Telemetry conversations revision mismatch');
+      }
+      payload.conversations = previousList.conversations;
+    }
     if (reqSeq !== latestRequestSeq) {
       return payload;
     }
     lastReceivedSteps = readDisplaySteps(payload);
+    lastReceivedConversationList = payload?.conversationsRevision && Array.isArray(payload.conversations)
+      ? { revision: payload.conversationsRevision, conversations: payload.conversations }
+      : null;
 
     if (payload?.uiBundleVersion) {
       if (activeBundleVersion && activeBundleVersion !== payload.uiBundleVersion) {
@@ -1443,32 +1842,37 @@ async function requestTelemetry(params, force) {
     consecutivePollFailures = 0;
 
     let resolvedPayload = reconcileIncomingTelemetrySettings(payload, reqSettingsRev);
+    clearCachesIfRebuildFinished(telemetryStore.getState().telemetry, resolvedPayload);
     syncConsumptionCacheScope(resolvedPayload);
     recordConversationViewToCache(resolvedPayload);
     if (resolvedPayload?.consumption) {
       recordConsumptionSliceToCache(resolvedPayload.consumption, resolvedPayload.modelBreakdown, {
         customStartMs: reqStartMs,
         customEndMs: reqEndMs,
+        cyclePool: reqPool,
       });
     }
 
     const latestSt = telemetryStore.getState();
     const incomingRev = Number(resolvedPayload?.consumption?.revision || 0);
+    const activePoolPref = latestSt.selectedCyclePool || 'all';
     const matchesCurrentRange =
       !reqRange ||
       (reqRange === latestSt.selectedTimeRange &&
+        (reqRange !== 'cycle' || reqPool === activePoolPref) &&
         (reqRange !== 'custom' ||
           (reqStartMs === Number(latestSt.customStartMs || 0) &&
             reqEndMs === Number(latestSt.customEndMs || 0))));
 
-    // 常规 2 秒轮询在途期间若用户已通过前端缓存瞬切到其他时间段，保留用户当前选中的范围不回跳，
+    // 常规轮询在途期间若用户已通过前端缓存瞬切到其他时间段，保留用户当前选中的范围不回跳，
     // 若后端 usageRevision 已推进则静默补发一次轻量范围校准。
     let needsSilentRangeRevalidate = false;
     if (!force && !matchesCurrentRange && resolvedPayload?.consumption) {
       const activeKey = makeConsumptionRangeCacheKey(
         latestSt.selectedTimeRange,
         latestSt.customStartMs,
-        latestSt.customEndMs
+        latestSt.customEndMs,
+        activePoolPref
       );
       const cachedActive = consumptionRangeCache.get(activeKey);
       if (cachedActive) {
@@ -1477,7 +1881,9 @@ async function requestTelemetry(params, force) {
           needsSilentRangeRevalidate = true;
         }
       } else if (
-        latestSt.telemetry?.consumption?.selectedRange?.key === latestSt.selectedTimeRange
+        latestSt.telemetry?.consumption?.selectedRange?.key === latestSt.selectedTimeRange &&
+        (latestSt.selectedTimeRange !== 'cycle' ||
+          (latestSt.telemetry?.consumption?.selectedRange?.pool || 'all') === activePoolPref)
       ) {
         resolvedPayload = {
           ...resolvedPayload,
@@ -1490,6 +1896,9 @@ async function requestTelemetry(params, force) {
             sourcesBreakdown: latestSt.telemetry.consumption.sourcesBreakdown,
             topConversations: latestSt.telemetry.consumption.topConversations,
             topWorkspaces: latestSt.telemetry.consumption.topWorkspaces,
+            ...(latestSt.telemetry.consumption.safetyRange !== undefined
+              ? { safetyRange: latestSt.telemetry.consumption.safetyRange }
+              : {}),
           },
           modelBreakdown: latestSt.telemetry.modelBreakdown,
         };
@@ -1505,6 +1914,7 @@ async function requestTelemetry(params, force) {
         return resolvedPayload;
       }
       const finalForcePayload = reconcileIncomingTelemetrySettings(payload, reqSettingsRev);
+      clearCachesIfRebuildFinished(telemetryStore.getState().telemetry, finalForcePayload);
       if (feedbackTimer) clearTimeout(feedbackTimer);
       telemetryStore.setState({
         telemetry: finalForcePayload,
@@ -1529,6 +1939,7 @@ async function requestTelemetry(params, force) {
           range: latestSt.selectedTimeRange,
           customStartMs: latestSt.customStartMs,
           customEndMs: latestSt.customEndMs,
+          cyclePool: latestSt.selectedCyclePool || 'all',
         });
       }
       return resolvedPayload;
@@ -1543,9 +1954,7 @@ async function requestTelemetry(params, force) {
   } finally {
     if (force) {
       activeForceCount = Math.max(0, activeForceCount - 1);
-      if (activeForceCount === 0 && loopActive && loopTickFn && !pollTimer) {
-        pollTimer = setTimeout(loopTickFn, loopIntervalMs);
-      }
+      scheduleNextTelemetryPoll();
     }
   }
 }
@@ -1555,10 +1964,12 @@ async function fetchConsumptionRangeSlice({
   customStartMs = 0,
   customEndMs = 0,
   accountFilter = undefined,
+  cyclePool = 'all',
 } = {}) {
   const reqEpoch = endpointSwitchEpoch;
   const reqSeq = ++latestConsumptionReqSeq;
   const targetRange = String(range || 'today');
+  const targetPool = targetRange === 'cycle' ? String(cyclePool || 'all') : 'all';
   const current = telemetryStore.getState();
   const targetAccount = normalizeClientConsumptionAccountFilter(
     accountFilter !== undefined ? accountFilter : current.selectedConsumptionAccount
@@ -1568,6 +1979,9 @@ async function fetchConsumptionRangeSlice({
   if (effectiveConvId) params.set('conversationId', effectiveConvId);
   params.set('range', targetRange);
   if (targetAccount !== 'all') params.set('accountFilter', targetAccount);
+  if (targetRange === 'cycle' && targetPool !== 'all') {
+    params.set('pool', targetPool);
+  }
   if (targetRange === 'custom') {
     if (customStartMs > 0) params.set('startMs', String(customStartMs));
     if (customEndMs > 0) params.set('endMs', String(customEndMs));
@@ -1586,6 +2000,7 @@ async function fetchConsumptionRangeSlice({
       recordConsumptionSliceToCache(payload.consumption, payload.modelBreakdown, {
         customStartMs,
         customEndMs,
+        cyclePool: targetPool,
         usageRevision: usageRev,
         accountFilter: targetAccount,
       });
@@ -1595,6 +2010,7 @@ async function fetchConsumptionRangeSlice({
       const stillMatches =
         latestSt.selectedTimeRange === targetRange &&
         normalizeClientConsumptionAccountFilter(latestSt.selectedConsumptionAccount) === targetAccount &&
+        (targetRange !== 'cycle' || (latestSt.selectedCyclePool || 'all') === targetPool) &&
         (targetRange !== 'custom' ||
           (Number(latestSt.customStartMs || 0) === Number(customStartMs || 0) &&
             Number(latestSt.customEndMs || 0) === Number(customEndMs || 0)));
@@ -1622,6 +2038,7 @@ async function fetchConsumptionRangeSlice({
 
     // 冷启动阶段后端尚无基础快照时会回退返回完整 telemetry，直接平滑复用现有状态合并
     if (payload.consumption) {
+      clearCachesIfRebuildFinished(telemetryStore.getState().telemetry, payload);
       syncConsumptionCacheScope(payload);
       recordConsumptionSliceToCache(payload.consumption, payload.modelBreakdown, {
         customStartMs,
@@ -1702,6 +2119,13 @@ export async function selectConversation(
   if (current.selectedTimeRange) params.set('range', current.selectedTimeRange);
   const selectedAcct = normalizeClientConsumptionAccountFilter(current.selectedConsumptionAccount);
   if (selectedAcct !== 'all') params.set('accountFilter', selectedAcct);
+  if (
+    current.selectedTimeRange === 'cycle' &&
+    current.selectedCyclePool &&
+    current.selectedCyclePool !== 'all'
+  ) {
+    params.set('pool', current.selectedCyclePool);
+  }
   if (current.selectedTimeRange === 'custom') {
     if (current.customStartMs > 0) params.set('startMs', String(current.customStartMs));
     if (current.customEndMs > 0) params.set('endMs', String(current.customEndMs));
@@ -1777,6 +2201,7 @@ export async function selectConversation(
 
     // 冷启动或全新未入缓存会话回退至完整载荷
     const resolvedPayload = reconcileIncomingTelemetrySettings(payload, reqSettingsRev);
+    clearCachesIfRebuildFinished(telemetryStore.getState().telemetry, resolvedPayload);
     syncConsumptionCacheScope(resolvedPayload);
     lastReceivedSteps = readDisplaySteps(resolvedPayload) || lastReceivedSteps;
     recordConversationViewToCache(resolvedPayload);
@@ -1797,6 +2222,10 @@ export async function selectConversation(
   } catch (err) {
     if (err?.name === 'AbortError' || switchSeq !== latestConversationSwitchSeq) return null;
     return null;
+  } finally {
+    if (switchSeq === latestConversationSwitchSeq && pollTimer) {
+      scheduleNextTelemetryPoll();
+    }
   }
 }
 
@@ -1808,7 +2237,7 @@ export async function selectConversation(
  */
 export function selectConsumptionTimeRange(
   nextRange,
-  { customStartMs = undefined, customEndMs = undefined } = {}
+  { customStartMs = undefined, customEndMs = undefined, cyclePool = undefined } = {}
 ) {
   const targetRange = String(nextRange || 'today');
   const prevSt = telemetryStore.getState();
@@ -1821,14 +2250,27 @@ export function selectConsumptionTimeRange(
     targetRange === 'custom'
       ? Number(customEndMs !== undefined ? customEndMs : prevSt.customEndMs || 0)
       : prevSt.customEndMs;
+  const nextCyclePool =
+    targetRange === 'cycle'
+      ? String(cyclePool !== undefined ? cyclePool || 'all' : prevSt.selectedCyclePool || 'all')
+      : prevSt.selectedCyclePool || 'all';
 
   const statePatch = { selectedTimeRange: targetRange };
+  if (cyclePool !== undefined) {
+    statePatch.selectedCyclePool = nextCyclePool;
+  }
   if (targetRange === 'custom') {
     statePatch.customStartMs = nextStartMs;
     statePatch.customEndMs = nextEndMs;
   }
 
-  const cacheKey = makeConsumptionRangeCacheKey(targetRange, nextStartMs, nextEndMs, targetAccount);
+  const cacheKey = makeConsumptionRangeCacheKey(
+    targetRange,
+    nextStartMs,
+    nextEndMs,
+    targetAccount,
+    targetRange === 'cycle' ? nextCyclePool : 'all'
+  );
   const cached = consumptionRangeCache.get(cacheKey);
   const prevTelemetry = prevSt.telemetry;
 
@@ -1848,6 +2290,7 @@ export function selectConsumptionTimeRange(
       customStartMs: nextStartMs,
       customEndMs: nextEndMs,
       accountFilter: targetAccount,
+      cyclePool: nextCyclePool,
     });
   }
 
@@ -1857,7 +2300,12 @@ export function selectConsumptionTimeRange(
     customStartMs: nextStartMs,
     customEndMs: nextEndMs,
     accountFilter: targetAccount,
+    cyclePool: nextCyclePool,
   });
+}
+
+export function selectConsumptionCyclePool(nextPool = 'all') {
+  return selectConsumptionTimeRange('cycle', { cyclePool: String(nextPool || 'all') });
 }
 
 /**
@@ -2004,8 +2452,17 @@ export async function saveSettingsPatch(patch) {
   if (Object.prototype.hasOwnProperty.call(safePatch, 'enableCliStatusLine')) {
     safePatch.enableCliStatusLine = Boolean(safePatch.enableCliStatusLine);
   }
-  if (Object.prototype.hasOwnProperty.call(safePatch, 'showTopbarMultiSession')) {
-    safePatch.showTopbarMultiSession = Boolean(safePatch.showTopbarMultiSession);
+  if (Object.prototype.hasOwnProperty.call(safePatch, 'topbarMultiSessionMode')) {
+    const normMultiMode = normalizeClientTopbarMultiSessionMode(
+      safePatch.topbarMultiSessionMode,
+      safePatch.showTopbarMultiSession
+    );
+    safePatch.topbarMultiSessionMode = normMultiMode;
+    safePatch.showTopbarMultiSession = normMultiMode !== 'hide';
+  } else if (Object.prototype.hasOwnProperty.call(safePatch, 'showTopbarMultiSession')) {
+    const nextShowMulti = Boolean(safePatch.showTopbarMultiSession);
+    safePatch.showTopbarMultiSession = nextShowMulti;
+    safePatch.topbarMultiSessionMode = nextShowMulti ? 'show' : 'hide';
   }
   if (Object.prototype.hasOwnProperty.call(safePatch, 'contextAgentMode')) {
     safePatch.contextAgentMode = normalizeClientContextAgentMode(safePatch.contextAgentMode);
@@ -2022,13 +2479,47 @@ export async function saveSettingsPatch(patch) {
   if (Object.prototype.hasOwnProperty.call(safePatch, 'showStepFilterToolbar')) {
     safePatch.showStepFilterToolbar = Boolean(safePatch.showStepFilterToolbar);
   }
+  if (Object.prototype.hasOwnProperty.call(safePatch, 'showStepSafetyReview')) {
+    safePatch.showStepSafetyReview = Boolean(safePatch.showStepSafetyReview);
+  }
+  if (Object.prototype.hasOwnProperty.call(safePatch, 'quotaDisplayMode')) {
+    safePatch.quotaDisplayMode = normalizeClientQuotaDisplayMode(safePatch.quotaDisplayMode);
+  }
   if (Object.prototype.hasOwnProperty.call(safePatch, 'experimentalQuotaReservation')) {
     safePatch.experimentalQuotaReservation = normalizeClientExperimentalQuotaReservation(
       safePatch.experimentalQuotaReservation
     );
   }
-  if (Object.prototype.hasOwnProperty.call(safePatch, 'quotaDisplayMode')) {
-    safePatch.quotaDisplayMode = normalizeClientQuotaDisplayMode(safePatch.quotaDisplayMode);
+  if (Object.prototype.hasOwnProperty.call(safePatch, 'accountQuotaRefreshMinutes')) {
+    safePatch.accountQuotaRefreshMinutes = normalizeClientAccountQuotaRefreshMinutes(
+      safePatch.accountQuotaRefreshMinutes
+    );
+  }
+  if (Object.prototype.hasOwnProperty.call(safePatch, 'developerModeEnabled')) {
+    safePatch.developerModeEnabled = normalizeDeveloperModeEnabled(safePatch.developerModeEnabled);
+    if (!safePatch.developerModeEnabled) {
+      safePatch.riskyFeaturesEnabled = false;
+      safePatch.accountSwitchRiskAccepted = false;
+      safePatch.contextWindowRiskAccepted = false;
+      safePatch.contextWindowSwarmEnabled = false;
+    }
+  }
+  if (Object.prototype.hasOwnProperty.call(safePatch, 'riskyFeaturesEnabled')) {
+    const effectiveDevMode = Object.prototype.hasOwnProperty.call(safePatch, 'developerModeEnabled')
+      ? safePatch.developerModeEnabled
+      : telemetryStore.getState().telemetry?.settings?.developerModeEnabled === true;
+    safePatch.riskyFeaturesEnabled = normalizeRiskyFeaturesEnabled(
+      safePatch.riskyFeaturesEnabled,
+      effectiveDevMode
+    );
+    if (!safePatch.riskyFeaturesEnabled) {
+      safePatch.accountSwitchRiskAccepted = false;
+      safePatch.contextWindowRiskAccepted = false;
+      safePatch.contextWindowSwarmEnabled = false;
+    }
+  }
+  if (Object.prototype.hasOwnProperty.call(safePatch, 'accountSwitchRiskAccepted')) {
+    safePatch.accountSwitchRiskAccepted = Boolean(safePatch.accountSwitchRiskAccepted);
   }
   if (Object.prototype.hasOwnProperty.call(safePatch, 'topbarCapsuleSlots')) {
     safePatch.topbarCapsuleSlots = normalizeClientTopbarSlots(safePatch.topbarCapsuleSlots);
@@ -2039,11 +2530,115 @@ export async function saveSettingsPatch(patch) {
   if (Object.prototype.hasOwnProperty.call(safePatch, 'hoverModules')) {
     safePatch.hoverModules = normalizeClientHoverModules(safePatch.hoverModules);
   }
+  if (Object.prototype.hasOwnProperty.call(safePatch, 'hoverSyncOverviewMetrics')) {
+    safePatch.hoverSyncOverviewMetrics = normalizeClientHoverSyncOverviewMetrics(
+      safePatch.hoverSyncOverviewMetrics
+    );
+  }
+  const curSettings = telemetryStore.getState().telemetry?.settings || {};
+  const hasHoverMetrics = Object.prototype.hasOwnProperty.call(safePatch, 'hoverMetrics');
+  const hasHoverRows = Object.prototype.hasOwnProperty.call(safePatch, 'hoverMetricRows');
+  const hasHoverSizes = Object.prototype.hasOwnProperty.call(safePatch, 'hoverMetricSizes');
+  const hasHoverStyle = Object.prototype.hasOwnProperty.call(safePatch, 'hoverMetricStyle');
+  if (hasHoverMetrics) {
+    safePatch.hoverMetrics = normalizeClientHoverMetrics(safePatch.hoverMetrics);
+  }
+  if (Object.prototype.hasOwnProperty.call(safePatch, 'hoverMetricTextMode')) {
+    safePatch.hoverMetricTextMode = normalizeClientHoverMetricTextMode(
+      safePatch.hoverMetricTextMode
+    );
+  }
+  if (hasHoverRows || hasHoverSizes) {
+    if (hasHoverRows) {
+      safePatch.hoverMetricRows = normalizeClientHoverMetricRows(safePatch.hoverMetricRows);
+    }
+    if (hasHoverSizes) {
+      safePatch.hoverMetricSizes = normalizeClientHoverMetricSizes(safePatch.hoverMetricSizes);
+    }
+    const nextHoverRows = hasHoverRows
+      ? safePatch.hoverMetricRows
+      : normalizeClientHoverMetricRows(curSettings.hoverMetricRows, curSettings.hoverMetricStyle);
+    const nextHoverMetrics = hasHoverMetrics
+      ? safePatch.hoverMetrics
+      : normalizeClientHoverMetrics(curSettings.hoverMetrics);
+    const nextHoverSizes = hasHoverSizes
+      ? safePatch.hoverMetricSizes
+      : normalizeClientHoverMetricSizes(
+          curSettings.hoverMetricSizes,
+          nextHoverMetrics,
+          curSettings.hoverMetricRows === undefined ? curSettings.hoverMetricStyle : undefined
+        );
+    safePatch.hoverMetricStyle = deriveClientMetricCardStyle(
+      nextHoverRows,
+      nextHoverMetrics,
+      nextHoverSizes
+    );
+  } else if (hasHoverStyle) {
+    const nextStyle = normalizeClientHoverMetricStyle(safePatch.hoverMetricStyle);
+    const nextHoverMetrics = hasHoverMetrics
+      ? safePatch.hoverMetrics
+      : normalizeClientHoverMetrics(curSettings.hoverMetrics);
+    safePatch.hoverMetricStyle = nextStyle;
+    safePatch.hoverMetricRows = normalizeClientHoverMetricRows(undefined, nextStyle);
+    safePatch.hoverMetricSizes = normalizeClientHoverMetricSizes(undefined, nextHoverMetrics, nextStyle);
+  }
   if (Object.prototype.hasOwnProperty.call(safePatch, 'overviewModules')) {
     safePatch.overviewModules = normalizeClientOverviewModules(safePatch.overviewModules);
   }
-  if (Object.prototype.hasOwnProperty.call(safePatch, 'overviewMetrics')) {
+  const hasOverviewMetrics = Object.prototype.hasOwnProperty.call(safePatch, 'overviewMetrics');
+  const hasOverviewRows = Object.prototype.hasOwnProperty.call(safePatch, 'overviewMetricRows');
+  const hasOverviewSizes = Object.prototype.hasOwnProperty.call(safePatch, 'overviewMetricSizes');
+  const hasOverviewStyle = Object.prototype.hasOwnProperty.call(safePatch, 'overviewMetricStyle');
+  if (hasOverviewMetrics) {
     safePatch.overviewMetrics = normalizeClientOverviewMetrics(safePatch.overviewMetrics);
+  }
+  if (Object.prototype.hasOwnProperty.call(safePatch, 'overviewMetricTextMode')) {
+    safePatch.overviewMetricTextMode = normalizeClientOverviewMetricTextMode(
+      safePatch.overviewMetricTextMode
+    );
+  }
+  if (hasOverviewRows || hasOverviewSizes) {
+    if (hasOverviewRows) {
+      safePatch.overviewMetricRows = normalizeClientOverviewMetricRows(safePatch.overviewMetricRows);
+    }
+    if (hasOverviewSizes) {
+      safePatch.overviewMetricSizes = normalizeClientOverviewMetricSizes(
+        safePatch.overviewMetricSizes
+      );
+    }
+    const nextOverviewRows = hasOverviewRows
+      ? safePatch.overviewMetricRows
+      : normalizeClientOverviewMetricRows(
+          curSettings.overviewMetricRows,
+          curSettings.overviewMetricStyle
+        );
+    const nextOverviewMetrics = hasOverviewMetrics
+      ? safePatch.overviewMetrics
+      : normalizeClientOverviewMetrics(curSettings.overviewMetrics);
+    const nextOverviewSizes = hasOverviewSizes
+      ? safePatch.overviewMetricSizes
+      : normalizeClientOverviewMetricSizes(
+          curSettings.overviewMetricSizes,
+          nextOverviewMetrics,
+          curSettings.overviewMetricRows === undefined ? curSettings.overviewMetricStyle : undefined
+        );
+    safePatch.overviewMetricStyle = deriveClientMetricCardStyle(
+      nextOverviewRows,
+      nextOverviewMetrics,
+      nextOverviewSizes
+    );
+  } else if (hasOverviewStyle) {
+    const nextStyle = normalizeClientOverviewMetricStyle(safePatch.overviewMetricStyle);
+    const nextOverviewMetrics = hasOverviewMetrics
+      ? safePatch.overviewMetrics
+      : normalizeClientOverviewMetrics(curSettings.overviewMetrics);
+    safePatch.overviewMetricStyle = nextStyle;
+    safePatch.overviewMetricRows = normalizeClientOverviewMetricRows(undefined, nextStyle);
+    safePatch.overviewMetricSizes = normalizeClientOverviewMetricSizes(
+      undefined,
+      nextOverviewMetrics,
+      nextStyle
+    );
   }
   if (Object.prototype.hasOwnProperty.call(safePatch, 'stepTableColumns')) {
     safePatch.stepTableColumns = normalizeClientStepColumns(safePatch.stepTableColumns);
@@ -2079,13 +2674,21 @@ export async function saveSettingsPatch(patch) {
   if (Object.prototype.hasOwnProperty.call(safePatch, 'contextWindowSwarmEnabled')) {
     safePatch.contextWindowSwarmEnabled = Boolean(safePatch.contextWindowSwarmEnabled);
   }
-  if (Object.prototype.hasOwnProperty.call(safePatch, 'orchestratorIdMode')) {
-    safePatch.orchestratorIdMode = normalizeClientOrchestratorIdMode(safePatch.orchestratorIdMode);
-  }
   if (Object.prototype.hasOwnProperty.call(safePatch, 'standalonePort')) {
     const numPort = Number(safePatch.standalonePort);
     safePatch.standalonePort =
       Number.isInteger(numPort) && numPort >= 1024 && numPort <= 65535 ? numPort : 0;
+  }
+  if (Object.prototype.hasOwnProperty.call(safePatch, 'autoConfigureLaunch')) {
+    safePatch.autoConfigureLaunch = normalizeAutoConfigureLaunch(safePatch.autoConfigureLaunch);
+  }
+  if (Object.prototype.hasOwnProperty.call(safePatch, 'enableRemoteSshTelemetry')) {
+    safePatch.enableRemoteSshTelemetry = normalizeEnableRemoteSshTelemetry(
+      safePatch.enableRemoteSshTelemetry
+    );
+  }
+  if (Object.prototype.hasOwnProperty.call(safePatch, 'detectExternalQuotaUsage')) {
+    safePatch.detectExternalQuotaUsage = Boolean(safePatch.detectExternalQuotaUsage);
   }
   if (Object.prototype.hasOwnProperty.call(safePatch, 'windowMountMode')) {
     const normMount = normalizeClientWindowMountMode(
@@ -2097,6 +2700,9 @@ export async function saveSettingsPatch(patch) {
   } else if (Object.prototype.hasOwnProperty.call(safePatch, 'enableWindowOverlay')) {
     safePatch.enableWindowOverlay = Boolean(safePatch.enableWindowOverlay);
     safePatch.windowMountMode = safePatch.enableWindowOverlay ? 'dual' : 'sidebar';
+  }
+  if (Object.prototype.hasOwnProperty.call(safePatch, 'vsCodeMountMode')) {
+    safePatch.vsCodeMountMode = normalizeClientVsCodeMountMode(safePatch.vsCodeMountMode);
   }
   const myRev = ++settingsRevision;
   const prevTelemetry = telemetryStore.getState().telemetry;
@@ -2189,6 +2795,8 @@ export async function saveSettingsPatch(patch) {
   ) {
     clearConsumptionRangeCache();
     clearConversationViewCache();
+  } else if (Object.prototype.hasOwnProperty.call(safePatch, 'showStepSafetyReview')) {
+    clearConversationViewCache();
   }
   if (needsTelemetryRecompute) {
     inFlightTelemetryPoll = null;
@@ -2263,8 +2871,11 @@ export async function rebuildTrajectoryCache() {
   const res = await callSidecarApi('/api/cache/rebuild', { method: 'POST', body: {} });
   clearConsumptionRangeCache();
   clearConversationViewCache();
-  await fetchTelemetry({ force: true });
-  return res;
+  const latestTelemetry = await fetchTelemetry({ force: true });
+  return {
+    ...(res && typeof res === 'object' ? res : {}),
+    cacheRebuild: latestTelemetry?.cacheRebuild || null,
+  };
 }
 
 export async function triggerCloudSync() {
@@ -2275,16 +2886,69 @@ export async function triggerCloudSync() {
   return res;
 }
 
-export async function triggerBridgeHostRelaunch() {
+export async function triggerFxSync() {
+  let res;
   try {
-    return await callSidecarApi('/api/bridge/relaunch', { method: 'POST', body: {} });
+    res = await callSidecarApi('/api/fx-sync', { method: 'POST', body: {} });
   } catch {
-    // 兼容热更新后常驻父进程 main.mjs 尚未重注册新路由的场景，平滑回退至既有 POST /api/settings 通道转发至最新 Worker
-    return callSidecarApi('/api/settings', {
+    res = await callSidecarApi('/api/settings', {
       method: 'POST',
-      body: { __bridgeAction: 'relaunch' },
+      body: { __fxAction: 'sync' },
     });
   }
+  if (res?.fxStatus) {
+    const cur = telemetryStore.getState().telemetry;
+    if (cur) {
+      telemetryStore.setState({
+        telemetry: { ...cur, fxStatus: res.fxStatus },
+      });
+    }
+  }
+  return res;
+}
+
+export const normalizeClientAutoConfigureLaunch = normalizeAutoConfigureLaunch;
+export const normalizeClientEnableRemoteSshTelemetry = normalizeEnableRemoteSshTelemetry;
+
+export async function triggerBridgeHostRelaunch(options = {}) {
+  const payload =
+    options && typeof options === 'object' && !Array.isArray(options) ? options : {};
+  let res;
+  try {
+    res = await callSidecarApi('/api/bridge/relaunch', { method: 'POST', body: payload });
+  } catch {
+    // 兼容热更新后常驻父进程 main.mjs 尚未重注册新路由的场景，平滑回退至既有 POST /api/settings 通道转发至最新 Worker
+    res = await callSidecarApi('/api/settings', {
+      method: 'POST',
+      body: { ...payload, __bridgeAction: 'relaunch' },
+    });
+  }
+  if (
+    payload.action === 'create_macos_wrapper' ||
+    payload.action === 'remove_macos_wrapper'
+  ) {
+    const cur = telemetryStore.getState().telemetry;
+    if (cur && res && typeof res === 'object' && typeof res.macWrapperExists === 'boolean') {
+      telemetryStore.setState({
+        telemetry: {
+          ...cur,
+          windowBridge: {
+            ...(cur.windowBridge || {}),
+            macWrapperExists: res.macWrapperExists,
+            ...(typeof res.macDesktopWrapperExists === 'boolean'
+              ? { macDesktopWrapperExists: res.macDesktopWrapperExists }
+              : {}),
+            ...(typeof res.macIdeWrapperExists === 'boolean'
+              ? { macIdeWrapperExists: res.macIdeWrapperExists }
+              : {}),
+            macWrapperPaths: Array.isArray(res.macWrapperPaths) ? res.macWrapperPaths : [],
+          },
+        },
+      });
+    }
+    void fetchTelemetry({ force: true }).catch(() => {});
+  }
+  return res;
 }
 
 export async function triggerCliStatusLineAction(action) {
@@ -2346,6 +3010,94 @@ export async function executeSessionMigration(payload) {
   return res;
 }
 
+function isUnregisteredSessionRouteError(err) {
+  if (!err || Number(err.httpStatus) !== 404) return false;
+  if (err.data && typeof err.data === 'object' && err.data.ok === false) return false;
+  const msg = String(err.message || '').trim();
+  return /^(?:not found|http 404|unknown.*route)$/i.test(msg);
+}
+
+async function callSessionManagerEndpoint(path, method, fallbackAction, payload = undefined) {
+  try {
+    return await callSidecarApi(path, {
+      method,
+      ...(method === 'POST' ? { body: payload || {} } : {}),
+    });
+  } catch (err) {
+    if (!isUnregisteredSessionRouteError(err)) {
+      if (err?.data && typeof err.data === 'object' && err.data.ok === false) {
+        return err.data;
+      }
+      throw err;
+    }
+  }
+  try {
+    return await callSidecarApi('/api/settings', {
+      method: 'POST',
+      body: {
+        __sessionManagerAction: fallbackAction,
+        ...(payload !== undefined ? { payload } : {}),
+      },
+    });
+  } catch (fallbackErr) {
+    if (
+      fallbackErr?.data &&
+      typeof fallbackErr.data === 'object' &&
+      fallbackErr.data.ok === false
+    ) {
+      return fallbackErr.data;
+    }
+    throw fallbackErr;
+  }
+}
+
+export async function fetchLocalSessionsList() {
+  return callSessionManagerEndpoint('/api/sessions/list', 'GET', 'list');
+}
+
+export async function fetchSessionCleanupPreview(payload) {
+  return callSessionManagerEndpoint(
+    '/api/sessions/cleanup-preview',
+    'POST',
+    'cleanup_preview',
+    payload || {}
+  );
+}
+
+export async function deleteLocalSessionsAction(payload) {
+  const res = await callSessionManagerEndpoint(
+    '/api/sessions/delete',
+    'POST',
+    'delete',
+    payload || {}
+  );
+  if (res?.deletedCount > 0 || (res?.ledgerRedaction?.redactedConversations || 0) > 0) {
+    void fetchTelemetry({ force: true }).catch(() => {});
+  }
+  return res;
+}
+
+export async function redactLocalLedgerPrivacy() {
+  const res = await callSessionManagerEndpoint(
+    '/api/sessions/redact-ledger',
+    'POST',
+    'redact_ledger',
+    {}
+  );
+  if ((res?.redactedConversations || 0) > 0 || (res?.redactedSteps || 0) > 0) {
+    void fetchTelemetry({ force: true }).catch(() => {});
+  }
+  return res;
+}
+
+export async function revealLocalSessionPathAction(targetPath, context = undefined) {
+  return callSessionManagerEndpoint('/api/sessions/reveal', 'POST', 'reveal', {
+    path: String(targetPath || ''),
+    ...(context?.clientId ? { clientId: String(context.clientId) } : {}),
+    ...(context?.sessionId ? { sessionId: String(context.sessionId) } : {}),
+  });
+}
+
 export async function triggerPluginUpdate() {
   const res = await callSidecarApi('/api/plugin-update', { method: 'POST', body: {} });
   if (res?.ok && res?.restarting) {
@@ -2363,38 +3115,74 @@ export async function triggerPluginUpdate() {
   return res;
 }
 
+function resolveTelemetryPollDelay() {
+  const telemetry = telemetryStore.getState().telemetry;
+  if (telemetry?.cacheRebuild?.active) {
+    return Math.min(loopIntervalMs, 800);
+  }
+  const hidden = typeof document !== 'undefined' && document.hidden;
+  const remote = isWindowOverlayMode() && readInjectedWindowBridge()?.isRemoteEndpoint;
+  if (remote && hidden) {
+    return Math.max(loopIntervalMs, 10000);
+  }
+  const active = telemetry?.activeConversation;
+  const hasRunning = active?.isRunning || active?.aggregated?.isRunning ||
+    active?.status === 'CASCADE_RUN_STATUS_RUNNING' || telemetry?.runningConversations?.length > 0;
+  if (!Array.isArray(telemetry?.runningConversations) || hasRunning || consecutivePollFailures > 0) {
+    return loopIntervalMs;
+  }
+  return Math.max(loopIntervalMs, hidden ? 10000 : remote ? 6000 : 6500);
+}
+
+function scheduleNextTelemetryPoll() {
+  if (!loopActive || !loopTickFn || activeForceCount > 0) return;
+  const delay = resolveTelemetryPollDelay();
+  const dueAtMs = Date.now() + delay;
+  if (pollTimer) {
+    if (pollDueAtMs <= dueAtMs) return;
+    clearTimeout(pollTimer);
+  }
+  pollDueAtMs = dueAtMs;
+  pollTimer = setTimeout(loopTickFn, delay);
+}
+
 export function startAsyncTelemetryLoop(intervalMs = 2000) {
   stopAsyncTelemetryLoop();
   loopActive = true;
   loopIntervalMs = intervalMs;
 
-  const resolveNextDelay = () => {
-    if (isWindowOverlayMode() && typeof document !== 'undefined' && document.hidden) {
-      return Math.max(loopIntervalMs, 8000);
-    }
-    return loopIntervalMs;
-  };
-
   const tick = async () => {
+    if (loopTickFn !== tick) return;
     pollTimer = null;
-    if (!loopActive) return;
     await fetchTelemetry({ force: false });
-    if (!loopActive || activeForceCount > 0) return;
-    if (!pollTimer) {
-      pollTimer = setTimeout(tick, resolveNextDelay());
-    }
+    if (loopTickFn === tick) scheduleNextTelemetryPoll();
   };
   loopTickFn = tick;
 
-  tick();
+  if (typeof document !== 'undefined') {
+    const ownerDocument = document;
+    const onVisibilityChange = () => {
+      if (loopTickFn !== tick || ownerDocument.hidden || !pollTimer || activeForceCount > 0) return;
+      clearTimeout(pollTimer);
+      void tick();
+    };
+    ownerDocument.addEventListener?.('visibilitychange', onVisibilityChange);
+    removePollVisibilityListener = () => {
+      ownerDocument.removeEventListener?.('visibilitychange', onVisibilityChange);
+    };
+  }
+
+  void tick();
   return () => {
-    stopAsyncTelemetryLoop();
+    if (loopTickFn === tick) stopAsyncTelemetryLoop();
   };
 }
 
 export function stopAsyncTelemetryLoop() {
   loopActive = false;
   loopTickFn = null;
+  removePollVisibilityListener?.();
+  removePollVisibilityListener = null;
   if (pollTimer) {
     clearTimeout(pollTimer);
     pollTimer = null;

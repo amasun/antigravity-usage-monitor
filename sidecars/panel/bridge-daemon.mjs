@@ -17,10 +17,12 @@ export async function startBridgeDaemon() {
     { bootBundleVersion, bootWindowBridgeRuntime, setStandalonePortListener },
     { computeRuntimeCodeVersion, loadSettings, normalizeStandalonePort },
     { createStandaloneWebServer, parseStandaloneCliArgs },
+    { stopLocalBackgroundCacheRebuild },
   ] = await Promise.all([
     import('./backend/api-actions.mjs'),
     import('./backend/config.mjs'),
     import('./backend/standalone-server.mjs'),
+    import('./backend/local-scanner.mjs'),
   ]);
 
   let shuttingDown = false;
@@ -122,6 +124,7 @@ export async function startBridgeDaemon() {
     }, 1500);
     forceTimer.unref?.();
     try {
+      await stopLocalBackgroundCacheRebuild().catch(() => {});
       await Promise.allSettled([
         controller?.stop?.({ disposeWindows }),
         standaloneController?.stop?.(),
@@ -140,6 +143,8 @@ export async function startBridgeDaemon() {
     if (stdinBuf.includes('SHUTDOWN_DISPOSE')) {
       sawShutdownDispose = true;
       void shutdown({ disposeWindows: true, exitCode: 0 });
+    } else if (stdinBuf.includes('SHUTDOWN_STANDBY')) {
+      void shutdown({ disposeWindows: false, exitCode: 0 });
     } else if (stdinBuf.length > 4096) {
       stdinBuf = stdinBuf.slice(-1024);
     }

@@ -14,7 +14,10 @@ import {
   WINDOW_BRIDGE_KEY,
   WINDOW_OVERLAY_KEY,
   WINDOW_OVERLAY_METHODS,
+  isForceTopbarOverlay,
+  isVsCodeExtensionHost,
   readInjectedWindowBridge,
+  resolveClientEffectiveOverlayMountMode,
 } from '../../../shared/window-bridge-protocol.mjs';
 import { App } from '../../App.js';
 import {
@@ -24,6 +27,8 @@ import {
   resolveSettingsModernUi,
 } from '../../core/appearance.js';
 import {
+  getElementContentWidth,
+  getVisualTransformScale,
   h,
   isEventInside,
   patchAttr,
@@ -47,12 +52,15 @@ import {
   extractHostRouteCascadeId,
   fetchTelemetry,
   getDefaultCtxInspectorAgentId,
+  isClientTopbarMultiSessionVisible,
   isMacHostPlatform,
   normalizeClientHoverModules,
   normalizeClientPopoverWidth,
   normalizeClientPopoverWidthMode,
+  normalizeClientTopbarMultiSessionMode,
   normalizeClientTopbarSlots,
   normalizeClientUpdateMode,
+  normalizeClientVsCodeMountMode,
   normalizeClientWindowMountMode,
   resetTelemetryForEndpointSwitch,
   resolveHostRouteMatch,
@@ -66,916 +74,27 @@ import {
 } from '../../store/telemetryStore.js';
 import { uiStore } from '../../store/uiStore.js';
 
-const CAPSULE_HOST_ID = 'ag-usage-monitor-capsule';
-const PORTAL_HOST_ID = 'ag-usage-monitor-portal';
+import {
+  CAPSULE_HOST_ID,
+  PORTAL_HOST_ID,
+  attachShadowStyles,
+  computeCapsuleLayoutMode,
+  findNativeTopRightAnchor,
+  getLeftSidebarRightEdge,
+  getRightSidebarLeftEdge,
+  isIdeExtensionChatFrame,
+  isImmediatelyBeforeNode,
+  resolveActiveDockTarget,
+} from './overlayHostAnchors.js';
+
+export { computeCapsuleLayoutMode };
+
 const FLOATING_CARD_WIDTH = 522;
 const POPOVER_BASE_WIDTH = 540;
 const POPOVER_MAX_AUTO_WIDTH = 960;
-const MULTI_PANEL_WIDTH = 464;
+const MULTI_PANEL_WIDTH = 522;
+const MULTI_PANEL_EMPTY_WIDTH = 256;
 
-/**
- * 带迟滞区间（Hysteresis）的四阶段顶栏双胶囊响应式宽度计算，避免临界宽度反复跳动。
- * 当左侧多会话入口关闭（`showMulti === false`）时自动释放约 76px 预算给右侧指标胶囊；
- * 当槽位数超过 3 个（4..5 槽）时自动按槽位增量上浮 `wide` 阈值。
- *
- * @param {number} availWidth
- * @param {'wide'|'compact'|'minimal'|'ring-only'} currentMode
- * @param {{ showMulti?: boolean, hasUpdate?: boolean, slotCount?: number }} [options]
- * @returns {'wide'|'compact'|'minimal'|'ring-only'}
- */
-export function computeCapsuleLayoutMode(availWidth, currentMode = 'wide', options = undefined) {
-  if (availWidth == null || Number.isNaN(availWidth)) return 'wide';
-  const showMulti = options?.showMulti !== false;
-  const updateReserve = options?.hasUpdate ? 52 : 0;
-  const slotCount = Number(options?.slotCount || 3);
-  const extraSlotWidth = slotCount > 3 ? (slotCount - 3) * 58 : 0;
-  const wideKeep = 256 + extraSlotWidth;
-  const wideEnter = 272 + extraSlotWidth;
-  const baseEffWidth = showMulti ? availWidth : availWidth + 76;
-  const effWidth = baseEffWidth - updateReserve;
-  if (currentMode === 'wide') {
-    if (baseEffWidth < 78) return 'ring-only';
-    if (effWidth < 196) return 'minimal';
-    if (effWidth < wideKeep) return 'compact';
-    return 'wide';
-  }
-  if (currentMode === 'compact') {
-    if (effWidth >= wideEnter) return 'wide';
-    if (baseEffWidth < 78) return 'ring-only';
-    if (effWidth < 196) return 'minimal';
-    return 'compact';
-  }
-  if (currentMode === 'minimal') {
-    if (effWidth >= wideEnter) return 'wide';
-    if (effWidth >= 212) return 'compact';
-    if (baseEffWidth < 78) return 'ring-only';
-    return 'minimal';
-  }
-  if (effWidth >= wideEnter) return 'wide';
-  if (effWidth >= 212) return 'compact';
-  if (baseEffWidth >= 92) return 'minimal';
-  return 'ring-only';
-}
-
-function findIdeWorkbenchTitlebar() {
-  try {
-    if (typeof document === 'undefined' || typeof document.querySelector !== 'function') {
-      return null;
-    }
-    const workbench = document.querySelector('.monaco-workbench');
-    if (!workbench?.querySelector) return null;
-    const partTitlebar = workbench.querySelector('.part.titlebar');
-    if (!partTitlebar?.querySelector) return null;
-    if (partTitlebar.getBoundingClientRect) {
-      const pr = partTitlebar.getBoundingClientRect();
-      if (pr.width <= 0 || pr.height <= 0) return null;
-    }
-    const container =
-      partTitlebar.querySelector(':scope > .titlebar-container') ||
-      partTitlebar.querySelector('.titlebar-container');
-    const rightGroup =
-      container?.querySelector?.(':scope > .titlebar-right') ||
-      container?.querySelector?.('.titlebar-right');
-    if (!container || !rightGroup) return null;
-    const actionToolbar =
-      rightGroup.querySelector?.(':scope > .action-toolbar-container') ||
-      rightGroup.querySelector?.('.action-toolbar-container') ||
-      null;
-    return {
-      kind: 'ide-titlebar',
-      workbench,
-      titlebar: container,
-      targetContainer: rightGroup,
-      actionToolbar,
-    };
-  } catch {
-    return null;
-  }
-}
-
-function findHostTitlebar() {
-  try {
-    if (typeof document === 'undefined' || typeof document.querySelector !== 'function') {
-      return null;
-    }
-    const tb = document.querySelector('[class*="@container/titlebar"]');
-    if (tb?.getBoundingClientRect) {
-      const r = tb.getBoundingClientRect();
-      if (r.width <= 0 || r.height <= 0) return null;
-    }
-    return tb;
-  } catch {
-    return null;
-  }
-}
-
-const COMPOSER_EXCLUDED_ANCESTOR_SELECTOR =
-  '.part.titlebar, .part.statusbar, .quick-input-widget, .suggest-widget, .find-widget, .scm-editor, .search-view, [class*="@container/titlebar"]';
-const COMPOSER_MODEL_LABEL_RE =
-  /\b(?:gemini|claude|gpt|argon|carbon|neon|hydrogen|helix|flash|sonnet|opus|haiku|orchestrator|llama|deepseek|qwen|mistral|model_placeholder|placeholder_m\d+|o[134](?:-\w+)?)\b/i;
-const COMPOSER_MODEL_ATTR_RE =
-  /\bmodel[-_\s]?(?:select|picker|switch|selector|menu|name)\b|选择模型|切换模型/i;
-const COMPOSER_MODE_EXACT_RE = /^(?:auto|自动)$/i;
-const COMPOSER_MODE_TEXT_RE =
-  /^(?:auto|ask|manual|supervised|autonomous|always\s*allow|turbo|safe|yolo|plan|act|review|confirm|normal|fast|自动|询问|手动|始终允许|受控|规划)(?:\s*(?:mode|模式))?$/i;
-const COMPOSER_MODE_ATTR_RE =
-  /\b(?:auto(?:nomy|matic)?|execution[-_]?mode|agent[-_]?mode|permission|approval|hitl|policy|mode[-_]?selector|mode[-_]?picker)\b|自动|执行模式|权限模式|审批/i;
-const COMPOSER_ICON_FONT_CLASS_RE =
-  /\b(?:codicon|material-symbols(?:-\w+)?|material-icons(?:-\w+)?|lucide(?:-\w+)?)\b/i;
-
-function querySimpleSelectorList(root, selectors) {
-  if (!root || typeof root.querySelectorAll !== 'function') return [];
-  const seen = new Set();
-  const out = [];
-  for (const sel of selectors) {
-    let list = [];
-    try {
-      list = root.querySelectorAll(sel) || [];
-    } catch {
-      list = [];
-    }
-    for (const item of list) {
-      if (item && !seen.has(item)) {
-        seen.add(item);
-        out.push(item);
-      }
-    }
-  }
-  return out;
-}
-
-function extractVisibleButtonText(node, isRoot = true) {
-  if (!node) return '';
-  const tag = String(node.tagName || node.nodeName || '').toLowerCase();
-  if (tag === 'svg' || tag === 'style' || tag === 'script') return '';
-  if (!isRoot) {
-    if (node.getAttribute?.('aria-hidden') === 'true') return '';
-    const cls = String(node.className || '');
-    if (cls && COMPOSER_ICON_FONT_CLASS_RE.test(cls)) return '';
-  }
-  if (tag === '#text' || node.nodeType === 3) {
-    return String(node.nodeValue ?? node.textContent ?? '');
-  }
-  const childNodes = node.childNodes || node.children;
-  if (!childNodes || childNodes.length === 0) {
-    return String(node.textContent || '');
-  }
-  let acc = '';
-  for (const ch of childNodes) {
-    acc += ` ${extractVisibleButtonText(ch, false)}`;
-  }
-  return acc;
-}
-
-function cleanComposerButtonText(btn) {
-  const raw = extractVisibleButtonText(btn, true)
-    .replace(/[\u200B-\u200D\uFEFF]/g, '')
-    .replace(/\s+/g, ' ')
-    .trim();
-  if (!raw) return '';
-  return raw.replace(/^[⌃⌄▾▴∨∧^<>›‹+\s]+|[⌃⌄▾▴∨∧^<>›‹\s]+$/g, '').trim();
-}
-
-function isComposerModelButtonItem(item) {
-  if (!item) return false;
-  if (item.cleanText && COMPOSER_MODEL_LABEL_RE.test(item.cleanText)) return true;
-  if (item.attrText && COMPOSER_MODEL_ATTR_RE.test(item.attrText)) return true;
-  return false;
-}
-
-function hasExcludedComposerAncestor(el) {
-  if (!el) return false;
-  if (typeof el.closest === 'function') {
-    try {
-      if (el.closest(COMPOSER_EXCLUDED_ANCESTOR_SELECTOR)) return true;
-    } catch {
-      // 忽略选择器异常并回退祖先链遍历
-    }
-  }
-  let cur = el.parentElement || el.parentNode;
-  while (cur) {
-    const cls = String(cur.className || '');
-    if (
-      cls.includes('@container/titlebar') ||
-      cls.includes('quick-input-widget') ||
-      cls.includes('suggest-widget') ||
-      cls.includes('find-widget') ||
-      cls.includes('scm-editor') ||
-      cls.includes('search-view') ||
-      (cls.includes('part') && (cls.includes('titlebar') || cls.includes('statusbar')))
-    ) {
-      return true;
-    }
-    cur = cur.parentElement || cur.parentNode;
-  }
-  return false;
-}
-
-function isNodeHiddenByStyle(el) {
-  if (!el) return true;
-  if (el.hasAttribute?.('hidden') || el.getAttribute?.('aria-hidden') === 'true') return true;
-  if (typeof window !== 'undefined' && typeof window.getComputedStyle === 'function') {
-    try {
-      const cs = window.getComputedStyle(el);
-      if (cs?.display === 'none' || cs?.visibility === 'hidden') return true;
-    } catch {
-      // 忽略样式读取异常
-    }
-  }
-  return false;
-}
-
-function getInFlowHostChildren(container, capsuleNode, portalNode) {
-  const rawChildren = container?.children || [];
-  const out = [];
-  for (const ch of rawChildren) {
-    if (!ch || ch === capsuleNode || ch === portalNode) continue;
-    if (ch.id === CAPSULE_HOST_ID || ch.id === PORTAL_HOST_ID) continue;
-    if (ch.hasAttribute?.('hidden')) continue;
-    if (typeof window !== 'undefined' && typeof window.getComputedStyle === 'function') {
-      try {
-        const cs = window.getComputedStyle(ch);
-        if (cs?.display === 'none') continue;
-        if (cs?.position === 'absolute' || cs?.position === 'fixed') continue;
-      } catch {
-        // 忽略计算样式异常
-      }
-    }
-    out.push(ch);
-  }
-  return out;
-}
-
-function isHorizontalFlexContainer(el) {
-  if (!el) return false;
-  const cls = String(el.className || '');
-  if (/\b(?:inline-)?flex\b/.test(cls) && !/\bflex-col\b/.test(cls)) return true;
-  if (typeof window !== 'undefined' && typeof window.getComputedStyle === 'function') {
-    try {
-      const cs = window.getComputedStyle(el);
-      const disp = String(cs?.display || '');
-      const dir = String(cs?.flexDirection || 'row');
-      if (disp.includes('flex') && !dir.startsWith('column')) return true;
-    } catch {
-      // 忽略计算样式异常
-    }
-  }
-  return false;
-}
-
-function isSpaceDistributedFlexContainer(el) {
-  if (!el) return false;
-  const cls = String(el.className || '');
-  if (/\bjustify-(?:between|around|evenly)\b/.test(cls)) return true;
-  if (typeof window !== 'undefined' && typeof window.getComputedStyle === 'function') {
-    try {
-      const jc = String(window.getComputedStyle(el)?.justifyContent || '');
-      if (jc.includes('space-between') || jc.includes('space-around') || jc.includes('space-evenly')) {
-        return true;
-      }
-    } catch {
-      // 忽略计算样式异常
-    }
-  }
-  return false;
-}
-
-function buildComposerDockDescriptor(autoBtn, composerCard, bottomRowBtns, capsuleNode, portalNode, patchedNode) {
-  if (!autoBtn || !composerCard) return null;
-  let item = autoBtn;
-  while (
-    (item.parentElement || item.parentNode) &&
-    (item.parentElement || item.parentNode) !== composerCard &&
-    (item.parentElement || item.parentNode) !== document.body
-  ) {
-    const parent = item.parentElement || item.parentNode;
-    const hostSiblings = getInFlowHostChildren(parent, capsuleNode, portalNode);
-    if (hostSiblings.length >= 2) break;
-    const grandParent = parent.parentElement || parent.parentNode;
-    const parentCls = String(parent.className || '');
-    const parentInlineMl = String(parent.style?.marginLeft || '').trim();
-    const isSingleClusterInSplitRow =
-      !/\b(?:relative|ml-auto|ms-auto)\b/.test(parentCls) &&
-      parentInlineMl !== 'auto' &&
-      isHorizontalFlexContainer(parent) &&
-      grandParent &&
-      isSpaceDistributedFlexContainer(grandParent) &&
-      getInFlowHostChildren(grandParent, capsuleNode, portalNode).length >= 2;
-    if (isSingleClusterInSplitRow) {
-      break;
-    }
-    item = parent;
-  }
-
-  const anchorNode = item;
-  const targetContainer = anchorNode.parentElement || anchorNode.parentNode;
-  if (!targetContainer) return null;
-
-  const hostChildren = getInFlowHostChildren(targetContainer, capsuleNode, portalNode);
-  const anchorIdx = hostChildren.indexOf(anchorNode);
-  const isFirstHostChild = anchorIdx <= 0;
-
-  let needsAutoMarginTransfer = false;
-  let patchMarginNode = null;
-
-  if (!isFirstHostChild) {
-    const cls = String(anchorNode.className || '');
-    const inlineMl = String(anchorNode.style?.marginLeft || '').trim();
-    let computedLargeMl = false;
-    if (
-      patchedNode !== anchorNode &&
-      typeof window !== 'undefined' &&
-      typeof window.getComputedStyle === 'function'
-    ) {
-      try {
-        const mlPx = parseFloat(window.getComputedStyle(anchorNode)?.marginLeft) || 0;
-        const prevSib = hostChildren[anchorIdx - 1];
-        const aRect = anchorNode.getBoundingClientRect?.();
-        const pRect = prevSib?.getBoundingClientRect?.();
-        if (mlPx > 24 && aRect && pRect && aRect.left - pRect.right >= mlPx - 6) {
-          computedLargeMl = true;
-        }
-      } catch {
-        // 忽略边距测量异常
-      }
-    }
-
-    if (
-      /\b(?:ml-auto|ms-auto)\b/.test(cls) ||
-      inlineMl === 'auto' ||
-      patchedNode === anchorNode ||
-      computedLargeMl
-    ) {
-      needsAutoMarginTransfer = true;
-      patchMarginNode = anchorNode;
-    } else if (isSpaceDistributedFlexContainer(targetContainer)) {
-      needsAutoMarginTransfer = true;
-    }
-  }
-
-  const autoRect = anchorNode.getBoundingClientRect?.() || autoBtn.getBoundingClientRect?.();
-  let leftClusterRightEdge = 0;
-  if (autoRect && Array.isArray(bottomRowBtns)) {
-    for (const entry of bottomRowBtns) {
-      if (entry.btn === autoBtn || anchorNode.contains?.(entry.btn)) continue;
-      if (entry.rect.left < autoRect.left - 2 && entry.rect.right <= autoRect.left + 4) {
-        if (entry.rect.right > leftClusterRightEdge) {
-          leftClusterRightEdge = entry.rect.right;
-        }
-      }
-    }
-  }
-
-  return {
-    kind: 'composer',
-    workbench: null,
-    titlebar: composerCard,
-    targetContainer,
-    actionToolbar: patchMarginNode,
-    anchorNode,
-    needsAutoMarginTransfer,
-    leftClusterRightEdge,
-  };
-}
-
-function buildComposerRightEndDockDescriptor(
-  leftAnchorBtn,
-  composerCard,
-  bottomRowBtns,
-  capsuleNode,
-  portalNode
-) {
-  if (!leftAnchorBtn || !composerCard) return null;
-  const cardRect = composerCard.getBoundingClientRect?.();
-  const minRowWidth = cardRect && cardRect.width > 0 ? cardRect.width * 0.65 : 180;
-  let toolbarRow = null;
-  let cur = leftAnchorBtn.parentElement || leftAnchorBtn.parentNode;
-  for (let d = 0; d < 8 && cur && cur !== composerCard && cur !== document.body; d += 1) {
-    const r = cur.getBoundingClientRect?.();
-    if (r && r.width >= minRowWidth && r.height > 0 && r.height <= 60 && isHorizontalFlexContainer(cur)) {
-      toolbarRow = cur;
-      break;
-    }
-    cur = cur.parentElement || cur.parentNode;
-  }
-  if (!toolbarRow) {
-    const p = leftAnchorBtn.parentElement || leftAnchorBtn.parentNode;
-    if (!p || !isHorizontalFlexContainer(p)) return null;
-    toolbarRow = p;
-  }
-
-  let leftClusterRightEdge = 0;
-  if (Array.isArray(bottomRowBtns)) {
-    for (const entry of bottomRowBtns) {
-      if (entry?.rect?.right > leftClusterRightEdge) {
-        leftClusterRightEdge = entry.rect.right;
-      }
-    }
-  }
-
-  const rowChildren = getInFlowHostChildren(toolbarRow, capsuleNode, portalNode);
-  const lastChild = rowChildren.length >= 2 ? rowChildren[rowChildren.length - 1] : null;
-  if (
-    lastChild &&
-    !lastChild.contains?.(leftAnchorBtn) &&
-    isHorizontalFlexContainer(lastChild) &&
-    getInFlowHostChildren(lastChild, capsuleNode, portalNode).length === 0
-  ) {
-    return {
-      kind: 'composer',
-      workbench: null,
-      titlebar: composerCard,
-      targetContainer: lastChild,
-      actionToolbar: null,
-      anchorNode: null,
-      needsAutoMarginTransfer: false,
-      leftClusterRightEdge,
-    };
-  }
-
-  return {
-    kind: 'composer',
-    workbench: null,
-    titlebar: composerCard,
-    targetContainer: toolbarRow,
-    actionToolbar: null,
-    anchorNode: null,
-    needsAutoMarginTransfer: true,
-    leftClusterRightEdge,
-  };
-}
-
-function collectComposerBottomButtons(container, editorEl, editorRect, capsuleNode, portalNode) {
-  const rawBtns = querySimpleSelectorList(container, ['button', '[role="button"]', '[aria-haspopup]']);
-  const hostBtns = [];
-  for (const btn of rawBtns) {
-    if (!btn || btn === editorEl || editorEl?.contains?.(btn)) continue;
-    if (editorEl && btn.contains?.(editorEl)) continue;
-    if (
-      btn.id === CAPSULE_HOST_ID ||
-      btn.id === PORTAL_HOST_ID ||
-      capsuleNode?.contains?.(btn) ||
-      portalNode?.contains?.(btn)
-    ) {
-      continue;
-    }
-    if (isNodeHiddenByStyle(btn)) continue;
-    // 仅排除嵌套在真实紧凑按钮内部的图标/子触发器，避免外层卡片级 role="button" 误杀工具栏按钮
-    let nestedInBtn = false;
-    let p = btn.parentElement || btn.parentNode;
-    while (p && p !== container) {
-      const pTag = String(p.tagName || '').toLowerCase();
-      if (pTag === 'button') {
-        nestedInBtn = true;
-        break;
-      }
-      if (
-        (p.getAttribute?.('role') === 'button' || p.hasAttribute?.('aria-haspopup')) &&
-        !(editorEl && p.contains?.(editorEl))
-      ) {
-        const pr = p.getBoundingClientRect?.();
-        if (pr && pr.height > 0 && pr.height <= 48 && pr.width > 0 && pr.width <= 360) {
-          nestedInBtn = true;
-          break;
-        }
-      }
-      p = p.parentElement || p.parentNode;
-    }
-    if (nestedInBtn) continue;
-
-    const br = btn.getBoundingClientRect?.();
-    if (!br || br.width <= 0 || br.height <= 0 || br.height > 48) continue;
-    const centerY = (br.top + br.bottom) / 2;
-    if (editorRect && centerY < editorRect.top - 4) continue;
-    hostBtns.push({
-      btn,
-      rect: br,
-      centerY,
-      centerX: (br.left + br.right) / 2,
-      cleanText: cleanComposerButtonText(btn),
-      attrText: `${btn.getAttribute?.('data-testid') || ''} ${btn.getAttribute?.('aria-label') || ''} ${btn.getAttribute?.('title') || ''}`.trim(),
-    });
-  }
-  if (hostBtns.length === 0) return [];
-  let maxCenterY = -Infinity;
-  for (const item of hostBtns) {
-    if (item.centerY > maxCenterY) maxCenterY = item.centerY;
-  }
-  const bottomBand = hostBtns.filter((item) => Math.abs(item.centerY - maxCenterY) <= 22);
-  bottomBand.sort((a, b) => a.rect.left - b.rect.left);
-  return bottomBand;
-}
-
-function pickAutoButtonFromRow(bottomRowBtns, containerRect, options = undefined) {
-  if (!Array.isArray(bottomRowBtns) || bottomRowBtns.length === 0) return null;
-  const requireModelForFallback = Boolean(options?.requireModelForFallback);
-  const rightSplitX = containerRect ? containerRect.left + containerRect.width * 0.35 : 0;
-  const rightFirst = [
-    ...bottomRowBtns.filter((b) => b.centerX >= rightSplitX),
-    ...bottomRowBtns.filter((b) => b.centerX < rightSplitX),
-  ];
-
-  // Tier 1: 精确文本 Auto / 自动 匹配
-  for (const item of rightFirst) {
-    if (COMPOSER_MODE_EXACT_RE.test(item.cleanText)) {
-      return { btn: item.btn, tier: 1 };
-    }
-  }
-
-  // Tier 2: 执行/权限模式文案或无障碍语义属性匹配（排除模型选择器按钮）
-  for (const item of rightFirst) {
-    if (isComposerModelButtonItem(item)) continue;
-    if (
-      (item.cleanText && COMPOSER_MODE_TEXT_RE.test(item.cleanText)) ||
-      (item.attrText && COMPOSER_MODE_ATTR_RE.test(item.attrText))
-    ) {
-      return { btn: item.btn, tier: 2 };
-    }
-  }
-
-  const hasModelBtn = bottomRowBtns.some(isComposerModelButtonItem);
-
-  // Tier 3: 几何右簇首按钮兜底（适配 Antigravity IDE 无 Auto 按钮、右侧为发送/语音按钮的输入栏布局）
-  if (bottomRowBtns.length >= 2 && (!requireModelForFallback || hasModelBtn)) {
-    let maxGap = -Infinity;
-    let splitIdx = -1;
-    for (let i = 1; i < bottomRowBtns.length; i += 1) {
-      const gap = bottomRowBtns[i].rect.left - bottomRowBtns[i - 1].rect.right;
-      if (gap > maxGap) {
-        maxGap = gap;
-        splitIdx = i;
-      }
-    }
-    if (splitIdx >= 1 && maxGap >= 16) {
-      return { btn: bottomRowBtns[splitIdx].btn, tier: 3 };
-    }
-  }
-
-  // Tier 4: 输入为空时若右侧发送按钮暂时隐藏、仅左侧存在模型选择器按钮，停靠至工具栏最右侧
-  if (hasModelBtn && containerRect && containerRect.width >= 200) {
-    const lastItem = bottomRowBtns[bottomRowBtns.length - 1];
-    if (lastItem.rect.right <= containerRect.left + containerRect.width * 0.72) {
-      return { btn: null, leftAnchorBtn: lastItem.btn, tier: 4 };
-    }
-  }
-
-  return null;
-}
-
-function resolveComposerEditorRect(ed) {
-  const er = ed?.getBoundingClientRect?.();
-  if (er && er.width >= 80 && er.height >= 12) return er;
-  let cur = ed;
-  for (let d = 0; d < 6 && cur; d += 1) {
-    if (String(cur.className || '').includes('monaco-editor')) {
-      const mr = cur.getBoundingClientRect?.();
-      if (mr && mr.width >= 80 && mr.height >= 12) return mr;
-      break;
-    }
-    cur = cur.parentElement || cur.parentNode;
-  }
-  return er || null;
-}
-
-function findHostComposerAutoTarget(capsuleNode = null, portalNode = null, patchedNode = null) {
-  try {
-    if (typeof document === 'undefined' || typeof document.querySelectorAll !== 'function') {
-      return null;
-    }
-    const capEl = capsuleNode || document.getElementById?.(CAPSULE_HOST_ID) || null;
-    const porEl = portalNode || document.getElementById?.(PORTAL_HOST_ID) || null;
-    const activeRouteId = extractHostRouteCascadeId();
-
-    // 1. 优先从活跃会话的输入框编辑器向上定位底部工具栏与 Auto / 右簇发送按钮
-    const rawEditors = querySimpleSelectorList(document, [
-      'textarea',
-      '[contenteditable]',
-      '[role="textbox"]',
-      '[data-lexical-editor]',
-      '.ProseMirror',
-      '.monaco-editor',
-    ]);
-    const scoredEditors = [];
-    for (const ed of rawEditors) {
-      if (!ed || capEl?.contains?.(ed) || porEl?.contains?.(ed)) continue;
-      if (ed.hasAttribute?.('contenteditable')) {
-        const ce = String(ed.getAttribute('contenteditable') || '').trim().toLowerCase();
-        if (ce === 'false' && ed.getAttribute?.('role') !== 'textbox') continue;
-      }
-      if (isNodeHiddenByStyle(ed) || hasExcludedComposerAncestor(ed)) continue;
-      const er = resolveComposerEditorRect(ed);
-      if (!er || er.width < 100 || er.height < 12 || er.height > 540) continue;
-
-      let score = Math.min(1200, er.width) + Math.max(0, er.bottom) * 0.2;
-      if (activeRouteId) {
-        let anc = ed.parentElement || ed.parentNode;
-        while (anc) {
-          const cid = anc.getAttribute?.('data-cascade-id');
-          if (cid) {
-            score += cid === activeRouteId ? 4000 : -2000;
-            break;
-          }
-          anc = anc.parentElement || anc.parentNode;
-        }
-      }
-      if (
-        document.activeElement &&
-        (ed === document.activeElement || ed.contains?.(document.activeElement))
-      ) {
-        score += 1000;
-      }
-      scoredEditors.push({ ed, rect: er, score });
-    }
-    scoredEditors.sort((a, b) => b.score - a.score);
-
-    for (const { ed, rect: er } of scoredEditors) {
-      const isMonacoCandidate = String(ed.className || '').includes('monaco-editor') ||
-        String(ed.className || '').includes('inputarea');
-      let tier3Candidate = null;
-      let tier4Candidate = null;
-      let cur = ed.parentElement || ed.parentNode;
-      for (let depth = 0; depth < 18 && cur; depth += 1) {
-        if (cur === document.body || cur === document.documentElement) break;
-        const tag = String(cur.tagName || '').toLowerCase();
-        if (tag === 'main' || String(cur.className || '').includes('monaco-workbench')) break;
-        const cr = cur.getBoundingClientRect?.();
-        if (cr && cr.height > 680) break;
-        if (cr && cr.width >= 180 && cr.height > 0) {
-          const bottomRowBtns = collectComposerBottomButtons(cur, ed, er, capEl, porEl);
-          const picked = pickAutoButtonFromRow(bottomRowBtns, cr, {
-            requireModelForFallback: isMonacoCandidate,
-          });
-          if (picked) {
-            if (picked.tier <= 2) {
-              const desc = buildComposerDockDescriptor(
-                picked.btn,
-                cur,
-                bottomRowBtns,
-                capEl,
-                porEl,
-                patchedNode
-              );
-              if (desc) return desc;
-            } else if (picked.tier === 3 && !tier3Candidate) {
-              tier3Candidate = { btn: picked.btn, card: cur, bottomRowBtns };
-            } else if (picked.tier === 4 && !tier4Candidate) {
-              tier4Candidate = { leftAnchorBtn: picked.leftAnchorBtn, card: cur, bottomRowBtns };
-            }
-          }
-        }
-        cur = cur.parentElement || cur.parentNode;
-      }
-      if (tier3Candidate) {
-        const desc = buildComposerDockDescriptor(
-          tier3Candidate.btn,
-          tier3Candidate.card,
-          tier3Candidate.bottomRowBtns,
-          capEl,
-          porEl,
-          patchedNode
-        );
-        if (desc) return desc;
-      }
-      if (tier4Candidate) {
-        const desc = buildComposerRightEndDockDescriptor(
-          tier4Candidate.leftAnchorBtn,
-          tier4Candidate.card,
-          tier4Candidate.bottomRowBtns,
-          capEl,
-          porEl
-        );
-        if (desc) return desc;
-      }
-    }
-
-    // 2. 兜底路径：编辑器自定义封装或暂时只读时，直接扫描底部包含模型选择器或 Auto 按钮的输入工具栏
-    const vh = Number(window.innerHeight || 800);
-    const allBtns = querySimpleSelectorList(document, ['button', '[role="button"]', '[aria-haspopup]']);
-    let modelToolbarFallback = null;
-    for (const btn of allBtns) {
-      if (!btn || capEl?.contains?.(btn) || porEl?.contains?.(btn)) continue;
-      if (isNodeHiddenByStyle(btn) || hasExcludedComposerAncestor(btn)) continue;
-      const br = btn.getBoundingClientRect?.();
-      if (!br || br.width <= 0 || br.height <= 0 || br.height > 48 || br.top < vh * 0.2) continue;
-      const clean = cleanComposerButtonText(btn);
-      const attr = `${btn.getAttribute?.('data-testid') || ''} ${btn.getAttribute?.('aria-label') || ''} ${btn.getAttribute?.('title') || ''}`.trim();
-      const itemProbe = { cleanText: clean, attrText: attr };
-      const isModeBtn =
-        COMPOSER_MODE_EXACT_RE.test(clean) ||
-        (!isComposerModelButtonItem(itemProbe) &&
-          ((clean && COMPOSER_MODE_TEXT_RE.test(clean)) || (attr && COMPOSER_MODE_ATTR_RE.test(attr))));
-      const isModelBtn = isComposerModelButtonItem(itemProbe);
-      if (!isModeBtn && !isModelBtn) continue;
-
-      let cur = btn.parentElement || btn.parentNode;
-      for (let depth = 0; depth < 12 && cur; depth += 1) {
-        if (cur === document.body || cur === document.documentElement) break;
-        if (String(cur.className || '').includes('monaco-workbench')) break;
-        const cr = cur.getBoundingClientRect?.();
-        if (!cr || cr.height > 560) break;
-        if (cr.width >= 200) {
-          const rowBtns = collectComposerBottomButtons(cur, null, null, capEl, porEl);
-          if (isModeBtn) {
-            const hasModelSibling = rowBtns.some((b) => b.btn !== btn && isComposerModelButtonItem(b));
-            if (hasModelSibling) {
-              const desc = buildComposerDockDescriptor(btn, cur, rowBtns, capEl, porEl, patchedNode);
-              if (desc) return desc;
-            }
-          } else if (isModelBtn && !modelToolbarFallback) {
-            const picked = pickAutoButtonFromRow(rowBtns, cr, { requireModelForFallback: true });
-            if (picked) {
-              const desc =
-                picked.tier <= 3 && picked.btn
-                  ? buildComposerDockDescriptor(picked.btn, cur, rowBtns, capEl, porEl, patchedNode)
-                  : picked.tier === 4 && picked.leftAnchorBtn
-                    ? buildComposerRightEndDockDescriptor(
-                        picked.leftAnchorBtn,
-                        cur,
-                        rowBtns,
-                        capEl,
-                        porEl
-                      )
-                    : null;
-              if (desc) {
-                if (picked.tier <= 2) return desc;
-                modelToolbarFallback = desc;
-                break;
-              }
-            }
-          }
-        }
-        cur = cur.parentElement || cur.parentNode;
-      }
-    }
-    if (modelToolbarFallback) return modelToolbarFallback;
-  } catch {
-    // 忽略输入框探测异常
-  }
-  return null;
-}
-
-function isImmediatelyBeforeNode(node, refNode) {
-  if (!node || !refNode) return false;
-  if (node.nextElementSibling !== undefined) {
-    return node.nextElementSibling === refNode;
-  }
-  if (node.nextSibling !== undefined) {
-    return node.nextSibling === refNode;
-  }
-  const parent = node.parentElement || node.parentNode;
-  if (!parent?.children) return false;
-  const idx = Array.prototype.indexOf.call(parent.children, node);
-  return idx >= 0 && parent.children[idx + 1] === refNode;
-}
-
-function isIdeExtensionChatFrame() {
-  try {
-    if (typeof window === 'undefined') return false;
-    if (readInjectedWindowBridge()?.isIdeChatFrame === true) return true;
-    return /[?&]extension(?:View|Variant)=/i.test(String(window.location?.search || ''));
-  } catch {
-    return false;
-  }
-}
-
-function resolveActiveDockTarget(options = undefined) {
-  const settings = telemetryStore.getState().telemetry?.settings;
-  const rawMode =
-    settings?.windowMountMode ??
-    readInjectedWindowBridge()?.mountMode;
-  const mountMode =
-    options?.mountMode ||
-    normalizeClientWindowMountMode(rawMode, settings?.enableWindowOverlay);
-  if (isIdeExtensionChatFrame()) {
-    if (mountMode !== 'composer') return null;
-    return findHostComposerAutoTarget(
-      options?.capsuleNode || null,
-      options?.portalNode || null,
-      options?.patchedNode || null
-    );
-  }
-  if (mountMode === 'composer') {
-    const composerTarget = findHostComposerAutoTarget(
-      options?.capsuleNode || null,
-      options?.portalNode || null,
-      options?.patchedNode || null
-    );
-    if (composerTarget) return composerTarget;
-  }
-  const ideTarget = findIdeWorkbenchTitlebar();
-  if (ideTarget) return ideTarget;
-  const titlebar = findHostTitlebar();
-  if (!titlebar) return null;
-  let targetContainer = titlebar;
-  try {
-    const rightGroup = titlebar.querySelector(':scope > div.shrink-0') || titlebar.lastElementChild;
-    if (rightGroup && rightGroup !== titlebar.firstElementChild) {
-      targetContainer = rightGroup;
-    }
-  } catch {
-    // 忽略子选择器不兼容场景
-  }
-  return {
-    kind: 'flow',
-    workbench: null,
-    titlebar,
-    targetContainer,
-    actionToolbar: null,
-  };
-}
-
-function findNativeTopRightAnchor() {
-  try {
-    if (typeof document === 'undefined' || typeof document.querySelector !== 'function') {
-      return null;
-    }
-    const auxToggle = document.querySelector('[data-testid="toggle-aux-sidebar"]');
-    if (auxToggle?.closest) {
-      return auxToggle.closest('div.absolute.right-0.top-0') || auxToggle;
-    }
-    const candidates = document.querySelectorAll('button, a, [role="button"]');
-    for (const btn of candidates) {
-      const text = String(btn.textContent || '').trim();
-      if (
-        (text === 'Open IDE' || text === '打开 IDE' || text.includes('Open IDE') || text.includes('打开 IDE')) &&
-        btn.getBoundingClientRect?.().top < 52
-      ) {
-        return btn.closest?.('div.flex.items-center, div.absolute.right-0') || btn;
-      }
-    }
-    return document.querySelector('div.absolute.right-0.top-0');
-  } catch {
-    return null;
-  }
-}
-
-function getLeftSidebarRightEdge(vw) {
-  try {
-    if (typeof document !== 'undefined' && typeof document.querySelector === 'function') {
-      if (document.querySelector('.monaco-workbench')) {
-        return 0;
-      }
-      const navEl = document.querySelector('div[role="navigation"]');
-      if (navEl?.getBoundingClientRect) {
-        const nr = navEl.getBoundingClientRect();
-        if (nr.width > 0 && nr.left <= 8 && nr.right > 0 && nr.right < vw - 280) {
-          return Math.ceil(nr.right);
-        }
-      }
-    }
-  } catch {
-    // 忽略侧栏测量异常
-  }
-  return 0;
-}
-
-/**
- * 在主窗口挂载双栖顶栏胶囊与完整四标签悬浮面板，并注册 `window.__AGUsageMonitorOverlay` 生命周期句柄。
- */
-const CAPSULE_EXCLUDED_CSS_SECTIONS = new Set([
-  'src/styles/views-overview.css',
-  'src/styles/views-consumption.css',
-  'src/styles/views-tables.css',
-  'src/styles/views-settings.css',
-  'src/styles/controls.css',
-]);
-
-let sharedOverlayStyleSheetMemo = { rawCss: '', sheet: null };
-
-function buildSlimCapsuleCss(fullCss) {
-  if (!fullCss || !fullCss.includes('/* --- src/styles/')) return fullCss;
-  return fullCss
-    .split(/(?=\/\* --- src\/styles\/)/)
-    .filter((block) => {
-      const m = block.match(/^\/\* --- (src\/styles\/[^\s]+) --- \*\//);
-      return !m || !CAPSULE_EXCLUDED_CSS_SECTIONS.has(m[1]);
-    })
-    .join('');
-}
-
-function attachShadowStyles(shadowRoot, fullCss, { slimCapsule = false } = {}) {
-  if (!shadowRoot) return;
-  if (
-    fullCss &&
-    typeof CSSStyleSheet === 'function' &&
-    Array.isArray(shadowRoot.adoptedStyleSheets)
-  ) {
-    try {
-      if (sharedOverlayStyleSheetMemo.rawCss !== fullCss || !sharedOverlayStyleSheetMemo.sheet) {
-        const sheet = new CSSStyleSheet();
-        sheet.replaceSync(fullCss);
-        sharedOverlayStyleSheetMemo = { rawCss: fullCss, sheet };
-      }
-      shadowRoot.adoptedStyleSheets = [sharedOverlayStyleSheetMemo.sheet];
-      return;
-    } catch {
-      // 降级到传统 <style> 节点
-    }
-  }
-  const styleEl = document.createElement('style');
-  styleEl.textContent = slimCapsule ? buildSlimCapsuleCss(fullCss) : fullCss;
-  shadowRoot.appendChild(styleEl);
-}
 
 export function mountWindowOverlay() {
   if (typeof window === 'undefined' || typeof document === 'undefined') return null;
@@ -1229,8 +348,18 @@ export function mountWindowOverlay() {
   ];
   let lastSlotCount = 3;
   let lastShowMulti = true;
+  let lastRunningCount = 0;
   let lastShowUpdate = false;
   let isTopbarUpdating = false;
+
+  function resolveEffectiveShowMulti(telemetry, runningCountOverride = null) {
+    const mode = normalizeClientTopbarMultiSessionMode(
+      telemetry?.settings?.topbarMultiSessionMode,
+      telemetry?.settings?.showTopbarMultiSession
+    );
+    const count = runningCountOverride !== null ? runningCountOverride : lastRunningCount;
+    return isClientTopbarMultiSessionVisible(mode, count);
+  }
 
   const updateDot = h('span', { className: 'wm-update-dot', hidden: true });
   const topbarUpdateIcon = createSvgIcon('arrow-down', { size: 10 });
@@ -1527,13 +656,43 @@ export function mountWindowOverlay() {
     []
   );
 
+  let popoverLayoutMicrotaskPending = false;
+  function schedulePopoverLayoutSync() {
+    if (disposed || !popoverOpen || popoverLayoutMicrotaskPending) return;
+    popoverLayoutMicrotaskPending = true;
+    const run = () => {
+      popoverLayoutMicrotaskPending = false;
+      if (disposed || !popoverOpen) return;
+      positionFloatingElements();
+    };
+    if (typeof queueMicrotask === 'function') {
+      queueMicrotask(run);
+    } else {
+      Promise.resolve().then(run);
+    }
+  }
+
   function ensureAppMounted() {
     if (!appInstance) {
-      appInstance = App();
+      appInstance = App({
+        onLayoutChange: () => {
+          if (!disposed && popoverOpen) {
+            schedulePopoverLayoutSync();
+          }
+        },
+      });
       popoverEl.appendChild(appInstance.el);
     }
     return appInstance;
   }
+
+  const onPopoverAnimationEnd = (e) => {
+    if (disposed || !popoverOpen) return;
+    if (e?.target && e.target !== popoverEl) return;
+    positionFloatingElements();
+    refreshActiveViewScrollbars();
+  };
+  popoverEl.addEventListener?.('animationend', onPopoverAnimationEnd);
 
   function syncPortalAppearance(settings) {
     applyAppearanceToRoot(capsuleHost, settings, { includeFontScale: false });
@@ -1570,6 +729,62 @@ export function mountWindowOverlay() {
   let observedWorkbench = null;
   let themeObserver = null;
   const mirroredThemeVars = new Map();
+  const mirroredTypographyVars = new Map();
+
+  function isUsableHostFontStack(raw) {
+    const val = String(raw || '').trim();
+    if (!val) return false;
+    const bare = val.replace(/["']/g, '').trim();
+    return !/^(?:initial|inherit|unset|revert|serif|sans-serif|monospace|times new roman|arial)$/i.test(
+      bare
+    );
+  }
+
+  function syncHostTypographyVars(rootCs, bodyCs, wbCs) {
+    const readProp = (cs, prop, fallbackKey = '') => {
+      if (!cs) return '';
+      const v = String(cs.getPropertyValue?.(prop) || (fallbackKey ? cs[fallbackKey] : '') || '').trim();
+      return isUsableHostFontStack(v) ? v : '';
+    };
+    const hostFontSans =
+      readProp(rootCs, '--font-sans') ||
+      readProp(bodyCs, '--font-sans') ||
+      readProp(rootCs, '--font-family') ||
+      readProp(bodyCs, '--font-family') ||
+      readProp(wbCs, '--vscode-font-family') ||
+      readProp(bodyCs, 'font-family', 'fontFamily') ||
+      readProp(rootCs, 'font-family', 'fontFamily');
+    const hostFontMono =
+      readProp(rootCs, '--font-mono') ||
+      readProp(bodyCs, '--font-mono') ||
+      readProp(rootCs, '--editor-font-family') ||
+      readProp(bodyCs, '--editor-font-family') ||
+      readProp(wbCs, '--vscode-editor-font-family') ||
+      readProp(rootCs, '--font-code');
+
+    for (const [cssVar, hostVar, val] of [
+      ['--font-sans', '--host-font-sans', hostFontSans],
+      ['--font-mono', '--host-font-mono', hostFontMono],
+    ]) {
+      const prevVal = mirroredTypographyVars.get(cssVar) || '';
+      if (val) {
+        if (prevVal !== val) {
+          portalHost.style.setProperty?.(cssVar, val);
+          portalHost.style.setProperty?.(hostVar, val);
+          mirroredTypographyVars.set(cssVar, val);
+        }
+      } else if (prevVal) {
+        if (typeof portalHost.style.removeProperty === 'function') {
+          portalHost.style.removeProperty(cssVar);
+          portalHost.style.removeProperty(hostVar);
+        } else {
+          portalHost.style.setProperty?.(cssVar, '');
+          portalHost.style.setProperty?.(hostVar, '');
+        }
+        mirroredTypographyVars.delete(cssVar);
+      }
+    }
+  }
 
   function restorePatchedActionToolbar() {
     if (!patchedActionToolbar) return;
@@ -1599,6 +814,8 @@ export function mountWindowOverlay() {
         ? window.getComputedStyle(document.documentElement)
         : null;
       const bodyCs = document.body ? window.getComputedStyle(document.body) : null;
+      const wbOnlyCs = workbenchEl ? window.getComputedStyle(workbenchEl) : null;
+      syncHostTypographyVars(rootCs, bodyCs, wbOnlyCs);
       const nativeRootBg = String(
         rootCs?.getPropertyValue?.('--background') ||
           bodyCs?.getPropertyValue?.('--background') ||
@@ -1931,24 +1148,30 @@ export function mountWindowOverlay() {
         Math.round(FLOATING_CARD_WIDTH * panelScale),
         Math.max(280, vw - 24)
       );
-      const defaultMultiW = Math.min(
-        Math.round(MULTI_PANEL_WIDTH * panelScale),
-        Math.max(280, vw - 24)
-      );
       const isDockComposer = capsuleHost.getAttribute('data-dock') === 'composer';
 
       if (multiOpen) {
         const mRect = multiBtn.getBoundingClientRect?.() || bRect;
         const anchorRect = mRect.width > 0 || mRect.height > 0 ? mRect : bRect;
-        const rawW =
+        const rightEdge = getRightSidebarLeftEdge(vw);
+        const hasUsableRightBound = rightEdge > 0 && rightEdge - 10 - minLeft >= 240;
+        const maxRight = hasUsableRightBound ? Math.min(vw - 12, rightEdge - 10) : vw - 12;
+        const availMultiW = Math.max(240, maxRight - minLeft);
+        const isEmptyMulti = Boolean(multiPanelEl.classList?.contains?.('is-empty'));
+        const targetMultiW = Math.min(
+          Math.round((isEmptyMulti ? MULTI_PANEL_EMPTY_WIDTH : MULTI_PANEL_WIDTH) * panelScale),
+          availMultiW
+        );
+        multiPanelEl.style.maxWidth = `${availMultiW}px`;
+        const measuredW =
           Number(multiPanelEl.offsetWidth) ||
           Number(multiPanelEl.getBoundingClientRect?.().width) ||
-          defaultMultiW;
-        const panelW = Math.min(rawW, Math.max(280, vw - minLeft - 12));
+          0;
+        const panelW = measuredW > 0 ? Math.min(measuredW, availMultiW) : targetMultiW;
         const panelH =
           Number(multiPanelEl.offsetHeight) ||
           Number(multiPanelEl.getBoundingClientRect?.().height) ||
-          320;
+          (isEmptyMulti ? 92 : 320);
         const spaceBelowMulti = vh - anchorRect.bottom - 12;
         const spaceAboveMulti = anchorRect.top - 16;
         const openMultiAbove =
@@ -1969,7 +1192,7 @@ export function mountWindowOverlay() {
         }
         patchClasses(multiPanelEl, { 'is-above': openMultiAbove });
         let left = Math.round(anchorRect.left);
-        left = Math.min(left, vw - panelW - 12);
+        left = Math.min(left, maxRight - panelW);
         left = Math.max(minLeft, left);
         multiPanelEl.style.top = `${top}px`;
         multiPanelEl.style.left = `${left}px`;
@@ -1991,6 +1214,13 @@ export function mountWindowOverlay() {
           );
         } else if (typeof popoverEl.querySelectorAll === 'function') {
           const panes = popoverEl.querySelectorAll('.table-viewport.is-step-table');
+          const { scaleX: popScaleX } = getVisualTransformScale(popoverEl);
+          const rawPopRectW = Number(popoverEl.getBoundingClientRect?.()?.width || 0);
+          const curPopW = Number(
+            popoverEl.offsetWidth ||
+              (rawPopRectW > 0 ? rawPopRectW / popScaleX : 0) ||
+              POPOVER_BASE_WIDTH
+          );
           for (const pane of panes) {
             let anc = pane;
             let inHiddenTree = false;
@@ -2004,33 +1234,49 @@ export function mountWindowOverlay() {
             if (inHiddenTree) continue;
             const tableEl = pane.querySelector?.('.steps-data-table') || pane.firstElementChild;
             if (!tableEl) continue;
-            const paneClientW = Number(pane.clientWidth || 0);
-            const curPopW = Number(
-              popoverEl.offsetWidth ||
-                popoverEl.getBoundingClientRect?.().width ||
-                POPOVER_BASE_WIDTH
-            );
+            const paneContentW = getElementContentWidth(pane);
             let naturalTableW = 0;
             if (tableEl.style) {
+              const wasLocked = Boolean(tableEl.classList?.contains?.('is-cols-locked'));
               const prevW = tableEl.style.width || '';
+              const prevMinW = tableEl.style.minWidth || '';
+              const theadEl = wasLocked ? tableEl.querySelector?.('thead') : null;
+              const lockedThs = theadEl?.querySelectorAll
+                ? Array.from(theadEl.querySelectorAll('th'))
+                : [];
+              const prevThWidths = lockedThs.map((th) => th?.style?.width || '');
+              if (wasLocked) {
+                tableEl.classList.remove('is-cols-locked');
+                for (let i = 0; i < lockedThs.length; i++) {
+                  if (lockedThs[i]?.style) lockedThs[i].style.width = '';
+                }
+              }
+              tableEl.style.minWidth = '';
               tableEl.style.width = 'max-content';
-              naturalTableW = Math.ceil(
-                Number(
-                  tableEl.getBoundingClientRect?.().width ||
-                    tableEl.scrollWidth ||
-                    tableEl.offsetWidth ||
-                    0
-                )
+              const { scaleX: tableScaleX } = getVisualTransformScale(tableEl, popoverEl);
+              const rawTableRectW = Number(tableEl.getBoundingClientRect?.()?.width || 0);
+              const unscaledRectW = rawTableRectW > 0 ? rawTableRectW / tableScaleX : 0;
+              const layoutTableW = Math.max(
+                Number(tableEl.scrollWidth || 0),
+                Number(tableEl.offsetWidth || 0)
               );
+              naturalTableW = Math.ceil(Math.max(unscaledRectW, layoutTableW));
               tableEl.style.width = prevW;
+              tableEl.style.minWidth = prevMinW;
+              if (wasLocked) {
+                for (let i = 0; i < lockedThs.length; i++) {
+                  if (lockedThs[i]?.style) lockedThs[i].style.width = prevThWidths[i];
+                }
+                tableEl.classList.add('is-cols-locked');
+              }
             } else {
               naturalTableW = Math.ceil(Number(tableEl.scrollWidth || tableEl.offsetWidth || 0));
             }
             if (naturalTableW > 0) {
               const chromeW =
-                paneClientW > 0 && curPopW >= paneClientW
-                  ? Math.max(24, curPopW - paneClientW)
-                  : 34;
+                paneContentW > 0 && curPopW >= paneContentW
+                  ? Math.max(24, curPopW - paneContentW)
+                  : 52;
               desiredPopW = Math.max(
                 desiredPopW,
                 Math.min(POPOVER_MAX_AUTO_WIDTH, maxPopCardW, naturalTableW + chromeW + 4)
@@ -2038,12 +1284,13 @@ export function mountWindowOverlay() {
             }
           }
         }
-        popoverEl.style.setProperty?.('--wm-popover-w', `${desiredPopW}px`);
-        popoverEl.style.width = `${desiredPopW}px`;
+        const prevPopWidthStyle = popoverEl.style.width || '';
+        const nextPopWidthStyle = `${desiredPopW}px`;
+        popoverEl.style.setProperty?.('--wm-popover-w', nextPopWidthStyle);
+        popoverEl.style.width = nextPopWidthStyle;
 
         const rawW =
           Number(popoverEl.offsetWidth) ||
-          Number(popoverEl.getBoundingClientRect?.().width) ||
           desiredPopW;
         const panelW = Math.min(rawW, maxPopCardW);
         const spaceBelowPop = vh - bRect.bottom - 12;
@@ -2071,6 +1318,9 @@ export function mountWindowOverlay() {
         left = Math.max(minLeft, left);
         popoverEl.style.top = `${top}px`;
         popoverEl.style.left = `${left}px`;
+        if (prevPopWidthStyle && prevPopWidthStyle !== nextPopWidthStyle) {
+          refreshActiveViewScrollbars();
+        }
       }
 
       if (tooltipOpen && !popoverOpen && !multiOpen) {
@@ -2116,7 +1366,7 @@ export function mountWindowOverlay() {
     const dockTarget = dockOverride === undefined ? resolveRuntimeDockTarget() : dockOverride;
     const avail = measureAvailableTitlebarWidth(dockTarget);
     const curTel = telemetryStore.getState().telemetry;
-    const showMulti = curTel?.settings?.showTopbarMultiSession !== false;
+    const showMulti = resolveEffectiveShowMulti(curTel);
     const curUpdateMode = normalizeClientUpdateMode(
       curTel?.settings?.pluginUpdateMode,
       curTel?.settings?.autoUpdatePlugin
@@ -2297,6 +1547,9 @@ export function mountWindowOverlay() {
 
   function setMultiOpen(nextOpen, { pinned = false, instant = false } = {}) {
     const targetOpen = Boolean(nextOpen);
+    if (targetOpen && multiBtn.hasAttribute('hidden')) {
+      return;
+    }
     if (targetOpen && multiLeaveTimer) {
       clearTimeout(multiLeaveTimer);
       multiLeaveTimer = null;
@@ -2353,6 +1606,10 @@ export function mountWindowOverlay() {
     }
     if (tooltipOpen === targetOpen) return;
     tooltipOpen = targetOpen;
+    if (!tooltipOpen && hoverLeaveTimer) {
+      clearTimeout(hoverLeaveTimer);
+      hoverLeaveTimer = null;
+    }
     patchClasses(hoverTipEl, { 'is-instant': Boolean(instant && targetOpen) });
     patchAttr(hoverTipEl, 'hidden', !tooltipOpen);
     if (tooltipOpen) {
@@ -2409,27 +1666,34 @@ export function mountWindowOverlay() {
     hostRouteConversationId,
     runningSwarmCount = 0
   ) {
-    if (!multiOpen || document.hidden) {
-      multiRunningWidget.refs.pauseTicker();
-      return;
-    }
-    const isPureSwarm = runningSubCount > 0 && runningSwarmCount === runningSubCount;
-    patchText(
-      multiRunningMetaEl,
-      runningCount > 0
-        ? runningSubCount > 0
+    const isEmpty = runningCount === 0;
+    const wasEmpty = Boolean(multiPanelEl.classList?.contains?.('is-empty'));
+    patchClasses(multiPanelEl, { 'is-empty': isEmpty });
+    patchAttr(multiRunningMetaEl, 'hidden', isEmpty);
+    if (!isEmpty) {
+      const isPureSwarm = runningSubCount > 0 && runningSwarmCount === runningSubCount;
+      patchText(
+        multiRunningMetaEl,
+        runningSubCount > 0
           ? t(isPureSwarm ? 'multi.metaWithSwarm' : 'multi.metaWithSubs', {
               main: runningCount,
               subs: runningSubCount,
             })
           : t('multi.metaMainOnly', { main: runningCount })
-        : t('multi.allIdle')
-    );
-    patchAttr(multiEmptyEl, 'hidden', runningCount > 0);
+      );
+    }
+    patchAttr(multiEmptyEl, 'hidden', !isEmpty);
+    if (!multiOpen || document.hidden) {
+      multiRunningWidget.refs.pauseTicker();
+      return;
+    }
     multiRunningWidget.refs.update({
       items: rawRunningList,
       hostRouteConversationId,
     });
+    if (wasEmpty !== isEmpty) {
+      positionFloatingElements();
+    }
   }
 
   function renderHoverWidgets() {
@@ -2452,26 +1716,27 @@ export function mountWindowOverlay() {
     syncPortalAppearance(telemetry?.settings);
     syncCapsuleOsAttr();
 
-    const showMulti = telemetry?.settings?.showTopbarMultiSession !== false;
-    patchAttr(multiBtn, 'hidden', !showMulti);
-    patchAttr(capsuleHost, 'data-multi', showMulti ? 'on' : 'off');
-    if (!showMulti && multiOpen) {
-      setMultiOpen(false);
-    }
-
     const slotKeys = normalizeClientTopbarSlots(telemetry?.settings?.topbarCapsuleSlots);
-    const layoutInputsChanged =
-      showMulti !== lastShowMulti || slotKeys.length !== lastSlotCount;
-    if (layoutInputsChanged) {
-      lastShowMulti = showMulti;
-      lastSlotCount = slotKeys.length;
-      updateResponsiveLayout();
-    }
 
     if (!telemetry) {
+      lastRunningCount = 0;
+      const showMulti = resolveEffectiveShowMulti(null, 0);
+      patchAttr(multiBtn, 'hidden', !showMulti);
+      patchAttr(capsuleHost, 'data-multi', showMulti ? 'on' : 'off');
+      if (!showMulti && multiOpen) {
+        setMultiOpen(false);
+      }
+      if (showMulti !== lastShowMulti || slotKeys.length !== lastSlotCount) {
+        lastShowMulti = showMulti;
+        lastSlotCount = slotKeys.length;
+        updateResponsiveLayout();
+      }
       patchClasses(multiBtn, { 'is-running': false, 'is-waiting': false });
       patchCapsuleOdometerText(multiLabel, t('capsule.multiZero'), { resetKey: 'multi' });
+      patchClasses(multiPanelEl, { 'is-empty': true });
+      patchAttr(multiRunningMetaEl, 'hidden', false);
       patchText(multiRunningMetaEl, t('multi.loading'));
+      patchAttr(multiEmptyEl, 'hidden', false);
       multiRunningWidget.refs.stopLiveTicker();
 
       applyCapsuleSlots(slotKeys, { hasTelemetry: false });
@@ -2509,6 +1774,22 @@ export function mountWindowOverlay() {
       latestTokPerSec: overviewActive.latestTokPerSec ?? null,
       contextUsedPct: slotCtx.usedPct,
     });
+
+    lastRunningCount = runningCount;
+    const showMulti = resolveEffectiveShowMulti(telemetry, runningCount);
+    patchAttr(multiBtn, 'hidden', !showMulti);
+    patchAttr(capsuleHost, 'data-multi', showMulti ? 'on' : 'off');
+    if (!showMulti && multiOpen) {
+      setMultiOpen(false);
+    }
+
+    const layoutInputsChanged =
+      showMulti !== lastShowMulti || slotKeys.length !== lastSlotCount;
+    if (layoutInputsChanged) {
+      lastShowMulti = showMulti;
+      lastSlotCount = slotKeys.length;
+      updateResponsiveLayout();
+    }
 
     patchClasses(multiBtn, {
       'is-running': runningCount > 0 && !hasWaiting,
@@ -2577,9 +1858,8 @@ export function mountWindowOverlay() {
     }
   }
 
-  let lastAppliedMountMode = normalizeClientWindowMountMode(
-    telemetryStore.getState().telemetry?.settings?.windowMountMode,
-    telemetryStore.getState().telemetry?.settings?.enableWindowOverlay
+  let lastAppliedMountMode = resolveClientEffectiveOverlayMountMode(
+    telemetryStore.getState().telemetry?.settings
   );
 
   const unsubStore = telemetryStore.subscribe(
@@ -2590,13 +1870,15 @@ export function mountWindowOverlay() {
       selectedConversationId: st.selectedConversationId,
     }),
     (slice) => {
-      const nextMountMode = normalizeClientWindowMountMode(
-        slice.telemetry?.settings?.windowMountMode,
-        slice.telemetry?.settings?.enableWindowOverlay
-      );
-      if (slice.telemetry?.settings?.enableWindowOverlay === false || nextMountMode === 'sidebar') {
+      const nextMountMode = resolveClientEffectiveOverlayMountMode(slice.telemetry?.settings);
+      if (
+        !isVsCodeExtensionHost() &&
+        !isForceTopbarOverlay() &&
+        (slice.telemetry?.settings?.enableWindowOverlay === false || nextMountMode === 'sidebar')
+      ) {
         if (popoverOpen) setPopoverOpen(false);
         if (multiOpen) setMultiOpen(false);
+        if (tooltipOpen) setTooltipOpen(false);
       } else if (nextMountMode !== lastAppliedMountMode) {
         lastAppliedMountMode = nextMountMode;
         ensureCapsuleDocked();
@@ -2605,6 +1887,7 @@ export function mountWindowOverlay() {
       renderCapsuleTelemetry();
       if (popoverOpen) {
         positionFloatingElements();
+        schedulePopoverLayoutSync();
       }
     }
   );
@@ -2622,6 +1905,7 @@ export function mountWindowOverlay() {
       renderCapsuleTelemetry();
       if (popoverOpen) {
         positionFloatingElements();
+        schedulePopoverLayoutSync();
         if (typeof requestAnimationFrame === 'function') {
           requestAnimationFrame(() => {
             if (!disposed && popoverOpen) {
@@ -2655,6 +1939,7 @@ export function mountWindowOverlay() {
     if (disposed) return;
     const currentRouteId = extractHostRouteCascadeId();
     if (currentRouteId === lastObservedRouteId) return;
+    const prevRouteId = lastObservedRouteId;
     lastObservedRouteId = currentRouteId;
     const st = telemetryStore.getState();
     const activeCascadeId = String(st.telemetry?.activeConversation?.cascadeId || '').trim();
@@ -2667,8 +1952,15 @@ export function mountWindowOverlay() {
       Boolean(resolveHostRouteMatch(st.telemetry, currentRouteId)?.isChildRoute);
     const shouldPreserveSameSession =
       !currentRouteId || isSameActiveRoot || isChildOfActiveRoot;
+    const selectedMatchesPrevRoute =
+      Boolean(prevRouteId) &&
+      Boolean(st.selectedConversationId) &&
+      st.selectedConversationId.toLowerCase() === prevRouteId.toLowerCase();
     const nextSelectedId =
-      currentRouteId && st.selectedConversationId && st.selectedConversationId !== currentRouteId
+      st.selectedConversationId &&
+      ((currentRouteId &&
+        st.selectedConversationId.toLowerCase() !== currentRouteId.toLowerCase()) ||
+        (!currentRouteId && selectedMatchesPrevRoute))
         ? ''
         : st.selectedConversationId;
     if (!shouldPreserveSameSession) {
@@ -2687,6 +1979,9 @@ export function mountWindowOverlay() {
     if (multiOpen && !isEventInside(e, multiPanelEl) && !isEventInside(e, capsuleHost)) {
       setMultiOpen(false);
     }
+    if (tooltipOpen && !isEventInside(e, capsuleHost)) {
+      setTooltipOpen(false);
+    }
   };
 
   const onDocKeyDown = (e) => {
@@ -2697,10 +1992,32 @@ export function mountWindowOverlay() {
       if (multiOpen) {
         setMultiOpen(false);
       }
+      if (tooltipOpen) {
+        setTooltipOpen(false);
+      }
     }
   };
 
-  const onWindowPointerMove = (e) => recordPointerCoords(e);
+  const onWindowPointerMove = (e) => {
+    recordPointerCoords(e);
+    // 悬停态自愈：未收到胶囊 mouseleave（如指针掠入系统菜单栏后返回）时，按实时坐标兜底关闭
+    if (tooltipOpen && !isPointerStillInCapsule()) {
+      setTooltipOpen(false);
+    }
+    if (multiOpen && !multiPinned && !multiLeaveTimer && !isPointerInMultiZone()) {
+      scheduleMultiHoverClose();
+    }
+  };
+  const onDocMouseLeave = (e) => {
+    if (e?.relatedTarget) return;
+    hasPointerCoords = false;
+    if (tooltipOpen) {
+      setTooltipOpen(false);
+    }
+    if (multiOpen && !multiPinned) {
+      setMultiOpen(false);
+    }
+  };
   const onWindowBlur = () => {
     hasPointerCoords = false;
     if (tooltipOpen) {
@@ -2730,7 +2047,6 @@ export function mountWindowOverlay() {
       uiStore.setState({ monitorVisible: popoverOpen });
       if (multiOpen) renderCapsuleTelemetry();
       syncHostRouteIfChanged();
-      void fetchTelemetry({ force: false });
     }
   };
 
@@ -2825,6 +2141,7 @@ export function mountWindowOverlay() {
   document.addEventListener?.('keydown', onDocKeyDown);
   document.addEventListener?.('focusin', onDocFocusIn);
   document.addEventListener?.('visibilitychange', onVisibilityChange);
+  document.addEventListener?.('mouseleave', onDocMouseLeave);
   window.addEventListener?.('pointermove', onWindowPointerMove, { passive: true });
   window.addEventListener?.('blur', onWindowBlur);
   window.addEventListener?.('resize', onWindowResize);
@@ -2843,8 +2160,7 @@ export function mountWindowOverlay() {
 
   ensureCapsuleDocked();
   renderCapsuleTelemetry();
-  const allowMultiCarryOver =
-    telemetryStore.getState().telemetry?.settings?.showTopbarMultiSession !== false;
+  const allowMultiCarryOver = !multiBtn.hasAttribute('hidden');
   if (carryOverPopoverOpen) {
     setPopoverOpen(true, { instant: true });
   } else if (carryOverMultiPinnedOpen && allowMultiCarryOver) {
@@ -2880,15 +2196,26 @@ export function mountWindowOverlay() {
           : prevEndpointId;
       const portChanged = Number(cur.port || 0) !== port || String(cur.token || '') !== token;
       const endpointChanged = prevEndpointId !== nextEndpointId;
+      const prevForceTopbar = Boolean(cur.forceTopbarMode);
+      const prevIsVsCodeHost = Boolean(cur.isVsCodeHost);
       cur.port = port;
       cur.token = token;
       cur[WINDOW_BRIDGE_ENDPOINT_KEY] = nextEndpointId;
+      if (nextBridge.isVsCodeHost !== undefined) {
+        cur.isVsCodeHost = Boolean(nextBridge.isVsCodeHost);
+      }
+      if (nextBridge.forceTopbarMode !== undefined) {
+        cur.forceTopbarMode = Boolean(nextBridge.forceTopbarMode);
+      }
       if (nextBridge.isRemoteEndpoint !== undefined) {
         cur.isRemoteEndpoint = Boolean(nextBridge.isRemoteEndpoint);
       }
       if (nextBridge.endpointLabel !== undefined) {
         cur.endpointLabel = String(nextBridge.endpointLabel || '');
       }
+      const hostFlagsChanged =
+        Boolean(cur.forceTopbarMode) !== prevForceTopbar ||
+        Boolean(cur.isVsCodeHost) !== prevIsVsCodeHost;
       if (portChanged || endpointChanged) {
         cur.transportMode = 'http';
       }
@@ -2910,6 +2237,13 @@ export function mountWindowOverlay() {
         }
       }
       window[WINDOW_BRIDGE_KEY] = cur;
+      if (hostFlagsChanged) {
+        lastAppliedMountMode = resolveClientEffectiveOverlayMountMode(
+          telemetryStore.getState().telemetry?.settings,
+          cur
+        );
+        ensureCapsuleDocked();
+      }
       if (endpointChanged) {
         resetTelemetryForEndpointSwitch();
         void fetchTelemetry({ force: true });
@@ -2953,8 +2287,31 @@ export function mountWindowOverlay() {
     [WINDOW_OVERLAY_METHODS.getMountMode]: () => lastAppliedMountMode,
     [WINDOW_OVERLAY_METHODS.applyMountMode](nextMode) {
       if (disposed) return false;
-      const normalized = normalizeClientWindowMountMode(nextMode, nextMode !== 'sidebar');
       const bridgeConfig = readInjectedWindowBridge();
+      if (isForceTopbarOverlay(bridgeConfig)) {
+        if (bridgeConfig) bridgeConfig.mountMode = 'dual';
+        lastAppliedMountMode = 'dual';
+        return ensureCapsuleDocked();
+      }
+      if (isVsCodeExtensionHost(bridgeConfig)) {
+        const normalizedVsCode = normalizeClientVsCodeMountMode(nextMode);
+        if (bridgeConfig) bridgeConfig.mountMode = normalizedVsCode;
+        const curTel = telemetryStore.getState().telemetry;
+        if (curTel?.settings) {
+          telemetryStore.setState({
+            telemetry: {
+              ...curTel,
+              settings: {
+                ...curTel.settings,
+                vsCodeMountMode: normalizedVsCode,
+              },
+            },
+          });
+        }
+        lastAppliedMountMode = normalizedVsCode;
+        return ensureCapsuleDocked();
+      }
+      const normalized = normalizeClientWindowMountMode(nextMode, nextMode !== 'sidebar');
       if (bridgeConfig) bridgeConfig.mountMode = normalized;
       const curTel = telemetryStore.getState().telemetry;
       if (curTel?.settings) {
@@ -3015,6 +2372,8 @@ export function mountWindowOverlay() {
       document.removeEventListener?.('keydown', onDocKeyDown);
       document.removeEventListener?.('focusin', onDocFocusIn);
       document.removeEventListener?.('visibilitychange', onVisibilityChange);
+      document.removeEventListener?.('mouseleave', onDocMouseLeave);
+      popoverEl.removeEventListener?.('animationend', onPopoverAnimationEnd);
       window.removeEventListener?.('pointermove', onWindowPointerMove);
       window.removeEventListener?.('blur', onWindowBlur);
       window.removeEventListener?.('resize', onWindowResize);

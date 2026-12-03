@@ -437,6 +437,23 @@ function finalizeUsageBucket(bucket) {
   };
 }
 
+function resolvePrimaryShortName(shortNameCounts, fallback = '') {
+  if (!(shortNameCounts instanceof Map) || shortNameCounts.size === 0) return fallback;
+  let bestName = fallback;
+  let bestCount = -1;
+  for (const [name, count] of shortNameCounts.entries()) {
+    if (
+      count > bestCount ||
+      (count === bestCount &&
+        (name.length < bestName.length || (name.length === bestName.length && name < bestName)))
+    ) {
+      bestName = name;
+      bestCount = count;
+    }
+  }
+  return bestName;
+}
+
 /**
  * 将单步统计数据累加至按模型分组的映射表中（供单代理、主+子汇总与全局时间范围共用）。
  *
@@ -462,6 +479,7 @@ function accumulateStepIntoModelMap(perModelStats, st, mInfo, stepCost) {
     perModelStats.set(modelGroupKey, {
       label: modelGroupKey,
       shortName: mInfo.shortName,
+      shortNameCounts: new Map(),
       fallbackModelId:
         mInfo.modelId && mInfo.modelId !== 'unknown'
           ? formatUpstreamModelId(mInfo.modelId, mInfo)
@@ -487,6 +505,9 @@ function accumulateStepIntoModelMap(perModelStats, st, mInfo, stepCost) {
     });
   }
   const agg = perModelStats.get(modelGroupKey);
+  if (mInfo.shortName) {
+    agg.shortNameCounts.set(mInfo.shortName, (agg.shortNameCounts.get(mInfo.shortName) || 0) + 1);
+  }
   if (st.responseModel) {
     const formattedResp = formatUpstreamModelId(st.responseModel, mInfo);
     agg.upstreamModelCounts.set(
@@ -497,6 +518,7 @@ function accumulateStepIntoModelMap(perModelStats, st, mInfo, stepCost) {
   accumulateSpeed(agg.speedAccumulator, st);
   if (
     !st.isCompactionStep &&
+    !st.isImageGenStep &&
     st.measurementVersion === MEASUREMENT_VERSION &&
     st.isComplete &&
     Number.isFinite(st.totalDurationSec) &&
@@ -553,6 +575,7 @@ function finalizeModelBreakdownMap(perModelStats) {
     .map(
       ({
         speedAccumulator,
+        shortNameCounts,
         upstreamModelCounts,
         fallbackModelId,
         ttftSumSec,
@@ -564,11 +587,14 @@ function finalizeModelBreakdownMap(perModelStats) {
         anomalyByKind,
         ...m
       }) => {
+        const primaryShortName = resolvePrimaryShortName(shortNameCounts, m.shortName);
         const sortedUpstream = Array.from((upstreamModelCounts || new Map()).entries())
           .sort((a, b) => b[1] - a[1])
           .map(([name]) => name);
         const primaryUpstream =
-          sortedUpstream.length > 0 ? sortedUpstream[0] : fallbackModelId || m.shortName || m.label;
+          sortedUpstream.length > 0
+            ? sortedUpstream[0]
+            : fallbackModelId || primaryShortName || m.label;
         const finishedSpeed = finishSpeed(speedAccumulator);
         const promptTokens = m.inputTokens + m.cacheReadTokens;
         const cacheHitPct =
@@ -578,6 +604,7 @@ function finalizeModelBreakdownMap(perModelStats) {
         const hasAnomalies = Number(anomalyCount || 0) > 0;
         return {
           ...m,
+          shortName: primaryShortName,
           upstreamName: primaryUpstream,
           upstreamModels: sortedUpstream,
           costUsd: +m.costUsd.toFixed(6),
@@ -663,11 +690,10 @@ function getStepsTimeBounds(steps) {
 function collectUsageEntriesToAggregate(familySet, endpoint = null) {
   const isRemote = Boolean(endpoint && endpoint.isRemote);
   const cacheStore = getEndpointCacheStore(endpoint);
-  const externalConvos = isRemote ? new Map() : loadExternalDeepStatsCache();
 
   // 构建大小写归一化的内存缓存与跨端深层缓存索引，彻底杜绝 `${appSource}:${cascadeId}` 键不匹配导致的双倍重复计费
   const allLiveByLower = new Map();
-  for (const [rawId, entry] of cacheStore.listCachedTrajectoryEntries()) {
+  for (const [rawId, entry] of cacheStore.listCachedTrajectoryEntries({ shared: true })) {
     const cidLower = String(rawId || '').toLowerCase();
     if (!cidLower || !entry || typeof entry !== 'object') continue;
     const prev = allLiveByLower.get(cidLower);
@@ -675,6 +701,10 @@ function collectUsageEntriesToAggregate(familySet, endpoint = null) {
       allLiveByLower.set(cidLower, entry);
     }
   }
+
+  const externalConvos = isRemote
+    ? new Map()
+    : loadExternalDeepStatsCache({ coveredByLive: allLiveByLower });
 
   const externalByCid = new Map();
   for (const ext of externalConvos.values()) {
@@ -710,6 +740,7 @@ function collectUsageEntriesToAggregate(familySet, endpoint = null) {
       accountName: entry?.accountName || extMatch?.accountName || '',
       workspaceUri: entryWorkspaceUri,
       steps: entry?.steps || [],
+      accountingRev: Number(entry?._accountingRev || 0),
       isCurrentConv: familySet.has(cidLower),
     });
   }
@@ -758,13 +789,13 @@ export function normalizeWorkspaceBucket(rawUri) {
 function accumulateStepIntoWorkspaceMap(
   perWorkspaceMap,
   entry,
+  norm,
   stepUsage,
   tMs,
   st = null,
   mInfo = null,
   stepCost = null
 ) {
-  const norm = normalizeWorkspaceBucket(entry?.workspaceUri);
   const key = norm ? norm.workspaceKey : UNBOUND_WORKSPACE_KEY;
   let acc = perWorkspaceMap.get(key);
   if (!acc) {
@@ -934,17 +965,22 @@ function buildQuotaPoolCycleMap(quotaPoolsMap, nowMs) {
           ? Math.min(nowMs, reset5hMs - 5 * 3600 * 1000)
           : nowMs - 5 * 3600 * 1000;
       const resetWkMs = parseIsoMs(poolObj?.weeklyResetTime) || 0;
-      const startWkMs =
-        resetWkMs > nowMs
-          ? Math.min(nowMs, resetWkMs - 7 * 24 * 3600 * 1000)
-          : weekFallbackStartMs;
+      const hasOfficialWk = resetWkMs > nowMs;
+      const startWkMs = hasOfficialWk
+        ? Math.min(nowMs, resetWkMs - 7 * 24 * 3600 * 1000)
+        : weekFallbackStartMs;
       poolCycleBuckets.set(poolKey, {
         start5hMs,
         startWkMs,
+        hasOfficialWk,
         b5h: createUsageBucket(),
         bWk: createUsageBucket(),
+        pricedTokens5h: 0,
+        pricedTokensWk: 0,
         modelCosts5h: new Map(),
         modelCostsWk: new Map(),
+        modelTokens5h: new Map(),
+        modelTokensWk: new Map(),
         lastActivityMs: 0,
         recent10mSessions: new Map(),
       });
@@ -953,7 +989,27 @@ function buildQuotaPoolCycleMap(quotaPoolsMap, nowMs) {
   return poolCycleBuckets;
 }
 
-function resolvePoolBucketForStep(
+export function normalizeCyclePoolFilter(rawPool, availablePoolKeys = null) {
+  const raw = typeof rawPool === 'string' ? rawPool.trim() : '';
+  if (!raw || raw.toLowerCase() === 'all') return 'all';
+  const lower = raw.toLowerCase();
+  let canonical = raw;
+  if (lower === 'gemini') canonical = 'Gemini';
+  else if (lower === 'argon' || lower === 'gemini 4 argon') canonical = 'Argon';
+  else if (lower === 'carbon' || lower === 'gemini 4 carbon') canonical = 'Carbon';
+  else if (lower === 'claude & gpt' || lower === 'claude' || lower === 'gpt') {
+    canonical = 'Claude & GPT';
+  }
+  if (availablePoolKeys && availablePoolKeys.size > 0 && !availablePoolKeys.has(canonical)) {
+    for (const k of availablePoolKeys.keys()) {
+      if (String(k).toLowerCase() === lower) return k;
+    }
+    return 'all';
+  }
+  return canonical;
+}
+
+function resolveStepPoolAssignment(
   st,
   mInfo,
   poolCycleBuckets,
@@ -961,7 +1017,6 @@ function resolvePoolBucketForStep(
   hasDedicatedCarbonPool,
   hasDedicatedArgonPool
 ) {
-  if (poolCycleBuckets.size === 0) return null;
   let cachedPool = poolByModel.get(mInfo);
   if (
     !cachedPool ||
@@ -985,11 +1040,68 @@ function resolvePoolBucketForStep(
       key: st.modelKey,
       response: st.responseModel,
       displayName: st.modelDisplayName,
-      bucket: poolCycleBuckets.get(poolKey) || null,
+      poolKey,
+      bucket: poolKey && poolCycleBuckets.size > 0 ? poolCycleBuckets.get(poolKey) || null : null,
     };
     poolByModel.set(mInfo, cachedPool);
   }
-  return cachedPool.bucket;
+  return cachedPool;
+}
+
+function resolveEffectiveSelectedCycleWindow({
+  selectedWindow,
+  effectiveCyclePool = 'all',
+  isCustomWeeklyMode = false,
+  cycleAnchors = {},
+  nowMs = Date.now(),
+  poolCycleBuckets,
+  quotaPoolsMap = null,
+  earliestActiveCyclePoolStartMs = Infinity,
+  earliestSelectedStepMs = Infinity,
+}) {
+  if (!selectedWindow || selectedWindow.key !== 'cycle') return selectedWindow;
+  if (effectiveCyclePool !== 'all') {
+    const poolBucket = poolCycleBuckets?.get?.(effectiveCyclePool) || null;
+    const poolMeta = quotaPoolsMap instanceof Map ? quotaPoolsMap.get(effectiveCyclePool) : null;
+    const poolLabel = poolMeta?.poolLabel || effectiveCyclePool;
+    const baseStartMs =
+      !isCustomWeeklyMode && poolBucket ? poolBucket.startWkMs : selectedWindow.startMs;
+    const startMs =
+      Number.isFinite(earliestSelectedStepMs) && earliestSelectedStepMs < Infinity
+        ? Math.min(baseStartMs, earliestSelectedStepMs)
+        : baseStartMs;
+    const isFallbackWeek = !isCustomWeeklyMode && !poolBucket?.hasOfficialWk;
+    return {
+      ...selectedWindow,
+      pool: effectiveCyclePool,
+      poolLabel,
+      isFallbackWeek,
+      label: `${isCustomWeeklyMode || isFallbackWeek ? '本周' : '当前周期'} · ${poolLabel}`,
+      startMs,
+    };
+  }
+  let hasAnyOfficialWk = !isCustomWeeklyMode && (cycleAnchors?.weeklyResetMs || 0) > nowMs;
+  if (!hasAnyOfficialWk && poolCycleBuckets instanceof Map) {
+    for (const b of poolCycleBuckets.values()) {
+      if (b?.hasOfficialWk) {
+        hasAnyOfficialWk = true;
+        break;
+      }
+    }
+  }
+  const isFallbackWeek = !isCustomWeeklyMode && !hasAnyOfficialWk;
+  const startMs =
+    Number.isFinite(earliestActiveCyclePoolStartMs) && earliestActiveCyclePoolStartMs < Infinity
+      ? Math.min(earliestActiveCyclePoolStartMs, earliestSelectedStepMs)
+      : selectedWindow.startMs;
+  return {
+    ...selectedWindow,
+    pool: 'all',
+    poolLabel: '',
+    isFallbackWeek,
+    label: isCustomWeeklyMode || isFallbackWeek ? '本周' : '当前周期',
+    startMs,
+  };
 }
 
 function buildUsageTrendSeries(
@@ -1006,43 +1118,34 @@ function buildUsageTrendSeries(
     earliestSelectedStepMs,
     latestSelectedStepMs
   );
-  const { start: trendStartMs, end: trendEndMs, hourly: useHourly } = trend;
+  const { start: trendStartMs, end: trendEndMs, hourly: useHourly, stepMs: plannedStepMs } = trend;
   const pad2 = (n) => String(n).padStart(2, '0');
   const WEEKDAY_NAMES = ['周日', '周一', '周二', '周三', '周四', '周五', '周六'];
 
   const trendSeries = [];
   if (useHourly) {
-    let firstHourMs = trend.first;
-    let lastHourMs = trend.last;
-    if (selectedWindow.key === 'today') {
-      const minTodayEndMs = firstHourMs + 5 * 3600 * 1000;
-      if (lastHourMs < minTodayEndMs) {
-        lastHourMs = minTodayEndMs;
-      }
-    } else if (lastHourMs - firstHourMs < 5 * 3600 * 1000) {
-      firstHourMs = lastHourMs - 5 * 3600 * 1000;
-    }
+    const firstSlotMs = trend.first;
+    const lastSlotMs = trend.last;
+    const slotMs = Math.max(60 * 1000, Number(plannedStepMs) || 3600 * 1000);
+    const stepMinutes = Math.max(1, Math.round(slotMs / (60 * 1000)));
+    const isSubHour = stepMinutes < 60;
+    const slotCount = Math.max(1, Math.floor((lastSlotMs - firstSlotMs) / slotMs) + 1);
 
-    const totalHours = Math.max(2, Math.round((lastHourMs - firstHourMs) / (3600 * 1000)) + 1);
-    const stepHours = totalHours > 72 ? Math.ceil(totalHours / 48) : 1;
-    const slotMs = stepHours * 3600 * 1000;
-    const slotCount = Math.max(2, Math.ceil((lastHourMs - firstHourMs + 3600 * 1000) / slotMs));
-
-    const firstD = new Date(firstHourMs);
-    const lastD = new Date(firstHourMs + (slotCount - 1) * slotMs);
+    const firstD = new Date(firstSlotMs);
+    const lastD = new Date(firstSlotMs + (slotCount - 1) * slotMs);
     const isSameDay =
       firstD.getFullYear() === lastD.getFullYear() &&
       firstD.getMonth() === lastD.getMonth() &&
       firstD.getDate() === lastD.getDate();
 
     for (let idx = 0; idx < slotCount; idx++) {
-      const sMs = firstHourMs + idx * slotMs;
+      const sMs = firstSlotMs + idx * slotMs;
       const eMs = sMs + slotMs;
       const sd = new Date(sMs);
       const ed = new Date(eMs);
       if (Number.isNaN(sd.getTime())) continue;
-      const hh = `${pad2(sd.getHours())}:00`;
-      const endHh = `${pad2(ed.getHours())}:00`;
+      const hh = `${pad2(sd.getHours())}:${pad2(sd.getMinutes())}`;
+      const endHh = `${pad2(ed.getHours())}:${pad2(ed.getMinutes())}`;
       const dateStr = `${sd.getMonth() + 1}/${pad2(sd.getDate())}`;
       const axisLabel = isSameDay ? hh : `${dateStr} ${hh}`;
       const fullLabel = `${sd.getMonth() + 1}月${sd.getDate()}日 ${hh} - ${endHh}`;
@@ -1050,7 +1153,8 @@ function buildUsageTrendSeries(
         index: idx,
         startMs: sMs,
         endMs: eMs,
-        granularity: 'hour',
+        granularity: isSubHour ? 'minute' : 'hour',
+        ...(isSubHour ? { stepMinutes } : {}),
         label: axisLabel,
         fullLabel,
         tokens: 0,
@@ -1077,11 +1181,10 @@ function buildUsageTrendSeries(
       cursor.setHours(0, 0, 0, 0);
       safety++;
     }
-    while (dayStarts.length < 2) {
-      const prev = new Date(dayStarts[0] || firstDayMs);
-      prev.setDate(prev.getDate() - 1);
-      prev.setHours(0, 0, 0, 0);
-      dayStarts.unshift(prev.getTime());
+    if (dayStarts.length === 0) {
+      const fallbackDay = new Date(firstDayMs);
+      fallbackDay.setHours(0, 0, 0, 0);
+      dayStarts.push(fallbackDay.getTime());
     }
 
     const firstYear = new Date(dayStarts[0]).getFullYear();
@@ -1169,6 +1272,7 @@ function buildUsageTrendSeries(
           bModel = {
             label: modelGroupKey,
             shortName: mInfo.shortName,
+            shortNameCounts: new Map(),
             fallbackModelId:
               mInfo.modelId && mInfo.modelId !== 'unknown'
                 ? formatUpstreamModelId(mInfo.modelId, mInfo)
@@ -1186,6 +1290,12 @@ function buildUsageTrendSeries(
             unpricedCalls: 0,
           };
           bucket.perModelStats.set(modelGroupKey, bModel);
+        }
+        if (mInfo.shortName) {
+          bModel.shortNameCounts.set(
+            mInfo.shortName,
+            (bModel.shortNameCounts.get(mInfo.shortName) || 0) + 1
+          );
         }
         if (item.responseModel) {
           const formattedResp = formatUpstreamModelId(item.responseModel, mInfo);
@@ -1210,14 +1320,18 @@ function buildUsageTrendSeries(
       if (b.perModelStats) {
         b.models = Array.from(b.perModelStats.values())
           .sort((a, c) => c.totalTokens - a.totalTokens || c.calls - a.calls)
-          .map(({ upstreamModelCounts, fallbackModelId, ...m }) => {
+          .map(({ shortNameCounts, upstreamModelCounts, fallbackModelId, ...m }) => {
+            const primaryShortName = resolvePrimaryShortName(shortNameCounts, m.shortName);
             const sortedUpstream = Array.from(upstreamModelCounts.entries())
               .sort((a, c) => c[1] - a[1])
               .map(([name]) => name);
             const primaryUpstream =
-              sortedUpstream.length > 0 ? sortedUpstream[0] : fallbackModelId || m.shortName || m.label;
+              sortedUpstream.length > 0
+                ? sortedUpstream[0]
+                : fallbackModelId || primaryShortName || m.label;
             return {
               ...m,
+              shortName: primaryShortName,
               upstreamName: primaryUpstream,
               upstreamModels: sortedUpstream,
               costUsd: +m.costUsd.toFixed(6),
@@ -1231,32 +1345,89 @@ function buildUsageTrendSeries(
   return { trend, trendStartMs, trendEndMs, trendSeries };
 }
 
+function resolveIntradayStepMinutes(spanMs, windowKey = '') {
+  if (windowKey !== 'all') {
+    if (spanMs < 15 * 60 * 1000) return 1;
+    if (spanMs < 60 * 60 * 1000) return 5;
+    if (spanMs < 2 * 3600 * 1000) return 15;
+  }
+  const totalHours = Math.max(2, Math.floor(spanMs / (3600 * 1000)) + 1);
+  return totalHours > 72 ? Math.ceil(totalHours / 48) * 60 : 60;
+}
+
+function floorToLocalTrendSlotMs(ms, stepMinutes) {
+  const d = new Date(ms);
+  if (stepMinutes < 60) {
+    const alignedMin = Math.floor(d.getMinutes() / stepMinutes) * stepMinutes;
+    d.setMinutes(alignedMin, 0, 0);
+  } else {
+    d.setMinutes(0, 0, 0);
+  }
+  return d.getTime();
+}
+
 function planUsageTrend(window, nowMs, earliest, latest) {
   const safeMs = (value, fallback) =>
     Number.isFinite(value) && value > 0 && value <= MAX_TREND_TIMESTAMP_MS ? value : fallback;
   const end = Math.max(safeMs(window.endMs, Math.max(nowMs, latest || nowMs)), latest);
   const defaultStart = end - 24 * 3600 * 1000;
-  const start = window.key === 'all'
-    ? Math.min(safeMs(earliest, defaultStart), end - 3600 * 1000)
-    : Math.min(safeMs(window.startMs, defaultStart), end);
-  const hourly = window.key === 'today' || window.key === '24h' || window.key === '5h' ||
-    end - start <= 72 * 3600 * 1000;
+  const start =
+    window.key === 'all'
+      ? Math.min(safeMs(earliest, defaultStart), end - 3600 * 1000)
+      : Math.min(safeMs(window.startMs, defaultStart), end);
+  const spanMs = Math.max(0, end - start);
+  const hourly =
+    window.key === 'today' ||
+    window.key === '24h' ||
+    window.key === '5h' ||
+    spanMs <= 72 * 3600 * 1000;
+  if (hourly) {
+    const stepMinutes = resolveIntradayStepMinutes(spanMs, window.key);
+    const stepMs = stepMinutes * 60 * 1000;
+    const first = floorToLocalTrendSlotMs(start, stepMinutes);
+    const last = floorToLocalTrendSlotMs(end, stepMinutes);
+    return { start, end, hourly, stepMs, first, last };
+  }
   const first = new Date(start);
   const last = new Date(end);
-  if (hourly) {
-    first.setMinutes(0, 0, 0);
-    last.setMinutes(0, 0, 0);
-  } else {
-    first.setHours(0, 0, 0, 0);
-    last.setHours(0, 0, 0, 0);
-  }
-  return { start, end, hourly, first: first.getTime(), last: last.getTime() };
+  first.setHours(0, 0, 0, 0);
+  last.setHours(0, 0, 0, 0);
+  return {
+    start,
+    end,
+    hourly,
+    stepMs: 24 * 3600 * 1000,
+    first: first.getTime(),
+    last: last.getTime(),
+  };
+}
+
+function snapshotUsageEntries(entries) {
+  return entries.map(({ steps, accountingRev, cascadeId, appSource, accountName, workspaceUri }) => {
+    const isStepArray = Array.isArray(steps);
+    return {
+      accountingRev,
+      cascadeId,
+      appSource,
+      accountName,
+      workspaceUri,
+      stepsRef: isStepArray ? new WeakRef(steps) : null,
+      stepsLength: isStepArray ? steps.length : null,
+      steps: isStepArray ? null : steps,
+    };
+  });
 }
 
 function sameUsageEntries(previous, current) {
   return previous.length === current.length && current.every((entry, index) => {
     const before = previous[index];
-    return entry.steps === before.steps && entry.cascadeId === before.cascadeId &&
+    const sameSteps =
+      entry.steps === (before.stepsRef ? before.stepsRef.deref() : before.steps) ||
+      (entry.accountingRev > 0 &&
+        entry.accountingRev === before.accountingRev &&
+        Array.isArray(entry.steps) &&
+        entry.steps.length === before.stepsLength);
+    return sameSteps && entry.cascadeId === before.cascadeId &&
       entry.appSource === before.appSource && entry.accountName === before.accountName &&
       entry.workspaceUri === before.workspaceUri;
   });
@@ -1273,6 +1444,7 @@ function computeFamilySessionBuckets({
   presetKeys = [],
   presetWindows = {},
   selectedWindow,
+  effectiveCyclePool = 'all',
   isCustomWeeklyMode = false,
   poolCycleBuckets = new Map(),
   normalizedQuotaAccount = '',
@@ -1284,8 +1456,11 @@ function computeFamilySessionBuckets({
   for (const k of presetKeys) {
     sessionBuckets[k] = createUsageBucket();
   }
+  const isScopedCyclePool = selectedWindow?.key === 'cycle' && effectiveCyclePool !== 'all';
   const selectedSessionBucket =
-    (selectedWindow?.key && sessionBuckets[selectedWindow.key]) || createUsageBucket();
+    selectedWindow?.key && !isScopedCyclePool && sessionBuckets[selectedWindow.key]
+      ? sessionBuckets[selectedWindow.key]
+      : createUsageBucket();
   if (!(familySet instanceof Set) || familySet.size === 0) {
     const sessionPresets = {};
     for (const k of presetKeys) {
@@ -1351,17 +1526,15 @@ function computeFamilySessionBuckets({
         unpriced,
       };
 
-      const poolBucketEntry =
-        poolCycleBuckets.size > 0
-          ? resolvePoolBucketForStep(
-              st,
-              mInfo,
-              poolCycleBuckets,
-              poolByModel,
-              hasDedicatedCarbonPool,
-              hasDedicatedArgonPool
-            )
-          : null;
+      const stepPool = resolveStepPoolAssignment(
+        st,
+        mInfo,
+        poolCycleBuckets,
+        poolByModel,
+        hasDedicatedCarbonPool,
+        hasDedicatedArgonPool
+      );
+      const poolBucketEntry = stepPool.bucket;
 
       let inCurrentCycle = false;
       if (qMs > 0 && qMs <= nowMs) {
@@ -1391,14 +1564,19 @@ function computeFamilySessionBuckets({
         }
       }
 
-      if (selectedWindow && (!sessionBuckets[selectedWindow.key] || selectedWindow.key === 'custom')) {
+      if (
+        selectedWindow &&
+        (!sessionBuckets[selectedWindow.key] ||
+          selectedWindow.key === 'custom' ||
+          isScopedCyclePool)
+      ) {
         const selCmpMs =
           selectedWindow.key === '5h' || selectedWindow.key === 'week' ? qMs : tMs;
         const inSelectedWindow =
           selectedWindow.key === 'all'
             ? true
             : selectedWindow.key === 'cycle'
-              ? inCurrentCycle
+              ? inCurrentCycle && (effectiveCyclePool === 'all' || stepPool.poolKey === effectiveCyclePool)
               : selCmpMs > 0 && selCmpMs >= selectedWindow.startMs && selCmpMs <= selectedWindow.endMs;
         if (inSelectedWindow) {
           accumulateStepIntoBucket(selectedSessionBucket, stepUsage, entry.cascadeId);
@@ -1525,8 +1703,16 @@ export function aggregateMultiWindowUsage({
     sessionBuckets[k] = createUsageBucket();
   }
 
-  // 为每个配额池建立独立的 5h 与周限周期统计桶（按各池自身的 resetTime / weeklyResetTime 截取窗口）
+  // 为每个配额池建立独立的 5h 及周限周期统计桶（按各池自身的 resetTime / weeklyResetTime 截取窗口）
   const poolCycleBuckets = buildQuotaPoolCycleMap(quotaPoolsMap, nowMs);
+  const effectiveCyclePool =
+    selectedWindow.key === 'cycle'
+      ? normalizeCyclePoolFilter(filterOpts.pool, poolCycleBuckets)
+      : 'all';
+  const isScopedCyclePool = selectedWindow.key === 'cycle' && effectiveCyclePool !== 'all';
+  const selectedRangeCacheKey = isScopedCyclePool
+    ? `cycle:${effectiveCyclePool}`
+    : selectedWindow.key;
   const hasDedicatedCarbonPool = poolCycleBuckets.has('Carbon');
   const hasDedicatedArgonPool = poolCycleBuckets.has('Argon');
   const poolByModel = new Map();
@@ -1535,14 +1721,16 @@ export function aggregateMultiWindowUsage({
     currentAccountName === null ? null : normalizeOwnerAccount(currentAccountName);
   const accountFilter = normalizeConsumptionAccountFilter(filterOpts?.accountFilter);
   const rangeCacheKey =
-    accountFilter === 'all' ? selectedWindow.key : `${selectedWindow.key}::acct:${accountFilter}`;
-  const selectedAccountBucket =
     accountFilter === 'all'
-      ? accountBuckets[selectedWindow.key] || createUsageBucket()
+      ? selectedRangeCacheKey
+      : `${selectedRangeCacheKey}::acct:${accountFilter}`;
+  const selectedAccountBucket =
+    !isScopedCyclePool && accountFilter === 'all' && accountBuckets[selectedWindow.key]
+      ? accountBuckets[selectedWindow.key]
       : createUsageBucket();
   const selectedSessionBucket =
-    accountFilter === 'all'
-      ? sessionBuckets[selectedWindow.key] || createUsageBucket()
+    !isScopedCyclePool && accountFilter === 'all' && sessionBuckets[selectedWindow.key]
+      ? sessionBuckets[selectedWindow.key]
       : createUsageBucket();
   const perModelStats = new Map();
   const perConvStats = new Map();
@@ -1582,8 +1770,10 @@ export function aggregateMultiWindowUsage({
     { key: `${key}:week`, startMs: startWkMs, endMs: nowMs },
   ]).flat();
   const windows = [selectedWindow, ...Object.values(presetWindows), ...quotaWindows];
+  const endpointInstanceId = endpoint?.isRemote ? Number(endpoint.instanceId || 0) : 0;
   const snapshot = lastUsageSnapshotsByEndpoint.get(endpointKey) || null;
   const sameSnapshot = modelInputs && snapshot && timeZone === snapshot.timeZone &&
+    endpointInstanceId === Number(snapshot.endpointInstanceId || 0) &&
     currentYear === snapshot.currentYear &&
     Boolean(isCustomWeeklyMode) === Boolean(snapshot.isCustomWeeklyMode) &&
     normalizedQuotaAccount === snapshot.normalizedQuotaAccount &&
@@ -1593,13 +1783,31 @@ export function aggregateMultiWindowUsage({
   const previous = sameSnapshot ? snapshot.ranges.get(rangeCacheKey) : null;
   if (previous) {
     // 时钟继续前进，只有实际有步骤跨过窗口边界时才重新聚合。
+    const probeEffectiveWin =
+      selectedWindow.key === 'cycle'
+        ? resolveEffectiveSelectedCycleWindow({
+            selectedWindow,
+            effectiveCyclePool,
+            isCustomWeeklyMode,
+            cycleAnchors,
+            nowMs,
+            poolCycleBuckets,
+            quotaPoolsMap,
+            earliestActiveCyclePoolStartMs: previous.earliestActiveCyclePoolStartMs,
+            earliestSelectedStepMs: previous.earliest,
+          })
+        : selectedWindow;
     const effectivePrevWin =
       selectedWindow.key === 'cycle' && previous.effectiveSelectedWindow
-        ? { ...previous.effectiveSelectedWindow, endMs: nowMs }
+        ? { ...probeEffectiveWin, endMs: nowMs }
         : selectedWindow;
     const trend = planUsageTrend(effectivePrevWin, nowMs, previous.earliest, previous.latest);
     if (
-      trend.hourly === previous.trend.hourly && trend.first === previous.trend.first &&
+      Boolean(effectivePrevWin.isFallbackWeek) ===
+        Boolean(previous.effectiveSelectedWindow?.isFallbackWeek) &&
+      trend.hourly === previous.trend.hourly &&
+      trend.stepMs === previous.trend.stepMs &&
+      trend.first === previous.trend.first &&
       trend.last === previous.trend.last &&
       sameUsageWindows(
         previous.windows,
@@ -1626,6 +1834,7 @@ export function aggregateMultiWindowUsage({
           presetKeys,
           presetWindows,
           selectedWindow,
+          effectiveCyclePool,
           isCustomWeeklyMode,
           poolCycleBuckets,
           normalizedQuotaAccount,
@@ -1657,6 +1866,7 @@ export function aggregateMultiWindowUsage({
     const entryOwner = normalizeOwnerAccount(entry.accountName);
     const srcKey = entry.appSource || 'standalone';
     const srcName = USAGE_SOURCE_LABELS[srcKey] || `Antigravity (${srcKey})`;
+    const workspace = normalizeWorkspaceBucket(entry.workspaceUri);
 
     const entrySteps = entry.steps || [];
     for (let sIdx = 0; sIdx < entrySteps.length; sIdx++) {
@@ -1718,7 +1928,7 @@ export function aggregateMultiWindowUsage({
         }
       }
 
-      const poolBucketEntry = resolvePoolBucketForStep(
+      const stepPool = resolveStepPoolAssignment(
         st,
         mInfo,
         poolCycleBuckets,
@@ -1726,6 +1936,7 @@ export function aggregateMultiWindowUsage({
         hasDedicatedCarbonPool,
         hasDedicatedArgonPool
       );
+      const poolBucketEntry = stepPool.bucket;
 
       if (includeInQuotaPools && poolBucketEntry && qMs > 0 && qMs <= nowMs) {
         if (qMs > poolBucketEntry.lastActivityMs) {
@@ -1745,20 +1956,38 @@ export function aggregateMultiWindowUsage({
         const quotaModelKey = mInfo.baseLabel || mInfo.label || '';
         if (qMs >= poolBucketEntry.start5hMs) {
           accumulateStepIntoBucket(poolBucketEntry.b5h, stepUsage, cascadeId);
+          if (stepUsage.resolvedCost > 0 && stepTotalTokens > 0) {
+            poolBucketEntry.pricedTokens5h += stepTotalTokens;
+          }
           if (quotaModelKey && stepUsage.resolvedCost > 0) {
             poolBucketEntry.modelCosts5h.set(
               quotaModelKey,
               (poolBucketEntry.modelCosts5h.get(quotaModelKey) || 0) + stepUsage.resolvedCost
             );
+            if (stepTotalTokens > 0) {
+              poolBucketEntry.modelTokens5h.set(
+                quotaModelKey,
+                (poolBucketEntry.modelTokens5h.get(quotaModelKey) || 0) + stepTotalTokens
+              );
+            }
           }
         }
         if (qMs >= poolBucketEntry.startWkMs) {
           accumulateStepIntoBucket(poolBucketEntry.bWk, stepUsage, cascadeId);
+          if (stepUsage.resolvedCost > 0 && stepTotalTokens > 0) {
+            poolBucketEntry.pricedTokensWk += stepTotalTokens;
+          }
           if (quotaModelKey && stepUsage.resolvedCost > 0) {
             poolBucketEntry.modelCostsWk.set(
               quotaModelKey,
               (poolBucketEntry.modelCostsWk.get(quotaModelKey) || 0) + stepUsage.resolvedCost
             );
+            if (stepTotalTokens > 0) {
+              poolBucketEntry.modelTokensWk.set(
+                quotaModelKey,
+                (poolBucketEntry.modelTokensWk.get(quotaModelKey) || 0) + stepTotalTokens
+              );
+            }
           }
         }
       }
@@ -1803,7 +2032,7 @@ export function aggregateMultiWindowUsage({
         selectedWindow.key === 'all'
           ? true
           : selectedWindow.key === 'cycle'
-            ? inCurrentCycle
+            ? inCurrentCycle && (effectiveCyclePool === 'all' || stepPool.poolKey === effectiveCyclePool)
             : selCmpMs > 0 && selCmpMs >= selectedWindow.startMs && selCmpMs <= selectedWindow.endMs;
 
       if (inSelectedWindow && matchesAccountFilter) {
@@ -1815,7 +2044,7 @@ export function aggregateMultiWindowUsage({
         ) {
           earliestActiveCyclePoolStartMs = poolBucketEntry.startWkMs;
         }
-        if (selectedWindow.key === 'custom' || accountFilter !== 'all') {
+        if (selectedWindow.key === 'custom' || isScopedCyclePool || accountFilter !== 'all') {
           accumulateStepIntoBucket(selectedAccountBucket, stepUsage, cascadeId);
           if (isCurrentConv) {
             accumulateStepIntoBucket(selectedSessionBucket, stepUsage, cascadeId);
@@ -1878,6 +2107,7 @@ export function aggregateMultiWindowUsage({
         accumulateStepIntoWorkspaceMap(
           perWorkspaceStats,
           entry,
+          workspace,
           stepUsage,
           tMs,
           st,
@@ -1897,15 +2127,17 @@ export function aggregateMultiWindowUsage({
   );
 
   // 构建当前选定时间窗口的自适应自然整点/整日趋势序列 (trendSeries)
-  const effectiveSelectedWindow =
-    selectedWindow.key === 'cycle' &&
-    Number.isFinite(earliestActiveCyclePoolStartMs) &&
-    earliestActiveCyclePoolStartMs < Infinity
-      ? {
-          ...selectedWindow,
-          startMs: Math.min(earliestActiveCyclePoolStartMs, earliestSelectedStepMs),
-        }
-      : selectedWindow;
+  const effectiveSelectedWindow = resolveEffectiveSelectedCycleWindow({
+    selectedWindow,
+    effectiveCyclePool,
+    isCustomWeeklyMode,
+    cycleAnchors,
+    nowMs,
+    poolCycleBuckets,
+    quotaPoolsMap,
+    earliestActiveCyclePoolStartMs,
+    earliestSelectedStepMs,
+  });
   const { trend, trendStartMs, trendEndMs, trendSeries } = buildUsageTrendSeries(
     selectedWindow,
     effectiveSelectedWindow,
@@ -1971,6 +2203,16 @@ export function aggregateMultiWindowUsage({
     }
     return out;
   };
+  const serializeModelTokens = (mMap) => {
+    const out = {};
+    if (!(mMap instanceof Map)) return out;
+    for (const [mKey, tokVal] of mMap.entries()) {
+      if (mKey && Number.isFinite(tokVal) && tokVal > 0) {
+        out[mKey] = Math.round(tokVal);
+      }
+    }
+    return out;
+  };
   for (const [poolKey, entry] of poolCycleBuckets.entries()) {
     let recent10mCostUsd = 0;
     for (const sStat of entry.recent10mSessions.values()) {
@@ -1979,10 +2221,14 @@ export function aggregateMultiWindowUsage({
     poolCycleStats.set(poolKey, {
       cycle5h: formatCycleSummary(entry.b5h),
       cycleWeekly: formatCycleSummary(entry.bWk),
+      pricedTokens5h: Math.round(entry.pricedTokens5h || 0),
+      pricedTokensWeekly: Math.round(entry.pricedTokensWk || 0),
       exactCost5hUsd: +entry.b5h.costUsd.toFixed(6),
       exactCostWeeklyUsd: +entry.bWk.costUsd.toFixed(6),
       modelCosts5h: serializeModelCosts(entry.modelCosts5h),
       modelCostsWeekly: serializeModelCosts(entry.modelCostsWk),
+      modelTokens5h: serializeModelTokens(entry.modelTokens5h),
+      modelTokensWeekly: serializeModelTokens(entry.modelTokensWk),
       recent10m: {
         lastActivityMs: entry.lastActivityMs,
         activeSessionCount: entry.recent10mSessions.size,
@@ -2011,12 +2257,14 @@ export function aggregateMultiWindowUsage({
       resolvedUsageRevision = ++usageSnapshotRevisionSeq;
       activeSnap = {
         revision: resolvedUsageRevision,
+        endpointInstanceId,
         timeZone,
         modelInputs,
         currentYear,
         isCustomWeeklyMode: Boolean(isCustomWeeklyMode),
         normalizedQuotaAccount,
-        entries: allEntriesToAggregate,
+        // 聚合缓存只需判断步骤是否变化，避免把已从轨迹热缓存淘汰的详情留在内存中。
+        entries: snapshotUsageEntries(allEntriesToAggregate),
         dates: null,
         ranges: new Map(),
         selectedRanges: new Map(),
@@ -2027,6 +2275,11 @@ export function aggregateMultiWindowUsage({
         if (oldestKey !== undefined) lastUsageSnapshotsByEndpoint.delete(oldestKey);
       }
       lastUsageSnapshotsByEndpoint.set(endpointKey, activeSnap);
+    } else if (previous) {
+      resolvedUsageRevision = ++usageSnapshotRevisionSeq;
+      activeSnap.revision = resolvedUsageRevision;
+      activeSnap.ranges.clear();
+      activeSnap.selectedRanges?.clear?.();
     } else {
       resolvedUsageRevision = activeSnap.revision;
     }
@@ -2071,6 +2324,7 @@ export function aggregateMultiWindowUsage({
       windows,
       selectedWindow,
       effectiveSelectedWindow,
+      earliestActiveCyclePoolStartMs,
       trend,
       result,
       earliest: earliestSelectedStepMs,
@@ -2125,6 +2379,14 @@ export function aggregateSelectedWindowUsage({
       : 0;
   const poolCycleBuckets =
     selectedWindow.key === 'cycle' ? buildQuotaPoolCycleMap(quotaPoolsMap, nowMs) : new Map();
+  const effectiveCyclePool =
+    selectedWindow.key === 'cycle'
+      ? normalizeCyclePoolFilter(filterOpts.pool, poolCycleBuckets)
+      : 'all';
+  const selectedRangeCacheKey =
+    selectedWindow.key === 'cycle' && effectiveCyclePool !== 'all'
+      ? `cycle:${effectiveCyclePool}`
+      : selectedWindow.key;
   const hasDedicatedCarbonPool = poolCycleBuckets.has('Carbon');
   const hasDedicatedArgonPool = poolCycleBuckets.has('Argon');
   const poolByModel = new Map();
@@ -2132,7 +2394,9 @@ export function aggregateSelectedWindowUsage({
     currentAccountName === null ? null : normalizeOwnerAccount(currentAccountName);
   const accountFilter = normalizeConsumptionAccountFilter(filterOpts?.accountFilter);
   const rangeCacheKey =
-    accountFilter === 'all' ? selectedWindow.key : `${selectedWindow.key}::acct:${accountFilter}`;
+    accountFilter === 'all'
+      ? selectedRangeCacheKey
+      : `${selectedRangeCacheKey}::acct:${accountFilter}`;
 
   const allEntriesToAggregate = Array.isArray(precollectedEntries)
     ? precollectedEntries
@@ -2141,10 +2405,25 @@ export function aggregateSelectedWindowUsage({
   const currentYear = new Date(nowMs).getFullYear();
   const timeZone = modelInputs ? resolveCachedLocalTimeZone() : '';
 
+  const currentCheckWindows =
+    selectedWindow.key === 'cycle'
+      ? [
+          selectedWindow,
+          ...Array.from(poolCycleBuckets, ([key, { startWkMs }]) => ({
+            key: `${key}:week`,
+            label: `${key}:week`,
+            startMs: startWkMs,
+            endMs: nowMs,
+          })),
+        ]
+      : [selectedWindow];
+
+  const endpointInstanceId = endpoint?.isRemote ? Number(endpoint.instanceId || 0) : 0;
   const snapshot = lastUsageSnapshotsByEndpoint.get(endpointKey) || null;
   const sameSnapshot = Boolean(
     modelInputs &&
       snapshot &&
+      endpointInstanceId === Number(snapshot.endpointInstanceId || 0) &&
       timeZone === snapshot.timeZone &&
       currentYear === snapshot.currentYear &&
       Boolean(isCustomWeeklyMode) === Boolean(snapshot.isCustomWeeklyMode) &&
@@ -2196,18 +2475,40 @@ export function aggregateSelectedWindowUsage({
     const candidate = cachedFull || cachedLite;
     if (candidate) {
       const prevWin = candidate.selectedWindow || candidate.windows?.[0] || selectedWindow;
+      const probeEffectiveWin =
+        selectedWindow.key === 'cycle'
+          ? resolveEffectiveSelectedCycleWindow({
+              selectedWindow,
+              effectiveCyclePool,
+              isCustomWeeklyMode,
+              cycleAnchors,
+              nowMs,
+              poolCycleBuckets,
+              quotaPoolsMap,
+              earliestActiveCyclePoolStartMs: candidate.earliestActiveCyclePoolStartMs,
+              earliestSelectedStepMs: candidate.earliest,
+            })
+          : selectedWindow;
       const effectivePrevWin =
         selectedWindow.key === 'cycle' && candidate.effectiveSelectedWindow
-          ? { ...candidate.effectiveSelectedWindow, endMs: nowMs }
+          ? { ...probeEffectiveWin, endMs: nowMs }
           : selectedWindow;
       const trend = planUsageTrend(effectivePrevWin, nowMs, candidate.earliest, candidate.latest);
+      const prevCheckWindows = candidate.checkWindows || [prevWin];
+      const compareNextWindows =
+        prevCheckWindows.length === currentCheckWindows.length
+          ? currentCheckWindows
+          : [selectedWindow];
       if (
+        Boolean(effectivePrevWin.isFallbackWeek) ===
+          Boolean(candidate.effectiveSelectedWindow?.isFallbackWeek) &&
         trend.hourly === candidate.trend.hourly &&
+        trend.stepMs === candidate.trend.stepMs &&
         trend.first === candidate.trend.first &&
         trend.last === candidate.trend.last &&
         sameUsageWindows(
-          [prevWin],
-          [selectedWindow],
+          prevCheckWindows.length === compareNextWindows.length ? prevCheckWindows : [prevWin],
+          compareNextWindows,
           (snapshot.dates ??= sortedUsageTimestamps(allEntriesToAggregate)),
           (snapshot.quotaDates ??= sortedQuotaBillingTimestamps(allEntriesToAggregate, nowMs))
         )
@@ -2223,6 +2524,7 @@ export function aggregateSelectedWindowUsage({
                 presetKeys: [],
                 presetWindows: {},
                 selectedWindow,
+                effectiveCyclePool,
                 isCustomWeeklyMode,
                 poolCycleBuckets,
                 normalizedQuotaAccount,
@@ -2249,6 +2551,9 @@ export function aggregateSelectedWindowUsage({
           topWorkspaces: res.topWorkspaces || [],
         };
       }
+      snapshot.revision = ++usageSnapshotRevisionSeq;
+      snapshot.ranges.clear();
+      snapshot.selectedRanges.clear();
     }
   }
 
@@ -2264,6 +2569,11 @@ export function aggregateSelectedWindowUsage({
     maxCutoffMs = nowMs;
     if (isCustomWeeklyMode) {
       minCutoffMs = weekStartMs;
+    } else if (effectiveCyclePool !== 'all' && poolCycleBuckets.has(effectiveCyclePool)) {
+      minCutoffMs = Math.max(
+        0,
+        poolCycleBuckets.get(effectiveCyclePool).startWkMs - maxSettlementSlackMs
+      );
     } else if (poolCycleBuckets.size > 0) {
       minCutoffMs = selectedWindow.startMs;
       for (const entry of poolCycleBuckets.values()) {
@@ -2307,6 +2617,7 @@ export function aggregateSelectedWindowUsage({
     const entryOwner = normalizeOwnerAccount(entry.accountName);
     const srcKey = entry.appSource || 'standalone';
     const srcName = USAGE_SOURCE_LABELS[srcKey] || `Antigravity (${srcKey})`;
+    const workspace = normalizeWorkspaceBucket(entry.workspaceUri);
 
     for (let sIdx = 0; sIdx < steps.length; sIdx++) {
       const st = steps[sIdx];
@@ -2343,20 +2654,24 @@ export function aggregateSelectedWindowUsage({
             : normalizedQuotaAccount === '' || stepOwner === ''
               ? true
               : stepOwner === normalizedQuotaAccount;
+        mInfo = resolveStepModel(st);
+        const stepPool = resolveStepPoolAssignment(
+          st,
+          mInfo,
+          poolCycleBuckets,
+          poolByModel,
+          hasDedicatedCarbonPool,
+          hasDedicatedArgonPool
+        );
+        poolBucketEntry = stepPool.bucket;
+        if (effectiveCyclePool !== 'all' && stepPool.poolKey !== effectiveCyclePool) {
+          continue;
+        }
         let inCurrentCycle = false;
         if (isCustomWeeklyMode) {
           inCurrentCycle = tMs >= weekStartMs;
         } else if (poolCycleBuckets.size > 0) {
           if (!includeInQuotaPools) continue;
-          mInfo = resolveStepModel(st);
-          poolBucketEntry = resolvePoolBucketForStep(
-            st,
-            mInfo,
-            poolCycleBuckets,
-            poolByModel,
-            hasDedicatedCarbonPool,
-            hasDedicatedArgonPool
-          );
           const effCycleStartMs = poolBucketEntry
             ? poolBucketEntry.startWkMs
             : selectedWindow.startMs;
@@ -2464,6 +2779,7 @@ export function aggregateSelectedWindowUsage({
       accumulateStepIntoWorkspaceMap(
         perWorkspaceStats,
         entry,
+        workspace,
         stepUsage,
         tMs,
         st,
@@ -2473,15 +2789,17 @@ export function aggregateSelectedWindowUsage({
     }
   }
 
-  const effectiveSelectedWindow =
-    selectedWindow.key === 'cycle' &&
-    Number.isFinite(earliestActiveCyclePoolStartMs) &&
-    earliestActiveCyclePoolStartMs < Infinity
-      ? {
-          ...selectedWindow,
-          startMs: Math.min(earliestActiveCyclePoolStartMs, earliestSelectedStepMs),
-        }
-      : selectedWindow;
+  const effectiveSelectedWindow = resolveEffectiveSelectedCycleWindow({
+    selectedWindow,
+    effectiveCyclePool,
+    isCustomWeeklyMode,
+    cycleAnchors,
+    nowMs,
+    poolCycleBuckets,
+    quotaPoolsMap,
+    earliestActiveCyclePoolStartMs,
+    earliestSelectedStepMs,
+  });
 
   const { trend, trendStartMs, trendEndMs, trendSeries } = buildUsageTrendSeries(
     selectedWindow,
@@ -2531,8 +2849,10 @@ export function aggregateSelectedWindowUsage({
     snapshot.selectedRanges.delete(rangeCacheKey);
     snapshot.selectedRanges.set(rangeCacheKey, {
       familySig,
+      checkWindows: currentCheckWindows,
       selectedWindow,
       effectiveSelectedWindow,
+      earliestActiveCyclePoolStartMs,
       trend,
       result: sliceResult,
       earliest: earliestSelectedStepMs,
@@ -2585,6 +2905,10 @@ export function aggregateSessionUsageForFamily({
     presetWindows[k] = resolveTimeWindow(k, 0, 0, nowMs, cycleAnchors, isCustomWeeklyMode);
   }
   const poolCycleBuckets = buildQuotaPoolCycleMap(quotaPoolsMap, nowMs);
+  const effectiveCyclePool =
+    selectedWindow.key === 'cycle'
+      ? normalizeCyclePoolFilter(filterOpts.pool, poolCycleBuckets)
+      : 'all';
   const normalizedQuotaAccount =
     currentAccountName === null ? null : normalizeOwnerAccount(currentAccountName);
 
@@ -2623,6 +2947,7 @@ export function aggregateSessionUsageForFamily({
     presetKeys,
     presetWindows,
     selectedWindow,
+    effectiveCyclePool,
     isCustomWeeklyMode,
     poolCycleBuckets,
     normalizedQuotaAccount,
@@ -2632,7 +2957,7 @@ export function aggregateSessionUsageForFamily({
 }
 
 /**
- * 批量预聚合全部 7 个用量页预设区间（复用同一次条目收集与时间剪枝），供前端进入「用量统计」时静默预取实现 0ms 瞬切。
+ * 批量预聚合全部 7 个用量页预设区间及各配额池独立周期（复用同一次条目收集和时间剪枝），供前端进入「用量统计」时静默预取实现 0ms 瞬切。
  */
 export function aggregateConsumptionPresetBundle(params) {
   const {
@@ -2657,6 +2982,26 @@ export function aggregateConsumptionPresetBundle(params) {
   let monthlyYear = new Date().getFullYear();
   let monthlySeries = [];
 
+  const packSlice = (agg) => ({
+    accountFilter,
+    selectedRange: {
+      key: agg.selectedWindow.key,
+      ...(agg.selectedWindow.pool ? { pool: agg.selectedWindow.pool } : {}),
+      ...(agg.selectedWindow.poolLabel ? { poolLabel: agg.selectedWindow.poolLabel } : {}),
+      ...(agg.selectedWindow.isFallbackWeek ? { isFallbackWeek: true } : {}),
+      label: agg.selectedWindow.label,
+      startMs: agg.trendStartMs,
+      endMs: agg.trendEndMs,
+    },
+    session: agg.finalizedSelectedSession,
+    account: agg.finalizedSelectedAccount,
+    trendSeries: agg.trendSeries,
+    sourcesBreakdown: agg.sourcesBreakdown,
+    modelBreakdown: agg.modelBreakdown,
+    topConversations: agg.topConversations || [],
+    topWorkspaces: agg.topWorkspaces || [],
+  });
+
   for (const rangeKey of CONSUMPTION_PRESET_RANGE_KEYS) {
     const agg = aggregateSelectedWindowUsage({
       ...params,
@@ -2672,22 +3017,20 @@ export function aggregateConsumptionPresetBundle(params) {
     if (monthlySeries.length === 0 && Array.isArray(agg.monthlySeries)) {
       monthlySeries = agg.monthlySeries;
     }
-    ranges[rangeKey] = {
-      accountFilter,
-      selectedRange: {
-        key: agg.selectedWindow.key,
-        label: agg.selectedWindow.label,
-        startMs: agg.trendStartMs,
-        endMs: agg.trendEndMs,
-      },
-      session: agg.finalizedSelectedSession,
-      account: agg.finalizedSelectedAccount,
-      trendSeries: agg.trendSeries,
-      sourcesBreakdown: agg.sourcesBreakdown,
-      modelBreakdown: agg.modelBreakdown,
-      topConversations: agg.topConversations || [],
-      topWorkspaces: agg.topWorkspaces || [],
-    };
+    ranges[rangeKey] = packSlice(agg);
+  }
+
+  if (params?.quotaPoolsMap instanceof Map) {
+    for (const poolKey of params.quotaPoolsMap.keys()) {
+      if (!poolKey || poolKey === 'all') continue;
+      const agg = aggregateSelectedWindowUsage({
+        ...params,
+        filterOpts: { range: 'cycle', pool: poolKey, accountFilter },
+        precollectedEntries,
+      });
+      usageRevision = agg.usageRevision;
+      ranges[`cycle:${poolKey}`] = packSlice(agg);
+    }
   }
 
   return {

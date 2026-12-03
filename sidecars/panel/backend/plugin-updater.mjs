@@ -669,7 +669,9 @@ export async function syncCloudCatalog({ force = false, urls = CLOUD_CATALOG_URL
           const res = await fetch(reqUrl, {
             method: 'GET',
             headers: {
-              Accept: 'application/json',
+              Accept: url.startsWith('https://api.github.com/')
+                ? 'application/vnd.github.raw+json'
+                : 'application/json',
               'Cache-Control': 'no-cache',
             },
             signal: AbortSignal.timeout(4500),

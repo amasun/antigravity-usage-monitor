@@ -72,8 +72,9 @@ export function classifyTtftTier(ttftSec) {
 
 export function formatCompactTokens(num) {
   const n = Number(num || 0);
-  if (n >= 1_000_000_000) return `${(n / 1_000_000_000).toFixed(2)}B`;
-  if (n >= 1_000_000) return `${(n / 1_000_000).toFixed(1)}M`;
+  // 阈值取四舍五入后恰好进位的临界点，避免出现 "1000.0k" / "1000.0M"
+  if (n >= 999_950_000) return `${(n / 1_000_000_000).toFixed(2)}B`;
+  if (n >= 999_950) return `${(n / 1_000_000).toFixed(1)}M`;
   if (n >= 1_000) return `${(n / 1_000).toFixed(1)}k`;
   return String(Math.round(n));
 }
@@ -83,17 +84,23 @@ export function formatCompactCapsuleCost(costUsd) {
   const val = Math.max(0, Number(costUsd));
   if (val === 0) return '$0.00';
   if (val < 0.001) return '<$0.001';
-  if (val < 1) return `$${val.toFixed(3)}`;
-  if (val < 100) return `$${val.toFixed(2)}`;
+  if (val < 0.9995) return `$${val.toFixed(3)}`;
+  if (val < 99.995) return `$${val.toFixed(2)}`;
   return `$${Math.round(val)}`;
 }
 
 export function formatCompactCapsuleTtft(ttftSec) {
   if (ttftSec == null || !Number.isFinite(Number(ttftSec)) || Number(ttftSec) < 0) return '--s';
   const val = Number(ttftSec);
-  if (val < 1) return `${val.toFixed(2)}s`;
-  if (val < 100) return `${val.toFixed(1)}s`;
+  if (val < 0.995) return `${val.toFixed(2)}s`;
+  if (val < 99.95) return `${val.toFixed(1)}s`;
   return `${Math.round(val)}s`;
+}
+
+function readPool5hRemainingPct(pool) {
+  if (!pool || typeof pool !== 'object') return null;
+  const raw = pool.remainingPct;
+  return raw != null && Number.isFinite(Number(raw)) ? Number(raw) : null;
 }
 
 function readPoolWeeklyRemainingPct(pool) {
@@ -143,19 +150,22 @@ export function resolveCapsuleQuotaSlotPct(quotas, slotKey) {
 
   if (slotKey === 'quota_auto') {
     const candidates = [];
-    if (activePool && Number.isFinite(Number(activePool.remainingPct))) {
-      candidates.push(Number(activePool.remainingPct));
+    const active5h = readPool5hRemainingPct(activePool);
+    if (active5h != null) {
+      candidates.push(active5h);
     }
     const activeWk = readPoolWeeklyRemainingPct(activePool);
     if (activeWk != null) {
       candidates.push(activeWk);
     }
-    if (!candidates.length && weekly && Number.isFinite(Number(weekly.remainingPct))) {
-      candidates.push(Number(weekly.remainingPct));
+    const legacyWeekly = readPool5hRemainingPct(weekly);
+    if (!candidates.length && legacyWeekly != null) {
+      candidates.push(legacyWeekly);
     }
     if (!candidates.length && pools.length > 0) {
       for (const p of pools) {
-        if (p && Number.isFinite(Number(p.remainingPct))) candidates.push(Number(p.remainingPct));
+        const p5h = readPool5hRemainingPct(p);
+        if (p5h != null) candidates.push(p5h);
         const pWk = readPoolWeeklyRemainingPct(p);
         if (pWk != null) candidates.push(pWk);
       }

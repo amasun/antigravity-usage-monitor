@@ -34,6 +34,53 @@
   font-size: var(--fs-md);
 }
 
+.cons-overview-title {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  min-width: 0;
+}
+
+.cons-cycle-pool-select {
+  flex: 0 1 auto;
+  width: auto;
+  min-width: 0;
+  max-width: 112px;
+}
+
+.cons-cycle-pool-select .select-trigger {
+  width: auto;
+  min-height: calc(20px * var(--ui-font-scale, 1));
+  height: auto;
+  padding: 1px 7px;
+  gap: 4px;
+  font-size: var(--fs-sm);
+  line-height: 1.25;
+  border: none;
+  border-radius: var(--radius-pill);
+  background: color-mix(in srgb, var(--text-primary) 7.5%, var(--surface-panel));
+}
+
+.cons-cycle-pool-select .select-trigger:hover {
+  background: color-mix(in srgb, var(--text-primary) 11.5%, var(--surface-panel));
+}
+
+.cons-cycle-pool-select.is-open .select-trigger {
+  background: color-mix(in srgb, var(--text-primary) 14%, var(--surface-panel));
+}
+
+.cons-cycle-pool-select .select-trigger .svg-icon {
+  width: 11px;
+  height: 11px;
+}
+
+.cons-cycle-pool-select .select-menu {
+  right: auto;
+  min-width: 224px;
+  width: max-content;
+  max-width: 280px;
+}
+
 .cons-overview-controls {
   display: inline-flex;
   align-items: center;
@@ -325,6 +372,31 @@
 }
 
 /* --- 4. 历史趋势交互式 SVG 平滑曲线图 (Interactive Historical Trend SVG Chart) --- */
+.cons-trend-head {
+  flex-wrap: wrap;
+  gap: 6px;
+}
+
+.cons-trend-head-right {
+  display: inline-flex;
+  align-items: center;
+  margin-left: auto;
+}
+
+.cons-trend-hint[hidden],
+.cons-hm-mode-switch[hidden] {
+  display: none !important;
+}
+
+.cons-hm-mode-switch.segmented {
+  gap: 1px;
+}
+
+.cons-hm-mode-switch .seg-btn {
+  padding: 1px 7px;
+  font-size: var(--fs-xs);
+}
+
 .trend-chart-wrap {
   position: relative;
   width: 100%;
@@ -349,6 +421,7 @@
   height: 184px;
   display: block;
   overflow: visible;
+  pointer-events: none;
 }
 
 .trend-grid line {
@@ -405,6 +478,64 @@
   pointer-events: none;
   white-space: nowrap;
   z-index: 2;
+}
+
+.cons-view-stage .progress-seg,
+.models-analytics-pane .progress-seg {
+  flex: 0 0 auto;
+  transition:
+    background-color 80ms ease,
+    width 240ms cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+.cons-view-stage .progress-fill,
+.account-cards-stack .progress-fill {
+  transition: width 240ms cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+@starting-style {
+  .cons-view-stage.is-ready .progress-seg,
+  .cons-view-stage.is-ready .progress-fill,
+  .models-analytics-pane .progress-seg,
+  .account-cards-stack .progress-fill {
+    width: 0%;
+  }
+}
+
+.trend-peak-pill.is-ready {
+  transition: left 240ms cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+@keyframes anim-cons-bar-grow {
+  from {
+    transform: scaleX(0);
+  }
+  to {
+    transform: scaleX(1);
+  }
+}
+
+.cons-item-list.is-bars-revealing .progress-track {
+  transform-origin: left center;
+  animation: anim-cons-bar-grow 240ms cubic-bezier(0.22, 1, 0.36, 1) both;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .cons-view-stage .progress-seg,
+  .cons-view-stage .progress-fill,
+  .models-analytics-pane .progress-seg,
+  .account-cards-stack .progress-fill,
+  .trend-peak-pill.is-ready,
+  .trend-hm-cell,
+  .trend-tooltip.is-tracking,
+  .trend-hover-dot.is-tracking,
+  .sstep-hover-raw-dot.is-tracking,
+  .sstep-anomaly-dot {
+    transition: none !important;
+  }
+  .cons-item-list.is-bars-revealing .progress-track {
+    animation: none !important;
+  }
 }
 
 .trend-tooltip {
@@ -684,7 +815,9 @@
   border-radius: 2px;
   box-sizing: border-box;
   cursor: pointer;
-  transition: transform var(--dur-instant) var(--ease-fast);
+  transition:
+    background-color 180ms ease-out,
+    transform var(--dur-instant) var(--ease-fast);
 }
 
 .trend-hm-cell.is-pad {
@@ -722,6 +855,20 @@
   outline: 1.5px solid var(--text-primary);
   outline-offset: 0.5px;
   z-index: 2;
+}
+
+.trend-hm-cell.is-bar-hovered {
+  filter: brightness(1.22);
+  box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--text-primary) 52%, transparent);
+  z-index: 2;
+}
+
+.trend-hm-cell.is-month-edge:not(.lv-0) {
+  box-shadow: inset 1px 0 0 color-mix(in srgb, var(--surface-panel) 55%, transparent);
+}
+
+.trend-hm-cell.is-month-edge.is-bar-hovered:not(.lv-0) {
+  box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--text-primary) 52%, transparent);
 }
 
 .trend-hm-footer {
@@ -911,12 +1058,27 @@
   container-type: inline-size;
 }
 
-.cons-source-bar-hit {
-  padding: 5px 0;
-  margin: -5px 0;
+.cons-source-hover-zone {
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+  padding: 4px 0 2px;
+  margin: -4px 0 -2px;
+  min-width: 0;
+}
+
+.cons-source-hover-zone.is-interactive {
   cursor: pointer;
 }
 
+.cons-source-bar-hit {
+  padding: 0;
+  margin: 0;
+  cursor: inherit;
+}
+
+.cons-source-hover-zone.is-interactive:hover .cons-source-model-bar,
+.cons-source-hover-zone.is-hovered .cons-source-model-bar,
 .cons-source-bar-hit:hover .cons-source-model-bar,
 .cons-source-bar-hit.is-hovered .cons-source-model-bar {
   box-shadow: 0 0 0 1px var(--border-strong);
@@ -979,6 +1141,8 @@
   transition: color 120ms ease;
 }
 
+.cons-source-hover-zone.is-interactive:hover .cons-source-top-name,
+.cons-source-hover-zone.is-hovered .cons-source-top-name,
 .cons-source-top-models:hover .cons-source-top-name,
 .cons-source-top-models.is-hovered .cons-source-top-name {
   color: var(--text-primary);
@@ -1055,6 +1219,28 @@
     translateX(var(--tip-shift, 0px));
   will-change: transform;
   contain: layout style;
+}
+
+.trend-tooltip.is-floating-tip {
+  top: 0;
+  bottom: auto;
+  left: 0;
+  transform: translate3d(var(--tip-x, 0px), var(--tip-y, 0px), 0)
+    translateX(var(--tip-shift, 0px));
+  will-change: transform;
+  contain: layout style;
+}
+
+.trend-tooltip.is-floating-tip.is-tracking,
+.trend-tooltip.is-rich-breakdown.is-tracking {
+  transition: transform 150ms var(--ease-modern, cubic-bezier(0.16, 1, 0.3, 1));
+}
+
+.trend-hover-dot.is-tracking,
+.sstep-hover-raw-dot.is-tracking {
+  transition:
+    cx 150ms var(--ease-modern, cubic-bezier(0.16, 1, 0.3, 1)),
+    cy 150ms var(--ease-modern, cubic-bezier(0.16, 1, 0.3, 1));
 }
 
 .trend-tooltip.is-rich-breakdown,
@@ -1256,17 +1442,20 @@
 /* --- 6. 12 个月垂直堆叠柱状图 (12-Month Stacked Bar Chart) --- */
 .monthly-grid {
   display: grid;
-  grid-template-columns: repeat(12, 1fr);
-  gap: 3px;
-  align-items: end;
-  padding-top: var(--space-2);
+  grid-template-columns: repeat(12, minmax(0, 1fr));
+  gap: 0;
+  align-items: stretch;
+  margin: var(--space-2) -1.5px 0;
 }
 
 .month-col {
   display: flex;
   flex-direction: column;
   align-items: center;
+  justify-content: flex-end;
   gap: 3px;
+  padding: 0 1.5px;
+  box-sizing: border-box;
   min-width: 0;
 }
 
@@ -1343,4 +1532,139 @@
   padding-top: var(--space-2);
   font-size: var(--fs-md);
   color: var(--text-secondary);
+}
+
+/* --- 6. 后台安全审查审计卡片（与用量概览 3+3 矩阵及底部比例条完全同源） --- */
+.safety-monitor-panel {
+  position: relative;
+}
+
+.safety-monitor-panel[hidden] {
+  display: none;
+}
+
+.safety-monitor-head {
+  gap: 8px;
+}
+
+.safety-monitor-title {
+  gap: 6px;
+}
+
+.safety-help-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 18px;
+  height: 18px;
+  padding: 0;
+  margin-left: -1px;
+  border: none;
+  border-radius: 999px;
+  background: transparent;
+  color: var(--text-muted);
+  cursor: help;
+  flex-shrink: 0;
+  transition:
+    color var(--dur-instant) var(--ease-fast),
+    background-color var(--dur-instant) var(--ease-fast);
+}
+
+.safety-help-btn:hover,
+.safety-help-btn:focus-visible,
+.safety-help-btn.is-open {
+  color: var(--accent-primary);
+  background: var(--accent-primary-soft);
+  outline: none;
+}
+
+.safety-help-popover {
+  position: absolute;
+  top: 38px;
+  left: 12px;
+  width: min(352px, calc(100% - 24px));
+  z-index: 45;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  padding: 10px 12px;
+  background: var(--surface-panel);
+  border: 1px solid var(--border-strong);
+  border-radius: var(--radius-sm);
+  box-shadow: var(--shadow-popover);
+  color: var(--text-primary);
+}
+
+.safety-monitor-panel.is-empty .safety-help-popover {
+  top: auto;
+  bottom: calc(100% - 4px);
+}
+
+.safety-help-popover[hidden] {
+  display: none;
+}
+
+.safety-help-pop-text {
+  margin: 0;
+  font-size: var(--fs-xs);
+  line-height: 1.5;
+  color: var(--text-secondary);
+}
+
+.safety-help-pop-meta {
+  margin: 0;
+  padding-top: 5px;
+  border-top: 1px solid var(--border-hairline);
+  font-size: var(--fs-xs);
+  line-height: 1.4;
+  color: var(--text-muted);
+}
+
+.safety-help-pop-meta[hidden] {
+  display: none;
+}
+
+.safety-monitor-panel .status-tag[hidden],
+.safety-monitor-panel .cons-unified-matrix[hidden] {
+  display: none;
+}
+
+.safety-monitor-panel .status-tag.state-danger {
+  color: var(--metric-danger);
+  background: var(--metric-danger-soft);
+  border-color: color-mix(in srgb, var(--metric-danger) 28%, transparent);
+}
+
+.safety-scope-badge {
+  font-size: var(--fs-sm);
+  font-weight: 500;
+  color: var(--text-muted);
+  white-space: nowrap;
+  flex-shrink: 0;
+}
+
+.safety-dot-normal,
+.safety-seg-normal {
+  background: var(--metric-ok);
+}
+
+.safety-dot-precheck,
+.safety-seg-precheck {
+  background: var(--metric-warn);
+}
+
+.safety-dot-heavy,
+.safety-seg-heavy {
+  background: var(--metric-danger);
+}
+
+.safety-empty-state {
+  font-size: var(--fs-sm);
+  line-height: 1.5;
+  color: var(--text-muted);
+  padding: 2px 0;
+}
+
+.safety-empty-state[hidden] {
+  display: none;
 }

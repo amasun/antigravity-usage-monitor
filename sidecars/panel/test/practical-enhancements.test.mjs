@@ -1,5 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
+import { setImmediate } from 'node:timers/promises';
 
 import { createMockDom } from './mock-dom.mjs';
 import { CustomSelect, filterSelectOptionsByQuery } from '../src/components/ui/CustomSelect.js';
@@ -15,8 +16,78 @@ import { SettingsOtherTab } from '../src/views/settings/SettingsOtherTab.js';
 import { createTrendAreaChart } from '../src/components/charts/TrendAreaChart.js';
 import { backendHarness } from './backend-harness.mjs';
 import { i18nStore, setI18nLanguage } from '../src/i18n/index.js';
-import { telemetryStore } from '../src/store/telemetryStore.js';
+import {
+  selectConversation,
+  startAsyncTelemetryLoop,
+  stopAsyncTelemetryLoop,
+  telemetryStore,
+} from '../src/store/telemetryStore.js';
 import { uiStore } from '../src/store/uiStore.js';
+
+test('local telemetry slows idle polling and resumes promptly for visible windows, tasks, and rebuilds', async (t) => {
+  const { document, docListeners } = createMockDom();
+  const previousDocument = globalThis.document;
+  const previousState = telemetryStore.getState();
+  globalThis.document = document;
+  t.after(() => {
+    stopAsyncTelemetryLoop();
+    telemetryStore.setState(previousState, { sync: true });
+    globalThis.document = previousDocument;
+  });
+  t.mock.timers.enable({ apis: ['setTimeout', 'Date'], now: 1000 });
+
+  const requests = [];
+  let backgroundTask = false;
+  let rebuild = false;
+  t.mock.method(globalThis, 'fetch', async (path) => {
+    const url = new URL(path, 'http://127.0.0.1');
+    requests.push(url.searchParams);
+    return {
+      ok: true,
+      json: async () => ({
+        activeConversation: { cascadeId: url.searchParams.get('conversationId') || '', agents: [] },
+        runningConversations: backgroundTask
+          ? [{ cascadeId: 'background', isBackgroundTaskOnly: true }]
+          : [],
+        cacheRebuild: { active: rebuild },
+      }),
+    };
+  });
+  const advance = async (ms, count) => {
+    t.mock.timers.tick(ms);
+    await setImmediate();
+    assert.equal(requests.length, count);
+  };
+
+  const stop = startAsyncTelemetryLoop();
+  await advance(0, 1);
+  await advance(6499, 1);
+  await advance(1, 2);
+
+  document.hidden = true;
+  document.dispatchEvent({ type: 'visibilitychange' });
+  await advance(6500, 3);
+  await advance(9999, 3);
+  document.hidden = false;
+  document.dispatchEvent({ type: 'visibilitychange' });
+  await advance(0, 4);
+
+  backgroundTask = true;
+  await selectConversation('background');
+  assert.equal(requests.length, 5);
+  assert.equal(requests[4].get('scope'), 'conversation');
+  assert.equal(requests[4].get('conversationId'), 'background');
+  await advance(1999, 5);
+  rebuild = true;
+  await advance(1, 6);
+  await advance(799, 6);
+  await advance(1, 7);
+
+  stop();
+  assert.equal(docListeners.get('visibilitychange')?.length, 0);
+  document.dispatchEvent({ type: 'visibilitychange' });
+  await advance(20_000, 7);
+});
 
 test('Feature 1: CustomSelect searchable mode filters by multi-term query, respects threshold, and handles keyboard flow', (t) => {
   const prevDoc = globalThis.document;
@@ -430,6 +501,9 @@ test('Feature 5: TrendAreaChart drill-down click and unified Models/Sessions seg
   const { document } = createMockDom();
   globalThis.document = document;
   globalThis.window = {
+    sidecar: {
+      fetch: (url, init) => globalThis.fetch(url, init),
+    },
     addEventListener: () => {},
     removeEventListener: () => {},
     requestAnimationFrame: (cb) => {
@@ -621,6 +695,9 @@ test('Feature 6: model ranking multi-metric sort with efficiency footer & valida
   const { document } = createMockDom();
   globalThis.document = document;
   globalThis.window = {
+    sidecar: {
+      fetch: (url, init) => globalThis.fetch(url, init),
+    },
     addEventListener: () => {},
     removeEventListener: () => {},
     requestAnimationFrame: (cb) => {
@@ -762,12 +839,18 @@ test('Feature 6: model ranking multi-metric sort with efficiency footer & valida
     fontScale: 'lg',
     modernUi: true,
     stepTableColumns: ['step', 'model', 'cost'],
+    developerModeEnabled: true,
+    riskyFeaturesEnabled: true,
+    accountSwitchRiskAccepted: true,
     contextWindowRiskAccepted: true,
     modelContextWindows: { 'model:foo': '1000000' },
   });
   const parsedRaw = JSON.parse(exportedJson);
   assert.equal(parsedRaw.schema, 'antigravity-usage-monitor.settings');
   assert.equal(parsedRaw.settings.themeAccent, 'emerald');
+  assert.equal(parsedRaw.settings.developerModeEnabled, undefined, 'Developer mode flag must not be exported');
+  assert.equal(parsedRaw.settings.riskyFeaturesEnabled, undefined, 'Risky features flag must not be exported');
+  assert.equal(parsedRaw.settings.accountSwitchRiskAccepted, undefined, 'Account risk flag must not be exported');
   assert.equal(parsedRaw.settings.contextWindowRiskAccepted, undefined, 'Risk flag must not be exported');
   assert.equal(parsedRaw.settings.modelContextWindows, undefined, 'Context overrides must not be exported');
 
@@ -780,6 +863,9 @@ test('Feature 6: model ranking multi-metric sort with efficiency footer & valida
         themeAccent: 'violet',
         fontScale: 'INVALID_SCALE',
         popoverWidth: 99999,
+        developerModeEnabled: true,
+        riskyFeaturesEnabled: true,
+        accountSwitchRiskAccepted: true,
         contextWindowRiskAccepted: true,
         unknownSecret: 'nope',
       },
@@ -790,6 +876,9 @@ test('Feature 6: model ranking multi-metric sort with efficiency footer & valida
   assert.equal(imported.patch.themeAccent, 'violet');
   assert.equal(imported.patch.fontScale, 'md', 'Invalid scale normalizes safely');
   assert.equal(imported.patch.popoverWidth, 1080, 'Oversized popover width clamps safely');
+  assert.equal(imported.patch.developerModeEnabled, undefined);
+  assert.equal(imported.patch.riskyFeaturesEnabled, undefined);
+  assert.equal(imported.patch.accountSwitchRiskAccepted, undefined);
   assert.equal(imported.patch.contextWindowRiskAccepted, undefined);
   assert.equal(imported.patch.unknownSecret, undefined);
 
@@ -1099,6 +1188,9 @@ test('Feature 9: workspace/project cost aggregation (full + fast paths) and Proj
   const { document } = createMockDom();
   globalThis.document = document;
   globalThis.window = {
+    sidecar: {
+      fetch: (url, init) => globalThis.fetch(url, init),
+    },
     addEventListener: () => {},
     removeEventListener: () => {},
     requestAnimationFrame: (cb) => {
@@ -1215,10 +1307,13 @@ test('Feature 9: workspace/project cost aggregation (full + fast paths) and Proj
   const wsRowsAfterSort = view.el.querySelectorAll('.cons-workspace-row');
   assert.equal(wsRowsAfterSort[0].querySelector('.cons-row-title-text').textContent, 'docs-site');
 
-  // Click workspace row jumps to its latest conversation in steps view
+  // Project rows are read-only breakdown cards and must not jump on click
+  assert.equal(wsRowsAfterSort[0].classList.contains('is-jumpable'), false);
+  const prevView = uiStore.getState().activeView;
+  const prevSelectedCid = telemetryStore.getState().selectedConversationId;
   wsRowsAfterSort[0].dispatchEvent({ type: 'click' });
-  assert.equal(uiStore.getState().activeView, 'steps');
-  assert.equal(telemetryStore.getState().selectedConversationId, 'ws-conv-b1');
+  assert.equal(uiStore.getState().activeView, prevView);
+  assert.equal(telemetryStore.getState().selectedConversationId, prevSelectedCid);
 });
 
 test('Feature 10: StepsDetailView live search, dynamic diagnostic chips, and click-to-inspect step drawer', async (t) => {
@@ -1396,20 +1491,24 @@ test('Feature 10: StepsDetailView live search, dynamic diagnostic chips, and cli
     { sync: true }
   );
   assert.equal(view.refs.stepsFilterToolbarEl.hasAttribute('hidden'), false);
-  const chipBtns = view.refs.stepQuickChipsEl.querySelectorAll('.steps-chip-btn');
-  assert.equal(chipBtns.length, 4);
-  assert.equal(chipBtns.every((b) => !b.hasAttribute('hidden')), true);
+  assert.equal(view.refs.stepQuickChipsEl.classList.contains('segmented'), true);
+  const chipBtns = view.refs.stepQuickChipsEl.querySelectorAll('.seg-btn');
+  assert.equal(chipBtns.length, 5);
+  assert.equal(chipBtns[0].getAttribute('data-seg-value'), '');
+  assert.equal(chipBtns[0].classList.contains('is-active'), true);
 
-  // Click Low Cache chip -> narrows table to step #4
-  chipBtns[2].dispatchEvent({ type: 'click' });
+  // Click Low Cache segment -> narrows table to step #4
+  const lowCacheBtn = chipBtns.find((b) => b.getAttribute('data-seg-value') === 'low_cache');
+  lowCacheBtn.dispatchEvent({ type: 'click', stopPropagation() {} });
   let rows = view.el.querySelectorAll('tbody tr');
   assert.equal(rows.length, 1);
   assert.equal(rows[0].children[0].textContent, '#4');
 
-  // Toggle chip off -> restores all 3 rows
-  chipBtns[2].dispatchEvent({ type: 'click' });
+  // Toggle active segment off -> returns to All and restores all 3 rows
+  lowCacheBtn.dispatchEvent({ type: 'click', stopPropagation() {} });
   rows = view.el.querySelectorAll('tbody tr');
   assert.equal(rows.length, 3);
+  assert.equal(chipBtns[0].classList.contains('is-active'), true);
 
   // Type search query "quota" -> narrows to step #2
   view.refs.stepSearchInput.value = 'quota';
@@ -1767,8 +1866,18 @@ test('Feature 13: TopSessionHeader exposes project/workspace tags on sessions an
   header.refs.convSelect.open();
 
   const optionEls = header.refs.convSelect.el.querySelectorAll('.select-option');
-  const billingOpt = optionEls.find((el) => (el.textContent || '').includes('billing-service'));
-  assert.ok(billingOpt, 'Session dropdown option displays workspaceName tag');
+  const billingOpt = optionEls.find((el) => el.getAttribute('data-value') === 'proj-conv-1');
+  assert.ok(billingOpt, 'Session dropdown renders proj-conv-1 option');
+  assert.equal(
+    (billingOpt.textContent || '').includes('billing-service'),
+    false,
+    'Session dropdown hides noisy workspaceName from visible row text'
+  );
+  assert.match(
+    billingOpt.getAttribute('title') || '',
+    /billing-service/,
+    'Session dropdown preserves workspace path in hover tooltip'
+  );
 
   const searchInput = header.refs.convSelect.el.querySelector('.select-search-input');
   assert.ok(searchInput, 'Search input present for >6 sessions');
@@ -1778,7 +1887,8 @@ test('Feature 13: TopSessionHeader exposes project/workspace tags on sessions an
     .querySelectorAll('.select-option')
     .filter((el) => !el.hasAttribute('hidden'));
   assert.equal(visibleOpts.length, 1);
-  assert.match(visibleOpts[0].textContent, /web-dashboard/);
+  assert.equal(visibleOpts[0].getAttribute('data-value'), 'proj-conv-2');
+  assert.match(visibleOpts[0].getAttribute('title') || '', /web-dashboard/);
 });
 
 test('Feature 14: compact vertical ActionMenu replaces export bars, backend exports files safely with reveal whitelist and toast feedback', async (t) => {
@@ -1916,6 +2026,9 @@ test('Feature 14: compact vertical ActionMenu replaces export bars, backend expo
   const { document } = createMockDom();
   globalThis.document = document;
   globalThis.window = {
+    sidecar: {
+      fetch: (url, init) => globalThis.fetch(url, init),
+    },
     addEventListener: () => {},
     removeEventListener: () => {},
     requestAnimationFrame: (cb) => {
@@ -2099,6 +2212,40 @@ test('Feature 14: compact vertical ActionMenu replaces export bars, backend expo
   assert.equal(failedRes.ok, false);
   assert.equal(failedRes.mode, 'failed');
   assert.equal(uiStore.getState().toast?.tone, 'warn');
+
+  // 7. Standalone browser mode (no window.sidecar and no window bridge) skips /api/export-file
+  //    completely (even over ssh -L / loopback reverse proxy) and invokes native Save Picker directly
+  delete globalThis.window.sidecar;
+  let browserExportBackendCalled = false;
+  globalThis.fetch = async () => {
+    browserExportBackendCalled = true;
+    return { ok: true, status: 200, json: async () => ({ ok: true, filePath: '/remote/Downloads/leak.json' }) };
+  };
+  let pickedSuggestedName = '';
+  let pickedWrittenPayload = null;
+  globalThis.window.showSaveFilePicker = async (opts) => {
+    pickedSuggestedName = opts?.suggestedName || '';
+    return {
+      name: pickedSuggestedName,
+      createWritable: async () => ({
+        write: async (data) => {
+          pickedWrittenPayload = data;
+        },
+        close: async () => {},
+      }),
+    };
+  };
+  const standalonePickerRes = await exportTextFileWithFeedback(
+    'standalone-report.md',
+    '# Hello Browser\n',
+    'text/markdown'
+  );
+  assert.equal(browserExportBackendCalled, false, 'Standalone browser must NOT call /api/export-file');
+  assert.equal(standalonePickerRes.ok, true);
+  assert.equal(standalonePickerRes.mode, 'picker');
+  assert.equal(pickedSuggestedName, 'standalone-report.md');
+  assert.equal(pickedWrittenPayload, '# Hello Browser\n');
+  assert.equal(await revealExportedFile('/remote/Downloads/leak.json'), false);
 });
 
 test('P0 regression: V4 display-projected steps open inspector, preserve waterfall/diagnostics/XLSX duration, match anomaly events, compute harmonic speed, and clean up UI observers/i18n', async (t) => {
@@ -2274,7 +2421,8 @@ test('P0 regression: V4 display-projected steps open inspector, preserve waterfa
   assert.equal(diag.rows.length, 3);
   assert.match(diag.rows[1].text, /流式返回/);
   assert.match(diag.rows[2].text, /原生思考计时/);
-  assert.match(diag.hint, /重叠/);
+  assert.doesNotMatch(diag.hint, /重叠/);
+  assert.match(diag.hint, /含 1 次异常/);
 
   // B-05: Speed aggregation matches official summarizeSpeed (18.2 tok/s, not 55.0 tok/s) and skips <50 tok short samples
   const stepSlow = {
@@ -2819,20 +2967,98 @@ test('P2 regressions: bundler regex-after-paren lexer, shared URI/prompt/atomic 
   assert.equal(latestQuery, '');
   assert.equal(sBox.clearBtnEl.hasAttribute('hidden'), true);
 
-  // 4. Declarative settingsBackup round-trips all 30 portable keys + coupled legacy flags
+  // 4. Declarative settingsBackup round-trips all 46 portable keys + coupled legacy flags
   const exported = buildExportableSettingsJson({
     language: 'en-US',
+    displayCurrency: 'MYR',
     modernUi: false,
     modelDisplayMode: 'upstream_compact',
     pluginUpdateMode: 'auto',
     windowMountMode: 'composer',
+    vsCodeMountMode: 'dual',
+    topbarMultiSessionMode: 'running_only',
+    hoverSyncOverviewMetrics: false,
+    hoverMetricRows: 2,
+    hoverMetricSizes: { tps: 'tall', cache_hit: 'wide' },
+    hoverMetricTextMode: 'none',
+    hoverMetrics: ['tps', 'cache_hit', 'ttft', 'step_cost'],
+    overviewMetricRows: 2,
+    overviewMetricSizes: { tps: 'tall' },
+    overviewMetricTextMode: 'sub',
+    quotaDisplayMode: 'remaining',
     showStepFilterToolbar: true,
+    showStepSafetyReview: true,
     experimentalQuotaReservation: true,
+    accountQuotaRefreshMinutes: 180,
   });
   const parsedExport = JSON.parse(exported);
-  assert.equal(Object.keys(parsedExport.settings).length, 30);
-  const reimported = parseImportedSettingsJson(exported);
+  assert.equal(Object.keys(parsedExport.settings).length, 48);
+  assert.equal(parsedExport.settings.detectExternalQuotaUsage, false);
+  assert.equal('enableSafetyMonitor' in parsedExport.settings, false);
+  assert.equal(parsedExport.settings.displayCurrency, 'MYR');
+  assert.equal(parsedExport.settings.quotaDisplayMode, 'remaining');
+  assert.equal(parsedExport.settings.vsCodeMountMode, 'dual');
+  assert.equal(parsedExport.settings.topbarMultiSessionMode, 'running_only');
+  assert.equal(parsedExport.settings.showTopbarMultiSession, true);
+  assert.equal(parsedExport.settings.hoverMetricRows, 2);
+  assert.deepEqual(parsedExport.settings.hoverMetricSizes, { tps: 'tall', cache_hit: 'wide' });
+  assert.equal(parsedExport.settings.hoverMetricTextMode, 'none');
+  assert.equal(parsedExport.settings.hoverMetricStyle, 'hybrid');
+  assert.equal(parsedExport.settings.overviewMetricRows, 2);
+  assert.deepEqual(parsedExport.settings.overviewMetricSizes, { tps: 'tall' });
+  assert.equal(parsedExport.settings.overviewMetricTextMode, 'sub');
+  assert.equal(parsedExport.settings.overviewMetricStyle, 'hybrid');
+  assert.equal('orchestratorIdMode' in parsedExport.settings, false);
+  const reimported = parseImportedSettingsJson(
+    JSON.stringify({
+      ...parsedExport,
+      settings: { ...parsedExport.settings, orchestratorIdMode: 'full' },
+    })
+  );
   assert.equal(reimported.ok, true);
+  assert.equal('orchestratorIdMode' in reimported.patch, false);
+  assert.equal(reimported.patch.vsCodeMountMode, 'dual');
+  assert.equal(reimported.patch.topbarMultiSessionMode, 'running_only');
+  assert.equal(reimported.patch.showTopbarMultiSession, true);
+  const legacyMultiImport = parseImportedSettingsJson(
+    JSON.stringify({
+      schemaVersion: parsedExport.schemaVersion,
+      settings: { showTopbarMultiSession: false },
+    })
+  );
+  assert.equal(legacyMultiImport.ok, true);
+  assert.equal(legacyMultiImport.patch.topbarMultiSessionMode, 'hide');
+  assert.equal(legacyMultiImport.patch.showTopbarMultiSession, false);
+  assert.equal(reimported.patch.hoverSyncOverviewMetrics, false);
+  assert.equal(reimported.patch.hoverMetricRows, 2);
+  assert.deepEqual(reimported.patch.hoverMetricSizes, { tps: 'tall', cache_hit: 'wide' });
+  assert.equal(reimported.patch.hoverMetricTextMode, 'none');
+  assert.equal(reimported.patch.hoverMetricStyle, 'hybrid');
+  assert.deepEqual(reimported.patch.hoverMetrics, ['tps', 'cache_hit', 'ttft', 'step_cost']);
+  assert.equal(reimported.patch.overviewMetricRows, 2);
+  assert.deepEqual(reimported.patch.overviewMetricSizes, { tps: 'tall' });
+  assert.equal(reimported.patch.overviewMetricTextMode, 'sub');
+  assert.equal(reimported.patch.overviewMetricStyle, 'hybrid');
+  const legacyBentoImport = parseImportedSettingsJson(
+    JSON.stringify({
+      hoverMetricStyle: 'mixed',
+      hoverMetrics: ['cache_hit', 'ttft', 'avg_tps', 'step_cost'],
+      overviewMetricStyle: 'large',
+      overviewMetrics: ['tps', 'ttft', 'avg_tps'],
+    })
+  );
+  assert.equal(legacyBentoImport.ok, true);
+  assert.equal(legacyBentoImport.patch.hoverMetricRows, 2);
+  assert.deepEqual(legacyBentoImport.patch.hoverMetricSizes, { cache_hit: 'tall' });
+  assert.equal(legacyBentoImport.patch.hoverMetricStyle, 'hybrid');
+  assert.equal(legacyBentoImport.patch.overviewMetricRows, 1);
+  assert.deepEqual(legacyBentoImport.patch.overviewMetricSizes, {
+    tps: 'third',
+    ttft: 'third',
+    avg_tps: 'third',
+  });
+  assert.equal(legacyBentoImport.patch.overviewMetricStyle, 'large');
+  assert.equal(reimported.patch.quotaDisplayMode, 'remaining');
   assert.equal(reimported.patch.modernUi, false);
   assert.equal(reimported.patch.experimentalModernUi, false);
   assert.equal(reimported.patch.modelDisplayMode, 'upstream_compact');
@@ -2843,4 +3069,565 @@ test('P2 regressions: bundler regex-after-paren lexer, shared URI/prompt/atomic 
   assert.equal(reimported.patch.enableWindowOverlay, true);
   assert.equal(reimported.patch.showStepFilterToolbar, true);
   assert.equal(reimported.patch.experimentalQuotaReservation, true);
+  assert.equal('enableSafetyMonitor' in reimported.patch, false);
+  assert.equal(reimported.patch.accountQuotaRefreshMinutes, 180);
+});
+
+test('Feature 16: P3 extracted sub-modules (stepChartMath, overlayHostAnchors, ConsumptionBreakdownRows) and doc-to-code parity guard', async (t) => {
+  const prevDoc = globalThis.document;
+  const prevWin = globalThis.window;
+  const { document } = createMockDom();
+  globalThis.document = document;
+  globalThis.window = {
+    location: { pathname: '/' },
+    addEventListener() {},
+    removeEventListener() {},
+    requestAnimationFrame: (cb) => setTimeout(cb, 0),
+    cancelAnimationFrame: (id) => clearTimeout(id),
+  };
+  t.after(() => {
+    globalThis.document = prevDoc;
+    globalThis.window = prevWin;
+  });
+
+  const [
+    { computeLinearFit, computeNiceYScale, buildSplinePath },
+    { computeCapsuleLayoutMode },
+    { partitionModelSegments },
+    { DEFAULT_SETTINGS_SCHEMA },
+    { BRIDGE_API_ROUTE_DEFS },
+    fsMod,
+    pathMod,
+    urlMod,
+  ] = await Promise.all([
+    import('../src/components/charts/stepChartMath.js'),
+    import('../src/components/layout/overlayHostAnchors.js'),
+    import('../src/components/widgets/ConsumptionBreakdownRows.js'),
+    import('../backend/settings-schema.mjs'),
+    import('../shared/window-bridge-protocol.mjs'),
+    import('node:fs'),
+    import('node:path'),
+    import('node:url'),
+  ]);
+
+  // 1. Extracted chart math + layout hysteresis + model segment partition
+  const fit = computeLinearFit([20, 30, 40], { xs: [1000, 2000, 3000] });
+  assert.ok(fit && Math.abs(fit.slope - 0.01) < 1e-6);
+  const scale = computeNiceYScale(0, 93, 4);
+  assert.ok(scale.max >= 93 && scale.ticks.length >= 2);
+  assert.match(buildSplinePath([{ x: 0, y: 10 }, { x: 20, y: 30 }, { x: 40, y: 15 }]), /^M/);
+
+  assert.equal(computeCapsuleLayoutMode(380, 'wide', { slotCount: 3 }), 'wide');
+  assert.equal(computeCapsuleLayoutMode(260, 'wide', { slotCount: 3 }), 'wide');
+  assert.equal(computeCapsuleLayoutMode(260, 'compact', { slotCount: 3 }), 'compact');
+  assert.equal(computeCapsuleLayoutMode(70, 'minimal', { slotCount: 3 }), 'ring-only');
+
+  const segs = partitionModelSegments(
+    [
+      { label: '4-neon', totalTokens: 700 },
+      { label: '4-argon', totalTokens: 300 },
+    ],
+    new Map()
+  );
+  assert.equal(segs.length, 2);
+  assert.equal(Math.round(segs[0].pct + segs[1].pct), 100);
+
+  // 2. Repo documentation parity against live schema & route definitions
+  // Note: `docs/` and `plan/` are local engineering directories (.gitignore); guard with existsSync so fresh CI clones pass cleanly while local dev enforces 100% parity.
+  const repoRoot = pathMod.resolve(pathMod.dirname(urlMod.fileURLToPath(import.meta.url)), '..', '..', '..');
+  assert.ok(fsMod.existsSync(pathMod.join(repoRoot, 'CHANGELOG.md')), 'Root CHANGELOG.md must exist');
+  const readmeEn = fsMod.readFileSync(pathMod.join(repoRoot, 'README.md'), 'utf8');
+  const readmeZh = fsMod.readFileSync(pathMod.join(repoRoot, 'README.zh-CN.md'), 'utf8');
+  assert.ok(readmeEn.includes('defineComponent') && !readmeEn.includes('native Web Components'));
+  assert.ok(readmeZh.includes('defineComponent') && !readmeZh.includes('原生 Web Components'));
+
+  const docsDir = pathMod.join(repoRoot, 'docs');
+  if (fsMod.existsSync(docsDir)) {
+    const settingsDoc = fsMod.readFileSync(pathMod.join(docsDir, 'settings-and-cli.md'), 'utf8');
+    for (const key of Object.keys(DEFAULT_SETTINGS_SCHEMA)) {
+      assert.ok(settingsDoc.includes(`\`${key}\``), `docs/settings-and-cli.md must document setting key: ${key}`);
+    }
+
+    const apiDoc = fsMod.readFileSync(pathMod.join(docsDir, 'backend-and-api.md'), 'utf8');
+    for (const route of BRIDGE_API_ROUTE_DEFS) {
+      assert.ok(
+        apiDoc.includes(`${route.method} ${route.path}`),
+        `docs/backend-and-api.md must document route: ${route.method} ${route.path}`
+      );
+    }
+    for (const requiredModule of [
+      'cloudcode-proxy.mjs',
+      'quota-reservation.mjs',
+      'fs-atomic.mjs',
+      'trajectory-cache-store.mjs',
+      '.xlsx',
+    ]) {
+      assert.ok(apiDoc.includes(requiredModule), `docs/backend-and-api.md must cover ${requiredModule}`);
+    }
+
+    const feDoc = fsMod.readFileSync(pathMod.join(docsDir, 'frontend-core-and-store.md'), 'utf8');
+    assert.ok(feDoc.includes('xlsxBuilder.js') && feDoc.includes('exportBinaryFileWithFeedback'));
+  }
+
+  const legacyPlanPath = pathMod.join(repoRoot, 'plan', 'code-audit-and-cleanup-plan.md');
+  if (fsMod.existsSync(legacyPlanPath)) {
+    const legacyPlan = fsMod.readFileSync(legacyPlanPath, 'utf8');
+    assert.match(legacyPlan, /ARCHIVED/);
+  }
+});
+
+test('Issue #62: accountQuotaRefreshMinutes supports 0 (Off) after 24h, preserves falsy defaults, round-trips backup, and blocks automatic saved-account quota polling', async (t) => {
+  const {
+    ACCOUNT_QUOTA_REFRESH_MINUTES,
+    DEFAULT_ACCOUNT_QUOTA_REFRESH_MINUTES,
+    normalizeAccountQuotaRefreshMinutes,
+  } = await import('../shared/settings-normalization.mjs');
+  const { setI18nLanguage } = await import('../src/i18n/index.js');
+  const { SettingsAccountTab } = await import('../src/views/settings/SettingsAccountTab.js');
+
+  assert.deepEqual([...ACCOUNT_QUOTA_REFRESH_MINUTES], [10, 30, 60, 180, 360, 720, 1440, 0]);
+  assert.equal(normalizeAccountQuotaRefreshMinutes(0), 0);
+  assert.equal(normalizeAccountQuotaRefreshMinutes('0'), 0);
+  assert.equal(normalizeAccountQuotaRefreshMinutes('off'), 0);
+  assert.equal(normalizeAccountQuotaRefreshMinutes('disabled'), 0);
+  assert.equal(normalizeAccountQuotaRefreshMinutes('none'), 0);
+  for (const bad of [undefined, null, '', '   ', false, true, -1, 999, NaN]) {
+    assert.equal(
+      normalizeAccountQuotaRefreshMinutes(bad),
+      DEFAULT_ACCOUNT_QUOTA_REFRESH_MINUTES,
+      `falsy/invalid ${String(bad)} must not accidentally map to 0 (Off)`
+    );
+  }
+
+  // Portable backup preserves accountQuotaRefreshMinutes = 0
+  const exportedOff = buildExportableSettingsJson({ accountQuotaRefreshMinutes: 0 });
+  const parsedOff = parseImportedSettingsJson(exportedOff);
+  assert.equal(parsedOff.ok, true);
+  assert.equal(parsedOff.patch.accountQuotaRefreshMinutes, 0);
+
+  // Component check: 0 (Off) appears immediately after 24h and suppresses automatic quota fetches while keeping manual click functional
+  const prevDoc = globalThis.document;
+  const prevWin = globalThis.window;
+  const prevFetch = globalThis.fetch;
+  const { document } = createMockDom();
+  const apiCalls = [];
+  globalThis.document = document;
+  globalThis.window = {
+    innerWidth: 1024,
+    innerHeight: 768,
+    location: { pathname: '/', href: 'http://127.0.0.1:41234/' },
+    addEventListener() {},
+    removeEventListener() {},
+    requestAnimationFrame: (cb) => setTimeout(cb, 0),
+    cancelAnimationFrame: (id) => clearTimeout(id),
+  };
+  const makeJsonRes = (payload) => ({
+    ok: true,
+    status: 200,
+    headers: { get: () => 'application/json' },
+    json: async () => payload,
+    text: async () => JSON.stringify(payload),
+  });
+  globalThis.fetch = async (url, opts = {}) => {
+    const urlStr = String(url);
+    const body = opts?.body ? JSON.parse(opts.body) : {};
+    apiCalls.push({ url: urlStr, method: opts?.method || 'GET', body });
+    if (urlStr.includes('/api/accounts') && !urlStr.includes('/api/accounts/update')) {
+      return makeJsonRes({
+        ok: true,
+        supported: true,
+        riskLocked: false,
+        actionNonce: 'nonce-62',
+        accounts: ['active@example.com', 'backup@example.com'],
+        quotas: {
+          'backup@example.com': {
+            pools: [],
+            fetchedAt: 0,
+          },
+        },
+        security: { enabled: false, unlocked: true },
+      });
+    }
+    if (urlStr.includes('/api/accounts/update') && body.action === 'quota') {
+      return makeJsonRes({
+        ok: true,
+        actionNonce: 'nonce-62',
+        pools: [{ poolKey: 'gemini', poolLabel: 'Gemini', remainingPct: 80 }],
+        fetchedAt: Date.now(),
+      });
+    }
+    return makeJsonRes({ ok: true });
+  };
+  t.after(() => {
+    setI18nLanguage('zh-CN');
+    globalThis.document = prevDoc;
+    globalThis.window = prevWin;
+    globalThis.fetch = prevFetch;
+  });
+
+  setI18nLanguage('zh-CN');
+  const tab = SettingsAccountTab({
+    initialSettings: {
+      accountSwitchRiskAccepted: true,
+      accountQuotaRefreshMinutes: 0,
+    },
+  });
+  try {
+    tab.refs.renderAccount(
+      { status: 'signedIn', email: 'active@example.com' },
+      { pools: [] },
+      { accountSwitchRiskAccepted: true, accountQuotaRefreshMinutes: 0 }
+    );
+    const selectTrigger = tab.el.querySelector('.account-refresh-select .select-trigger');
+    assert.ok(selectTrigger, 'Refresh interval CustomSelect exists');
+    assert.equal(selectTrigger.textContent.trim(), '关闭', 'Model value 0 renders localized Off label');
+    selectTrigger.dispatchEvent({ type: 'click', stopPropagation() {} });
+    const opts = tab.el.querySelectorAll('.account-refresh-select .select-option');
+    const optValues = opts.map((el) => el.getAttribute('data-value'));
+    const optLabels = opts.map((el) => el.querySelector('.select-option-text')?.textContent?.trim());
+    assert.deepEqual(optValues, ['10', '30', '60', '180', '360', '720', '1440', '0']);
+    assert.equal(optLabels[optLabels.length - 2], '24 小时');
+    assert.equal(optLabels[optLabels.length - 1], '关闭');
+
+    await tab.refs.load();
+    await new Promise((r) => setTimeout(r, 30));
+    const autoQuotaCalls = apiCalls.filter((c) => c.body?.action === 'quota');
+    assert.equal(autoQuotaCalls.length, 0, 'With refreshMinutes=0, load/list must not trigger automatic quota polling');
+
+    // Explicit manual click on saved account refresh button still works
+    const manualBtn = tab.el
+      .querySelectorAll('.settings-account-load-quota')
+      .find((el) => !el.hasAttribute('hidden'));
+    assert.ok(manualBtn, 'Manual per-account refresh button remains available');
+    manualBtn.dispatchEvent({ type: 'click', stopPropagation() {} });
+    await new Promise((r) => setTimeout(r, 30));
+    const manualQuotaCalls = apiCalls.filter((c) => c.body?.action === 'quota');
+    assert.equal(manualQuotaCalls.length, 1, 'Explicit manual refresh button still queries quota on demand');
+    assert.equal(manualQuotaCalls[0].body.email, 'backup@example.com');
+  } finally {
+    tab.destroy();
+  }
+});
+
+test('Issue #60: background safety monitor is always-on without a settings toggle, follows ConsumptionView range, and surfaces quota tooltip suffix', async (t) => {
+  const [
+    { DEFAULT_SETTINGS_SCHEMA, normalizeFullSettings },
+    { QuotaPoolsWidget },
+    { SafetyMonitorCard, resolveSafetyMonitorAlert },
+  ] = await Promise.all([
+    import('../backend/settings-schema.mjs'),
+    import('../src/components/widgets/QuotaPoolsWidget.js'),
+    import('../src/components/widgets/SafetyMonitorCard.js'),
+  ]);
+
+  assert.equal('enableSafetyMonitor' in DEFAULT_SETTINGS_SCHEMA, false);
+  assert.equal('enableSafetyMonitor' in normalizeFullSettings({ enableSafetyMonitor: false }), false);
+  assert.equal('enableSafetyMonitor' in normalizeFullSettings({}), false);
+
+  assert.equal(resolveSafetyMonitorAlert({ has429Fallback: true, hasHeavyBurst: true }), 'fallback429');
+  assert.equal(resolveSafetyMonitorAlert({ hasHeavyBurst: true, nearFlashLiteLimit: true }), 'heavyBurst');
+  assert.equal(resolveSafetyMonitorAlert({ nearFlashLiteLimit: true }), 'nearLimit');
+  assert.equal(resolveSafetyMonitorAlert({}), '');
+
+  const prevDoc = globalThis.document;
+  const prevWin = globalThis.window;
+  const prevFetch = globalThis.fetch;
+  const prevLocale = i18nStore.getState().locale;
+  const { document } = createMockDom();
+  globalThis.document = document;
+  globalThis.window = {
+    innerWidth: 1024,
+    innerHeight: 768,
+    location: { pathname: '/', href: 'http://127.0.0.1:41234/' },
+    addEventListener() {},
+    removeEventListener() {},
+    requestAnimationFrame: (cb) => setTimeout(cb, 0),
+    cancelAnimationFrame: (id) => clearTimeout(id),
+  };
+  globalThis.fetch = async () => ({
+    ok: true,
+    status: 200,
+    headers: { get: () => 'application/json' },
+    json: async () => ({ ok: true }),
+    text: async () => JSON.stringify({ ok: true }),
+  });
+  t.after(() => {
+    setI18nLanguage(prevLocale);
+    globalThis.document = prevDoc;
+    globalThis.window = prevWin;
+    globalThis.fetch = prevFetch;
+  });
+
+  setI18nLanguage('zh-CN');
+
+  const sampleSafetyMonitor = {
+    scannedAtMs: Date.now(),
+    sourceCount: 1,
+    window5h: {
+      totalStreamGen: 282,
+      hiddenStreamGen: 130,
+      hiddenRatio: 0.461,
+      flashLiteCalls: 123,
+      flashLiteTriggered: 7,
+      heavyCalls: 7,
+      heavyTriggered: 0,
+      heavyFalseAlarmRate: 1,
+      heavyTrajChars: 2_890_000,
+      flashLiteTrajChars: 120_000,
+      blockedMs: 173_000,
+      rateLimit429Count: 0,
+      fallbackCount: 0,
+      estInputTokensLower: 722_500,
+      estInputTokensUpper: 963_333,
+    },
+    window24h: {
+      totalStreamGen: 400,
+      hiddenStreamGen: 180,
+      hiddenRatio: 0.45,
+      flashLiteCalls: 170,
+      flashLiteTriggered: 10,
+      heavyCalls: 10,
+      heavyTriggered: 1,
+      heavyFalseAlarmRate: 0.9,
+      heavyTrajChars: 3_600_000,
+      flashLiteTrajChars: 200_000,
+      blockedMs: 210_000,
+      rateLimit429Count: 0,
+      fallbackCount: 0,
+      estInputTokensLower: 900_000,
+      estInputTokensUpper: 1_200_000,
+    },
+    alerts: {
+      has429Fallback: false,
+      hasHeavyBurst: false,
+      nearFlashLiteLimit: false,
+    },
+  };
+
+  const sampleQuotas = {
+    pools: [
+      {
+        poolKey: 'Gemini',
+        poolLabel: 'Gemini',
+        family: 'Gemini',
+        usedPct: 24,
+        remainingPct: 76,
+        safetyReviewUsedPct: 1.5,
+        resetTime: new Date(Date.now() + 3600_000).toISOString(),
+      },
+    ],
+    weekly: { isOfficial: true },
+  };
+
+  const quotaWidget = QuotaPoolsWidget({ compactHover: false });
+  const safetyCard = SafetyMonitorCard();
+  const consView = ConsumptionView();
+  const otherTab = SettingsOtherTab({});
+  try {
+    // 1. QuotaPoolsWidget stays clean (no embedded safety bar) while always surfacing safetyReviewUsedPct tooltip suffix
+    quotaWidget.refs.update({
+      data: {
+        settings: { experimentalQuotaReservation: true },
+        quotas: sampleQuotas,
+        safetyMonitor: sampleSafetyMonitor,
+        account: { tierName: 'Pro' },
+      },
+    });
+    assert.equal(quotaWidget.el.querySelector('.safety-monitor-panel'), null);
+    const firstTrack = quotaWidget.el.querySelector('.progress-track');
+    assert.match(firstTrack.getAttribute('title') || '', /1\.5%/);
+
+    // 2. SafetyMonitorCard hides on remote endpoints (enabled=false) and shows by default on local endpoints
+    assert.ok(consView.refs.safetyMonitorCard, 'ConsumptionView mounts SafetyMonitorCard');
+    safetyCard.refs.update({ enabled: false, safetyMonitor: sampleSafetyMonitor });
+    assert.equal(safetyCard.el.hidden, true, 'SafetyMonitorCard hides when explicitly disabled (remote endpoint)');
+
+    safetyCard.refs.update({
+      safetyMonitor: sampleSafetyMonitor,
+      safetyRange: {
+        ...sampleSafetyMonitor.window5h,
+        rangeKey: 'today',
+        retentionDays: 7,
+        isRetentionCapped: false,
+      },
+      rangeKey: 'today',
+    });
+    assert.equal(safetyCard.el.hidden, false, 'SafetyMonitorCard shows by default without opt-in flag');
+    assert.equal(safetyCard.refs.shareBarEl.hidden, false);
+    assert.equal(safetyCard.el.querySelector('.safety-monitor-advice'), null, 'No noisy advice callout strip');
+    assert.equal(safetyCard.el.querySelector('.segmented'), null, 'No standalone 5h/24h switcher');
+    assert.equal(safetyCard.refs.scopeBadgeEl.textContent, '今天');
+    assert.equal(safetyCard.el.querySelector('.safety-tile-sub'), null, 'No noisy third-line subtitles');
+    assert.match(safetyCard.el.textContent, /46\.1%/);
+    assert.match(safetyCard.el.textContent, /130 次/);
+    assert.match(safetyCard.el.textContent, /2m 53s/);
+
+    // Interactive ? help button opens popover with disclaimer + 5h pre-check cap + throttle stats and closes on Escape
+    assert.equal(safetyCard.refs.helpPopoverEl.hidden, true);
+    safetyCard.refs.helpBtnEl.dispatchEvent({ type: 'click', stopPropagation() {} });
+    assert.equal(safetyCard.refs.helpPopoverEl.hidden, false);
+    assert.match(safetyCard.refs.helpPopoverEl.textContent, /本地日志实测/);
+    assert.match(safetyCard.refs.helpPopoverEl.textContent, /4,400/);
+    safetyCard.refs.helpBtnEl.dispatchEvent({ type: 'keydown', key: 'Escape', stopPropagation() {} });
+    assert.equal(safetyCard.refs.helpPopoverEl.hidden, true);
+
+    // Following a >7d range surfaces transparent retention cap badge and updates metrics
+    safetyCard.refs.update({
+      enabled: true,
+      safetyMonitor: sampleSafetyMonitor,
+      safetyRange: {
+        ...sampleSafetyMonitor.window24h,
+        rangeKey: '14d',
+        retentionDays: 7,
+        isRetentionCapped: true,
+      },
+      rangeKey: '14d',
+    });
+    assert.match(safetyCard.refs.scopeBadgeEl.textContent, /14天.*近 7 天日志/);
+    assert.match(safetyCard.el.textContent, /3m 30s/);
+
+    // 3a. Non-429 pre-check fallback stays quiet on header while recording count inside ? help popover
+    const fallbackOnlySafety = {
+      ...sampleSafetyMonitor,
+      window5h: { ...sampleSafetyMonitor.window5h, rateLimit429Count: 0, fallbackCount: 1 },
+      alerts: { has429Fallback: true, hasHeavyBurst: false, nearFlashLiteLimit: false },
+    };
+    safetyCard.refs.update({
+      enabled: true,
+      safetyMonitor: fallbackOnlySafety,
+      safetyRange: { ...fallbackOnlySafety.window5h, rangeKey: 'today', isRetentionCapped: false },
+      rangeKey: 'today',
+    });
+    assert.equal(safetyCard.refs.alertTagEl.hidden, true);
+    assert.match(safetyCard.refs.helpPopoverEl.textContent, /降级复审 1 次/);
+
+    // 3b. Genuine 429 fallback surfaces danger status-tag without bottom callout strip
+    const alertSafety = {
+      ...sampleSafetyMonitor,
+      window5h: { ...sampleSafetyMonitor.window5h, rateLimit429Count: 2, fallbackCount: 1 },
+      alerts: { has429Fallback: true, hasHeavyBurst: false, nearFlashLiteLimit: false },
+    };
+    safetyCard.refs.update({
+      enabled: true,
+      safetyMonitor: alertSafety,
+      safetyRange: { ...alertSafety.window5h, rangeKey: 'today', isRetentionCapped: false },
+      rangeKey: 'today',
+    });
+    assert.equal(safetyCard.refs.alertTagEl.hidden, false);
+    assert.equal(safetyCard.refs.alertTagEl.classList.contains('state-danger'), true);
+    assert.equal(safetyCard.el.querySelector('.safety-monitor-advice'), null);
+
+    // 4. Empty window when opted in displays clean zero-state message
+    safetyCard.refs.update({ enabled: true, safetyMonitor: null, safetyRange: null, rangeKey: 'today' });
+    assert.equal(safetyCard.el.hidden, false);
+    assert.equal(safetyCard.refs.shareBarEl.hidden, true);
+    assert.match(safetyCard.el.textContent, /暂未观测到/);
+
+    // 5. SettingsOtherTab no longer renders a redundant safetyMonitorToggle
+    otherTab.refs.renderSettings({});
+    assert.equal(otherTab.refs.safetyMonitorToggle, undefined, 'safetyMonitorToggle removed from SettingsOtherTab');
+  } finally {
+    quotaWidget.destroy();
+    safetyCard.destroy();
+    consView.destroy();
+    otherTab.destroy();
+  }
+});
+
+test('Step safety review markers: default-off Control Center gate, semantic dots without row tint, and merged hover diagnostic', async () => {
+  const { normalizeFullSettings, DEFAULT_SETTINGS_SCHEMA } = await import(
+    '../backend/settings-schema.mjs'
+  );
+  const { buildExportableSettingsJson, parseImportedSettingsJson } = await import(
+    '../src/core/settingsBackup.js'
+  );
+  const { StepTableWidget } = await import('../src/components/widgets/StepTableWidget.js');
+  const { buildStructurePreviewTelemetry } = await import(
+    '../src/components/settings/structurePreviewMock.js'
+  );
+  const { setI18nLanguage } = await import('../src/i18n/index.js');
+
+  assert.equal(DEFAULT_SETTINGS_SCHEMA.showStepSafetyReview, false);
+  assert.equal(normalizeFullSettings({}).showStepSafetyReview, false);
+  assert.equal(normalizeFullSettings({ showStepSafetyReview: true }).showStepSafetyReview, true);
+
+  const exported = buildExportableSettingsJson({ showStepSafetyReview: true });
+  const imported = parseImportedSettingsJson(exported);
+  assert.equal(imported.ok, true);
+  assert.equal(imported.patch.showStepSafetyReview, true);
+
+  const prevDoc = globalThis.document;
+  const { document } = createMockDom();
+  globalThis.document = document;
+  setI18nLanguage('zh-CN');
+  const table = StepTableWidget({ standalone: true, interactiveBadges: false });
+  try {
+    const preview = buildStructurePreviewTelemetry({}, { showStepSafetyReview: false });
+    const mockSteps = preview.activeConversation.recentSteps;
+    const cols = ['step', 'model', 'tps', 'duration'];
+
+    // 1. Off by default: zero safety classes and zero extra DOM dot nodes
+    table.refs.renderStepTable(mockSteps, 'mock-conv', cols, 'zh-CN', {
+      showStepSafetyReview: false,
+      displaySettings: preview.settings,
+    });
+    assert.equal(table.el.querySelectorAll('.step-safety-dot').length, 0, 'Zero extra dot nodes');
+    assert.equal(
+      table.el.querySelectorAll('tbody tr.is-safety-light, tbody tr.is-safety-heavy').length,
+      0,
+      'No safety review row classes when setting is disabled'
+    );
+
+    // 2. Enabled: applies first-column semantic color classes without tinting full row or adding extra DOM width
+    table.refs.renderStepTable(mockSteps, 'mock-conv', cols, 'zh-CN', {
+      showStepSafetyReview: true,
+      displaySettings: preview.settings,
+    });
+    assert.equal(table.el.querySelectorAll('.step-safety-dot').length, 0, 'Zero extra dot nodes when enabled');
+    const rows = Array.from(table.el.querySelectorAll('tbody tr'));
+    const lightRow = rows[0]; // step #24
+    const heavyRow = rows[3]; // step #19
+    assert.equal(lightRow.classList.contains('is-safety-light'), true, 'Light pre-check row gets is-safety-light');
+    assert.equal(heavyRow.classList.contains('is-safety-heavy'), true, 'Deep review row gets is-safety-heavy');
+    assert.equal(lightRow.classList.contains('is-anomaly-warn'), false, 'No full-row warn tint');
+    assert.equal(heavyRow.classList.contains('is-anomaly-danger'), false, 'No full-row danger tint');
+
+    // Hovering deep-review row opens diagnostic popover with review counts, estimate, and trigger rule
+    heavyRow.onmouseenter?.();
+    const tipEl = table.el.querySelector('.step-anomaly-tip');
+    assert.equal(tipEl.hasAttribute('hidden'), false);
+    assert.equal(tipEl.classList.contains('is-danger'), true);
+    assert.match(tipEl.textContent, /深度复审/);
+    assert.match(tipEl.textContent, /~75\.4k–100\.5k/);
+    assert.match(tipEl.textContent, /Shell 运算符/);
+    heavyRow.onmouseleave?.();
+    assert.equal(tipEl.hasAttribute('hidden'), true);
+
+    // 3. Step with BOTH anomaly and safety review preserves anomaly header and appends inline safety row
+    const combinedStep = {
+      ...mockSteps[0],
+      anomaly: {
+        count: 1,
+        primaryKind: 'timeout',
+        severity: 'warn',
+        totalDelaySec: 3,
+        events: [{ attempt: 1, kind: 'timeout', delaySec: 3, message: 'deadline exceeded' }],
+      },
+      anomalySig: '1:timeout:3',
+    };
+    table.refs.renderStepTable([combinedStep], 'mock-conv-2', cols, 'zh-CN', {
+      showStepSafetyReview: true,
+      displaySettings: preview.settings,
+    });
+    const mergedRow = table.el.querySelector('tbody tr');
+    assert.equal(mergedRow.classList.contains('is-anomaly-warn'), true);
+    assert.equal(mergedRow.classList.contains('is-safety-light'), true);
+    mergedRow.onmouseenter?.();
+    assert.match(tipEl.textContent, /后台安全审查/);
+    assert.match(tipEl.textContent, /edit_file/);
+    mergedRow.onmouseleave?.();
+  } finally {
+    table.destroy();
+    globalThis.document = prevDoc;
+  }
 });

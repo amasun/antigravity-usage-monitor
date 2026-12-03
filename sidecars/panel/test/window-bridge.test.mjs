@@ -45,7 +45,12 @@ import {
   isLoopbackBindHost,
   parseStandaloneCliArgs,
 } from '../backend/standalone-server.mjs';
-import { handleMcpJsonRpcMessage } from '../mcp-entry.mjs';
+import {
+  handleMcpJsonRpcMessage,
+  isOneShotCliParentCommand,
+  shouldDeferDaemonToActiveSidecar,
+  shouldSkipDaemonForParentProcess,
+} from '../mcp-entry.mjs';
 import { computeCapsuleLayoutMode } from '../src/components/layout/WindowOverlayShell.js';
 import {
   getCacheToneClass,
@@ -54,6 +59,10 @@ import {
   getTtftToneClass,
 } from '../src/core/formatters.js';
 import { setI18nLanguage } from '../src/i18n/index.js';
+import {
+  SUPPORTED_LOCALE_ENTRIES,
+  SUPPORTED_LOCALES,
+} from '../shared/settings-normalization.mjs';
 import {
   resolveCapsuleMetricPresentation,
   resolveOverviewMetricCell,
@@ -345,7 +354,8 @@ test('Loopback HTTP bridge enforces Origin, Private Network CORS, token auth, an
     assert.equal(postBody.echoData.enableWindowOverlay, false);
     assert.equal(receivedCalls.length, 3);
 
-    // 6. Oversized POST body -> 413
+    // 6. Oversized POST body -> 413 for regular /api/settings (including spoofed nested strings),
+    //    while legitimate __exportFileAction fallback (>64 KiB) and 8 MiB Base64 /api/export-file (~10.7 MiB JSON) succeed
     const hugePayload = JSON.stringify({ pad: 'x'.repeat(70 * 1024) });
     const hugeRes = await fetch(`http://127.0.0.1:${port}/api/settings`, {
       method: 'POST',
@@ -357,6 +367,52 @@ test('Loopback HTTP bridge enforces Origin, Private Network CORS, token auth, an
       body: hugePayload,
     }).catch(() => ({ status: 413 }));
     assert.equal(hugeRes.status, 413);
+
+    const spoofedSettingsPayload = JSON.stringify({
+      note: '{"__exportFileAction":"save"}',
+      pad: 'y'.repeat(70 * 1024),
+    });
+    const spoofedRes = await fetch(`http://127.0.0.1:${port}/api/settings`, {
+      method: 'POST',
+      headers: {
+        Origin: validOrigin,
+        'Content-Type': 'application/json',
+        'X-Usage-Monitor-Token': token,
+      },
+      body: spoofedSettingsPayload,
+    }).catch(() => ({ status: 413 }));
+    assert.equal(spoofedRes.status, 413);
+
+    const fallbackExportRes = await fetch(`http://127.0.0.1:${port}/api/settings`, {
+      method: 'POST',
+      headers: {
+        Origin: validOrigin,
+        'Content-Type': 'application/json',
+        'X-Usage-Monitor-Token': token,
+      },
+      body: JSON.stringify({
+        __exportFileAction: 'save',
+        payload: { filename: 'fallback.xlsx', encoding: 'base64', content: 'A'.repeat(200 * 1024) },
+      }),
+    });
+    assert.equal(fallbackExportRes.status, 200);
+
+    // 8 MiB binary encoded as Base64 (~10.67 MiB) fits within 12 MiB BRIDGE_MAX_EXPORT_BODY_BYTES
+    const eightMibBase64 = Buffer.alloc(8 * 1024 * 1024, 0x50).toString('base64');
+    const maxExportRes = await fetch(`http://127.0.0.1:${port}/api/export-file`, {
+      method: 'POST',
+      headers: {
+        Origin: validOrigin,
+        'Content-Type': 'application/json',
+        'X-Usage-Monitor-Token': token,
+      },
+      body: JSON.stringify({
+        filename: 'max-8mib.xlsx',
+        encoding: 'base64',
+        content: eightMibBase64,
+      }),
+    });
+    assert.equal(maxExportRes.status, 200);
   } finally {
     await controller.stop();
   }
@@ -531,11 +587,12 @@ test('Capsule 4-stage responsive hysteresis and backend settings default/overrid
   assert.equal(computeCapsuleLayoutMode(200, 'wide', { showMulti: false }), 'wide');
   assert.equal(computeCapsuleLayoutMode(150, 'wide', { showMulti: false }), 'compact');
 
-  // Backend harness verifies windowMountMode, enableWindowOverlay, showTopbarMultiSession, and topbarCapsuleSlots defaults & normalization
+  // Backend harness verifies windowMountMode, enableWindowOverlay, topbarMultiSessionMode/showTopbarMultiSession, and topbarCapsuleSlots defaults & normalization
   const defaultEnv = backendHarness({ settings: {} });
   const defaultPayload = await defaultEnv.buildTelemetryPayloadInternal('', false, {});
   assert.equal(defaultPayload.settings.windowMountMode, 'dual');
   assert.equal(defaultPayload.settings.enableWindowOverlay, true);
+  assert.equal(defaultPayload.settings.topbarMultiSessionMode, 'show');
   assert.equal(defaultPayload.settings.showTopbarMultiSession, true);
   assert.deepEqual(Array.from(defaultPayload.settings.topbarCapsuleSlots), [
     'tps',
@@ -553,12 +610,23 @@ test('Capsule 4-stage responsive hysteresis and backend settings default/overrid
   const disabledPayload = await disabledEnv.buildTelemetryPayloadInternal('', false, {});
   assert.equal(disabledPayload.settings.windowMountMode, 'sidebar');
   assert.equal(disabledPayload.settings.enableWindowOverlay, false);
+  assert.equal(disabledPayload.settings.topbarMultiSessionMode, 'hide');
   assert.equal(disabledPayload.settings.showTopbarMultiSession, false);
   assert.deepEqual(Array.from(disabledPayload.settings.topbarCapsuleSlots), [
     'gemini_5h',
     'ttft',
     'claude_weekly',
   ]);
+
+  const runningOnlyEnv = backendHarness({
+    settings: {
+      topbarMultiSessionMode: 'running_only',
+      showTopbarMultiSession: false,
+    },
+  });
+  const runningOnlyPayload = await runningOnlyEnv.buildTelemetryPayloadInternal('', false, {});
+  assert.equal(runningOnlyPayload.settings.topbarMultiSessionMode, 'running_only');
+  assert.equal(runningOnlyPayload.settings.showTopbarMultiSession, true);
 
   const composerEnv = backendHarness({
     settings: {
@@ -650,29 +718,43 @@ test('Compiled app.js mounts dual Shadow DOM hosts, tracks /c/<uuid> routes, pro
     autoUpdatePlugin: false,
     windowMountMode: 'dual',
     enableWindowOverlay: true,
+    topbarMultiSessionMode: 'show',
     showTopbarMultiSession: true,
     contextAgentMode: 'main',
     enableCliStatusLine: true,
     topbarCapsuleSlots: ['tps', 'ttft', 'context'],
     hoverModules: ['metrics', 'context', 'quotas'],
+    hoverSyncOverviewMetrics: true,
+    hoverMetricRows: 1,
+    hoverMetricSizes: {},
+    hoverMetricStyle: 'medium',
+    hoverMetrics: ['tps', 'ttft', 'avg_tps', 'step_cost'],
     overviewModules: ['metrics', 'context', 'quotas', 'live_tasks'],
+    overviewMetricRows: 1,
+    overviewMetricSizes: {},
+    overviewMetricStyle: 'medium',
     overviewMetrics: ['tps', 'ttft', 'avg_tps', 'step_cost'],
     stepTableColumns: ['step', 'model', 'tps', 'ttft', 'tokens_combo', 'cache', 'cost'],
     showStepTurnRail: false,
     showStepAgentBadge: true,
     showStepSpeedColor: false,
     showStepFilterToolbar: false,
+    modelDisplayMode: 'short',
     showUpstreamModel: false,
-    orchestratorIdMode: 'compact',
     weeklyLimitMode: 'official',
     weeklyTokenBudget: 150000000,
     weeklyCostBudget: 100,
+    developerModeEnabled: false,
+    riskyFeaturesEnabled: false,
+    accountSwitchRiskAccepted: false,
     contextWindowRiskAccepted: false,
     modelContextWindows: {},
   };
   const mockSettings = { ...defaultMockSettings };
   let cacheRebuildCalls = 0;
   let selectedEmail = '';
+  let browserAccountAdded = false;
+  let browserLoginStarts = 0;
   const accountRequests = [];
 
   const mockWindow = {
@@ -705,12 +787,23 @@ test('Compiled app.js mounts dual Shadow DOM hosts, tracks /c/<uuid> routes, pro
         if (opts.method === 'POST') {
           const update = JSON.parse(opts.body);
           accountRequests.push(update);
+          if (update.action === 'loginStart') {
+            browserLoginStarts += 1;
+            if (browserLoginStarts > 1) {
+              browserAccountAdded = true;
+              return { ok: true, status: 200, json: async () => ({ supported: true, login: { id: 'browser-login', status: 'success', email: 'browser@example.com' } }) };
+            }
+            return { ok: true, status: 200, json: async () => ({ supported: true, login: { id: 'browser-login', status: 'waiting', url: 'https://accounts.google.com/o/oauth2/v2/auth?state=synthetic', opened: true } }) };
+          }
+          if (update.action === 'loginCancel') {
+            return { ok: true, status: 200, json: async () => ({ supported: true, login: { id: update.id, status: 'cancelled' } }) };
+          }
           if (update.action === 'quota') {
             return { ok: true, status: 200, json: async () => ({ email: update.email, pools: [{ poolKey: 'Gemini', remainingPct: 70 }] }) };
           }
           if (update.action === 'switch') selectedEmail = update.email;
         }
-        return { ok: true, status: 200, json: async () => ({ supported: true, accounts: ['next@example.com'], selectedEmail }) };
+        return { ok: true, status: 200, json: async () => ({ supported: true, accounts: browserAccountAdded ? ['next@example.com', 'browser@example.com'] : ['next@example.com'], selectedEmail, restarting: opts.method === 'POST' && JSON.parse(opts.body).action === 'switch' }) };
       }
       if (urlStr.includes('/api/settings/reset') && String(opts.method || '').toUpperCase() === 'POST') {
         for (const k of Object.keys(mockSettings)) delete mockSettings[k];
@@ -718,6 +811,7 @@ test('Compiled app.js mounts dual Shadow DOM hosts, tracks /c/<uuid> routes, pro
           ...defaultMockSettings,
           topbarCapsuleSlots: [...defaultMockSettings.topbarCapsuleSlots],
           hoverModules: [...defaultMockSettings.hoverModules],
+          hoverMetrics: [...defaultMockSettings.hoverMetrics],
           overviewModules: [...defaultMockSettings.overviewModules],
           overviewMetrics: [...defaultMockSettings.overviewMetrics],
           stepTableColumns: [...defaultMockSettings.stepTableColumns],
@@ -752,6 +846,11 @@ test('Compiled app.js mounts dual Shadow DOM hosts, tracks /c/<uuid> routes, pro
         }
         if (patch.pluginUpdateMode !== undefined && patch.autoUpdatePlugin === undefined) {
           mockSettings.autoUpdatePlugin = patch.pluginUpdateMode === 'auto';
+        }
+        if (patch.topbarMultiSessionMode !== undefined && patch.showTopbarMultiSession === undefined) {
+          mockSettings.showTopbarMultiSession = patch.topbarMultiSessionMode !== 'hide';
+        } else if (patch.showTopbarMultiSession !== undefined && patch.topbarMultiSessionMode === undefined) {
+          mockSettings.topbarMultiSessionMode = patch.showTopbarMultiSession ? 'show' : 'hide';
         }
         return {
           ok: true,
@@ -1279,6 +1378,9 @@ test('Compiled app.js mounts dual Shadow DOM hosts, tracks /c/<uuid> routes, pro
     assert.equal(liveTaskCard.querySelector('.live-task-title').textContent, 'Background Security Audit');
     assert.equal(liveTaskCard.querySelector('.badge-main').hasAttribute('hidden'), false, 'Session with subagents shows 主 badge');
     assert.equal(liveTaskCard.querySelector('.live-activity-phase').textContent, '执行命令');
+    assert.equal(liveTaskCard.querySelector('.live-activity-progress').textContent, '1/2', 'Activity progress pill renders without square brackets');
+    assert.equal(liveTaskCard.querySelector('.live-task-header-right .wm-task-metrics'), null, 'Metrics moved out of header row to prevent title crowding');
+    assert.equal(liveTaskCard.querySelector('.live-task-meta-row .wm-task-metrics')?.textContent, '64.2 t/s · 48%');
     assert.equal(liveTaskCard.querySelector('.live-sub-list').hasAttribute('hidden'), false, 'Active subagents auto-expanded');
     assert.equal(liveTaskCard.querySelector('.live-sub-role').textContent, 'Auth Researcher');
     assert.equal(soloTaskCard.querySelector('.live-task-title').textContent, 'Solo Refactor Task');
@@ -1328,8 +1430,10 @@ test('Compiled app.js mounts dual Shadow DOM hosts, tracks /c/<uuid> routes, pro
     const hoverLegendGrid = hoverTipEl.querySelector('.ctx-legend-grid');
     const hoverQuotaPools = hoverTipEl.querySelector('.wm-hover-quota-pools');
     assert.equal(hoverMatrix.children.length, 4);
-    assert.equal(hoverMatrix.children[0].children[1].textContent, '92.4 tok/s');
-    assert.equal(hoverMatrix.children[3].children[1].textContent, '$0.040');
+    assert.equal(hoverMatrix.children[0].querySelector('.cell-value-main').textContent, '92.4');
+    assert.equal(hoverMatrix.children[0].querySelector('.cell-value-unit').textContent, 'tok/s');
+    assert.equal(hoverMatrix.children[3].querySelector('.cell-value-main').textContent, '$0.040');
+    assert.equal(hoverMatrix.children[3].querySelector('.cell-value-unit').hasAttribute('hidden'), true);
     assert.equal(hoverLegendGrid.children.length, 10, 'All 10 context legend slots pre-reserved');
     const firstLegendSlotBefore = hoverLegendGrid.children[0];
     assert.equal(firstLegendSlotBefore.children[0].children[1].textContent, '工具结果');
@@ -1390,7 +1494,7 @@ test('Compiled app.js mounts dual Shadow DOM hosts, tracks /c/<uuid> routes, pro
     assert.equal(selectRoot.classList.contains('is-open'), true, 'CustomSelect stays open via composedPath');
     selectTrigger.dispatchEvent({ type: 'click', stopPropagation() {} });
 
-    // Verify modular 3-tab SettingsView (常规 / 结构 / 其他) with Account tab hidden
+    // Verify account preferences are reachable between Structure and Other.
     const pillTabs = popoverEl.querySelectorAll('.pill-tab');
     pillTabs[pillTabs.length - 1].dispatchEvent({ type: 'click', stopPropagation() {} });
     await new Promise((r) => setTimeout(r, 15));
@@ -1398,34 +1502,45 @@ test('Compiled app.js mounts dual Shadow DOM hosts, tracks /c/<uuid> routes, pro
     const allPanes = popoverEl.querySelectorAll('.view-pane');
     const settingsRoot = popoverEl.querySelector('.settings-view-root');
     const subNavBtns = settingsRoot.querySelector('.settings-subnav-bar').querySelectorAll('.seg-btn');
-    assert.deepEqual(subNavBtns.map((button) => button.textContent), ['常规', '结构', '其他']);
+    assert.deepEqual(
+      subNavBtns.map((button) => button.textContent),
+      ['常规', '结构', '会话', '其他'],
+      'Account tab stays hidden until Developer Mode and High-Risk Features are both enabled'
+    );
     assert.match(
       stylesCss,
       /\.settings-subnav-bar\s+\.segmented\s*\{[^}]*grid-auto-flow:\s*column;[^}]*grid-auto-columns:\s*minmax\(0,\s*1fr\);/,
       'Settings subnav uses auto-sized equal columns regardless of visible tab count'
     );
-    const [generalPane, structurePane, otherPane] = settingsRoot.querySelectorAll('.settings-tab-stack');
+    const [generalPane, structurePane, sessionsPane, accountPane, otherPane] = settingsRoot.querySelectorAll('.settings-tab-stack');
     const thirdNavBar = settingsRoot.querySelector('.settings-thirdnav-bar');
     assert.ok(thirdNavBar, '3rd-level structure menu bar mounted in SettingsView');
     assert.equal(thirdNavBar.hasAttribute('hidden'), true, '3rd-level menu hidden when General tab is active');
     assert.equal(generalPane.hasAttribute('hidden'), false, 'General tab active by default');
     assert.equal(structurePane.hasAttribute('hidden'), true);
+    assert.equal(sessionsPane.hasAttribute('hidden'), true);
+    assert.equal(accountPane.hasAttribute('hidden'), true);
     assert.equal(otherPane.hasAttribute('hidden'), true);
 
-    // --- Tab 0: 常规 (languageSwitch, themeAccent, fontScaleSwitch, modernUiSwitch, quotaDisplaySwitch, pluginUpdateMode) ---
+    // --- Tab 0: 常规 (languageSwitch, currencySelect, themeAccent, fontScaleSwitch, modernUiSwitch, quotaDisplaySwitch, hostI18nDepth, pluginUpdateMode) ---
     const generalSegControls = generalPane.querySelectorAll('.segmented');
     assert.equal(
       generalSegControls.length,
       4,
-      'General tab has Language, FontScale, Modern UI, and Quota Display Mode segmented controls'
+      'General tab has FontScale, Modern UI, Quota Display Mode, and Host I18n depth segmented controls'
     );
-    const langBtns = generalSegControls[0].querySelectorAll('.seg-btn');
-    const fontScaleBtns = generalSegControls[1].querySelectorAll('.seg-btn');
-    const modernUiBtns = generalSegControls[2].querySelectorAll('.seg-btn');
-    const quotaDisplayBtns = generalSegControls[3].querySelectorAll('.seg-btn');
+    const fontScaleBtns = generalSegControls[0].querySelectorAll('.seg-btn');
+    const modernUiBtns = generalSegControls[1].querySelectorAll('.seg-btn');
+    const quotaDisplayBtns = generalSegControls[2].querySelectorAll('.seg-btn');
     assert.equal(quotaDisplayBtns.length, 2, 'Quota Display Mode switch has 已用比例 / 剩余比例');
     assert.equal(quotaDisplayBtns[0].textContent, '已用比例');
     assert.equal(quotaDisplayBtns[1].textContent, '剩余比例');
+    const hostI18nDepthBtns = generalSegControls[3].querySelectorAll('.seg-btn');
+    assert.deepEqual(
+      hostI18nDepthBtns.map((button) => button.textContent),
+      ['浅度', '深度'],
+      'Host I18n depth switch has 浅度 / 深度'
+    );
     assert.equal(modernUiBtns.length, 2, 'Modern UI switch has 开启 / 关闭');
     assert.equal(modernUiBtns[0].textContent, '开启');
     assert.equal(modernUiBtns[1].textContent, '关闭');
@@ -1443,14 +1558,25 @@ test('Compiled app.js mounts dual Shadow DOM hosts, tracks /c/<uuid> routes, pro
     assert.equal(portalHost.getAttribute('data-modern-ui'), 'true');
     assert.equal(capsuleHost.getAttribute('data-modern-ui'), 'true');
     assert.equal(popoverEl.getAttribute('data-modern-ui'), 'true');
-    assert.equal(langBtns.length, 3, 'Language switch has 跟随系统 / 简体中文 / English');
-    assert.equal(langBtns[0].textContent, '跟随系统');
-    assert.equal(langBtns[1].textContent, '简体中文');
-    assert.equal(langBtns[2].textContent, 'English');
-    assert.equal(langBtns[1].classList.contains('is-active'), true, 'mockSettings language zh-CN selects index 1');
     const generalSelects = generalPane.querySelectorAll('.custom-select');
-    assert.equal(generalSelects.length, 1, 'General tab has Update Mode select');
-    const updateModeSelectEl = generalSelects[0];
+    assert.equal(
+      generalSelects.length,
+      4,
+      'General tab has UI Language, Display Currency, Host I18n Language, and Update Mode selects'
+    );
+    const langSelectEl = generalSelects[0];
+    const currencySelectEl = generalSelects[1];
+    const updateModeSelectEl = generalSelects[3];
+    assert.match(currencySelectEl.querySelector('.select-label').textContent, /CNY/);
+    assert.equal(langSelectEl.querySelector('.select-label').textContent, '简体中文');
+    langSelectEl.querySelector('.select-trigger').dispatchEvent({ type: 'click', stopPropagation() {} });
+    const langOpts = langSelectEl.querySelectorAll('.select-option');
+    assert.deepEqual(
+      langOpts.map((opt) => opt.querySelector('.select-option-text').textContent),
+      ['跟随系统', ...SUPPORTED_LOCALE_ENTRIES.map((entry) => entry.nativeName)],
+      'UI language select lists auto + all supported locales'
+    );
+    langSelectEl.querySelector('.select-trigger').dispatchEvent({ type: 'click', stopPropagation() {} });
 
     // Theme accent picker: switch to emerald, verify CSS vars injected on both hosts, then restore host
     const swatchBtns = generalPane.querySelectorAll('.theme-swatch-btn');
@@ -1487,22 +1613,43 @@ test('Compiled app.js mounts dual Shadow DOM hosts, tracks /c/<uuid> routes, pro
     assert.equal(portalHost.getAttribute('data-font-scale'), 'md');
     assert.equal(popoverEl.getAttribute('data-font-scale'), 'md');
 
-    // Live i18n switch: zh-CN -> en-US (index 2) -> auto (index 0) -> zh-CN (index 1) without page reload
-    langBtns[2].dispatchEvent({ type: 'click', stopPropagation() {} });
-    await new Promise((r) => setTimeout(r, 30));
+    // Live i18n switch: zh-CN -> en-US -> ja-JP -> auto -> zh-CN without page reload (no magic option indices)
+    const selectUiLangByLabel = async (label) => {
+      langSelectEl.querySelector('.select-trigger').dispatchEvent({ type: 'click', stopPropagation() {} });
+      const targetOpt = langSelectEl
+        .querySelectorAll('.select-option')
+        .find((opt) => opt.querySelector('.select-option-text').textContent === label);
+      assert.ok(targetOpt, `UI language option "${label}" must exist`);
+      targetOpt.dispatchEvent({ type: 'click', stopPropagation() {} });
+      await new Promise((r) => setTimeout(r, 30));
+    };
+    const selectUiLangAuto = async () => {
+      langSelectEl.querySelector('.select-trigger').dispatchEvent({ type: 'click', stopPropagation() {} });
+      langSelectEl.querySelectorAll('.select-option')[0].dispatchEvent({ type: 'click', stopPropagation() {} });
+      await new Promise((r) => setTimeout(r, 30));
+    };
+    await selectUiLangByLabel('English');
     assert.equal(mockSettings.language, 'en-US');
+    assert.match(currencySelectEl.querySelector('.select-label').textContent, /USD Only/i);
     assert.equal(pillTabs[0].querySelector('.pill-tab-label').textContent, 'Live');
-    assert.equal(pillTabs[3].querySelector('.pill-tab-label').textContent, 'Settings');
+    assert.equal(pillTabs[3].querySelector('.pill-tab-label').textContent, 'Controls');
     assert.equal(subNavBtns[0].textContent, 'General');
     assert.equal(subNavBtns[1].textContent, 'Structure');
-    assert.equal(subNavBtns[2].textContent, 'Other');
-    langBtns[0].dispatchEvent({ type: 'click', stopPropagation() {} });
-    await new Promise((r) => setTimeout(r, 30));
+    assert.equal(subNavBtns[2].textContent, 'Sessions');
+    assert.equal(subNavBtns[3].textContent, 'Other');
+    await selectUiLangByLabel('日本語');
+    assert.equal(mockSettings.language, 'ja-JP');
+    assert.match(currencySelectEl.querySelector('.select-label').textContent, /JPY/);
+    assert.equal(pillTabs[0].querySelector('.pill-tab-label').textContent, 'ライブ');
+    assert.equal(pillTabs[3].querySelector('.pill-tab-label').textContent, '設定');
+    assert.equal(subNavBtns[0].textContent, '一般');
+    await selectUiLangAuto();
     assert.equal(mockSettings.language, 'auto');
-    langBtns[1].dispatchEvent({ type: 'click', stopPropagation() {} });
-    await new Promise((r) => setTimeout(r, 30));
+    await selectUiLangByLabel('简体中文');
     assert.equal(mockSettings.language, 'zh-CN');
+    assert.match(currencySelectEl.querySelector('.select-label').textContent, /CNY/);
     assert.equal(pillTabs[0].querySelector('.pill-tab-label').textContent, '实时监控');
+    assert.equal(pillTabs[3].querySelector('.pill-tab-label').textContent, '控制中心');
     assert.equal(subNavBtns[0].textContent, '常规');
 
     // Verify 3-tier update mode select (manual default -> off hides topbar/hover prompts -> auto -> manual)
@@ -1579,13 +1726,15 @@ test('Compiled app.js mounts dual Shadow DOM hosts, tracks /c/<uuid> routes, pro
     assert.equal(thirdNavBtns[0].classList.contains('is-active'), true, 'First 3rd-level tab active by default');
 
     const accordionSections = structurePane.querySelectorAll('.collapsible-section');
-    assert.equal(accordionSections.length, 4, 'Structure tab has 4 static pane sections');
-    assert.equal(accordionSections[0].hasAttribute('hidden'), false, 'Pane 0 visible by default');
-    assert.equal(accordionSections[1].hasAttribute('hidden'), true, 'Pane 1 hidden until selected');
-    assert.equal(accordionSections[2].hasAttribute('hidden'), true, 'Pane 2 hidden until selected');
-    assert.equal(accordionSections[3].hasAttribute('hidden'), true, 'Pane 3 hidden until selected');
+    assert.equal(accordionSections.length, 5, 'Structure tab has 5 static section cards (App mount + CLI + 3 other panes)');
+    assert.equal(accordionSections[0].hasAttribute('hidden'), false, 'App mount card visible by default');
+    assert.equal(accordionSections[1].hasAttribute('hidden'), true, 'CLI card hidden until CLI is installed');
+    assert.equal(accordionSections[2].hasAttribute('hidden'), true, 'Pane 1 hidden until selected');
+    assert.equal(accordionSections[3].hasAttribute('hidden'), true, 'Pane 2 hidden until selected');
+    assert.equal(accordionSections[4].hasAttribute('hidden'), true, 'Pane 3 hidden until selected');
 
     const sec0 = accordionSections[0];
+    const cliSec = accordionSections[1];
     assert.equal(sec0.querySelector('.structure-preview-stage'), null, 'No outer preview wrapper box');
     assert.equal(sec0.querySelector('.structure-preview-head'), null, 'No redundant mock data label header');
     const previewCapsuleBar = sec0.querySelector('.preview-capsule-bar');
@@ -1634,9 +1783,11 @@ test('Compiled app.js mounts dual Shadow DOM hosts, tracks /c/<uuid> routes, pro
     assert.equal(mockSettings.enableWindowOverlay, true, 'enableWindowOverlay persisted back to true');
     assert.equal(previewCapsuleBar.getAttribute('data-mount-mode'), 'dual');
 
-    // Toggle popover width mode (auto -> custom 640px -> step +10px -> auto), topbar multi-session switch, capsule/hover context agent mode (main -> auto -> main), and CLI bottom capsule switch
+    // Toggle popover width mode (auto -> custom 640px -> step +10px -> auto), topbar multi-session 3-way mode (hide -> running_only -> show), capsule/hover context agent mode (main -> auto -> main), and separate CLI bottom capsule switch
     const topbarSegBtns = sec0.querySelectorAll('.seg-btn');
-    assert.equal(topbarSegBtns.length, 8, 'Popover width + Topbar multi-session + Capsule/Hover context mode + CLI bottom capsule toggles render 8 buttons');
+    assert.equal(topbarSegBtns.length, 7, 'App mount card renders 7 segmented buttons (Popover width [2] + Running sessions mode [3] + Capsule/Hover context mode [2])');
+    const cliSegBtns = cliSec.querySelectorAll('.seg-btn');
+    assert.equal(cliSegBtns.length, 2, 'Separate CLI section card renders 2 segmented buttons for CLI bottom capsule toggle');
     const popWidthInput = sec0.querySelector('.num-field');
     const popWidthStepBtns = sec0.querySelectorAll('.num-step-btn');
     assert.ok(popWidthInput, 'CustomNumberInput field exists without native <input type="number">');
@@ -1657,33 +1808,41 @@ test('Compiled app.js mounts dual Shadow DOM hosts, tracks /c/<uuid> routes, pro
     await new Promise((r) => setTimeout(r, 30));
     assert.equal(mockSettings.popoverWidthMode, 'auto', 'Popover width mode restored to auto');
 
-    topbarSegBtns[3].dispatchEvent({ type: 'click', stopPropagation() {} });
+    topbarSegBtns[4].dispatchEvent({ type: 'click', stopPropagation() {} });
     await new Promise((r) => setTimeout(r, 30));
+    assert.equal(mockSettings.topbarMultiSessionMode, 'hide');
     assert.equal(mockSettings.showTopbarMultiSession, false);
     assert.equal(multiBtn.hasAttribute('hidden'), true, 'Topbar multi-session button hidden immediately');
     assert.equal(previewMultiBtn.hasAttribute('hidden'), true, 'Preview multi-session button hidden immediately');
     assert.equal(capsuleHost.getAttribute('data-multi'), 'off');
+    topbarSegBtns[3].dispatchEvent({ type: 'click', stopPropagation() {} });
+    await new Promise((r) => setTimeout(r, 30));
+    assert.equal(mockSettings.topbarMultiSessionMode, 'running_only');
+    assert.equal(mockSettings.showTopbarMultiSession, true);
+    assert.equal(multiBtn.hasAttribute('hidden'), false, 'Running sessions button stays visible in running_only when sessions are active');
+    assert.equal(previewMultiBtn.hasAttribute('hidden'), false, 'Preview button stays visible in running_only because mock preview has an active session');
     topbarSegBtns[2].dispatchEvent({ type: 'click', stopPropagation() {} });
     await new Promise((r) => setTimeout(r, 30));
+    assert.equal(mockSettings.topbarMultiSessionMode, 'show');
     assert.equal(mockSettings.showTopbarMultiSession, true);
     assert.equal(multiBtn.hasAttribute('hidden'), false, 'Topbar multi-session button restored immediately');
     assert.equal(previewMultiBtn.hasAttribute('hidden'), false, 'Preview multi-session button restored immediately');
 
-    topbarSegBtns[5].dispatchEvent({ type: 'click', stopPropagation() {} });
+    topbarSegBtns[6].dispatchEvent({ type: 'click', stopPropagation() {} });
     await new Promise((r) => setTimeout(r, 30));
     assert.equal(mockSettings.contextAgentMode, 'auto', 'Capsule/Hover context mode switches to follow active (auto)');
-    topbarSegBtns[4].dispatchEvent({ type: 'click', stopPropagation() {} });
+    topbarSegBtns[5].dispatchEvent({ type: 'click', stopPropagation() {} });
     await new Promise((r) => setTimeout(r, 30));
     assert.equal(mockSettings.contextAgentMode, 'main', 'Capsule/Hover context mode switches back to lock main agent');
 
-    topbarSegBtns[7].dispatchEvent({ type: 'click', stopPropagation() {} });
+    cliSegBtns[1].dispatchEvent({ type: 'click', stopPropagation() {} });
     await new Promise((r) => setTimeout(r, 30));
     assert.equal(mockSettings.enableCliStatusLine, false, 'CLI bottom capsule toggle turns off enableCliStatusLine');
-    topbarSegBtns[6].dispatchEvent({ type: 'click', stopPropagation() {} });
+    cliSegBtns[0].dispatchEvent({ type: 'click', stopPropagation() {} });
     await new Promise((r) => setTimeout(r, 30));
     assert.equal(mockSettings.enableCliStatusLine, true, 'CLI bottom capsule toggle restores enableCliStatusLine');
 
-    // Dynamic 1..5 capsule slots via EditableSlotList (+ / - / ↑ / ↓ & mouse drag-and-drop)
+    // Pure-canvas 1..5 capsule slots via click-to-switch / swap / remove + dashed '+' add + drag-and-drop
     const capSlots = capsuleHost.shadowRoot.querySelectorAll('.wm-cap-slot');
     const capSeps = capsuleHost.shadowRoot.querySelectorAll('.wm-sep');
     assert.equal(capSlots.length, 5, '5 capsule slot nodes pre-reserved');
@@ -1691,14 +1850,23 @@ test('Compiled app.js mounts dual Shadow DOM hosts, tracks /c/<uuid> routes, pro
     assert.equal(capSlots[3].hasAttribute('hidden'), true, 'Slot 4 hidden by default (3 slots)');
     assert.equal(capSlots[4].hasAttribute('hidden'), true, 'Slot 5 hidden by default (3 slots)');
 
-    const capSlotWrap = sec0.querySelector('.editable-slot-wrap');
-    let capRowSelects = capSlotWrap.querySelectorAll('.custom-select');
-    assert.equal(capRowSelects.length, 3, 'Default 3 capsule slot rows in EditableSlotList');
+    assert.equal(sec0.querySelectorAll('.editable-slot-wrap').length, 0, 'No bulky EditableSlotList rendered under mount preview');
+    const strCanvasMenuEl = allPanes[3].querySelector('.canvas-slot-menu');
+    assert.ok(strCanvasMenuEl, 'Shared CanvasSlotMenu mounted inside structure stack');
+    const clickCanvasMenuOption = (val) => {
+      const opt = Array.from(strCanvasMenuEl.querySelectorAll('.select-option')).find(
+        (el) => el.getAttribute('data-value') === val
+      );
+      assert.ok(opt, `Canvas menu option "${val}" exists`);
+      opt.dispatchEvent({ type: 'click', stopPropagation() {} });
+    };
 
-    // Slot 0 ('tps') -> Gemini 5h (index 9), Slot 1 stays TTFT, Slot 2 ('context') -> Cost (index 4)
-    capRowSelects[0].querySelector('.select-trigger').dispatchEvent({ type: 'click', stopPropagation() {} });
-    capRowSelects[0].querySelectorAll('.select-option')[9].dispatchEvent({ type: 'click', stopPropagation() {} });
+    // Light-click preview slot 0 ('tps') -> Gemini 5h; slot 2 ('context') -> Cost
+    previewCapsuleSlots[0].dispatchEvent({ type: 'click', stopPropagation() {} });
+    assert.equal(strCanvasMenuEl.hasAttribute('hidden'), false, 'Clicking preview capsule slot opens CanvasSlotMenu');
+    clickCanvasMenuOption('gemini_5h');
     await new Promise((r) => setTimeout(r, 30));
+    assert.equal(strCanvasMenuEl.hasAttribute('hidden'), true, 'Selecting option closes CanvasSlotMenu');
     assert.equal(capSlots[0].getAttribute('data-metric'), 'gemini_5h');
     assert.equal(capSlots[0].querySelector('.wm-slot-prefix')?.textContent, 'G5h');
     assert.equal(readCapVal(capSlots[0].querySelector('.wm-quota-text')), '44%');
@@ -1709,87 +1877,115 @@ test('Compiled app.js mounts dual Shadow DOM hosts, tracks /c/<uuid> routes, pro
     assert.equal(capSlots[1].getAttribute('data-metric'), 'ttft');
     assert.equal(readCapVal(capSlots[1].children[0]), '0.85s');
 
-    capRowSelects[2].querySelector('.select-trigger').dispatchEvent({ type: 'click', stopPropagation() {} });
-    capRowSelects[2].querySelectorAll('.select-option')[4].dispatchEvent({ type: 'click', stopPropagation() {} });
+    previewCapsuleSlots[2].dispatchEvent({ type: 'click', stopPropagation() {} });
+    clickCanvasMenuOption('cost');
     await new Promise((r) => setTimeout(r, 30));
     assert.equal(capSlots[2].getAttribute('data-metric'), 'cost');
     assert.equal(capSlots[2].children.length, 1, 'Ring SVG detached cleanly when slot leaves context');
     assert.equal(readCapVal(capSlots[2].children[0]), '$0.040');
     assert.deepEqual(mockSettings.topbarCapsuleSlots, ['gemini_5h', 'ttft', 'cost']);
 
-    // Move Row 1 up (left): each row has [up, down, remove], so Row 1 up is index 3
-    capSlotWrap.querySelectorAll('.slot-move-btn')[3].dispatchEvent({ type: 'click', stopPropagation() {} });
+    // Light-click slot 1 ('ttft') and choose already-present 'gemini_5h' -> swaps in-place to ['ttft', 'gemini_5h', 'cost']
+    previewCapsuleSlots[1].dispatchEvent({ type: 'click', stopPropagation() {} });
+    const swapOptEl = Array.from(strCanvasMenuEl.querySelectorAll('.select-option')).find(
+      (el) => el.getAttribute('data-value') === 'gemini_5h'
+    );
+    assert.equal(swapOptEl?.classList.contains('is-swap-option'), true, 'Already-added metric shows swap affordance');
+    swapOptEl.dispatchEvent({ type: 'click', stopPropagation() {} });
     await new Promise((r) => setTimeout(r, 30));
     assert.deepEqual(mockSettings.topbarCapsuleSlots, ['ttft', 'gemini_5h', 'cost']);
     assert.equal(readCapVal(capSlots[0].children[0]), '0.85s');
     assert.equal(capSlots[1].querySelector('.wm-slot-prefix')?.textContent, 'G5h');
     assert.equal(readCapVal(capSlots[1].querySelector('.wm-quota-text')), '44%');
 
-    // Mouse drag-and-drop reorder: drag Row 0 ('ttft') down below Row 2 ('cost') -> ['gemini_5h', 'cost', 'ttft']
-    const capSlotListEl = capSlotWrap.querySelector('.editable-slot-list');
-    for (const rowEl of capSlotListEl.children) {
-      rowEl.getBoundingClientRect = () => {
-        const curIdx = capSlotListEl.children.indexOf(rowEl);
-        return { left: 0, right: 280, top: curIdx * 30, bottom: curIdx * 30 + 28, width: 280, height: 28 };
-      };
+    // Direct drag-to-reorder on the preview capsule bar itself: drag slot 0 ('ttft') right past slot 2 ('cost') -> ['gemini_5h', 'cost', 'ttft']
+    assert.equal(
+      previewCapsuleBar.classList.contains('is-slot-reorderable'),
+      true,
+      'Preview capsule bar exposes direct horizontal slot drag affordance'
+    );
+    const previewCapsuleBtn = previewCapsuleBar.querySelector('.wm-capsule-btn');
+    previewCapsuleBtn.getBoundingClientRect = () => ({ left: 10, top: 10, right: 240, bottom: 38, width: 230, height: 28 });
+    const prevSlotRects = [
+      { left: 20, right: 88, top: 15, bottom: 33, width: 68, height: 18 },
+      { left: 105, right: 157, top: 15, bottom: 33, width: 52, height: 18 },
+      { left: 174, right: 220, top: 15, bottom: 33, width: 46, height: 18 },
+    ];
+    for (let i = 0; i < 3; i += 1) {
+      previewCapsuleSlots[i].getBoundingClientRect = () => prevSlotRects[i];
     }
-    const firstDragHandle = capSlotListEl.children[0].querySelector('.slot-drag-handle');
-    assert.ok(firstDragHandle, 'Drag handle rendered on EditableSlotList row');
-    firstDragHandle.dispatchEvent({ type: 'pointerdown', button: 0, clientY: 14, preventDefault() {}, stopPropagation() {} });
-    mockDocument.dispatchEvent({ type: 'pointermove', clientY: 78, preventDefault() {} });
-    assert.equal(capSlotListEl.classList.contains('is-dragging-list'), true, 'List enters dragging state on pointermove');
+    previewCapsuleSlots[0].dispatchEvent({
+      type: 'pointerdown',
+      button: 0,
+      clientX: 40,
+      clientY: 24,
+      preventDefault() {},
+      stopPropagation() {},
+    });
+    mockDocument.dispatchEvent({ type: 'pointermove', clientX: 210, clientY: 24, preventDefault() {} });
+    assert.equal(previewCapsuleBar.classList.contains('is-dragging-capsule'), true);
     assert.deepEqual(
       mockSettings.topbarCapsuleSlots,
       ['ttft', 'gemini_5h', 'cost'],
-      'Settings API not spammed mid-drag before pointerup'
+      'Direct capsule drag does not spam settings API before pointerup'
     );
+    mockDocument.dispatchEvent({ type: 'pointerup', clientX: 210, clientY: 24 });
+    // Real browsers dispatch a synthetic click immediately after pointerup; verify the 140ms suppressor consumes it cleanly
+    previewCapsuleSlots[0].dispatchEvent({ type: 'click', stopPropagation() {} });
     assert.equal(
-      previewCapsuleSlots[0].getAttribute('data-metric'),
-      'gemini_5h',
-      'Real CapsuleBarWidget preview updates live during mouse drag'
+      strCanvasMenuEl.hasAttribute('hidden'),
+      true,
+      'Post-drag synthetic click is suppressed without opening CanvasSlotMenu'
     );
-    assert.equal(
-      previewCapsuleSlots[2].getAttribute('data-metric'),
-      'ttft',
-      'Dragged metric moved to slot 2 in live preview'
-    );
-    mockDocument.dispatchEvent({ type: 'pointerup', clientY: 78 });
     await new Promise((r) => setTimeout(r, 30));
-    assert.equal(capSlotListEl.classList.contains('is-dragging-list'), false, 'Dragging state cleared on pointerup');
+    assert.equal(previewCapsuleBar.classList.contains('is-dragging-capsule'), false);
     assert.deepEqual(
       mockSettings.topbarCapsuleSlots,
       ['gemini_5h', 'cost', 'ttft'],
-      'Mouse drag order persisted once on pointerup'
+      'Direct preview capsule drag persists new order once on pointerup'
     );
     assert.equal(capSlots[0].getAttribute('data-metric'), 'gemini_5h');
     assert.equal(capSlots[1].getAttribute('data-metric'), 'cost');
     assert.equal(capSlots[2].getAttribute('data-metric'), 'ttft');
 
-    // Click `+ 添加指标` twice to expand from 3 -> 5 slots
-    const capAddBtn = capSlotWrap.querySelector('.slot-add-btn');
-    capAddBtn.dispatchEvent({ type: 'click', stopPropagation() {} });
+    // Click dashed '+' add slot twice to expand from 3 -> 5 slots, hiding '+' at max 5
+    const capAddSlot = sec0.querySelector('[data-canvas-add="topbar-slot"]');
+    assert.ok(capAddSlot, 'Dashed + add slot rendered under capsule preview');
+    assert.equal(capAddSlot.hasAttribute('hidden'), false);
+    capAddSlot.dispatchEvent({ type: 'click', stopPropagation() {} });
+    clickCanvasMenuOption('tps');
     await new Promise((r) => setTimeout(r, 30));
-    capAddBtn.dispatchEvent({ type: 'click', stopPropagation() {} });
+    capAddSlot.dispatchEvent({ type: 'click', stopPropagation() {} });
+    clickCanvasMenuOption('context');
     await new Promise((r) => setTimeout(r, 30));
     assert.equal(mockSettings.topbarCapsuleSlots.length, 5, 'Expanded to maximum 5 capsule slots');
-    assert.equal(capAddBtn.hasAttribute('disabled'), true, '+ button disabled at max 5 slots');
+    assert.equal(capAddSlot.hasAttribute('hidden'), true, 'Dashed + add slot hides cleanly at max 5 slots');
     assert.equal(capSlots[3].hasAttribute('hidden'), false, 'Slot 4 now visible');
     assert.equal(capSlots[4].hasAttribute('hidden'), false, 'Slot 5 now visible');
     assert.equal(capSeps[3].hasAttribute('hidden'), false, 'Separator 4 now visible');
 
-    // Remove down to 1 slot using `-` button, verifying min=1 protection
+    // Remove down to 1 slot using canvas menu remove button, verifying min=1 protection & lone-slot click
     for (let r = 0; r < 4; r += 1) {
-      const remBtns = capSlotWrap.querySelectorAll('.slot-remove-btn');
-      remBtns[remBtns.length - 1].dispatchEvent({ type: 'click', stopPropagation() {} });
+      const lastIdx = mockSettings.topbarCapsuleSlots.length - 1;
+      previewCapsuleSlots[lastIdx].dispatchEvent({ type: 'click', stopPropagation() {} });
+      strCanvasMenuEl.querySelector('.canvas-menu-remove-btn').dispatchEvent({ type: 'click', stopPropagation() {} });
       await new Promise((r) => setTimeout(r, 25));
     }
     assert.equal(mockSettings.topbarCapsuleSlots.length, 1, 'Shrunk to minimum 1 capsule slot');
-    assert.equal(capSlotWrap.querySelector('.slot-remove-btn').hasAttribute('disabled'), true, '- button disabled at min 1 slot');
+    assert.equal(capAddSlot.hasAttribute('hidden'), false, 'Dashed + add slot reappears below max');
+    previewCapsuleSlots[0].dispatchEvent({ type: 'click', stopPropagation() {} });
+    assert.equal(strCanvasMenuEl.hasAttribute('hidden'), false, 'Single remaining capsule slot still opens switcher menu');
+    assert.equal(
+      strCanvasMenuEl.querySelector('.canvas-menu-remove-btn').hasAttribute('disabled'),
+      true,
+      'Remove button disabled at min 1 slot'
+    );
     assert.equal(capSeps[0].hasAttribute('hidden'), true, 'All separators hidden when 1 slot');
 
     // Reset Section 0 restores default 3 slots ['tps', 'ttft', 'context']
     sec0.querySelector('.btn-ghost-sm').dispatchEvent({ type: 'click', stopPropagation() {} });
     await new Promise((r) => setTimeout(r, 40));
+    assert.equal(strCanvasMenuEl.hasAttribute('hidden'), true, 'Reset closes open canvas menu');
     assert.deepEqual(mockSettings.topbarCapsuleSlots, ['tps', 'ttft', 'context']);
     assert.equal(capSlots[0].getAttribute('data-metric'), 'tps');
     assert.equal(capSlots[1].getAttribute('data-metric'), 'ttft');
@@ -1798,27 +1994,32 @@ test('Compiled app.js mounts dual Shadow DOM hosts, tracks /c/<uuid> routes, pro
     assert.equal(readCapVal(capSlots[2].querySelector('.wm-ctx-pct')), '50%');
 
     // Pane 1 (3rd-level tab 'hover'): Hover Popup Modules (0..4) + real hover UI preview
-    const sec1 = accordionSections[1];
+    const sec1 = accordionSections[2];
     thirdNavBtns[1].dispatchEvent({ type: 'click', stopPropagation() {} });
     await new Promise((r) => setTimeout(r, 15));
     assert.equal(thirdNavBtns[1].classList.contains('is-active'), true, 'Hover 3rd-level tab active');
     assert.equal(sec0.hasAttribute('hidden'), true, 'Mount pane hidden');
     assert.equal(sec1.hasAttribute('hidden'), false, 'Hover pane visible');
+    assert.equal(sec1.querySelectorAll('.editable-slot-wrap').length, 0, 'No EditableSlotList in hover pane');
     const hoverPreviewTip = sec1.querySelector('.wm-hover-tip');
     const hoverPreviewWidgets = hoverPreviewTip.querySelector('.wm-hover-widgets');
+    const hoverAddModuleSlot = sec1.querySelector('[data-canvas-add="hover-module"]');
     assert.equal(hoverPreviewTip.classList.contains('is-preview'), true, 'Real .wm-hover-tip mounted inline in preview');
     assert.equal(hoverPreviewWidgets.children.length, 3, 'Default 3 real hover widgets mounted in preview');
+    assert.equal(hoverAddModuleSlot.hasAttribute('hidden'), false, 'Dashed + module add slot shown while 3/4 modules active');
 
-    const hoverSlotWrap = sec1.querySelector('.editable-slot-wrap');
+    // Remove all 3 hover modules via hover-revealed module menu buttons -> 0 modules turns off hover popup
     for (let r = 0; r < 3; r += 1) {
-      const remBtns = hoverSlotWrap.querySelectorAll('.slot-remove-btn');
-      remBtns[0].dispatchEvent({ type: 'click', stopPropagation() {} });
+      const modMenuBtn = hoverPreviewWidgets.children[0].querySelector('.preview-module-menu-btn');
+      assert.ok(modMenuBtn, 'Preview module mounts corner menu trigger');
+      modMenuBtn.dispatchEvent({ type: 'click', stopPropagation() {} });
+      strCanvasMenuEl.querySelector('.canvas-menu-remove-btn').dispatchEvent({ type: 'click', stopPropagation() {} });
       await new Promise((r) => setTimeout(r, 25));
     }
     assert.deepEqual(mockSettings.hoverModules, [], 'Hover modules emptied to 0 items');
-    assert.equal(hoverSlotWrap.querySelector('.editable-slot-empty').hasAttribute('hidden'), false, '0-module empty hint visible');
     assert.equal(hoverPreviewTip.hasAttribute('hidden'), true, 'Hover preview tip hidden when 0 modules');
-    assert.equal(sec1.querySelector('.structure-preview-empty').hasAttribute('hidden'), false, 'Empty preview state shown');
+    assert.equal(hoverAddModuleSlot.hasAttribute('hidden'), false, 'Empty-state dashed + add box stays visible');
+    assert.equal(hoverAddModuleSlot.classList.contains('is-empty-state'), true, 'Dashed + box switches to empty hint state at 0 modules');
     // Temporarily set pluginUpdateMode=off via Settings UI so update banner is also absent, then close popover and hover capsuleBtn
     updateModeSelectEl.querySelector('.select-trigger').dispatchEvent({ type: 'click', stopPropagation() {} });
     updateModeSelectEl.querySelectorAll('.select-option')[2].dispatchEvent({ type: 'click', stopPropagation() {} });
@@ -1837,15 +2038,152 @@ test('Compiled app.js mounts dual Shadow DOM hosts, tracks /c/<uuid> routes, pro
     assert.equal(hoverPreviewTip.hasAttribute('hidden'), false, 'Hover preview tip restored');
     assert.equal(hoverPreviewWidgets.children.length, 3, '3 real hover widgets restored in preview');
 
+    // Direct vertical drag on Hover preview modules: drag 'quotas' (idx 2) above 'metrics' (idx 0)
+    assert.equal(hoverPreviewWidgets.classList.contains('is-modules-reorderable'), true);
+    hoverPreviewWidgets.getBoundingClientRect = () => ({ left: 0, top: 0, right: 320, bottom: 320, width: 320, height: 320 });
+    hoverPreviewWidgets.children[0].getBoundingClientRect = () => ({ left: 0, top: 0, right: 320, bottom: 80, width: 320, height: 80 });
+    hoverPreviewWidgets.children[1].getBoundingClientRect = () => ({ left: 0, top: 88, right: 320, bottom: 208, width: 320, height: 120 });
+    hoverPreviewWidgets.children[2].getBoundingClientRect = () => ({ left: 0, top: 216, right: 320, bottom: 316, width: 320, height: 100 });
+    hoverPreviewWidgets.children[2].dispatchEvent({ type: 'pointerdown', button: 0, clientX: 80, clientY: 260, preventDefault() {} });
+    mockDocument.dispatchEvent({ type: 'pointermove', clientX: 80, clientY: 20, preventDefault() {} });
+    assert.equal(hoverPreviewWidgets.classList.contains('is-dragging-modules'), true);
+    assert.deepEqual(mockSettings.hoverModules, ['metrics', 'context', 'quotas'], 'Hover module drag does not spam settings before drop');
+    mockDocument.dispatchEvent({ type: 'pointerup', clientX: 80, clientY: 20 });
+    await new Promise((r) => setTimeout(r, 30));
+    assert.deepEqual(mockSettings.hoverModules, ['quotas', 'metrics', 'context'], 'Direct Hover preview module drag persists order');
+    // Reset Hover pane back to default order for subsequent assertions
+    sec1.querySelector('.btn-ghost-sm').dispatchEvent({ type: 'click', stopPropagation() {} });
+    await new Promise((r) => setTimeout(r, 40));
+    assert.deepEqual(mockSettings.hoverModules, ['metrics', 'context', 'quotas']);
+
+    // Switch real-time metrics height, card text mode, and resize Bento cards while synced/detached
+    const [hoverRowsGroup, hoverTextModeGroup, hoverSyncGroup] = sec1.querySelectorAll('.segmented');
+    const hoverRowsBtns = hoverRowsGroup.querySelectorAll('.seg-btn');
+    const hoverTextModeBtns = hoverTextModeGroup.querySelectorAll('.seg-btn');
+    const hoverSyncBtns = hoverSyncGroup.querySelectorAll('.seg-btn');
+    assert.equal(hoverRowsBtns.length, 2, 'Hover metric height segmented switch has 1 Row and 2 Rows options');
+    assert.equal(hoverTextModeBtns.length, 4, 'Hover metric card text mode switch has 4 options (both/title/sub/none)');
+    assert.equal(hoverSyncBtns.length, 2, 'Hover sync toggle has On and Off options');
+
+    // Switch card text mode while synced -> defaults to 'title', updates overviewMetricTextMode & toggles header/subtext in preview
+    assert.equal(hoverPreviewWidgets.children[0].getAttribute('data-metric-text'), 'title');
+    assert.equal(hoverPreviewWidgets.children[0].querySelector('.cell-label').hasAttribute('hidden'), false);
+    assert.equal(hoverPreviewWidgets.children[0].querySelector('.cell-sub').hasAttribute('hidden'), true);
+    hoverTextModeBtns[3].dispatchEvent({ type: 'click', stopPropagation() {} });
+    await new Promise((r) => setTimeout(r, 30));
+    assert.equal(mockSettings.overviewMetricTextMode, 'none');
+    assert.equal(hoverPreviewWidgets.children[0].getAttribute('data-metric-text'), 'none');
+    assert.equal(hoverPreviewWidgets.children[0].querySelector('.cell-label').hasAttribute('hidden'), true);
+    assert.equal(hoverPreviewWidgets.children[0].querySelector('.cell-sub').hasAttribute('hidden'), true);
+    hoverTextModeBtns[0].dispatchEvent({ type: 'click', stopPropagation() {} });
+    await new Promise((r) => setTimeout(r, 30));
+    assert.equal(mockSettings.overviewMetricTextMode, 'both');
+
+    // Switch to 2 Rows while synced -> updates overviewMetricRows=2, shows 4 interactive Row-2 '+' ghost cells, and drags card 0 handle to tall (2x2)
+    hoverRowsBtns[1].dispatchEvent({ type: 'click', stopPropagation() {} });
+    await new Promise((r) => setTimeout(r, 30));
+    assert.equal(mockSettings.hoverSyncOverviewMetrics, true);
+    assert.equal(mockSettings.overviewMetricRows, 2);
+    const hoverBentoMatrix = hoverPreviewWidgets.children[0];
+    const hoverOverflowStrip = sec1.querySelector('[data-overflow-strip="hover"]');
+    assert.equal(hoverBentoMatrix.classList.contains('is-bento'), true, 'Hover preview uses Bento layout');
+    assert.equal(hoverBentoMatrix.classList.contains('is-two-row'), true, 'Hover preview switches to 2-row height');
+    const row2Ghosts = hoverBentoMatrix.querySelectorAll('.matrix-ghost-cell');
+    assert.equal(row2Ghosts.length, 4, 'Empty Row 2 shows 4 edit ghost cells');
+    assert.equal(row2Ghosts[0].classList.contains('is-add-slot'), true, 'Row-2 ghost cells act as clickable + add slots');
+    assert.equal(hoverOverflowStrip.hasAttribute('hidden'), true, 'Overflow strip stays hidden when all cards fit');
+    const syncedHandle0 = hoverBentoMatrix.querySelectorAll('.matrix-cell-resize-handle')[0];
+    assert.ok(syncedHandle0, 'Edit hover preview mounts corner resize handles');
+    hoverBentoMatrix.getBoundingClientRect = () => ({ left: 0, top: 0, right: 400, bottom: 144, width: 400, height: 144 });
+    syncedHandle0.dispatchEvent({ type: 'pointerdown', button: 0, clientX: 96, clientY: 68, preventDefault() {}, stopPropagation() {} });
+    mockDocument.dispatchEvent({ type: 'pointermove', clientX: 160, clientY: 120, preventDefault() {} });
+    mockDocument.dispatchEvent({ type: 'pointerup', clientX: 160, clientY: 120 });
+    await new Promise((r) => setTimeout(r, 30));
+    assert.deepEqual(mockSettings.overviewMetricSizes, { tps: 'tall' }, 'Dragging synced hover card corner persists overviewMetricSizes');
+    assert.equal(hoverBentoMatrix.querySelectorAll('.matrix-cell.is-tall-card').length, 1);
+    assert.equal(hoverBentoMatrix.querySelectorAll('.matrix-ghost-cell').length, 1, '7/8 occupied 2-row grid honestly shows 1 open edit ghost slot');
+
+    // Switch back to 1 Row while synced -> tall card downgrades visually to wide (2x1), showing 4th metric in compact overflow strip
+    hoverRowsBtns[0].dispatchEvent({ type: 'click', stopPropagation() {} });
+    await new Promise((r) => setTimeout(r, 30));
+    assert.equal(mockSettings.hoverSyncOverviewMetrics, true);
+    assert.equal(mockSettings.overviewMetricRows, 1);
+    assert.deepEqual(mockSettings.overviewMetricSizes, { tps: 'tall' }, 'Switching to 1 Row preserves saved tall preference');
+    assert.equal(hoverPreviewWidgets.children[0].querySelectorAll('.matrix-cell').length, 3);
+    assert.equal(hoverPreviewWidgets.children[0].querySelectorAll('.matrix-cell')[0].getAttribute('data-card-size'), 'wide');
+    assert.equal(hoverOverflowStrip.hasAttribute('hidden'), false, 'Compact overflow strip reveals 4th hidden metric in 1-row mode');
+    assert.equal(hoverOverflowStrip.querySelectorAll('.canvas-overflow-chip').length, 1);
+
+    // Regression: removing 4th overflowing metric via overflow chip keeps 1-row height & saved tall size
+    hoverOverflowStrip.querySelector('.canvas-overflow-chip').dispatchEvent({ type: 'click', stopPropagation() {} });
+    strCanvasMenuEl.querySelector('.canvas-menu-remove-btn').dispatchEvent({ type: 'click', stopPropagation() {} });
+    await new Promise((r) => setTimeout(r, 30));
+    assert.equal(mockSettings.overviewMetricRows, 1, 'Removing 4th metric keeps 1-row height');
+    assert.deepEqual(mockSettings.overviewMetricSizes, { tps: 'tall' }, 'Removing 4th metric keeps saved card sizes');
+    assert.equal(hoverOverflowStrip.hasAttribute('hidden'), true, 'Overflow strip hides once overflow metric removed');
+    // Re-add 4th metric by switching to 2 rows, clicking a ghost '+' slot, then back to 1 row -> preserves tall size
+    hoverRowsBtns[1].dispatchEvent({ type: 'click', stopPropagation() {} });
+    await new Promise((r) => setTimeout(r, 30));
+    hoverBentoMatrix.querySelector('.matrix-ghost-cell.is-add-slot').dispatchEvent({ type: 'click', stopPropagation() {} });
+    clickCanvasMenuOption('step_cost');
+    await new Promise((r) => setTimeout(r, 30));
+    hoverRowsBtns[0].dispatchEvent({ type: 'click', stopPropagation() {} });
+    await new Promise((r) => setTimeout(r, 30));
+    assert.equal(mockSettings.overviewMetricRows, 1, 'Back to 1 row stays 1 row');
+    assert.deepEqual(mockSettings.overviewMetricSizes, { tps: 'tall' }, 'Re-added 4th metric preserves card sizes');
+    assert.equal(hoverOverflowStrip.hasAttribute('hidden'), false, '4th metric reappears in overflow strip in 1-row mode');
+
+    // Turn off Sync with Live Overview -> Hover detaches cleanly while preserving overview rows & card sizes
+    hoverSyncBtns[1].dispatchEvent({ type: 'click', stopPropagation() {} });
+    await new Promise((r) => setTimeout(r, 30));
+    assert.equal(mockSettings.hoverSyncOverviewMetrics, false);
+    assert.equal(mockSettings.hoverMetricRows, 1);
+    assert.deepEqual(mockSettings.hoverMetricSizes, { tps: 'tall' }, 'Detaching hover carries over current overview Bento sizes');
+
+    // Detached Hover switches to 2 Rows and clicks card 0 corner handle to cycle tall -> sm -> updates hoverMetricSizes independently
+    hoverRowsBtns[1].dispatchEvent({ type: 'click', stopPropagation() {} });
+    await new Promise((r) => setTimeout(r, 30));
+    assert.equal(mockSettings.hoverMetricRows, 2);
+    assert.equal(mockSettings.overviewMetricRows, 1, 'Detached hover height change does not alter overviewMetricRows');
+    const detachedHandle0 = hoverBentoMatrix.querySelectorAll('.matrix-cell-resize-handle')[0];
+    assert.ok(detachedHandle0, 'Detached hover card exposes clickable corner resize handle');
+    detachedHandle0.dispatchEvent({ type: 'click', stopPropagation() {}, preventDefault() {} });
+    await new Promise((r) => setTimeout(r, 30));
+    assert.deepEqual(mockSettings.hoverMetricSizes, {}, 'Clicking corner resize handle cycles tall -> sm on detached hover');
+    assert.deepEqual(mockSettings.overviewMetricSizes, { tps: 'tall' }, 'Detached hover resize does not alter overviewMetricSizes');
+    assert.equal(hoverOverflowStrip.hasAttribute('hidden'), true, 'Overflow strip stays hidden when fitting in 2-row grid');
+
+    // Reset hover pane restores sync=true and hover defaults (hoverMetricRows=1, hoverMetricSizes={})
+    sec1.querySelector('.btn-ghost-sm').dispatchEvent({ type: 'click', stopPropagation() {} });
+    await new Promise((r) => setTimeout(r, 40));
+    assert.equal(mockSettings.hoverSyncOverviewMetrics, true);
+    assert.equal(mockSettings.hoverMetricRows, 1);
+    assert.deepEqual(mockSettings.hoverMetricSizes, {});
+
     // Pane 2 (3rd-level tab 'overview'): Live Overview Layout + real overview UI preview
-    const sec2 = accordionSections[2];
+    const sec2 = accordionSections[3];
     thirdNavBtns[2].dispatchEvent({ type: 'click', stopPropagation() {} });
     await new Promise((r) => setTimeout(r, 15));
     assert.equal(thirdNavBtns[2].classList.contains('is-active'), true, 'Overview 3rd-level tab active');
     assert.equal(sec1.hasAttribute('hidden'), true);
     assert.equal(sec2.hasAttribute('hidden'), false);
+    assert.equal(sec2.querySelectorAll('.editable-slot-wrap').length, 0, 'No EditableSlotList in overview pane');
     const overviewPreviewHostEl = sec2.querySelector('.overview-modules-host');
+    const ovOverflowStrip = sec2.querySelector('[data-overflow-strip="overview"]');
+    const ovAddModuleSlot = sec2.querySelector('[data-canvas-add="overview-module"]');
     assert.equal(overviewPreviewHostEl.children.length, 4, 'Overview preview mounts all 4 real overview widgets');
+    assert.equal(ovAddModuleSlot.hasAttribute('hidden'), true, 'Dashed + module add slot hidden when all 4 modules active');
+    // Overview currently has overviewMetricRows=1 + overviewMetricSizes={ tps: 'tall' } (downgraded to wide) -> 3 visible + 4th in overflow strip
+    assert.equal(overviewPreviewHostEl.children[0].querySelectorAll('.matrix-cell').length, 3);
+    assert.equal(ovOverflowStrip.hasAttribute('hidden'), false, 'Overview overflow strip shows 4th hidden metric');
+    // Click card 0 corner handle (wide -> sm in 1-row mode) -> restores all 4 cards and hides overflow strip
+    overviewPreviewHostEl.children[0]
+      .querySelectorAll('.matrix-cell-resize-handle')[0]
+      .dispatchEvent({ type: 'click', stopPropagation() {}, preventDefault() {} });
+    await new Promise((r) => setTimeout(r, 30));
+    assert.deepEqual(mockSettings.overviewMetricSizes, {});
+    assert.equal(overviewPreviewHostEl.children[0].querySelectorAll('.matrix-cell').length, 4);
+    assert.equal(ovOverflowStrip.hasAttribute('hidden'), true);
     assert.equal(
       sec2.querySelector('.structure-preview-canvas').classList.contains('is-scaled'),
       false,
@@ -1862,18 +2200,25 @@ test('Compiled app.js mounts dual Shadow DOM hosts, tracks /c/<uuid> routes, pro
       'Preview quota badge displays Ultra 5x multiplier instead of legacy Pro'
     );
 
-    const [ovModWrap, ovMetricWrap] = sec2.querySelectorAll('.editable-slot-wrap');
-    // Move row 2 ('quotas') up above 'context' -> ['metrics', 'quotas', 'context', 'live_tasks']
-    ovModWrap.querySelectorAll('.slot-move-btn')[6].dispatchEvent({ type: 'click', stopPropagation() {} });
+    // Swap 'quotas' (idx 2) and 'context' (idx 1) directly via clicking module panel -> ['metrics', 'quotas', 'context', 'live_tasks']
+    overviewPreviewHostEl.children[2].dispatchEvent({ type: 'click', stopPropagation() {} });
+    clickCanvasMenuOption('context');
     await new Promise((r) => setTimeout(r, 30));
     assert.deepEqual(mockSettings.overviewModules, ['metrics', 'quotas', 'context', 'live_tasks']);
-    // Remove 2 metrics from first-row matrix -> 2 columns ['tps', 'ttft']
-    ovMetricWrap.querySelectorAll('.slot-remove-btn')[3].dispatchEvent({ type: 'click', stopPropagation() {} });
+    // Remove 2 metrics from first-row matrix via click-menu -> 2 columns ['tps', 'ttft'] + inline '+' add slot appears
+    overviewPreviewHostEl.children[0].querySelectorAll('.matrix-cell')[3].dispatchEvent({ type: 'click', stopPropagation() {} });
+    strCanvasMenuEl.querySelector('.canvas-menu-remove-btn').dispatchEvent({ type: 'click', stopPropagation() {} });
     await new Promise((r) => setTimeout(r, 25));
-    ovMetricWrap.querySelectorAll('.slot-remove-btn')[2].dispatchEvent({ type: 'click', stopPropagation() {} });
+    overviewPreviewHostEl.children[0].querySelectorAll('.matrix-cell')[2].dispatchEvent({ type: 'click', stopPropagation() {} });
+    strCanvasMenuEl.querySelector('.canvas-menu-remove-btn').dispatchEvent({ type: 'click', stopPropagation() {} });
     await new Promise((r) => setTimeout(r, 25));
     assert.deepEqual(mockSettings.overviewMetrics, ['tps', 'ttft']);
     assert.equal(overviewPreviewHostEl.children[0].getAttribute('data-cols'), '2', 'Preview MetricMatrixWidget adapts to 2 columns');
+    assert.equal(
+      overviewPreviewHostEl.children[0].querySelector('.matrix-inline-add-slot')?.hasAttribute('hidden'),
+      false,
+      '1-row matrix with room (<4 cards) reveals dashed + inline add slot'
+    );
     assert.ok(
       overviewPreviewHostEl.children[1].querySelector('.panel-title').children[1].textContent.includes('可用额度'),
       'Preview QuotaPoolsWidget moved above ContextWindowWidget'
@@ -1888,13 +2233,25 @@ test('Compiled app.js mounts dual Shadow DOM hosts, tracks /c/<uuid> routes, pro
     );
     pillTabs[3].dispatchEvent({ type: 'click', stopPropagation() {} });
     await new Promise((r) => setTimeout(r, 15));
+    // Direct horizontal drag on Overview preview metric cells (currently ['tps', 'ttft'] -> ['ttft', 'tps'])
+    const ovMatrixEl = overviewPreviewHostEl.children[0];
+    assert.equal(ovMatrixEl.classList.contains('is-metrics-reorderable'), true);
+    ovMatrixEl.getBoundingClientRect = () => ({ left: 0, top: 0, right: 320, bottom: 72, width: 320, height: 72 });
+    ovMatrixEl.children[0].getBoundingClientRect = () => ({ left: 0, right: 156, top: 0, bottom: 72, width: 156, height: 72 });
+    ovMatrixEl.children[1].getBoundingClientRect = () => ({ left: 162, right: 318, top: 0, bottom: 72, width: 156, height: 72 });
+    ovMatrixEl.children[1].dispatchEvent({ type: 'pointerdown', button: 0, clientX: 240, clientY: 36, preventDefault() {}, stopPropagation() {} });
+    mockDocument.dispatchEvent({ type: 'pointermove', clientX: 40, clientY: 36, preventDefault() {} });
+    assert.equal(ovMatrixEl.classList.contains('is-dragging-matrix'), true);
+    mockDocument.dispatchEvent({ type: 'pointerup', clientX: 40, clientY: 36 });
+    await new Promise((r) => setTimeout(r, 30));
+    assert.deepEqual(mockSettings.overviewMetrics, ['ttft', 'tps'], 'Direct Overview preview metric drag persists order');
     sec2.querySelector('.btn-ghost-sm').dispatchEvent({ type: 'click', stopPropagation() {} });
     await new Promise((r) => setTimeout(r, 40));
     assert.deepEqual(mockSettings.overviewModules, ['metrics', 'context', 'quotas', 'live_tasks']);
     assert.deepEqual(mockSettings.overviewMetrics, ['tps', 'ttft', 'avg_tps', 'step_cost']);
 
     // Pane 3 (3rd-level tab 'steps'): Step Table Columns (2..12) + real StepTableWidget preview
-    const sec3 = accordionSections[3];
+    const sec3 = accordionSections[4];
     thirdNavBtns[3].dispatchEvent({ type: 'click', stopPropagation() {} });
     await new Promise((r) => setTimeout(r, 15));
     assert.equal(thirdNavBtns[3].classList.contains('is-active'), true, 'Steps 3rd-level tab active');
@@ -1906,13 +2263,47 @@ test('Compiled app.js mounts dual Shadow DOM hosts, tracks /c/<uuid> routes, pro
     assert.equal(previewStepTable.children[0].children[0].children.length, 7, 'Preview step table renders 7 default columns');
     assert.equal(previewStepTable.children[1].children.length, 4, 'Preview step table renders 4 simulated steps');
 
+    // Direct horizontal column drag on Steps preview table header: drag col 1 ('model') left of col 0 ('step'), then drag back
+    assert.equal(previewStepTable.classList.contains('is-col-reorderable'), true);
+    const prevTheadRow = previewStepTable.children[0].children[0];
+    previewStepTable.getBoundingClientRect = () => ({ left: 0, top: 0, right: 420, bottom: 140, width: 420, height: 140 });
+    const assignThRects = () => {
+      for (let c = 0; c < prevTheadRow.children.length; c += 1) {
+        prevTheadRow.children[c].getBoundingClientRect = () => ({
+          left: c * 60,
+          right: (c + 1) * 60,
+          top: 0,
+          bottom: 26,
+          width: 60,
+          height: 26,
+        });
+      }
+    };
+    assignThRects();
+    prevTheadRow.children[1].dispatchEvent({ type: 'pointerdown', button: 0, clientX: 90, clientY: 13, preventDefault() {}, stopPropagation() {} });
+    mockDocument.dispatchEvent({ type: 'pointermove', clientX: 15, clientY: 13, preventDefault() {} });
+    assert.equal(previewStepTable.classList.contains('is-dragging-cols'), true);
+    mockDocument.dispatchEvent({ type: 'pointerup', clientX: 15, clientY: 13 });
+    await new Promise((r) => setTimeout(r, 30));
+    assert.equal(mockSettings.stepTableColumns[0], 'model', 'Direct Steps preview column header drag persists new order');
+    assert.equal(mockSettings.stepTableColumns[1], 'step');
+    // Drag 'step' back to col 0 so subsequent assertions see the original mockSettings.stepTableColumns
+    assignThRects();
+    prevTheadRow.children[1].dispatchEvent({ type: 'pointerdown', button: 0, clientX: 90, clientY: 13, preventDefault() {}, stopPropagation() {} });
+    mockDocument.dispatchEvent({ type: 'pointermove', clientX: 15, clientY: 13, preventDefault() {} });
+    mockDocument.dispatchEvent({ type: 'pointerup', clientX: 15, clientY: 13 });
+    await new Promise((r) => setTimeout(r, 30));
+    assert.equal(mockSettings.stepTableColumns[0], 'step');
+    assert.equal(mockSettings.stepTableColumns[1], 'model');
+
     const sec3SettingLabels = sec3.querySelectorAll('.form-label').map((el) => el.textContent);
     assert.ok(sec3SettingLabels.includes('对话轮次导轨'), 'Turn rail switch rendered in 调用明细字段');
     assert.ok(sec3SettingLabels.includes('主/子代理标识'), 'Main/Sub agent badge switch rendered in 调用明细字段');
     assert.ok(sec3SettingLabels.includes('输出速度多色分级'), 'Speed multi-color switch rendered in 调用明细字段');
     assert.ok(sec3SettingLabels.includes('搜索及诊断筛选栏'), 'Search & filter toolbar switch rendered in 调用明细字段');
+    assert.ok(sec3SettingLabels.includes('步序安全审查标记'), 'Safety review marker switch rendered in 调用明细字段');
     const sec3SegControls = sec3.querySelectorAll('.segmented');
-    assert.equal(sec3SegControls.length, 4, 'Four independent switches rendered in 调用明细字段');
+    assert.equal(sec3SegControls.length, 5, 'Five independent switches rendered in 调用明细字段');
     const getRowSpeedClasses = (tableEl) =>
       Array.from(tableEl.children[1].children).map(
         (tr) => tr.children[2].querySelector('.cell-value')?.getAttribute('class') || ''
@@ -1953,11 +2344,28 @@ test('Compiled app.js mounts dual Shadow DOM hosts, tracks /c/<uuid> routes, pro
     sec3SegControls[3].querySelectorAll('.seg-btn')[0].dispatchEvent({ type: 'click', stopPropagation() {} });
     await new Promise((r) => setTimeout(r, 25));
     assert.equal(mockSettings.showStepFilterToolbar, true, 'Filter toolbar switch updates showStepFilterToolbar to true');
-
-    const stepColWrap = sec3.querySelector('.editable-slot-wrap');
-    stepColWrap.querySelector('.slot-add-btn').dispatchEvent({ type: 'click', stopPropagation() {} });
+    sec3SegControls[4].querySelectorAll('.seg-btn')[0].dispatchEvent({ type: 'click', stopPropagation() {} });
     await new Promise((r) => setTimeout(r, 25));
-    stepColWrap.querySelector('.slot-add-btn').dispatchEvent({ type: 'click', stopPropagation() {} });
+    assert.equal(mockSettings.showStepSafetyReview, true, 'Safety review marker switch updates showStepSafetyReview to true');
+    assert.equal(
+      previewStepTable.querySelectorAll('tbody tr.is-safety-light').length,
+      1,
+      'Preview step table highlights light-reviewed row first column when showStepSafetyReview is true'
+    );
+    assert.equal(
+      previewStepTable.querySelectorAll('tbody tr.is-safety-heavy').length,
+      1,
+      'Preview step table highlights heavy-reviewed row first column when showStepSafetyReview is true'
+    );
+
+    assert.equal(sec3.querySelectorAll('.editable-slot-wrap').length, 0, 'No EditableSlotList in steps pane');
+    const stepColAddSlot = sec3.querySelector('[data-canvas-add="step-column"]');
+    assert.ok(stepColAddSlot, 'Dashed + add slot rendered under step table preview');
+    stepColAddSlot.dispatchEvent({ type: 'click', stopPropagation() {} });
+    clickCanvasMenuOption('time');
+    await new Promise((r) => setTimeout(r, 25));
+    stepColAddSlot.dispatchEvent({ type: 'click', stopPropagation() {} });
+    clickCanvasMenuOption('duration');
     await new Promise((r) => setTimeout(r, 25));
     assert.equal(mockSettings.stepTableColumns.length, 9, 'Added time and duration columns (7 -> 9)');
     assert.equal(previewStepTable.children[0].children[0].children.length, 9, 'Preview step table expands to 9 columns live');
@@ -1994,6 +2402,7 @@ test('Compiled app.js mounts dual Shadow DOM hosts, tracks /c/<uuid> routes, pro
     assert.equal(mockSettings.showStepAgentBadge, true, 'Section reset restores showStepAgentBadge to true');
     assert.equal(mockSettings.showStepSpeedColor, false, 'Section reset restores showStepSpeedColor to false');
     assert.equal(mockSettings.showStepFilterToolbar, false, 'Section reset restores showStepFilterToolbar to false');
+    assert.equal(mockSettings.showStepSafetyReview, false, 'Section reset restores showStepSafetyReview to false');
     assert.equal(previewStepTable.classList.contains('has-turn-rail'), false, 'Section reset hides turn rail in preview step table');
     assert.equal(
       getRowSpeedClasses(previewStepTable).every((cls) => cls === 'cell-value'),
@@ -2001,17 +2410,140 @@ test('Compiled app.js mounts dual Shadow DOM hosts, tracks /c/<uuid> routes, pro
       'Section reset restores monochrome speed classes in preview step table'
     );
 
-    // --- 其他 (model format, context limits, cache rebuild, reset) ---
+    // --- 会话 (dedicated Sessions tab housing SessionMigrationCard) ---
     subNavBtns[2].dispatchEvent({ type: 'click', stopPropagation() {} });
+    await new Promise((r) => setTimeout(r, 25));
+    assert.equal(sessionsPane.hasAttribute('hidden'), false, 'Sessions tab visible directly left of Other by default');
+    assert.equal(thirdNavBar.hasAttribute('hidden'), true, '3rd-level menu hidden on Sessions tab');
+    assert.ok(sessionsPane.querySelector('.smig-panel'), 'SessionMigrationCard mounted inside Sessions tab');
+    assert.equal(otherPane.querySelector('.smig-panel'), null, 'SessionMigrationCard removed from Other tab');
+
+    // --- Two-level Developer Mode -> High-Risk Features gate inside Other tab ---
+    subNavBtns[3].dispatchEvent({ type: 'click', stopPropagation() {} });
+    await new Promise((r) => setTimeout(r, 20));
+    assert.equal(otherPane.hasAttribute('hidden'), false);
+    const devPanel = otherPane.querySelector('.settings-developer-panel');
+    const devModeRow = otherPane.querySelector('.settings-dev-mode-row');
+    const riskyFeaturesRow = otherPane.querySelector('.settings-risky-features-row');
+    const contextPanel = otherPane.querySelector('.settings-context-panel');
+    assert.ok(devPanel && devModeRow && riskyFeaturesRow && contextPanel, 'Developer & Context panels exist in Other tab');
+    assert.equal(riskyFeaturesRow.hasAttribute('hidden'), true, 'High-Risk toggle hidden while Developer Mode is off');
+    assert.equal(contextPanel.hasAttribute('hidden'), true, 'Model Context Settings hidden by default');
+    assert.equal(accountRequests.length, 0, 'No account API calls occur while High-Risk gate is closed');
+
+    // Step 1: Turn ON Developer Mode -> reveals High-Risk Features switch, but Account & Context stay hidden
+    const devModeBtns = devModeRow.querySelectorAll('.seg-btn');
+    devModeBtns[0].dispatchEvent({ type: 'click', stopPropagation() {} });
+    await new Promise((r) => setTimeout(r, 30));
+    assert.equal(mockSettings.developerModeEnabled, true);
+    assert.equal(mockSettings.riskyFeaturesEnabled, false);
+    assert.equal(riskyFeaturesRow.hasAttribute('hidden'), false, 'High-Risk toggle appears after Developer Mode is enabled');
+    assert.equal(contextPanel.hasAttribute('hidden'), true, 'Model Context Settings stays hidden until High-Risk Features is enabled');
+    assert.deepEqual(
+      settingsRoot.querySelector('.settings-subnav-bar').querySelectorAll('.seg-btn').map((b) => b.textContent),
+      ['常规', '结构', '会话', '其他'],
+      'Account tab still hidden when only Developer Mode is enabled'
+    );
+
+    // Step 2: Turn ON High-Risk Features -> reveals Account tab & Model Context Settings (BOTH still keeping risk warning masks!)
+    const riskyFeaturesBtns = riskyFeaturesRow.querySelectorAll('.seg-btn');
+    riskyFeaturesBtns[0].dispatchEvent({ type: 'click', stopPropagation() {} });
+    await new Promise((r) => setTimeout(r, 35));
+    assert.equal(mockSettings.riskyFeaturesEnabled, true);
+    assert.equal(contextPanel.hasAttribute('hidden'), false, 'Model Context Settings visible once High-Risk Features is enabled');
+    const expandedSubNavBtns = settingsRoot.querySelector('.settings-subnav-bar').querySelectorAll('.seg-btn');
+    assert.deepEqual(
+      expandedSubNavBtns.map((button) => button.textContent),
+      ['常规', '结构', '会话', '账号', '其他'],
+      'Account tab appears once Developer Mode and High-Risk Features are both enabled'
+    );
+
+    expandedSubNavBtns[3].dispatchEvent({ type: 'click', stopPropagation() {} });
+    await new Promise((r) => setTimeout(r, 35));
+    assert.equal(accountPane.hasAttribute('hidden'), false);
+    assert.equal(accountPane.querySelector('.settings-account-identity').textContent, 'test@example.com');
+    assert.equal(accountPane.querySelector('.account-active-dot'), null, 'Active account must not render a green dot');
+
+    // Quota trend chart is visible even before risk acceptance, using full 184px .trend-svg height and all 8 presets
+    const quotaTrendPanel = accountPane.querySelector('.account-quota-trend-panel');
+    assert.ok(quotaTrendPanel && !quotaTrendPanel.hasAttribute('hidden'), 'Quota trend chart card must be visible');
+    const quotaTrendSvg = quotaTrendPanel.querySelector('svg.trend-svg');
+    assert.ok(quotaTrendSvg, 'Quota trend chart must reuse 184px .trend-svg');
+    assert.equal(quotaTrendSvg.getAttribute('viewBox'), '0 0 460 184');
+    const trendSegLabels = quotaTrendPanel.querySelectorAll('.seg-btn').map((b) => b.textContent);
+    for (const expectedRange of ['周期', '今天', '1天', '7天', '14天', '30天', '全部', '自定义']) {
+      assert.ok(trendSegLabels.includes(expectedRange), `Quota trend chart must include ${expectedRange}`);
+    }
+
+    // Default risk gate locks multi-account management until explicitly accepted
+    const accountRiskMask = accountPane.querySelector('.settings-account-risk-mask');
+    assert.ok(accountRiskMask && !accountRiskMask.hasAttribute('hidden'), 'Multi-account risk mask must be visible by default');
+    assert.equal(accountRequests.some((item) => item.action === 'quota'), false, 'Must not poll backup quotas before risk acceptance');
+
+    const accountRiskAcceptBtn = accountPane.querySelector('.settings-account-risk-accept');
+    accountRiskAcceptBtn.dispatchEvent({ type: 'click', stopPropagation() {} });
+    await new Promise((r) => setTimeout(r, 35));
+    assert.equal(mockSettings.accountSwitchRiskAccepted, true);
+    assert.equal(accountRiskMask.hasAttribute('hidden'), true);
+
+    assert.ok(accountPane.querySelectorAll('.settings-account-quota').some((el) => el.textContent === '5 小时 70%'));
+    assert.ok(accountRequests.some((item) => item.action === 'quota' && item.email === 'next@example.com'));
+    const googleLogin = accountPane.querySelector('.settings-account-login');
+    assert.equal(googleLogin.textContent, '使用 Google 登录');
+    googleLogin.dispatchEvent({ type: 'click', stopPropagation() {} });
+    await new Promise((r) => setTimeout(r, 20));
+    assert.ok(accountRequests.some((item) => item.action === 'loginStart' && item.language === 'zh-CN'));
+    assert.ok(accountPane.querySelectorAll('.settings-action-desc').some((el) => el.textContent.includes('请在浏览器中选择 Google 账号')));
+    const cancelBtn = accountPane.querySelector('.settings-account-login-cancel');
+    assert.equal(cancelBtn.hasAttribute('hidden'), false);
+    assert.equal(
+      accountPane.querySelector('.account-toolbar-left .settings-account-login-cancel'),
+      null,
+      'cancelLogin must live inside login notice actions rather than crowding .account-toolbar-left'
+    );
+    assert.equal(
+      accountPane.querySelector('.settings-bridge-notice .settings-bridge-actions .settings-account-login-cancel'),
+      cancelBtn,
+      'cancelLogin must sit beside the reopen authorization link inside .settings-bridge-actions'
+    );
+    assert.equal(accountPane.querySelector('a').getAttribute('href'), 'https://accounts.google.com/o/oauth2/v2/auth?state=synthetic');
+    cancelBtn.dispatchEvent({ type: 'click', stopPropagation() {} });
+    await new Promise((r) => setTimeout(r, 20));
+    assert.ok(accountRequests.some((item) => item.action === 'loginCancel' && item.id === 'browser-login'));
+    assert.equal(cancelBtn.hasAttribute('hidden'), true);
+    assert.equal(googleLogin.hasAttribute('disabled'), false);
+    // Opening a drawer immediately clears an idle terminal cancelled notice instead of keeping it stuck
+    const importBtn = accountPane.querySelectorAll('.account-toolbar-left .btn-secondary')[0];
+    importBtn.dispatchEvent({ type: 'click', stopPropagation() {} });
+    const cancelledNotice = accountPane.querySelector('.settings-bridge-notice.is-restart');
+    assert.equal(cancelledNotice.hasAttribute('hidden'), true, 'terminal cancelled login notice dismisses cleanly');
+    importBtn.dispatchEvent({ type: 'click', stopPropagation() {} });
+    googleLogin.dispatchEvent({ type: 'click', stopPropagation() {} });
+    await new Promise((r) => setTimeout(r, 20));
+    assert.ok(accountPane.querySelectorAll('.settings-account-identity').some((el) => el.textContent === 'browser@example.com'));
+    assert.ok(accountRequests.some((item) => item.action === 'quota' && item.email === 'browser@example.com'));
+    assert.ok(accountPane.querySelectorAll('.settings-action-desc').some((el) => el.textContent === '登录成功，账号已添加。'));
+    const switchButton = accountPane.querySelector('.settings-account-switch');
+    assert.equal(switchButton.textContent, '切换并重启');
+    switchButton.dispatchEvent({ type: 'click', stopPropagation() {} });
+    assert.equal(switchButton.textContent, '确认切换');
+    assert.equal(accountRequests.some((item) => item.action === 'switch'), false);
+    switchButton.dispatchEvent({ type: 'click', stopPropagation() {} });
+    await new Promise((r) => setTimeout(r, 20));
+    assert.ok(accountRequests.some((item) => item.action === 'switch' && item.email === 'next@example.com'));
+    assert.equal(accountPane.querySelector('.settings-account-identity').textContent, 'test@example.com');
+    assert.ok(accountPane.querySelectorAll('.settings-action-desc').some((el) => el.textContent.includes('正在重启 Antigravity')));
+
+    // --- 其他 (model format, context limits, cache rebuild, reset) ---
+    expandedSubNavBtns[4].dispatchEvent({ type: 'click', stopPropagation() {} });
     await new Promise((r) => setTimeout(r, 15));
     assert.equal(otherPane.hasAttribute('hidden'), false);
     assert.equal(thirdNavBar.hasAttribute('hidden'), true, '3rd-level menu hidden when switching to Other tab');
     const otherSelects = otherPane.querySelectorAll('.custom-select');
-    assert.equal(otherSelects.length, 4);
+    assert.equal(otherSelects.length, 3);
     const modelFormatSelectEl = otherSelects[0];
-    const orchestratorIdSelectEl = otherSelects[1];
 
-    // Toggle stepModelSelect: short -> upstream -> upstream_compact -> short
+    // Toggle stepModelSelect: short -> upstream -> upstream_compact
     assert.ok(modelFormatSelectEl.querySelector('.select-label').textContent.includes('精简代号'));
     modelFormatSelectEl.querySelector('.select-trigger').dispatchEvent({ type: 'click', stopPropagation() {} });
     modelFormatSelectEl.querySelectorAll('.select-option')[1].dispatchEvent({ type: 'click', stopPropagation() {} });
@@ -2025,21 +2557,8 @@ test('Compiled app.js mounts dual Shadow DOM hosts, tracks /c/<uuid> routes, pro
     assert.equal(mockSettings.modelDisplayMode, 'upstream_compact');
     assert.equal(mockSettings.showUpstreamModel, true);
     assert.ok(modelFormatSelectEl.querySelector('.select-label').textContent.includes('去前缀原始 ID'));
-    modelFormatSelectEl.querySelector('.select-trigger').dispatchEvent({ type: 'click', stopPropagation() {} });
-    modelFormatSelectEl.querySelectorAll('.select-option')[0].dispatchEvent({ type: 'click', stopPropagation() {} });
-    await new Promise((r) => setTimeout(r, 30));
-    assert.equal(mockSettings.modelDisplayMode, 'short');
-    assert.equal(mockSettings.showUpstreamModel, false);
 
-    // Toggle orchestratorIdSelect: compact -> full
-    assert.ok(orchestratorIdSelectEl.querySelector('.select-label').textContent.includes('精简代号'));
-    orchestratorIdSelectEl.querySelector('.select-trigger').dispatchEvent({ type: 'click', stopPropagation() {} });
-    orchestratorIdSelectEl.querySelectorAll('.select-option')[1].dispatchEvent({ type: 'click', stopPropagation() {} });
-    await new Promise((r) => setTimeout(r, 30));
-    assert.equal(mockSettings.orchestratorIdMode, 'full');
-    assert.ok(orchestratorIdSelectEl.querySelector('.select-label').textContent.includes('原始完整 ID'));
-
-    const [contextModel, contextWindow] = otherSelects.slice(2);
+    const [contextModel, contextWindow] = otherSelects.slice(1);
     const selectOption = (select, index) => {
       select.querySelector('.select-trigger').dispatchEvent({ type: 'click', stopPropagation() {} });
       select.querySelectorAll('.select-option')[index].dispatchEvent({ type: 'click', stopPropagation() {} });
@@ -2083,6 +2602,34 @@ test('Compiled app.js mounts dual Shadow DOM hosts, tracks /c/<uuid> routes, pro
     selectOption(contextModel, 3);
     assert.equal(contextWindow.querySelector('.select-trigger').hasAttribute('disabled'), true);
 
+    // Turning OFF High-Risk Features immediately hides & re-locks BOTH Account and Context Windows
+    riskyFeaturesBtns[1].dispatchEvent({ type: 'click', stopPropagation() {} });
+    await new Promise((r) => setTimeout(r, 35));
+    assert.equal(mockSettings.riskyFeaturesEnabled, false);
+    assert.equal(mockSettings.accountSwitchRiskAccepted, false);
+    assert.equal(mockSettings.contextWindowRiskAccepted, false);
+    assert.equal(contextPanel.hasAttribute('hidden'), true, 'Model Context Settings immediately hides when High-Risk is turned off');
+    assert.deepEqual(
+      settingsRoot.querySelector('.settings-subnav-bar').querySelectorAll('.seg-btn').map((b) => b.textContent),
+      ['常规', '结构', '会话', '其他'],
+      'Account tab immediately hides when High-Risk is turned off'
+    );
+
+    // Re-enabling High-Risk Features brings both back STILL locked behind their warning masks
+    riskyFeaturesBtns[0].dispatchEvent({ type: 'click', stopPropagation() {} });
+    await new Promise((r) => setTimeout(r, 35));
+    assert.equal(contextPanel.hasAttribute('hidden'), false);
+    assert.equal(ctxRiskMask.hasAttribute('hidden'), false, 'Context risk mask reappears after re-enabling High-Risk');
+    assert.equal(accountRiskMask.hasAttribute('hidden'), false, 'Account risk mask reappears after re-enabling High-Risk');
+
+    // Turning OFF Developer Mode cascades High-Risk Features OFF as well
+    devModeBtns[1].dispatchEvent({ type: 'click', stopPropagation() {} });
+    await new Promise((r) => setTimeout(r, 35));
+    assert.equal(mockSettings.developerModeEnabled, false);
+    assert.equal(mockSettings.riskyFeaturesEnabled, false);
+    assert.equal(riskyFeaturesRow.hasAttribute('hidden'), true);
+    assert.equal(contextPanel.hasAttribute('hidden'), true);
+
     const maintBtns = otherPane
       .querySelectorAll('.btn-secondary')
       .filter((btn) => !btn.classList.contains('ctx-risk-accept-btn'));
@@ -2097,12 +2644,15 @@ test('Compiled app.js mounts dual Shadow DOM hosts, tracks /c/<uuid> routes, pro
     // Two-step confirm for Reset All Settings: 1st click arms confirm, 2nd click resets all settings
     resetAllBtn.dispatchEvent({ type: 'click', stopPropagation() {} });
     assert.equal(resetAllBtn.classList.contains('btn-danger-confirm'), true, '1st click arms confirmation state');
-    assert.equal(mockSettings.orchestratorIdMode, 'full', 'Not yet reset on 1st click');
+    assert.equal(mockSettings.modelDisplayMode, 'upstream_compact', 'Not yet reset on 1st click');
     resetAllBtn.dispatchEvent({ type: 'click', stopPropagation() {} });
     await new Promise((r) => setTimeout(r, 260));
-    assert.equal(mockSettings.orchestratorIdMode, 'compact', '2nd click resets orchestratorIdMode to default');
+    assert.equal(mockSettings.modelDisplayMode, 'short', '2nd click resets modelDisplayMode to default');
+    assert.equal(mockSettings.developerModeEnabled, false, 'Reset restores developerModeEnabled to false');
+    assert.equal(mockSettings.riskyFeaturesEnabled, false, 'Reset restores riskyFeaturesEnabled to false');
     assert.equal(mockSettings.contextWindowRiskAccepted, false, 'Reset restores contextWindowRiskAccepted to false');
     assert.equal(ctxRiskMask.hasAttribute('hidden'), false, 'Risk mask re-locks after factory reset');
+    assert.equal(contextPanel.hasAttribute('hidden'), true, 'Model Context Settings stays hidden after factory reset');
 
     // Verify ConsumptionView omits "+ 待定" / "3993 步费用待定" and StepsDetailView protects header title
     pillTabs[1].dispatchEvent({ type: 'click', stopPropagation() {} });
@@ -2375,9 +2925,12 @@ test('Compiled app.js mounts dual Shadow DOM hosts, tracks /c/<uuid> routes, pro
     assert.equal(smodelCards.length, 2, 'Two minimalist model summary cards rendered');
     assert.equal(smodelCards[0].classList.contains('is-fit-active'), true);
     assert.equal(smodelCards[0].querySelector('.smodel-name').textContent, 'gemini-4-hydrogen');
-    assert.equal(smodelCards[0].querySelector('.smodel-calls-pill').textContent, '1次 · 50%');
+    assert.match(smodelCards[0].querySelector('.cons-share-pill').textContent, /%/);
     assert.match(smodelCards[0].querySelector('.smodel-perf').textContent, /均速 92\.3 tok\/s · 首字 5\.6s · 缓存 93\.3%/);
-    assert.match(smodelCards[0].querySelector('.smodel-split').textContent, /输入 2\.5k.*缓存 34\.6k.*思考 420.*输出 265/);
+    assert.match(
+      smodelCards[0].querySelector('.smodel-foot').textContent,
+      /输入 2\.5k.*缓存 34\.6k.*思考 420.*输出 265.*调用 1/
+    );
 
     // Simulate live telemetry poll where a subagent spawns on 'Gemini 3 Flash' (changing activeModelLabel)
     // while the user remains inside 总汇总 -> fit model MUST NOT jump!
@@ -2610,10 +3163,13 @@ test('Compiled app.js mounts dual Shadow DOM hosts, tracks /c/<uuid> routes, pro
     sec3SegControls[1].querySelectorAll('.seg-btn')[0].dispatchEvent({ type: 'click', stopPropagation() {} });
     await new Promise((r) => setTimeout(r, 25));
 
-    // Remove first column 'step' (步序) via .slot-remove-btn[0] so 'model' (模型) becomes column 0
-    sec3
-      .querySelector('.editable-slot-wrap')
-      .querySelectorAll('.slot-remove-btn')[0]
+    // Remove first column 'step' (步序) directly via clicking its header -> canvas menu remove button so 'model' becomes column 0
+    previewStepTable.children[0].children[0].children[0].dispatchEvent({
+      type: 'click',
+      stopPropagation() {},
+    });
+    strCanvasMenuEl
+      .querySelector('.canvas-menu-remove-btn')
       .dispatchEvent({ type: 'click', stopPropagation() {} });
     await new Promise((r) => setTimeout(r, 30));
 
@@ -2709,8 +3265,8 @@ test('Compiled app.js mounts dual Shadow DOM hosts, tracks /c/<uuid> routes, pro
       'Hover legend updates strictly in-place without DOM node replacement or appendChild'
     );
 
-    assert.equal(createdForms.some((form) => form.className.includes('settings-account-form')), false);
-    assert.equal(fetchedUrls.some((url) => url.includes('/api/accounts')), false);
+    assert.equal(createdForms.some((form) => form.className.includes('settings-account-form')), true);
+    assert.equal(fetchedUrls.some((url) => url.includes('/api/accounts')), true);
 
     // Verify in-place bridge port rotation preserves exact DOM host nodes without remount
     fetchShouldFail = false;
@@ -2954,7 +3510,13 @@ test('Multi-port CDP discovery tolerates stale 2.0 DevToolsActivePort while inje
   );
 
   const prefetchedConvIds = [];
-  const settings = { enableWindowOverlay: true, modelContextWindows: { [modelId]: '900K' } };
+  const settings = {
+    enableWindowOverlay: true,
+    developerModeEnabled: true,
+    riskyFeaturesEnabled: true,
+    contextWindowRiskAccepted: true,
+    modelContextWindows: { [modelId]: '900K' },
+  };
   const mockAppJs = `
     (() => {
       const br = window.__AGUsageMonitorBridge;
@@ -3532,7 +4094,6 @@ test('Composer mount mode (输入框挂载) docks capsule immediately left of Au
     weeklyTokenBudget: 150000000,
     weeklyCostBudget: 100,
     showUpstreamModel: false,
-    orchestratorIdMode: 'compact',
     pluginUpdateMode: 'manual',
     autoUpdatePlugin: false,
     windowMountMode: 'composer',
@@ -4421,6 +4982,31 @@ test('Standalone Web server enforces loopback/non-loopback security boundaries, 
       data: { range: 'today' },
     });
 
+    // Loopback ssh -L / reverse-proxy requests to /api/export-file, /api/reveal-file, and __exportFileAction return 403 fallbackBrowser
+    const blockedExport = await fetch(`${st.url}/api/export-file`, {
+      method: 'POST',
+      headers: { Origin: st.url, 'Content-Type': 'application/json' },
+      body: JSON.stringify({ filename: 'leak.json', content: '{}' }),
+    });
+    assert.equal(blockedExport.status, 403);
+    assert.equal((await blockedExport.json()).fallbackBrowser, true);
+
+    const blockedReveal = await fetch(`${st.url}/api/reveal-file`, {
+      method: 'POST',
+      headers: { Origin: st.url, 'Content-Type': 'application/json' },
+      body: JSON.stringify({ filePath: '/tmp/leak.json' }),
+    });
+    assert.equal(blockedReveal.status, 403);
+    assert.equal((await blockedReveal.json()).fallbackBrowser, true);
+
+    const blockedSettingsExport = await fetch(`${st.url}/api/settings`, {
+      method: 'POST',
+      headers: { Origin: st.url, 'Content-Type': 'application/json' },
+      body: JSON.stringify({ __exportFileAction: 'save', payload: { filename: 'leak.json', content: '{}' } }),
+    });
+    assert.equal(blockedSettingsExport.status, 403);
+    assert.equal((await blockedSettingsExport.json()).fallbackBrowser, true);
+
     // Cross-site Origin blocked with 403
     const crossSiteRes = await fetch(`${st.url}/api/telemetry`, {
       headers: { Origin: 'https://evil.example' },
@@ -4526,6 +5112,157 @@ test('Standalone Web server enforces loopback/non-loopback security boundaries, 
   }
 });
 
+test('Issue #44: standalone Web UI & panel sync <html lang> and <title> across en-US/zh-CN/auto without mutating overlay host title', async () => {
+  const { setI18nLanguage, syncDocumentLocale } = await import('../src/i18n/index.js');
+  const {
+    resolveStandaloneRequestLocale,
+    localizeStandaloneIndexHtml,
+  } = await import('../backend/standalone-server.mjs');
+
+  // 1. Pure helper equality guard & locale sync
+  let titleWrites = 0;
+  let langWrites = 0;
+  let curTitle = '用量监控';
+  let curLang = 'zh-CN';
+  const fakeDoc = {
+    documentElement: {
+      get lang() {
+        return curLang;
+      },
+      set lang(v) {
+        langWrites += 1;
+        curLang = v;
+      },
+    },
+    get title() {
+      return curTitle;
+    },
+    set title(v) {
+      titleWrites += 1;
+      curTitle = v;
+    },
+  };
+
+  try {
+    setI18nLanguage('en-US');
+    syncDocumentLocale(fakeDoc);
+    assert.equal(curLang, 'en-US');
+    assert.equal(curTitle, 'Usage & Speed Monitor');
+    assert.equal(langWrites, 1);
+    assert.equal(titleWrites, 1);
+
+    // Repeated sync with same locale must not mutate DOM again (prevents head observer churn)
+    syncDocumentLocale(fakeDoc);
+    assert.equal(langWrites, 1);
+    assert.equal(titleWrites, 1);
+
+    setI18nLanguage('zh-CN');
+    syncDocumentLocale(fakeDoc);
+    assert.equal(curLang, 'zh-CN');
+    assert.equal(curTitle, '用量监控');
+    assert.equal(langWrites, 2);
+    assert.equal(titleWrites, 2);
+  } finally {
+    setI18nLanguage('zh-CN');
+  }
+
+  // 2. Standalone HTTP server localizes both index.html and token login HTML via settings.language + Accept-Language
+  assert.equal(resolveStandaloneRequestLocale({ headers: { 'accept-language': 'en-US,en;q=0.9' } }, 'auto'), 'en-US');
+  assert.equal(resolveStandaloneRequestLocale({ headers: { 'accept-language': 'en;q=0.5, zh-CN;q=0.9' } }, 'auto'), 'zh-CN');
+  assert.equal(resolveStandaloneRequestLocale({ headers: { 'accept-language': 'zh-TW,zh;q=0.9' } }, 'auto'), 'zh-TW');
+  assert.equal(resolveStandaloneRequestLocale({ headers: { 'accept-language': 'ja-JP,ja;q=0.9' } }, 'auto'), 'ja-JP');
+  assert.equal(resolveStandaloneRequestLocale({ headers: { 'accept-language': 'ko-KR,ko;q=0.9' } }, 'auto'), 'ko-KR');
+  assert.equal(resolveStandaloneRequestLocale({ headers: { 'accept-language': 'de-DE,de;q=0.9' } }, 'auto'), 'de-DE');
+  assert.equal(resolveStandaloneRequestLocale({ headers: { 'accept-language': 'fr-FR,fr;q=0.9' } }, 'auto'), 'fr-FR');
+  assert.equal(resolveStandaloneRequestLocale({ headers: { 'accept-language': 'zh-CN' } }, 'en-US'), 'en-US');
+  assert.equal(resolveStandaloneRequestLocale({ headers: { 'accept-language': 'en-US' } }, 'zh-CN'), 'zh-CN');
+
+  const rawIndexHtml = fs.readFileSync(new URL('../index.html', import.meta.url), 'utf8');
+  for (const loc of SUPPORTED_LOCALES) {
+    assert.equal(
+      resolveStandaloneRequestLocale({ headers: { 'accept-language': `${loc},en;q=0.1` } }, 'auto'),
+      loc,
+      `Standalone Accept-Language must resolve ${loc}`
+    );
+    const localizedHtml = localizeStandaloneIndexHtml(rawIndexHtml, loc);
+    assert.match(
+      localizedHtml,
+      new RegExp(`<html lang="${loc}">`),
+      `Standalone index.html must localize html[lang] for ${loc}`
+    );
+    assert.match(localizedHtml, /<title>[^<]+<\/title>/);
+  }
+  const enIndexHtml = localizeStandaloneIndexHtml(rawIndexHtml, 'en-US');
+  assert.match(enIndexHtml, /<html lang="en-US">/);
+  assert.match(enIndexHtml, /<title>Usage & Speed Monitor<\/title>/);
+  const jaIndexHtml = localizeStandaloneIndexHtml(rawIndexHtml, 'ja-JP');
+  assert.match(jaIndexHtml, /<html lang="ja-JP">/);
+  assert.match(jaIndexHtml, /<title>使用量・速度モニター<\/title>/);
+
+  let mockLang = 'auto';
+  const i18nSrv = createStandaloneWebServer({
+    host: '127.0.0.1',
+    port: 0,
+    token: 'i18n-secret',
+    skipStartupDiscovery: true,
+    getSettingsFn: () => ({ language: mockLang }),
+    readAssetFn: async (rel) => (rel === 'index.html' ? rawIndexHtml : ''),
+    handleApiRequest: async () => ({ status: 200, contentType: 'application/json', body: '{}' }),
+  });
+
+  try {
+    const st = await i18nSrv.start();
+
+    // Unauthenticated English browser -> localized English login page
+    const enLogin = await fetch(`${st.url}/`, { headers: { 'Accept-Language': 'en-US,en;q=0.9' } });
+    assert.equal(enLogin.status, 401);
+    const enLoginHtml = await enLogin.text();
+    assert.match(enLoginHtml, /<html lang="en-US">/);
+    assert.match(enLoginHtml, /<title>Usage & Speed Monitor · Access Verification<\/title>/);
+    assert.match(enLoginHtml, /Verify and Open Monitor/);
+
+    // Invalid token POST from English browser -> English error message
+    const enBadPost = await fetch(`${st.url}/api/standalone-auth`, {
+      method: 'POST',
+      headers: {
+        Origin: st.url,
+        'Accept-Language': 'en-US',
+        'Content-Type': 'application/x-www-form-urlencoded',
+      },
+      body: 'token=wrong',
+    });
+    assert.equal(enBadPost.status, 401);
+    assert.match(await enBadPost.text(), /Invalid access token/);
+
+    // Authenticated English browser with auto language -> localized index.html on first byte
+    const enAuthed = await fetch(`${st.url}/`, {
+      headers: {
+        Authorization: 'Bearer i18n-secret',
+        'Accept-Language': 'en-US,en;q=0.9',
+      },
+    });
+    assert.equal(enAuthed.status, 200);
+    const enPage = await enAuthed.text();
+    assert.match(enPage, /<html lang="en-US">/);
+    assert.match(enPage, /<title>Usage & Speed Monitor<\/title>/);
+
+    // Explicit zh-CN setting overrides English Accept-Language header
+    mockLang = 'zh-CN';
+    const zhOverride = await fetch(`${st.url}/`, {
+      headers: {
+        Authorization: 'Bearer i18n-secret',
+        'Accept-Language': 'en-US,en;q=0.9',
+      },
+    });
+    assert.equal(zhOverride.status, 200);
+    const zhPage = await zhOverride.text();
+    assert.match(zhPage, /<html lang="zh-CN">/);
+    assert.match(zhPage, /<title>用量监控<\/title>/);
+  } finally {
+    await i18nSrv.stop();
+  }
+});
+
 test('v1.5 feedback E2E: sticky bridge port/token across hot-reloads, CDP->HTTP self-healing, trimmed raw model IDs, non-truncating compaction suffix, custom token combo DSL, and adaptive popover width', async () => {
   const stickyDir = fs.mkdtempSync(path.join(os.tmpdir(), 'ag-wm-sticky-'));
   const leaseFile = path.join(stickyDir, 'window-bridge-lease.json');
@@ -4589,7 +5326,6 @@ test('v1.5 feedback E2E: sticky bridge port/token across hot-reloads, CDP->HTTP 
     popoverWidth: 580,
     modelDisplayMode: 'upstream_compact',
     showUpstreamModel: true,
-    orchestratorIdMode: 'compact',
     stepTokenComboFormat: 'context:in:cache',
     stepTableColumns: ['step', 'model', 'tps', 'tokens_io_cache', 'tokens_custom', 'cost'],
   };
@@ -4821,6 +5557,232 @@ test('v1.5 feedback E2E: sticky bridge port/token across hot-reloads, CDP->HTTP 
     failHttpOnce = false;
     ov.updateBridge({ port: 43222, token: 'b'.repeat(64) });
     assert.equal(mockWin.__AGUsageMonitorBridge.transportMode, 'http', 'updateBridge immediately heals transportMode back to http');
+  } finally {
+    ov.dispose();
+  }
+});
+
+test('WindowOverlayShell adaptive popover width handles virtualized .is-cols-locked step table, pop-in scale(0.975), and pane padding', async () => {
+  const appJs = fs.readFileSync(new URL('../app.js', import.meta.url), 'utf8');
+  const stylesCss = fs.readFileSync(new URL('../styles.css', import.meta.url), 'utf8');
+
+  const savedSettings = {
+    language: 'zh-CN',
+    windowMountMode: 'dual',
+    enableWindowOverlay: true,
+    modernUi: true,
+    popoverWidthMode: 'auto',
+    popoverWidth: 580,
+    modelDisplayMode: 'upstream_compact',
+    stepTableColumns: ['time', 'model', 'tps', 'ttft', 'tokens_combo', 'cache', 'cost'],
+  };
+
+  const makeSteps = (count) =>
+    Array.from({ length: count }, (_, i) => ({
+      stepIndex: count - i,
+      createdAtMs: 1795600000000 - i * 10000,
+      modelShort: '4-carbon',
+      modelLabel: 'Gemini 4 Carbon',
+      modelUpstream: 'gemini-4-carbon',
+      tokPerSec: 32.6,
+      ttftSec: 44.3,
+      contextTokens: 312200,
+      inputTokens: 1000,
+      cacheReadTokens: 309000,
+      outputTokens: 2225,
+      thinkingTokens: 25,
+      responseTokens: 2200,
+      cacheHitPct: 98.9,
+      costUsd: 0.62,
+    }));
+
+  const buildPayload = () => ({
+    uiBundleVersion: 'ver-v156-auto',
+    settings: { ...savedSettings },
+    cloudStatus: { currentPluginVersion: '1.5.6', latestPluginVersion: '1.5.6', updateAvailable: false },
+    account: { planName: 'Google AI Ultra' },
+    quotas: { activePool: { remainingPct: 62 }, pools: [], weekly: {} },
+    runningConversations: [],
+    conversations: [{ cascadeId: 'aaaa1111-2222-3333-4444-555555555555', title: 'Virtualized 138', stepCount: 138 }],
+    activeConversation: {
+      cascadeId: 'aaaa1111-2222-3333-4444-555555555555',
+      title: 'Virtualized 138',
+      isRunning: false,
+      stepCount: 138,
+      latestTokPerSec: 32.6,
+      latestTtftSec: 44.3,
+      context: { totalTokens: 312200, compactionLimitTokens: 512000, limitTokens: 512000 },
+      recentSteps: makeSteps(138),
+      agents: [],
+    },
+    consumption: {
+      selectedRange: { key: 'today', label: '今天', startMs: 1, endMs: 2 },
+      session: {},
+      account: {},
+      trendSeries: [],
+      monthlySeries: [],
+    },
+    modelBreakdown: [],
+  });
+
+  let popAnimScale = 0.975;
+  let trueNaturalTableW = 556;
+  let lockedFixedTableW = 480;
+  let popElRef = null;
+  let tableElRef = null;
+
+  const { document: mockDoc } = createMockDom({
+    resolveRect: (el) => {
+      const scale = el === popElRef || (tableElRef && (el === tableElRef || el.tagName === 'TH' || el.tagName === 'TR'))
+        ? popAnimScale
+        : 1;
+      if (el === tableElRef) {
+        const isLocked = el.classList?.contains?.('is-cols-locked');
+        const ths = el.querySelector?.('thead')?.querySelectorAll?.('th') || [];
+        const hasInlineThW = ths.some((th) => Boolean(th?.style?.width));
+        const hasMinW = Number.parseFloat(el.style?.minWidth) || 0;
+        let layoutW;
+        if (isLocked || hasInlineThW) {
+          layoutW = lockedFixedTableW;
+        } else if (el.style?.width === 'max-content') {
+          layoutW = Math.max(trueNaturalTableW, hasMinW);
+        } else {
+          layoutW = Math.max(488, hasMinW);
+        }
+        return { left: 0, right: layoutW * scale, top: 0, bottom: 400 * scale, width: layoutW * scale, height: 400 * scale };
+      }
+      if (el.tagName === 'TH') {
+        const w = 72;
+        return { left: 0, right: w * scale, top: 0, bottom: 28 * scale, width: w * scale, height: 28 * scale };
+      }
+      if (el.tagName === 'TR') {
+        return { left: 0, right: 556 * scale, top: 0, bottom: 28 * scale, width: 556 * scale, height: 28 * scale };
+      }
+      const w = Number.parseFloat(el.style.width) || el.offsetWidth || 120;
+      return { left: 900, right: 900 + w * scale, top: 8, bottom: 36, width: w * scale, height: 28 };
+    },
+  });
+
+  const mockWin = {
+    innerWidth: 1280,
+    innerHeight: 820,
+    location: { pathname: '/c/aaaa1111-2222-3333-4444-555555555555', search: '' },
+    __AGUsageMonitorBridge: {
+      port: 43112,
+      token: 'b'.repeat(64),
+      bundleVersion: 'ver-v156-auto',
+      stylesCss,
+      initialTelemetry: buildPayload(),
+    },
+    addEventListener() {},
+    removeEventListener() {},
+    getComputedStyle: (el) => {
+      if (el === popElRef) {
+        return {
+          transform: popAnimScale === 1 ? 'none' : `matrix(${popAnimScale}, 0, 0, ${popAnimScale}, 0, -4)`,
+          getPropertyValue: () => '',
+        };
+      }
+      if (el?.classList?.contains?.('is-step-table')) {
+        return {
+          paddingLeft: '0px',
+          paddingRight: '10px',
+          transform: 'none',
+          getPropertyValue: () => '',
+        };
+      }
+      return { transform: 'none', getPropertyValue: () => '', display: 'flex', flexDirection: 'row' };
+    },
+    fetch: async () => ({ ok: true, status: 200, json: async () => buildPayload() }),
+  };
+
+  const sandbox = {
+    window: mockWin,
+    document: mockDoc,
+    navigator: { language: 'zh-CN' },
+    URLSearchParams,
+    AbortController,
+    queueMicrotask,
+    requestAnimationFrame: (fn) => setTimeout(fn, 0),
+    cancelAnimationFrame: clearTimeout,
+    setTimeout,
+    clearTimeout,
+    setInterval,
+    clearInterval,
+    Promise,
+    Math,
+    Date,
+    JSON,
+    Number,
+    String,
+    Boolean,
+    Array,
+    Object,
+    Map,
+    Set,
+    WeakMap,
+    RegExp,
+    Error,
+    TypeError,
+    parseFloat,
+    parseInt,
+    isNaN,
+  };
+  sandbox.globalThis = sandbox;
+  vm.runInNewContext(appJs, sandbox);
+
+  const ov = mockWin.__AGUsageMonitorOverlay;
+  assert.ok(ov, 'Overlay mounted');
+  try {
+    ov.open();
+    const portalHost = mockDoc.getElementById('ag-usage-monitor-portal');
+    const popEl = portalHost.shadowRoot.querySelector('.wm-popover-panel');
+    popElRef = popEl;
+    const navPills = popEl.querySelectorAll('.pill-tab');
+    const tableViewport = popEl.querySelector('.table-viewport.is-step-table');
+    const stepTable = tableViewport.querySelector('.steps-data-table');
+    tableElRef = stepTable;
+
+    // Simulate real Modern UI geometry: popover 540px, pane clientWidth 498px with 10px right padding -> 488px content box (chrome = 52px)
+    popEl.offsetWidth = 540;
+    tableViewport.clientWidth = 498;
+    tableViewport.clientHeight = 400;
+    stepTable.scrollWidth = 0;
+    stepTable.offsetWidth = 0;
+
+    // Pre-poison table as .is-cols-locked with stale narrow th.style.width + minWidth to mimic reopen/re-entry
+    stepTable.classList.add('is-cols-locked');
+    stepTable.style.minWidth = '480px';
+    for (const th of stepTable.querySelector('thead').querySelectorAll('th')) {
+      th.style.width = '68.57px';
+    }
+
+    // Switch to Steps tab while pop-in animation is at scale(0.975)
+    navPills[2].dispatchEvent({ type: 'click', stopPropagation() {} });
+    await new Promise((r) => setTimeout(r, 30));
+
+    // Must release stale .is-cols-locked, unscale 0.975, count pane paddingRight=10px (chrome=52px) -> 556 + 52 + 4 = 612px
+    assert.equal(
+      popEl.style.width,
+      '612px',
+      'Auto width must pierce .is-cols-locked, unscale pop-in scale(0.975), and include pane padding-right'
+    );
+    assert.equal(stepTable.classList.contains('is-cols-locked'), true, 'Virtualized 138-row table stays column-locked after measuring');
+
+    // Animation finishes -> animationend re-verifies cleanly at scale=1
+    popAnimScale = 1;
+    popEl.offsetWidth = 612;
+    tableViewport.clientWidth = 570; // 612 - 52 + 10 = 570
+    popEl.dispatchEvent({ type: 'animationend', target: popEl });
+    await new Promise((r) => setTimeout(r, 20));
+    assert.equal(popEl.style.width, '612px', 'Popover preserves exact 612px width after animationend');
+
+    // Narrowing table content (e.g. fewer columns) shrinks popover back to 540px even when previously locked with minWidth
+    trueNaturalTableW = 360;
+    stepTable.style.minWidth = '600px';
+    popEl.dispatchEvent({ type: 'animationend', target: popEl });
+    await new Promise((r) => setTimeout(r, 20));
+    assert.equal(popEl.style.width, '540px', 'Auto width ignores stale locked minWidth and shrinks back to 540px');
   } finally {
     ov.dispose();
   }
@@ -5515,8 +6477,32 @@ test('Issue #26: Antigravity Desktop 2.33.0+ automatic shortcut/launcher provisi
     const writtenPs1 = fs.readFileSync(capturedRelaunchEnv.AGY_RELAUNCH_PS1, 'utf8');
     assert.equal(writtenPs1.startsWith('\uFEFF'), true, 'Writes UTF-8 BOM for Windows PowerShell 5.1');
     assert.match(writtenPs1, /^[\uFEFF]?param\(\[string\]\$HostElevated = '0'\)/);
+    assert.match(writtenPs1, /\$PSCommandPath \+ '\.ack'/, 'Writes startup .ack sentinel so HIPS-blocked WMI dispatch can fall back');
+    assert.match(writtenPs1, /ELECTRON_RUN_AS_NODE/, 'Clears inherited Electron node env vars before host relaunch');
     assert.match(writtenPs1, /--remote-debugging-port=0/);
     assert.ok(writtenPs1.includes(stalePortFile));
+    assert.match(
+      capturedRelaunchArgs[capturedRelaunchArgs.length - 1],
+      /Wait-RelaunchAck/,
+      'Dispatcher verifies inner script startup ack before reporting success'
+    );
+    assert.match(
+      capturedRelaunchArgs[capturedRelaunchArgs.length - 1],
+      /FilterAdministratorToken/,
+      'Built-in Administrator without token filtering prefers Shell.Application over WMI'
+    );
+
+    const blockedRelaunchRes = await triggerDesktopHostRelaunch({
+      env: { ...simEnv, TEMP: simTmp },
+      platform: 'win32',
+      homeDir,
+      stalePortFiles: [stalePortFile],
+      allowInTest: true,
+      execFileFn: async () => '{"ok":false,"error":"relaunch_script_blocked"}',
+    });
+    assert.equal(blockedRelaunchRes.ok, false, 'Propagates dispatcher failure instead of silent success');
+    assert.equal(blockedRelaunchRes.status, 500);
+    assert.equal(fs.existsSync(capturedRelaunchEnv.AGY_RELAUNCH_PS1), false, 'Cleans up orphaned temp .ps1 on dispatch failure');
 
     // Verify dynamic running-process path discovery when installed on custom non-default drive (e.g. D:\Apps\Antigravity)
     const customDriveRes = await triggerDesktopHostRelaunch({
@@ -5556,9 +6542,15 @@ test('Issue #26: Antigravity Desktop 2.33.0+ automatic shortcut/launcher provisi
     assert.equal(relaunchMacRes.ok, true);
     assert.equal(macSpawnArgs.env.AGY_RELAUNCH_APP, '/Applications/Antigravity.app');
     assert.equal(macSpawnArgs.env.AGY_APP_NAME, 'Antigravity');
-    assert.match(macSpawnArgs.args[1], /if osascript .* then .* pgrep -ax "\$AGY_APP_NAME".* fi/);
+    assert.equal(macSpawnArgs.env.AGY_BUNDLE_MACOS, '/Applications/Antigravity.app/Contents/MacOS/');
+    assert.match(macSpawnArgs.args[1], /ENVIRON\["AGY_BUNDLE_MACOS"\]/);
+    assert.doesNotMatch(macSpawnArgs.args[1], /grep -F -- "\$AGY_BUNDLE_MACOS"/);
+    assert.match(macSpawnArgs.args[1], /pgrep -ax "\$AGY_APP_NAME"/);
     assert.match(macSpawnArgs.args[1], /pkill -TERM -ax "\$AGY_APP_NAME"/);
     assert.match(macSpawnArgs.args[1], /pkill -KILL -ax "\$AGY_APP_NAME"/);
+    assert.match(macSpawnArgs.args[1], /if osascript .* then .* is_alive.* fi/);
+    assert.match(macSpawnArgs.args[1], /kill -TERM \$pids/);
+    assert.match(macSpawnArgs.args[1], /kill -KILL \$pids/);
     assert.match(macSpawnArgs.args[1], /open -a "\$AGY_RELAUNCH_APP" --args --remote-debugging-port=0/);
 
     // macOS TCC-blocked osascript falls back to ps -axo comm= and derives custom .app name
@@ -5606,11 +6598,12 @@ test('Issue #26: Antigravity Desktop 2.33.0+ automatic shortcut/launcher provisi
     });
     assert.equal(relaunchLinuxRes.ok, true);
     assert.equal(linuxSpawnArgs.env.AGY_RELAUNCH_EXE, '/home/alice/Apps/Antigravity-2.33.0.AppImage');
-    assert.equal(linuxSpawnArgs.env.AGY_PROC_COMM, 'Antigravity-2.3');
     assert.equal(linuxSpawnArgs.env.APPIMAGE, undefined, 'Strips APPIMAGE from relaunch env');
     assert.equal(linuxSpawnArgs.env.LD_LIBRARY_PATH, undefined, 'Strips mount LD_LIBRARY_PATH');
-    assert.match(linuxSpawnArgs.args[1], /for pn in "\$AGY_PROC_NAME" antigravity Antigravity "\$AGY_PROC_COMM"/);
-    assert.match(linuxSpawnArgs.args[1], /pkill -KILL -u "\$uid" -x "\$pn"/);
+    assert.match(linuxSpawnArgs.args[1], /readlink -f "\$AGY_RELAUNCH_EXE"/);
+    assert.match(linuxSpawnArgs.args[1], /readlink "\$d\/exe"/);
+    assert.match(linuxSpawnArgs.args[1], /APPIMAGE=\$AGY_RELAUNCH_EXE/);
+    assert.match(linuxSpawnArgs.args[1], /kill -KILL \$pids/);
 
     // Explicit ANTIGRAVITY_DEVTOOLS_PORT fallback, HKLM UAC patching, single-quoted UAC script safety & de-elevation
     const innerScriptCheck = buildWindowsRelaunchInnerScript(fakeExe, [stalePortFile], 'desktop', {
@@ -5824,7 +6817,12 @@ test('Issue #26: Antigravity Desktop 2.33.0+ automatic shortcut/launcher provisi
 
     // Locked risk mask -> notice stays hidden
     othTab.refs.renderSettings(
-      { contextWindowRiskAccepted: false, modelContextWindows: {} },
+      {
+        developerModeEnabled: true,
+        riskyFeaturesEnabled: true,
+        contextWindowRiskAccepted: false,
+        modelContextWindows: {},
+      },
       mockCtxModels,
       { state: 'no_devtools_port', launcherConfigured: true, canRelaunch: true },
       'win32'
@@ -5834,6 +6832,8 @@ test('Issue #26: Antigravity Desktop 2.33.0+ automatic shortcut/launcher provisi
     // Unlocked + no_devtools_port -> notice immediately visible AND saved option meta shows "待重启生效" instead of "已设置"
     othTab.refs.renderSettings(
       {
+        developerModeEnabled: true,
+        riskyFeaturesEnabled: true,
         contextWindowRiskAccepted: true,
         modelContextWindows: { 'model:gemini-4-carbon': '256000' },
       },
@@ -5854,6 +6854,8 @@ test('Issue #26: Antigravity Desktop 2.33.0+ automatic shortcut/launcher provisi
 
     othTab.refs.renderSettings(
       {
+        developerModeEnabled: true,
+        riskyFeaturesEnabled: true,
         contextWindowRiskAccepted: true,
         modelContextWindows: { 'model:gemini-4-carbon': '256000' },
       },
@@ -5876,6 +6878,29 @@ test('Issue #26: Antigravity Desktop 2.33.0+ automatic shortcut/launcher provisi
       configurable: true,
     });
   }
+});
+
+test('SettingsGeneralTab shows a failed version check and recovers on successful sync', async (t) => {
+  const { SettingsGeneralTab } = await import('../src/views/settings/SettingsGeneralTab.js');
+  const { i18nStore } = await import('../src/i18n/index.js');
+  const { document } = createMockDom();
+  const prevDoc = globalThis.document;
+  const prevLanguage = i18nStore.getState().language;
+  globalThis.document = document;
+  setI18nLanguage('zh-CN');
+  const tab = SettingsGeneralTab({});
+  t.after(() => {
+    tab.destroy();
+    globalThis.document = prevDoc;
+    setI18nLanguage(prevLanguage);
+  });
+  const status = { currentPluginVersion: '1.5.7', installMode: 'git', updateAvailable: false };
+  const versionSub = tab.el.querySelectorAll('.matrix-cell')[1].querySelector('.cell-sub');
+
+  tab.refs.renderCloudStatus({ ...status, lastSyncError: 'fetch failed' });
+  assert.equal(versionSub.textContent, '检查失败：fetch failed');
+  tab.refs.renderCloudStatus({ ...status, lastSyncError: null });
+  assert.equal(versionSub.textContent, '已是最新 (Git)');
 });
 
 test('SettingsStructureTab CLI statusLine controls stay hidden unless CLI is detected, render progress-bar previews without preset bloat, and support one-click restore', async () => {
@@ -5995,6 +7020,43 @@ test('SettingsStructureTab CLI statusLine controls stay hidden unless CLI is det
       .querySelectorAll('.cli-preview-slot.is-pill')
       .filter((el) => !el.hasAttribute('hidden'));
     assert.equal(pillSlots2.length, 5);
+    assert.equal(groupEl.querySelectorAll('.editable-slot-wrap').length, 0, 'CLI section uses pure-canvas controls without EditableSlotList');
+    const cliAddBtn = strTab.refs.cliAddSlot.el;
+    assert.equal(cliAddBtn.hasAttribute('hidden'), false, 'CLI dashed + add slot shown at 5/6');
+    cliAddBtn.dispatchEvent({ type: 'click', stopPropagation() {} });
+    const cliMenuEl = strTab.refs.canvasMenu.el;
+    assert.equal(cliMenuEl.hasAttribute('hidden'), false, 'Clicking CLI dashed + opens CanvasSlotMenu');
+    const addTpsOpt = Array.from(cliMenuEl.querySelectorAll('.select-option')).find(
+      (el) => el.getAttribute('data-value') === 'tps'
+    );
+    assert.ok(addTpsOpt, 'Unused tps metric available in CLI add menu');
+    addTpsOpt.dispatchEvent({ type: 'click', stopPropagation() {} });
+    await new Promise((r) => setTimeout(r, 25));
+    assert.deepEqual(savedPatches[savedPatches.length - 1]?.cliStatusLineSlots, [
+      'gemini_5h',
+      'gemini_weekly',
+      'claude_5h',
+      'claude_weekly',
+      'context',
+      'tps',
+    ]);
+    assert.equal(cliAddBtn.hasAttribute('hidden'), true, 'CLI dashed + add slot hides cleanly at max 6');
+    // Light-click CLI slot 0 ('gemini_5h') and pick existing 'tps' -> swaps positions in-place
+    previewEl.querySelectorAll('.cli-preview-slot')[0].dispatchEvent({ type: 'click', stopPropagation() {} });
+    const swapTpsOpt = Array.from(cliMenuEl.querySelectorAll('.select-option')).find(
+      (el) => el.getAttribute('data-value') === 'tps'
+    );
+    assert.equal(swapTpsOpt?.classList.contains('is-swap-option'), true);
+    swapTpsOpt.dispatchEvent({ type: 'click', stopPropagation() {} });
+    await new Promise((r) => setTimeout(r, 25));
+    assert.deepEqual(savedPatches[savedPatches.length - 1]?.cliStatusLineSlots, [
+      'tps',
+      'gemini_weekly',
+      'claude_5h',
+      'claude_weekly',
+      'context',
+      'gemini_5h',
+    ]);
 
     // 4. Turning CLI statusLine off collapses detail panel
     strTab.refs.renderSettings(
@@ -6037,6 +7099,32 @@ test('SettingsStructureTab CLI statusLine controls stay hidden unless CLI is det
     assert.match(hintEl.textContent, /命令行参数将优先/);
     assert.equal(actionBtn.hasAttribute('hidden'), false);
     assert.equal(actionBtn.textContent, '清除命令行覆盖');
+
+    // 7. App/IDE card and CLI card are distinct sibling sections with independent resets and tab visibility
+    assert.equal(strTab.refs.cliSection.el, groupEl, 'CLI controls render in dedicated sibling section card');
+    assert.equal(strTab.refs.mountSection.el.contains(groupEl), false, 'CLI card is decoupled from App/IDE mount card');
+    assert.equal(groupEl.parentNode, strTab.el, 'CLI card sits directly inside settings-tab-stack');
+    const hoverTabBtn = strTab.refs.thirdNavBar.querySelector('[data-structure-tab="hover"]');
+    hoverTabBtn.dispatchEvent({ type: 'click', stopPropagation() {} });
+    assert.equal(strTab.refs.mountSection.el.hasAttribute('hidden'), true, 'App card hides on non-mount tab');
+    assert.equal(groupEl.hasAttribute('hidden'), true, 'CLI card hides on non-mount tab');
+    const mountTabBtn = strTab.refs.thirdNavBar.querySelector('[data-structure-tab="mount"]');
+    mountTabBtn.dispatchEvent({ type: 'click', stopPropagation() {} });
+    assert.equal(groupEl.hasAttribute('hidden'), false, 'CLI card reappears when returning to mount tab');
+
+    // Resetting CLI card only patches CLI keys without touching App mount settings
+    strTab.refs.renderSettings(
+      { windowMountMode: 'composer', enableCliStatusLine: false, cliStatusLineSlots: ['tps', 'context'] },
+      { state: 'active' },
+      'win32',
+      { installed: true, configured: false, preservedCustom: false, managedFlags: '' }
+    );
+    strTab.refs.cliSection.refs.resetBtn.dispatchEvent({ type: 'click', stopPropagation() {} });
+    await new Promise((r) => setTimeout(r, 25));
+    const cliResetPatch = savedPatches[savedPatches.length - 1];
+    assert.equal(cliResetPatch.enableCliStatusLine, true);
+    assert.equal(cliResetPatch.cliStatusLineSlots, null);
+    assert.equal('windowMountMode' in cliResetPatch, false, 'CLI reset never overwrites App mount mode');
 
     strTab.destroy();
   } finally {
@@ -6081,6 +7169,7 @@ test('Issue #35: topbar capsule and hover HUD lock to main agent by default, tog
     modernUi: true,
     windowMountMode: 'dual',
     enableWindowOverlay: true,
+    topbarMultiSessionMode: 'show',
     showTopbarMultiSession: true,
     contextAgentMode: 'main',
     topbarCapsuleSlots: ['tps', 'ttft', 'context'],
@@ -6325,5 +7414,1630 @@ test('Issue #35: topbar capsule and hover HUD lock to main agent by default, tog
     assert.equal(readVal(ctxPctEl), '44%', 'Same-session route refresh preserves manual main lock instead of resetting to auto');
   } finally {
     ov?.dispose?.();
+  }
+});
+
+test('Hover HUD (.wm-hover-tip) auto-dismiss regression: outside mousedown, Escape, pointermove outside capsule, and document mouseleave', async () => {
+  const appJs = fs.readFileSync(new URL('../app.js', import.meta.url), 'utf8');
+  const stylesCss = fs.readFileSync(new URL('../styles.css', import.meta.url), 'utf8');
+  const rootUuid = '22222222-3333-4444-5555-666666666666';
+
+  const { document: mockDocument, body, docListeners, makeElement } = createMockDom({
+    defaultRect: { left: 900, right: 1080, top: 6, bottom: 32, width: 180, height: 26 },
+  });
+  const winListeners = new Map();
+  const dispatchWin = (type, ev) => {
+    for (const fn of [...(winListeners.get(type) || [])]) fn(ev);
+  };
+  const titlebar = makeElement('div');
+  titlebar.className = 'flex items-center @container/titlebar';
+  const titleRight = makeElement('div');
+  titleRight.className = 'flex items-center gap-1';
+  titlebar.appendChild(titleRight);
+  body.appendChild(titlebar);
+
+  const mockSettings = {
+    language: 'en-US',
+    themeAccent: 'host',
+    fontScale: 'md',
+    pluginUpdateMode: 'manual',
+    autoUpdatePlugin: false,
+    windowMountMode: 'dual',
+    enableWindowOverlay: true,
+    showTopbarMultiSession: true,
+    contextAgentMode: 'main',
+    topbarCapsuleSlots: ['tps', 'ttft', 'context'],
+    hoverModules: ['metrics', 'context'],
+    overviewModules: ['metrics', 'context'],
+    overviewMetrics: ['tps', 'ttft', 'avg_tps', 'step_cost'],
+    stepTableColumns: ['step', 'model', 'tps', 'ttft', 'tokens_combo', 'cache', 'cost'],
+  };
+  const ctx = {
+    totalTokens: 51200,
+    limitTokens: 256000,
+    compactionLimitTokens: 256000,
+    usedPct: 20,
+    messagesTokens: 40000,
+    toolResultsTokens: 8000,
+    assistantTokens: 3200,
+    userInputTokens: 2000,
+    systemPromptTokens: 3000,
+    systemToolsTokens: 1000,
+  };
+  const buildPayload = () => ({
+    bundleVersion: 'ver-hover-dismiss',
+    settings: { ...mockSettings },
+    quotas: { pools: [] },
+    conversations: [],
+    runningConversations: [],
+    activeConversation: {
+      cascadeId: rootUuid,
+      title: 'Hover Dismiss',
+      isRunning: false,
+      stepCount: 1,
+      latestTokPerSec: 10,
+      avgTokPerSec: 8,
+      latestTtftSec: 0.5,
+      context: ctx,
+      agents: [],
+      recentSteps: [],
+    },
+    consumption: { range: '7d', summary: {}, trendSeries: [], topModels: [], topConversations: [] },
+  });
+
+  const mockLocation = { pathname: `/c/${rootUuid}`, href: `http://localhost/c/${rootUuid}` };
+  const mockWindow = {
+    innerWidth: 1280,
+    innerHeight: 800,
+    location: mockLocation,
+    document: mockDocument,
+    __AGUsageMonitorBridge: { port: 49236, token: 'tok-hover', version: 'ver-hover-dismiss', platform: 'darwin' },
+    addEventListener(type, fn) {
+      if (!winListeners.has(type)) winListeners.set(type, []);
+      winListeners.get(type).push(fn);
+    },
+    removeEventListener(type, fn) {
+      const arr = winListeners.get(type);
+      if (!arr) return;
+      const i = arr.indexOf(fn);
+      if (i >= 0) arr.splice(i, 1);
+    },
+    getComputedStyle: () => ({ display: 'flex', flexDirection: 'row', visibility: 'visible' }),
+    requestAnimationFrame: (cb) => setTimeout(cb, 0),
+    cancelAnimationFrame: (id) => clearTimeout(id),
+    fetch: async (url, opts = {}) => {
+      const urlStr = String(url);
+      if (urlStr.includes('/styles.css')) {
+        return { ok: true, status: 200, text: async () => stylesCss };
+      }
+      if (urlStr.includes('/api/settings') && String(opts.method || '').toUpperCase() === 'POST') {
+        Object.assign(mockSettings, JSON.parse(opts.body || '{}'));
+        return { ok: true, status: 200, json: async () => ({ ok: true, settings: { ...mockSettings } }) };
+      }
+      return { ok: true, status: 200, json: async () => buildPayload() };
+    },
+  };
+  mockWindow.window = mockWindow;
+  mockWindow.globalThis = mockWindow;
+
+  const sandbox = vm.createContext({
+    window: mockWindow,
+    globalThis: mockWindow,
+    document: mockDocument,
+    location: mockLocation,
+    navigator: {},
+    URLSearchParams,
+    AbortController,
+    setTimeout,
+    clearTimeout,
+    setInterval,
+    clearInterval,
+    queueMicrotask,
+    fetch: mockWindow.fetch,
+    console,
+  });
+
+  vm.runInContext(appJs, sandbox);
+  await new Promise((r) => setTimeout(r, 50));
+
+  const ov = mockWindow.__AGUsageMonitorOverlay;
+  const capsuleHost = mockDocument.getElementById('ag-usage-monitor-capsule');
+  const capsuleBtn = capsuleHost.shadowRoot.querySelector('.wm-capsule-btn');
+  const multiBtn = capsuleHost.shadowRoot.querySelector('.wm-multi-btn');
+  // Topbar capsule occupies 900..1080 x 6..32; everything else counts as "outside the capsule".
+  capsuleBtn.setRect({ left: 900, right: 1080, top: 6, bottom: 32, width: 180, height: 26 });
+  const openHoverHud = async () => {
+    capsuleBtn.dispatchEvent({ type: 'mouseenter', clientX: 960, clientY: 18 });
+    assert.equal(ov.isHoverOpen(), true, 'Hover HUD opens on capsule mouseenter');
+  };
+  try {
+    assert.ok(ov, 'Overlay initialized');
+    assert.equal(ov.isHoverOpen(), false);
+
+    // 1. Window pointermove self-heal: no capsule mouseleave is ever dispatched.
+    await openHoverHud();
+    dispatchWin('pointermove', { type: 'pointermove', clientX: 1000, clientY: 20 });
+    assert.equal(ov.isHoverOpen(), true, 'pointermove inside capsule rect keeps hover HUD open');
+    dispatchWin('pointermove', { type: 'pointermove', clientX: 500, clientY: 400 });
+    assert.equal(ov.isHoverOpen(), false, 'pointermove outside capsule rect closes hover HUD without mouseleave');
+
+    // 2. Outside mousedown (document capture phase) closes hover HUD; mousedown inside capsule does not.
+    await openHoverHud();
+    mockDocument.dispatchEvent({ type: 'mousedown', target: capsuleHost, composedPath: () => [capsuleBtn, capsuleHost] });
+    assert.equal(ov.isHoverOpen(), true, 'mousedown inside capsule host keeps hover HUD open');
+    mockDocument.dispatchEvent({ type: 'mousedown', target: body, composedPath: () => [body] });
+    assert.equal(ov.isHoverOpen(), false, 'Outside mousedown closes hover HUD');
+
+    // 3. Escape keydown closes hover HUD.
+    await openHoverHud();
+    mockDocument.dispatchEvent({ type: 'keydown', key: 'Escape' });
+    assert.equal(ov.isHoverOpen(), false, 'Escape closes hover HUD');
+
+    // 4. Document mouseleave (pointer leaves viewport, relatedTarget === null) closes hover HUD
+    //    and unpinned multi-session panel, but leaves a pinned multi-session panel untouched.
+    await openHoverHud();
+    mockDocument.dispatchEvent({ type: 'mouseleave', relatedTarget: body });
+    assert.equal(ov.isHoverOpen(), true, 'mouseleave with a relatedTarget (internal DOM transition) is ignored');
+    mockDocument.dispatchEvent({ type: 'mouseleave', relatedTarget: null });
+    assert.equal(ov.isHoverOpen(), false, 'Viewport mouseleave closes hover HUD');
+
+    multiBtn.dispatchEvent({ type: 'mouseenter', clientX: 930, clientY: 18 });
+    assert.equal(ov.isMultiHoverOpen(), true, 'Unpinned multi-session panel opens on hover');
+    mockDocument.dispatchEvent({ type: 'mouseleave', relatedTarget: null });
+    assert.equal(ov.isMultiOpen(), false, 'Viewport mouseleave closes unpinned multi-session panel');
+
+    multiBtn.dispatchEvent({ type: 'click', stopPropagation() {} });
+    assert.equal(ov.isMultiPinnedOpen(), true, 'Multi-session panel pinned by click');
+    mockDocument.dispatchEvent({ type: 'mouseleave', relatedTarget: null });
+    assert.equal(ov.isMultiPinnedOpen(), true, 'Viewport mouseleave keeps pinned multi-session panel open');
+  } finally {
+    ov?.dispose?.();
+  }
+  assert.equal((docListeners.get('mouseleave') || []).length, 0, 'dispose() removes document mouseleave listener');
+  assert.equal((winListeners.get('pointermove') || []).length, 0, 'dispose() removes window pointermove listener');
+});
+
+test('Antigravity IDE dual mode (双栖挂载) probes live chat iframe DOM cascade ID and syncs workbench.html on conversation switch', async () => {
+  const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), 'ag-ide-dual-route-'));
+  const roamingDir = path.join(tmpDir, 'Roaming');
+  fs.mkdirSync(path.join(roamingDir, 'Antigravity IDE'), { recursive: true });
+
+  const convA = '11111111-aaaa-4bbb-8ccc-111111111111';
+  const convB = '22222222-bbbb-4ccc-8ddd-222222222222';
+  const convC = '33333333-cccc-4ddd-8eee-333333333333';
+  const convHidden = '44444444-dddd-4eee-8fff-444444444444';
+
+  function makeChatFrameCtx({ cascadeId, width = 760, height = 1200, hidden = false, focused = false }) {
+    const state = { cascadeId, width, height, hidden, focused };
+    const makeConvEl = () => ({
+      getAttribute: (name) => (name === 'data-cascade-id' ? state.cascadeId : null),
+      hasAttribute: (name) => (name === 'hidden' ? state.hidden : false),
+      getBoundingClientRect: () => ({
+        width: state.hidden ? 0 : state.width,
+        height: state.hidden ? 0 : state.height,
+      }),
+      contains: () => false,
+    });
+    const winObj = {
+      get innerWidth() {
+        return state.hidden ? 0 : state.width;
+      },
+      get innerHeight() {
+        return state.hidden ? 0 : state.height;
+      },
+      location: { pathname: '/', href: 'http://127.0.0.1:56598/?extensionView=true&extensionVariant=vs-code' },
+    };
+    const docObj = {
+      get hidden() {
+        return state.hidden;
+      },
+      activeElement: null,
+      hasFocus: () => state.focused,
+      querySelector: (sel) => {
+        if (!state.cascadeId) return null;
+        if (sel.includes('conversation-view') || sel.includes('conversation-row-')) {
+          return makeConvEl();
+        }
+        return null;
+      },
+      querySelectorAll: (sel) => {
+        if (!state.cascadeId || !sel.includes('conversation-view')) return [];
+        return [makeConvEl()];
+      },
+    };
+    const ctx = vm.createContext({ window: winObj, document: docObj, console });
+    ctx.window.window = ctx.window;
+    ctx.window.document = docObj;
+    return { ctx, state };
+  }
+
+  const wbWin = {
+    innerWidth: 1440,
+    innerHeight: 900,
+    location: { pathname: '/out/vs/code/electron-browser/workbench/workbench.html' },
+  };
+  const wbCtx = vm.createContext({
+    window: wbWin,
+    document: { hidden: false, querySelector: () => null, querySelectorAll: () => [] },
+    console,
+  });
+  wbCtx.window.window = wbCtx.window;
+
+  const chat1 = makeChatFrameCtx({ cascadeId: convA, focused: true });
+  const chat2 = makeChatFrameCtx({ cascadeId: convHidden, hidden: true, focused: false });
+  let includeSecondChat = false;
+
+  const ctxByPath = {
+    '/devtools/page/WB-1': wbCtx,
+    '/devtools/page/CHAT-1': chat1.ctx,
+    '/devtools/page/CHAT-2': chat2.ctx,
+  };
+
+  class DualRouteMockWS {
+    constructor(url) {
+      this.url = url;
+      this.listeners = new Map();
+      queueMicrotask(() => this._emit('open', {}));
+    }
+    addEventListener(type, fn) {
+      if (!this.listeners.has(type)) this.listeners.set(type, []);
+      this.listeners.get(type).push(fn);
+    }
+    send(raw) {
+      const msg = JSON.parse(raw);
+      if (msg.method === 'Runtime.evaluate') {
+        const pathname = new URL(this.url).pathname;
+        const targetCtx = ctxByPath[pathname];
+        try {
+          const val = vm.runInContext(msg.params.expression, targetCtx);
+          queueMicrotask(() =>
+            this._emit('message', {
+              data: JSON.stringify({ id: msg.id, result: { result: { value: val } } }),
+            })
+          );
+        } catch (err) {
+          queueMicrotask(() =>
+            this._emit('message', {
+              data: JSON.stringify({
+                id: msg.id,
+                result: { exceptionDetails: { text: err.message } },
+              }),
+            })
+          );
+        }
+      }
+    }
+    close() {}
+    _emit(type, ev) {
+      for (const fn of this.listeners.get(type) || []) fn(ev);
+    }
+  }
+
+  const cdpSrv = http.createServer((req, res) => {
+    if (req.url === '/json/list') {
+      const p = cdpSrv.address().port;
+      const targets = [
+        {
+          id: 'WB-1',
+          type: 'page',
+          url: 'vscode-file://vscode-app/c:/Antigravity%20IDE/resources/app/out/vs/code/electron-browser/workbench/workbench.html',
+          webSocketDebuggerUrl: `ws://127.0.0.1:${p}/devtools/page/WB-1`,
+        },
+        {
+          id: 'WV-1',
+          parentId: 'WB-1',
+          type: 'iframe',
+          url: 'vscode-webview://1234/index.html?purpose=webviewView',
+        },
+        {
+          id: 'CHAT-1',
+          parentId: 'WV-1',
+          type: 'iframe',
+          url: 'http://127.0.0.1:56598/?extensionView=true&extensionVariant=vs-code&hostVariant=antigravity-ide',
+          webSocketDebuggerUrl: `ws://127.0.0.1:${p}/devtools/page/CHAT-1`,
+        },
+      ];
+      if (includeSecondChat) {
+        targets.splice(2, 0, {
+          id: 'CHAT-2',
+          parentId: 'WV-1',
+          type: 'iframe',
+          url: 'http://127.0.0.1:56598/?extensionView=true&extensionVariant=vs-code&hostVariant=antigravity-ide',
+          webSocketDebuggerUrl: `ws://127.0.0.1:${p}/devtools/page/CHAT-2`,
+        });
+      }
+      res.writeHead(200, { 'Content-Type': 'application/json' });
+      res.end(JSON.stringify(targets));
+      return;
+    }
+    res.writeHead(404);
+    res.end();
+  });
+
+  await new Promise((resolve) => cdpSrv.listen(0, '127.0.0.1', resolve));
+  fs.writeFileSync(
+    path.join(roamingDir, 'Antigravity IDE', 'DevToolsActivePort'),
+    `${cdpSrv.address().port}\n/devtools/browser/ide-dual-route`,
+    'utf8'
+  );
+
+  const requestedConvIds = [];
+  const mockDualAppJs = `
+    (() => {
+      const br = window.__AGUsageMonitorBridge;
+      let alive = true;
+      window.__syncHostRouteHistory = [];
+      window.__AGUsageMonitorOverlay = {
+        bundleVersion: br.bundleVersion,
+        ensureAlive: () => alive,
+        getDockKind: () => 'ide-titlebar',
+        getMountMode: () => 'dual',
+        applyMountMode: () => alive,
+        syncHostRoute: () => {
+          window.__syncHostRouteHistory.push(String(br.hostRouteCascadeId || ''));
+        },
+        dispose: () => { alive = false; },
+      };
+    })();
+  `;
+
+  const bridgeCtrl = createWindowBridgeController({
+    handleApiRequest: async (apiPath, _method, body) => {
+      if (apiPath === '/api/telemetry') {
+        requestedConvIds.push(String(body?.conversationId || ''));
+      }
+      return {
+        status: 200,
+        contentType: 'application/json',
+        body: JSON.stringify({
+          settings: { windowMountMode: 'dual', enableWindowOverlay: true },
+        }),
+      };
+    },
+    readAssetFn: async (rel) => (rel === 'styles.css' ? ':host{}' : mockDualAppJs),
+    getSettingsFn: () => ({ windowMountMode: 'dual', enableWindowOverlay: true }),
+    getBundleVersionFn: () => 'dual-route-v1',
+    env: { APPDATA: roamingDir, LOCALAPPDATA: tmpDir },
+    platform: 'win32',
+    homeDir: tmpDir,
+    WebSocketImpl: DualRouteMockWS,
+  });
+
+  try {
+    // 1. Initial sync in dual mode: chat iframe URL has no /c/<uuid>, route is probed from DOM
+    await bridgeCtrl.syncAllWindows();
+    assert.equal(requestedConvIds[0], convA, 'Initial telemetry prefetch uses live DOM cascade ID from IDE chat iframe');
+    assert.equal(wbCtx.window.__AGUsageMonitorBridge.hostRouteCascadeId, convA);
+    assert.equal(Boolean(chat1.ctx.window.__AGUsageMonitorOverlay), false, 'Chat iframe is not injected in dual mode');
+
+    // 2. User switches conversation inside IDE chat iframe (URL stays /?extensionView=true, DOM updates to convB)
+    chat1.state.cascadeId = convB;
+    await bridgeCtrl.syncAllWindows();
+    assert.equal(wbCtx.window.__AGUsageMonitorBridge.hostRouteCascadeId, convB);
+    assert.deepEqual(
+      Array.from(wbCtx.window.__syncHostRouteHistory),
+      [convB],
+      'syncHostRoute() is invoked on workbench.html after conversation switch'
+    );
+
+    // 3. When a hidden chat iframe appears ahead of the visible/focused chat iframe, prefer visible/focused
+    includeSecondChat = true;
+    chat1.state.cascadeId = convC;
+    chat1.state.focused = true;
+    chat2.state.cascadeId = convHidden;
+    chat2.state.hidden = true;
+    await bridgeCtrl.syncAllWindows();
+    assert.equal(wbCtx.window.__AGUsageMonitorBridge.hostRouteCascadeId, convC);
+    assert.deepEqual(Array.from(wbCtx.window.__syncHostRouteHistory), [convB, convC]);
+  } finally {
+    await bridgeCtrl.stop();
+    await new Promise((resolve) => cdpSrv.close(resolve));
+    fs.rmSync(tmpDir, { recursive: true, force: true });
+  }
+});
+
+test('IDE chat iframe route probe disambiguates multi-view DOM, aborts hanging siblings early in parallel, and rejects non-UUID payloads with static fallback', async () => {
+  const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), 'ag-ide-route-edge-'));
+  const roamingDir = path.join(tmpDir, 'Roaming');
+  fs.mkdirSync(path.join(roamingDir, 'Antigravity IDE'), { recursive: true });
+
+  const convHidden = 'aaaaaaaa-1111-4222-8333-aaaaaaaaaaaa';
+  const convZero = 'bbbbbbbb-1111-4222-8333-bbbbbbbbbbbb';
+  const convVis1 = 'cccccccc-1111-4222-8333-cccccccccccc';
+  const convVis2 = 'dddddddd-1111-4222-8333-dddddddddddd';
+  const convStatic = 'eeeeeeee-1111-4222-8333-eeeeeeeeeeee';
+
+  const multiState = {
+    focusedViewId: convVis2,
+    selectedRowId: '',
+  };
+  const focusToken = { tag: 'textarea' };
+  const makeViewNode = (id, { hidden = false, width = 760, height = 900 } = {}) => ({
+    getAttribute: (name) => (name === 'data-cascade-id' ? id : null),
+    hasAttribute: (name) => (name === 'hidden' ? hidden : false),
+    getBoundingClientRect: () => ({ width, height }),
+    contains: (el) => el === focusToken && multiState.focusedViewId === id,
+  });
+
+  const multiDoc = {
+    hidden: false,
+    get activeElement() {
+      return multiState.focusedViewId ? focusToken : null;
+    },
+    hasFocus: () => true,
+    querySelector: (sel) => {
+      if (sel.includes('conversation-row-')) {
+        return multiState.selectedRowId
+          ? { getAttribute: (n) => (n === 'data-cascade-id' ? multiState.selectedRowId : null) }
+          : null;
+      }
+      if (sel.includes('conversation-view')) {
+        return makeViewNode(convHidden, { hidden: true });
+      }
+      return null;
+    },
+    querySelectorAll: (sel) => {
+      if (!sel.includes('conversation-view')) return [];
+      return [
+        makeViewNode(convHidden, { hidden: true }),
+        makeViewNode(convZero, { width: 0, height: 0 }),
+        makeViewNode(convVis1),
+        makeViewNode(convVis2),
+      ];
+    },
+  };
+  const multiChatCtx = vm.createContext({
+    window: {
+      innerWidth: 760,
+      innerHeight: 900,
+      location: { pathname: '/', href: 'http://127.0.0.1:56598/?extensionView=true' },
+    },
+    document: multiDoc,
+    console,
+  });
+  multiChatCtx.window.window = multiChatCtx.window;
+  multiChatCtx.window.document = multiDoc;
+
+  const wbCtx = vm.createContext({
+    window: {
+      innerWidth: 1440,
+      innerHeight: 900,
+      location: { pathname: '/out/vs/code/electron-browser/workbench/workbench.html' },
+    },
+    document: { hidden: false, querySelector: () => null, querySelectorAll: () => [] },
+    console,
+  });
+  wbCtx.window.window = wbCtx.window;
+
+  let scenario = 'multi_with_hanging';
+  let hangSocketClosed = false;
+
+  class EdgeProbeMockWS {
+    constructor(url) {
+      this.url = url;
+      this.listeners = new Map();
+      this.closed = false;
+      queueMicrotask(() => {
+        if (this.closed) return;
+        const pathname = new URL(this.url).pathname;
+        if (pathname === '/devtools/page/CHAT-ERR') {
+          this._emit('error', new Error('simulated CDP disconnect'));
+          return;
+        }
+        this._emit('open', {});
+      });
+    }
+    addEventListener(type, fn) {
+      if (!this.listeners.has(type)) this.listeners.set(type, []);
+      this.listeners.get(type).push(fn);
+    }
+    send(raw) {
+      const msg = JSON.parse(raw);
+      if (msg.method !== 'Runtime.evaluate') return;
+      const pathname = new URL(this.url).pathname;
+      if (pathname === '/devtools/page/CHAT-HANG') {
+        // Intentionally never reply to verify parallel probing + early abort
+        return;
+      }
+      if (pathname === '/devtools/page/CHAT-MALFORMED') {
+        queueMicrotask(() =>
+          this._emit('message', {
+            data: JSON.stringify({
+              id: msg.id,
+              result: { result: { value: { routeCascadeId: 'not-a-valid-uuid', visible: true, focused: true } } },
+            }),
+          })
+        );
+        return;
+      }
+      const targetCtx = pathname === '/devtools/page/WB-1' ? wbCtx : multiChatCtx;
+      const val = vm.runInContext(msg.params.expression, targetCtx);
+      queueMicrotask(() =>
+        this._emit('message', {
+          data: JSON.stringify({ id: msg.id, result: { result: { value: val } } }),
+        })
+      );
+    }
+    close() {
+      this.closed = true;
+      if (new URL(this.url).pathname === '/devtools/page/CHAT-HANG') {
+        hangSocketClosed = true;
+      }
+    }
+    _emit(type, ev) {
+      for (const fn of this.listeners.get(type) || []) fn(ev);
+    }
+  }
+
+  const cdpSrv = http.createServer((req, res) => {
+    if (req.url !== '/json/list') {
+      res.writeHead(404);
+      res.end();
+      return;
+    }
+    const p = cdpSrv.address().port;
+    const targets = [
+      {
+        id: 'WB-1',
+        type: 'page',
+        url: 'vscode-file://vscode-app/c:/Antigravity%20IDE/resources/app/out/vs/code/electron-browser/workbench/workbench.html',
+        webSocketDebuggerUrl: `ws://127.0.0.1:${p}/devtools/page/WB-1`,
+      },
+      {
+        id: 'WV-1',
+        parentId: 'WB-1',
+        type: 'iframe',
+        url: 'vscode-webview://edge/index.html?purpose=webviewView',
+      },
+    ];
+    if (scenario === 'multi_with_hanging') {
+      targets.push(
+        {
+          id: 'CHAT-HANG',
+          parentId: 'WV-1',
+          type: 'iframe',
+          url: 'http://127.0.0.1:56598/?extensionView=true&extensionVariant=vs-code',
+          webSocketDebuggerUrl: `ws://127.0.0.1:${p}/devtools/page/CHAT-HANG`,
+        },
+        {
+          id: 'CHAT-LIVE',
+          parentId: 'WV-1',
+          type: 'iframe',
+          url: 'http://127.0.0.1:56598/?extensionView=true&extensionVariant=vs-code',
+          webSocketDebuggerUrl: `ws://127.0.0.1:${p}/devtools/page/CHAT-LIVE`,
+        }
+      );
+    } else {
+      targets.push(
+        {
+          id: 'CHAT-ERR',
+          parentId: 'WV-1',
+          type: 'iframe',
+          url: `http://127.0.0.1:56598/c/${convStatic}?extensionView=true&extensionVariant=vs-code`,
+          webSocketDebuggerUrl: `ws://127.0.0.1:${p}/devtools/page/CHAT-ERR`,
+        },
+        {
+          id: 'CHAT-MALFORMED',
+          parentId: 'WV-1',
+          type: 'iframe',
+          url: 'http://127.0.0.1:56598/?extensionView=true&extensionVariant=vs-code',
+          webSocketDebuggerUrl: `ws://127.0.0.1:${p}/devtools/page/CHAT-MALFORMED`,
+        }
+      );
+    }
+    res.writeHead(200, { 'Content-Type': 'application/json' });
+    res.end(JSON.stringify(targets));
+  });
+
+  await new Promise((resolve) => cdpSrv.listen(0, '127.0.0.1', resolve));
+  fs.writeFileSync(
+    path.join(roamingDir, 'Antigravity IDE', 'DevToolsActivePort'),
+    `${cdpSrv.address().port}\n/devtools/browser/ide-edge-route`,
+    'utf8'
+  );
+
+  const mockDualAppJs = `
+    (() => {
+      const br = window.__AGUsageMonitorBridge;
+      let alive = true;
+      window.__syncHostRouteHistory = [];
+      window.__AGUsageMonitorOverlay = {
+        bundleVersion: br.bundleVersion,
+        ensureAlive: () => alive,
+        getDockKind: () => 'ide-titlebar',
+        getMountMode: () => 'dual',
+        applyMountMode: () => alive,
+        syncHostRoute: () => {
+          window.__syncHostRouteHistory.push(String(br.hostRouteCascadeId || ''));
+        },
+        dispose: () => { alive = false; },
+      };
+    })();
+  `;
+
+  const bridgeCtrl = createWindowBridgeController({
+    handleApiRequest: async () => ({
+      status: 200,
+      contentType: 'application/json',
+      body: JSON.stringify({ settings: { windowMountMode: 'dual', enableWindowOverlay: true } }),
+    }),
+    readAssetFn: async (rel) => (rel === 'styles.css' ? ':host{}' : mockDualAppJs),
+    getSettingsFn: () => ({ windowMountMode: 'dual', enableWindowOverlay: true }),
+    getBundleVersionFn: () => 'edge-route-v1',
+    cdpTimeoutMs: 3500,
+    env: { APPDATA: roamingDir, LOCALAPPDATA: tmpDir },
+    platform: 'win32',
+    homeDir: tmpDir,
+    WebSocketImpl: EdgeProbeMockWS,
+  });
+
+  try {
+    // 1. Preceding hanging chat iframe must NOT stall focused sibling, and activeElement picks convVis2 over hidden/zero/vis1
+    const t0 = Date.now();
+    await bridgeCtrl.syncAllWindows();
+    const elapsedMs = Date.now() - t0;
+    assert.ok(elapsedMs < 600, `Expected parallel early-abort under 600ms, got ${elapsedMs}ms`);
+    assert.equal(hangSocketClosed, true, 'Hanging sibling CDP socket must be closed on early abort');
+    assert.equal(wbCtx.window.__AGUsageMonitorBridge.hostRouteCascadeId, convVis2);
+
+    // 2. Without activeElement focus, selectedRow intersection with visible views picks convVis2
+    multiState.focusedViewId = '';
+    multiState.selectedRowId = convVis2;
+    await bridgeCtrl.syncAllWindows();
+    assert.equal(wbCtx.window.__AGUsageMonitorBridge.hostRouteCascadeId, convVis2);
+
+    // 3. Without focus or matching selectedRow, ignores hidden & zero-rect views and picks first visible convVis1
+    multiState.selectedRowId = convHidden;
+    await bridgeCtrl.syncAllWindows();
+    assert.equal(wbCtx.window.__AGUsageMonitorBridge.hostRouteCascadeId, convVis1);
+
+    // 4. When all chat probes error or return malformed non-UUIDs, Node guard filters them and falls back to static URL route
+    scenario = 'error_and_malformed';
+    await bridgeCtrl.syncAllWindows();
+    assert.equal(wbCtx.window.__AGUsageMonitorBridge.hostRouteCascadeId, convStatic);
+    assert.deepEqual(Array.from(wbCtx.window.__syncHostRouteHistory), [convVis1, convStatic]);
+  } finally {
+    await bridgeCtrl.stop();
+    await new Promise((resolve) => cdpSrv.close(resolve));
+    fs.rmSync(tmpDir, { recursive: true, force: true });
+  }
+});
+
+test('WindowOverlayShell mirrors host --font-sans and --font-mono onto portalHost even on native Antigravity 2.0 theme', async () => {
+  const { mountWindowOverlay } = await import('../src/components/layout/WindowOverlayShell.js');
+  const { createMockDom } = await import('./mock-dom.mjs');
+  const { WINDOW_BRIDGE_KEY } = await import('../shared/window-bridge-protocol.mjs');
+  const prevDoc = globalThis.document;
+  const prevWin = globalThis.window;
+  const prevRo = globalThis.ResizeObserver;
+  const prevMo = globalThis.MutationObserver;
+  const prevFetch = globalThis.fetch;
+
+  const { document } = createMockDom();
+  const hostSans = '"Google Sans Flex", "PingFang SC", sans-serif';
+  const hostMono = '"Cascadia Mono", monospace';
+  globalThis.document = document;
+  globalThis.ResizeObserver = class {
+    observe() {}
+    disconnect() {}
+  };
+  globalThis.MutationObserver = class {
+    observe() {}
+    disconnect() {}
+  };
+  globalThis.fetch = async () => ({
+    ok: true,
+    status: 200,
+    json: async () => ({ settings: { modernUi: true, fontScale: 'md' } }),
+    text: async () => JSON.stringify({ settings: { modernUi: true, fontScale: 'md' } }),
+  });
+  globalThis.window = {
+    innerWidth: 1440,
+    innerHeight: 900,
+    location: { pathname: '/', href: 'http://127.0.0.1:41234/' },
+    [WINDOW_BRIDGE_KEY]: {
+      port: 0,
+      token: 't',
+      bundleVersion: 'v-font-sync',
+      stylesCss: ':host{}',
+      initialTelemetry: { settings: { modernUi: true, fontScale: 'md' } },
+    },
+    getComputedStyle: (el) => {
+      if (el === document.documentElement) {
+        return {
+          getPropertyValue: (prop) => {
+            if (prop === '--background') return 'hsl(222 18% 10%)';
+            if (prop === '--font-sans') return hostSans;
+            if (prop === '--font-mono') return hostMono;
+            return '';
+          },
+        };
+      }
+      return { getPropertyValue: () => '' };
+    },
+    addEventListener() {},
+    removeEventListener() {},
+    requestAnimationFrame: (cb) => setTimeout(cb, 0),
+    cancelAnimationFrame: (id) => clearTimeout(id),
+  };
+
+  let ov = null;
+  try {
+    ov = mountWindowOverlay();
+    const portalHost = document.getElementById('ag-usage-monitor-portal');
+    const capsuleHost = document.getElementById('ag-usage-monitor-capsule');
+    assert.ok(portalHost, 'portalHost mounted');
+    assert.equal(portalHost.style.getPropertyValue('--font-sans'), hostSans);
+    assert.equal(portalHost.style.getPropertyValue('--font-mono'), hostMono);
+    assert.equal(
+      capsuleHost?.style?.getPropertyValue?.('--font-sans') || '',
+      '',
+      'capsuleHost retains its own titlebar typography isolation'
+    );
+  } finally {
+    ov?.dispose?.();
+    globalThis.document = prevDoc;
+    globalThis.window = prevWin;
+    globalThis.ResizeObserver = prevRo;
+    globalThis.MutationObserver = prevMo;
+    globalThis.fetch = prevFetch;
+  }
+});
+
+test('WindowOverlayShell and buildHostThemeProbeSnippet fall back to --font-family and --editor-font-family before VS Code or body defaults', async () => {
+  const { mountWindowOverlay } = await import('../src/components/layout/WindowOverlayShell.js');
+  const { buildHostThemeProbeSnippet } = await import('../backend/window-bridge.mjs');
+  const { createMockDom } = await import('./mock-dom.mjs');
+  const { WINDOW_BRIDGE_KEY } = await import('../shared/window-bridge-protocol.mjs');
+  const prevDoc = globalThis.document;
+  const prevWin = globalThis.window;
+  const prevRo = globalThis.ResizeObserver;
+  const prevMo = globalThis.MutationObserver;
+  const prevFetch = globalThis.fetch;
+
+  const { document } = createMockDom();
+  const hostSans = '"Google Sans Flex", "PingFang SC", sans-serif';
+  const hostMono = '"Google Sans Code", monospace';
+  globalThis.document = document;
+  globalThis.ResizeObserver = class {
+    observe() {}
+    disconnect() {}
+  };
+  globalThis.MutationObserver = class {
+    observe() {}
+    disconnect() {}
+  };
+  globalThis.fetch = async () => ({
+    ok: true,
+    status: 200,
+    json: async () => ({ settings: { modernUi: true, fontScale: 'md' } }),
+    text: async () => JSON.stringify({ settings: { modernUi: true, fontScale: 'md' } }),
+  });
+  globalThis.window = {
+    innerWidth: 1440,
+    innerHeight: 900,
+    location: { pathname: '/', href: 'http://127.0.0.1:41234/' },
+    [WINDOW_BRIDGE_KEY]: {
+      port: 0,
+      token: 't',
+      bundleVersion: 'v-font-fallback',
+      stylesCss: ':host{}',
+      initialTelemetry: { settings: { modernUi: true, fontScale: 'md' } },
+    },
+    getComputedStyle: (el) => {
+      if (el === document.documentElement) {
+        return {
+          fontFamily: 'Segoe UI, sans-serif',
+          getPropertyValue: (prop) => {
+            if (prop === '--background') return 'hsl(222 18% 10%)';
+            if (prop === '--font-family') return hostSans;
+            if (prop === '--editor-font-family') return hostMono;
+            if (prop === '--vscode-font-family') return 'Consolas, sans-serif';
+            if (prop === '--vscode-editor-font-family') return 'Courier New, monospace';
+            return '';
+          },
+        };
+      }
+      if (el === document.body) {
+        return {
+          fontFamily: 'Segoe UI, sans-serif',
+          getPropertyValue: () => '',
+        };
+      }
+      return { getPropertyValue: () => '' };
+    },
+    addEventListener() {},
+    removeEventListener() {},
+    requestAnimationFrame: (cb) => setTimeout(cb, 0),
+    cancelAnimationFrame: (id) => clearTimeout(id),
+  };
+
+  let ov = null;
+  try {
+    // 1. CDP probe prefers --font-family / --editor-font-family over --vscode-* and body fontFamily
+    const probeRes = eval(buildHostThemeProbeSnippet());
+    assert.equal(probeRes?.vars?.['--font-sans'], hostSans);
+    assert.equal(probeRes?.vars?.['--font-mono'], hostMono);
+
+    // 2. WindowOverlayShell mirrors fallback fonts onto portalHost while isolating capsuleHost
+    ov = mountWindowOverlay();
+    const portalHost = document.getElementById('ag-usage-monitor-portal');
+    const capsuleHost = document.getElementById('ag-usage-monitor-capsule');
+    assert.ok(portalHost, 'portalHost mounted');
+    assert.equal(portalHost.style.getPropertyValue('--font-sans'), hostSans);
+    assert.equal(portalHost.style.getPropertyValue('--host-font-sans'), hostSans);
+    assert.equal(portalHost.style.getPropertyValue('--font-mono'), hostMono);
+    assert.equal(portalHost.style.getPropertyValue('--host-font-mono'), hostMono);
+    assert.equal(
+      capsuleHost?.style?.getPropertyValue?.('--font-sans') || '',
+      '',
+      'capsuleHost retains its own titlebar typography isolation'
+    );
+  } finally {
+    ov?.dispose?.();
+    globalThis.document = prevDoc;
+    globalThis.window = prevWin;
+    globalThis.ResizeObserver = prevRo;
+    globalThis.MutationObserver = prevMo;
+    globalThis.fetch = prevFetch;
+  }
+});
+
+test('isOneShotCliParentCommand & shouldSkipDaemonForParentProcess detect one-shot agy CLI across direct and shell-wrapped parents', async () => {
+  assert.equal(
+    isOneShotCliParentCommand(
+      'agy --model gemini-4-neon-medium --sandbox --disable-slash-commands --print-timeout 210s --output-format json -p hello'
+    ),
+    true
+  );
+  assert.equal(isOneShotCliParentCommand('/usr/local/bin/agy --print "summarize diff"'), true);
+  assert.equal(
+    isOneShotCliParentCommand('"C:\\Program Files\\Antigravity\\antigravity-cli.exe" --output-format=json -p test'),
+    true
+  );
+  assert.equal(isOneShotCliParentCommand('agy'), false);
+  assert.equal(isOneShotCliParentCommand('agy --model gemini-4-neon-high'), false);
+  assert.equal(isOneShotCliParentCommand('agy --sandbox'), false);
+  assert.equal(isOneShotCliParentCommand('agy --hub --http-port 5387'), false);
+  assert.equal(isOneShotCliParentCommand('agy remote-control serve --output-format json'), false);
+  assert.equal(
+    isOneShotCliParentCommand(
+      '/Applications/Antigravity.app/Contents/Resources/bin/language_server --standalone --subclient_type hub'
+    ),
+    false
+  );
+  assert.equal(isOneShotCliParentCommand(''), false);
+
+  // Linux: shell wrapper parent -> walks /proc/<pid>/stat to grandparent agy -p
+  const linuxFs = new Map([
+    ['/proc', ''],
+    ['/proc/4200/cmdline', '/bin/sh\0-c\0node mcp-entry.mjs'],
+    ['/proc/4200/stat', '4200 (sh) S 4100 4100 4100 0 -1 4194304'],
+    ['/proc/4100/cmdline', '/usr/local/bin/agy\0--output-format\0json\0-p\0hi'],
+  ]);
+  assert.equal(
+    await shouldSkipDaemonForParentProcess(4200, {
+      platform: 'linux',
+      existsSyncFn: (p) => linuxFs.has(p),
+      readFileSyncFn: (p) => linuxFs.get(p) || '',
+    }),
+    true
+  );
+
+  // Windows: single async PowerShell call returning [parent, grandparent] catches cmd.exe wrapper
+  assert.equal(
+    await shouldSkipDaemonForParentProcess(5200, {
+      platform: 'win32',
+      execFileFn: (_file, _args, _opts, cb) => {
+        cb(
+          null,
+          JSON.stringify([
+            'C:\\Windows\\System32\\cmd.exe /d /s /c node mcp-entry.mjs',
+            '"C:\\Program Files\\Antigravity\\agy.exe" --sandbox --output-format json -p hi',
+          ])
+        );
+      },
+    }),
+    true
+  );
+  assert.equal(
+    await shouldSkipDaemonForParentProcess(5201, {
+      platform: 'win32',
+      execFileFn: (_file, _args, _opts, cb) => {
+        cb(null, JSON.stringify('C:\\Program Files\\Antigravity\\agy.exe --hub --http-port 5387'));
+      },
+    }),
+    false
+  );
+
+  // macOS: ps -o ppid=,command= catches shell-wrapped grandparent agy --print
+  assert.equal(
+    await shouldSkipDaemonForParentProcess(6200, {
+      platform: 'darwin',
+      execFileFn: (_file, args, _opts, cb) => {
+        if (args.includes('6200')) {
+          cb(null, '6100 /bin/zsh -c node mcp-entry.mjs\n');
+        } else {
+          cb(null, '/usr/local/bin/agy --print "hello"\n');
+        }
+      },
+    }),
+    true
+  );
+});
+
+test('window-bridge stop({ disposeWindows: true }) preserves Desktop overlay using lease peers & leader checks across concurrent exits', async () => {
+  const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), 'ag-um-lease-dispose-'));
+  const agUserDataDir = path.join(tmpDir, 'Antigravity');
+  const leaseFilePath = path.join(tmpDir, 'window-bridge-lease.json');
+  fs.mkdirSync(agUserDataDir, { recursive: true });
+
+  const liveExternalPid = process.ppid > 1 && process.ppid !== process.pid ? process.ppid : 1;
+  let disposeCalls = 0;
+  let overlayAlive = false;
+  const cdpServer = http.createServer((req, res) => {
+    if (req.url === '/json/list') {
+      const addr = cdpServer.address();
+      res.writeHead(200, { 'Content-Type': 'application/json' });
+      res.end(
+        JSON.stringify([
+          {
+            id: 'main-win',
+            type: 'page',
+            title: 'Antigravity',
+            url: 'https://127.0.0.1:51234/c/11111111-2222-3333-4444-555555555555',
+            webSocketDebuggerUrl: `ws://127.0.0.1:${addr.port}/devtools/page/main-win`,
+          },
+        ])
+      );
+      return;
+    }
+    res.writeHead(404);
+    res.end();
+  });
+
+  await new Promise((resolve) => cdpServer.listen(0, '127.0.0.1', resolve));
+  const cdpPort = cdpServer.address().port;
+  fs.writeFileSync(path.join(agUserDataDir, 'DevToolsActivePort'), `${cdpPort}\n/devtools/browser/test\n`, 'utf8');
+
+  class FakeCdpWebSocket extends EventTarget {
+    constructor() {
+      super();
+      queueMicrotask(() => this.dispatchEvent(new Event('open')));
+    }
+    send(raw) {
+      const msg = JSON.parse(String(raw));
+      const expr = String(msg?.params?.expression || '');
+      let value = true;
+      if (expr.includes('delete window["__AGUsageMonitorOverlay"]')) {
+        disposeCalls += 1;
+        overlayAlive = false;
+      } else if (expr.includes('window["__AGUsageMonitorBridge"] =')) {
+        overlayAlive = true;
+      } else if (expr.includes('ensureAlive')) {
+        value = {
+          injected: overlayAlive,
+          alive: overlayAlive,
+          bundleVersion: 'v-test',
+          mountMode: 'dual',
+          dockKind: 'titlebar',
+        };
+      }
+      queueMicrotask(() => {
+        this.dispatchEvent(
+          new MessageEvent('message', {
+            data: JSON.stringify({ id: msg.id, result: { result: { value } } }),
+          })
+        );
+      });
+    }
+    close() {}
+  }
+
+  const makeController = (extra = {}) =>
+    createWindowBridgeController({
+      handleApiRequest: async () => ({ status: 200, contentType: 'application/json', body: '{}' }),
+      readAssetFn: (name) =>
+        name === 'styles.css' ? '' : 'window.__AGUsageMonitorOverlay={ensureAlive:()=>true,dispose:()=>{}};',
+      getSettingsFn: () => ({ enableWindowOverlay: true, windowMountMode: 'dual' }),
+      getBundleVersionFn: () => 'v-test',
+      bootBundleVersion: 'v-test',
+      env: { APPDATA: tmpDir, USAGE_MONITOR_HOST_PPID: '99999,88888' },
+      platform: 'win32',
+      homeDir: tmpDir,
+      leaseFilePath,
+      WebSocketImpl: FakeCdpWebSocket,
+      ...extra,
+    });
+
+  try {
+    // Case 1: Exiting daemon holds lease while Desktop sidecar is registered in lease.peers -> release lease, skip CDP dispose.
+    const ctrl1 = makeController();
+    await ctrl1.syncAllWindows();
+    assert.equal(overlayAlive, true);
+    const lease1 = JSON.parse(fs.readFileSync(leaseFilePath, 'utf8'));
+    assert.equal(lease1.pid, process.pid);
+    lease1.peers[String(liveExternalPid)] = { role: 'sidecar', updatedAtMs: Date.now() };
+    fs.writeFileSync(leaseFilePath, JSON.stringify(lease1), 'utf8');
+
+    await ctrl1.stop({ disposeWindows: true });
+    assert.equal(disposeCalls, 0, 'Must not dispose Desktop overlay while another live peer is in lease.peers');
+    assert.equal(overlayAlive, true);
+    const lease1After = JSON.parse(fs.readFileSync(leaseFilePath, 'utf8'));
+    assert.equal(lease1After.pid, 0, 'Exiting leader releases lease immediately for zero-delay takeover');
+    assert.equal(lease1After.peers?.[String(process.pid)], undefined, 'Exiting host unregisters itself from peers');
+    assert.ok(lease1After.peers?.[String(liveExternalPid)], 'Surviving Desktop peer stays registered');
+
+    // Case 2: Another live PID owns lease.pid (even if hasOtherHostAliveFn returns false) -> do not dispose or clobber lease.
+    const ctrl2 = makeController({ hasOtherHostAliveFn: () => false });
+    fs.rmSync(leaseFilePath, { force: true });
+    await ctrl2.syncAllWindows();
+    fs.writeFileSync(
+      leaseFilePath,
+      JSON.stringify({ pid: liveExternalPid, bundleVersion: 'v-test', updatedAtMs: Date.now(), peers: {} }),
+      'utf8'
+    );
+    await ctrl2.stop({ disposeWindows: true });
+    assert.equal(disposeCalls, 0, 'Must not dispose overlay when another live leader holds lease.pid');
+    assert.equal(overlayAlive, true);
+    const lease2After = JSON.parse(fs.readFileSync(leaseFilePath, 'utf8'));
+    assert.equal(lease2After.pid, liveExternalPid, 'Exiting follower preserves active leader lease.pid');
+
+    // Case 3: Concurrent exit race where lease.pid was already cleared to 0, but Desktop peer is still alive in peers.
+    const ctrl3 = makeController();
+    fs.rmSync(leaseFilePath, { force: true });
+    await ctrl3.syncAllWindows();
+    fs.writeFileSync(
+      leaseFilePath,
+      JSON.stringify({
+        pid: 0,
+        bundleVersion: 'v-test',
+        updatedAtMs: 0,
+        peers: {
+          [String(process.pid)]: { role: 'daemon', updatedAtMs: Date.now() },
+          [String(liveExternalPid)]: { role: 'sidecar', updatedAtMs: Date.now() },
+        },
+      }),
+      'utf8'
+    );
+    await ctrl3.stop({ disposeWindows: true });
+    assert.equal(disposeCalls, 0, 'Must not dispose overlay when lease.pid is 0 but surviving peer is alive');
+    assert.equal(overlayAlive, true);
+
+    // Case 4: No other live host (only dead PID + expired peer) -> cleanly disposes Desktop overlay.
+    const ctrl4 = makeController();
+    fs.rmSync(leaseFilePath, { force: true });
+    await ctrl4.syncAllWindows();
+    fs.writeFileSync(
+      leaseFilePath,
+      JSON.stringify({
+        pid: process.pid,
+        bundleVersion: 'v-test',
+        updatedAtMs: Date.now(),
+        peers: {
+          [String(process.pid)]: { role: 'daemon', updatedAtMs: Date.now() },
+          '999999999': { role: 'sidecar', updatedAtMs: Date.now() },
+          [String(liveExternalPid)]: { role: 'sidecar', updatedAtMs: Date.now() - 60_000 },
+        },
+      }),
+      'utf8'
+    );
+    await ctrl4.stop({ disposeWindows: true });
+    assert.equal(disposeCalls, 1, 'Disposes overlay cleanly when no other live usage-monitor host remains');
+    assert.equal(overlayAlive, false);
+    const lease4After = JSON.parse(fs.readFileSync(leaseFilePath, 'utf8'));
+    assert.equal(lease4After.pid, 0);
+    assert.deepEqual(lease4After.peers, {});
+
+    // Case 5: follower_yield records self in lease.peers without overriding leader pid.
+    fs.writeFileSync(
+      leaseFilePath,
+      JSON.stringify({
+        pid: liveExternalPid,
+        bundleVersion: 'v-test',
+        updatedAtMs: Date.now(),
+        peers: { [String(liveExternalPid)]: { role: 'sidecar', updatedAtMs: Date.now() } },
+      }),
+      'utf8'
+    );
+    const ctrl5 = makeController();
+    const syncRes = await ctrl5.syncAllWindows();
+    assert.equal(syncRes.reason, 'follower_yield');
+    const lease5 = JSON.parse(fs.readFileSync(leaseFilePath, 'utf8'));
+    assert.equal(lease5.pid, liveExternalPid);
+    assert.equal(lease5.peers?.[String(process.pid)]?.role, 'daemon');
+    await ctrl5.stop({ disposeWindows: false });
+  } finally {
+    await new Promise((resolve) => cdpServer.close(resolve));
+    fs.rmSync(tmpDir, { recursive: true, force: true });
+  }
+});
+
+test('WindowOverlayShell enforces running_only visibility, right-sidebar multi-panel clamping, compact empty width, and progress pill CSS alignment', async (t) => {
+  const [{ mountWindowOverlay }, { getRightSidebarLeftEdge }, { WINDOW_BRIDGE_KEY }, { telemetryStore }, { uiStore }] =
+    await Promise.all([
+      import('../src/components/layout/WindowOverlayShell.js'),
+      import('../src/components/layout/overlayHostAnchors.js'),
+      import('../shared/window-bridge-protocol.mjs'),
+      import('../src/store/telemetryStore.js'),
+      import('../src/store/uiStore.js'),
+    ]);
+
+  const stylesCss = fs.readFileSync(new URL('../styles.css', import.meta.url), 'utf8');
+  assert.match(
+    stylesCss,
+    /\.wm-multi-panel\s*\{[^}]*width:\s*min\(calc\(522px \* var\(--ui-panel-scale, 1\)\),\s*calc\(100vw - 24px\)\);/,
+    'Multi-session popover preserves full 522px desktop width with right-sidebar clamping'
+  );
+  assert.match(
+    stylesCss,
+    /\.live-steps-list\s*\{[^}]*background:\s*transparent;/s,
+    'Expanded step checklist stays flat without a nested card background'
+  );
+  assert.match(
+    stylesCss,
+    /\[data-modern-ui="true"\]\s+\.live-steps-list,[\s\S]*?background:\s*transparent;/,
+    'Modern UI expanded step checklist avoids double-stacked background fills'
+  );
+  assert.match(
+    stylesCss,
+    /\.wm-multi-panel\.is-empty\s*\{[^}]*width:\s*min\(calc\(256px \* var\(--ui-panel-scale, 1\)\),\s*calc\(100vw - 24px\)\);/,
+    'Empty multi-session popover uses compact 256px width'
+  );
+  assert.match(
+    stylesCss,
+    /\.live-activity-progress\s*\{[^}]*display:\s*inline-flex;[^}]*align-items:\s*center;[^}]*justify-content:\s*center;[^}]*font-size:\s*var\(--fs-sm\);[^}]*line-height:\s*1;[^}]*min-height:\s*calc\(17px \* var\(--ui-font-scale, 1\)\);[^}]*padding:\s*2px 6px;/s,
+    'Activity progress pill uses inline-flex centering and var(--fs-sm) alignment'
+  );
+
+  const prevDoc = globalThis.document;
+  const prevWin = globalThis.window;
+  const prevRO = globalThis.ResizeObserver;
+  const prevMO = globalThis.MutationObserver;
+  const prevTel = telemetryStore.getState();
+  const prevUi = uiStore.getState();
+
+  const { document: doc, body, makeElement } = createMockDom({
+    defaultRect: { left: 760, right: 980, top: 6, bottom: 32, width: 220, height: 26 },
+  });
+
+  // Host left sidebar (0..240), main titlebar (240..1000), right aux pane sash at x=1000 inside vw=1440
+  const navEl = makeElement('div');
+  navEl.setAttribute('role', 'navigation');
+  navEl.getBoundingClientRect = () => ({ left: 0, right: 240, top: 0, bottom: 900, width: 240, height: 900 });
+  body.appendChild(navEl);
+
+  const titlebar = makeElement('div');
+  titlebar.className = 'flex items-center @container/titlebar';
+  titlebar.getBoundingClientRect = () => ({ left: 240, right: 1000, top: 0, bottom: 40, width: 760, height: 40 });
+  const titleLeft = makeElement('div');
+  titleLeft.getBoundingClientRect = () => ({ left: 252, right: 410, top: 8, bottom: 32, width: 158, height: 24 });
+  const titleRight = makeElement('div');
+  titleRight.className = 'shrink-0 flex items-center';
+  const nativeBtn = makeElement('button');
+  nativeBtn.getBoundingClientRect = () => ({ left: 952, right: 992, top: 8, bottom: 32, width: 40, height: 24 });
+  titleRight.appendChild(nativeBtn);
+  titlebar.appendChild(titleLeft);
+  titlebar.appendChild(titleRight);
+  body.appendChild(titlebar);
+
+  const auxSash = makeElement('div');
+  auxSash.setAttribute('data-testid', 'aux-pane-sash');
+  auxSash.getBoundingClientRect = () => ({ left: 1000, right: 1004, top: 0, bottom: 900, width: 4, height: 900 });
+  body.appendChild(auxSash);
+
+  globalThis.document = doc;
+  globalThis.ResizeObserver = class {
+    observe() {}
+    unobserve() {}
+    disconnect() {}
+  };
+  globalThis.MutationObserver = class {
+    observe() {}
+    disconnect() {}
+  };
+  globalThis.window = {
+    innerWidth: 1440,
+    innerHeight: 900,
+    document: doc,
+    location: { pathname: '/c/aaaaaaaa-1111-2222-3333-bbbbbbbbbbbb' },
+    getComputedStyle: () => ({ display: 'flex', visibility: 'visible', paddingRight: '8px', getPropertyValue: () => '' }),
+    [WINDOW_BRIDGE_KEY]: {
+      port: 49153,
+      token: 'multi-bounds-tok',
+      bundleVersion: '1',
+      stylesCss,
+    },
+    addEventListener() {},
+    removeEventListener() {},
+    requestAnimationFrame: (cb) => {
+      cb();
+      return 1;
+    },
+    cancelAnimationFrame() {},
+  };
+
+  let ov = null;
+  t.after(() => {
+    ov?.dispose?.();
+    telemetryStore.setState(prevTel, { sync: true });
+    uiStore.setState(prevUi, { sync: true });
+    globalThis.document = prevDoc;
+    globalThis.window = prevWin;
+    globalThis.ResizeObserver = prevRO;
+    globalThis.MutationObserver = prevMO;
+  });
+
+  // 1. getRightSidebarLeftEdge resolves aux-pane-sash and falls back to titlebar right edge when sash is absent
+  assert.equal(getRightSidebarLeftEdge(1440), 1000);
+  auxSash.setAttribute('hidden', '');
+  assert.equal(getRightSidebarLeftEdge(1440), 1000, 'Falls back to main titlebar right edge when aux sash is absent');
+  auxSash.removeAttribute('hidden');
+
+  const mkPayload = ({ mode = 'show', running = [] } = {}) => ({
+    settings: {
+      windowMountMode: 'dual',
+      enableWindowOverlay: true,
+      topbarMultiSessionMode: mode,
+      showTopbarMultiSession: mode !== 'hide',
+      topbarCapsuleSlots: ['tps', 'ttft', 'context'],
+      fontScale: 'md',
+    },
+    runningConversations: running,
+    activeConversation: {
+      cascadeId: 'aaaaaaaa-1111-2222-3333-bbbbbbbbbbbb',
+      title: 'Main Window',
+      isRunning: running.length > 0,
+      latestTokPerSec: 65,
+      contextUsedPct: 35,
+    },
+    conversations: [],
+    quotas: { pools: [] },
+  });
+
+  const runningFixture = [
+    {
+      cascadeId: 'aaaaaaaa-1111-2222-3333-bbbbbbbbbbbb',
+      title: 'Long Session Title That Must Stay Readable',
+      isRunning: true,
+      isMainRunning: true,
+      latestTokPerSec: 65,
+      contextUsedPct: 35,
+      mainActivity: {
+        phase: 'tool',
+        actionKey: 'edit_file',
+        label: '修改文件',
+        detail: 'WindowOverlayShell.js',
+        stepProgress: '3/5',
+        startedAtMs: Date.now() - 3000,
+        signature: 'edit:3/5',
+      },
+      subagentCount: 0,
+      runningSubagentCount: 0,
+      subagents: [],
+    },
+  ];
+
+  telemetryStore.setState({ telemetry: mkPayload({ mode: 'show', running: [] }) }, { sync: true });
+  ov = mountWindowOverlay();
+  const capsuleHost = doc.getElementById('ag-usage-monitor-capsule');
+  const portalHost = doc.getElementById('ag-usage-monitor-portal');
+  const multiBtn = capsuleHost.shadowRoot.querySelector('.wm-multi-btn');
+  const multiPanelEl = portalHost.shadowRoot.querySelector('.wm-multi-panel');
+  const multiRunningMetaEl = multiPanelEl.querySelector('.wm-multi-header .panel-meta');
+  multiBtn.getBoundingClientRect = () => ({ left: 740, right: 820, top: 6, bottom: 32, width: 80, height: 26 });
+  multiPanelEl.getBoundingClientRect = () => {
+    const isEmpty = multiPanelEl.classList.contains('is-empty');
+    return { left: 0, right: isEmpty ? 256 : 522, top: 0, bottom: isEmpty ? 88 : 280, width: isEmpty ? 256 : 522, height: isEmpty ? 88 : 280 };
+  };
+
+  // 2. Empty state in 'show' mode: .is-empty active, duplicate header meta hidden, clamped strictly left of auxSash (x=1000)
+  multiBtn.dispatchEvent({ type: 'click', stopPropagation() {} });
+  assert.equal(ov.isMultiOpen(), true);
+  assert.equal(multiPanelEl.classList.contains('is-empty'), true);
+  assert.equal(multiRunningMetaEl.hasAttribute('hidden'), true, 'Empty state omits redundant header idle copy');
+  const emptyLeft = parseFloat(multiPanelEl.style.left);
+  assert.equal(multiPanelEl.style.maxWidth, '738px', 'maxWidth constrained to [minLeft=252, maxRight=990]');
+  assert.ok(emptyLeft >= 252 && emptyLeft + 256 <= 990, `Empty multi-panel stays clear of right sidebar (left=${emptyLeft})`);
+
+  // 3. Running session arrives: .is-empty cleared, meta restored, 522px panel shifts left so left + 522 <= 990
+  telemetryStore.setState({ telemetry: mkPayload({ mode: 'show', running: runningFixture }) }, { sync: true });
+  assert.equal(multiPanelEl.classList.contains('is-empty'), false);
+  assert.equal(multiRunningMetaEl.hasAttribute('hidden'), false);
+  const busyLeft = parseFloat(multiPanelEl.style.left);
+  assert.ok(busyLeft >= 252 && busyLeft + 522 <= 990, `Active 522px multi-panel clamped clear of right sidebar (left=${busyLeft})`);
+
+  // 4. Switch to 'running_only' while running -> still visible & stays open; once idle -> button hides & pinned popover auto-closes
+  telemetryStore.setState({ telemetry: mkPayload({ mode: 'running_only', running: runningFixture }) }, { sync: true });
+  assert.equal(multiBtn.hasAttribute('hidden'), false);
+  assert.equal(capsuleHost.getAttribute('data-multi'), 'on');
+
+  telemetryStore.setState({ telemetry: mkPayload({ mode: 'running_only', running: [] }) }, { sync: true });
+  assert.equal(multiBtn.hasAttribute('hidden'), true, 'running_only hides multiBtn when 0 sessions are running');
+  assert.equal(capsuleHost.getAttribute('data-multi'), 'off');
+  assert.equal(ov.isMultiOpen(), false, 'Open/pinned multi-session popover closes when running_only hides trigger');
+  assert.equal(multiPanelEl.hasAttribute('hidden'), true);
+
+  // Attempting to open via hover/click while hidden stays blocked
+  multiBtn.dispatchEvent({ type: 'mouseenter', clientX: 760, clientY: 18 });
+  assert.equal(ov.isMultiOpen(), false);
+
+  // When a running session reappears in running_only mode, button returns immediately
+  telemetryStore.setState({ telemetry: mkPayload({ mode: 'running_only', running: runningFixture }) }, { sync: true });
+  assert.equal(multiBtn.hasAttribute('hidden'), false);
+  assert.equal(capsuleHost.getAttribute('data-multi'), 'on');
+});
+
+test('shouldDeferDaemonToActiveSidecar parks bridge-daemon when Desktop sidecar holds fresh lease and standalonePort is 0', () => {
+  const nowMs = 1_795_836_900_000;
+  const makeFs = ({ settings = {}, lease = null } = {}) => {
+    const files = new Map();
+    if (settings !== null) {
+      files.set('/mock-data/settings.json', JSON.stringify(settings));
+    }
+    if (lease !== null) {
+      files.set('/mock-data/window-bridge-lease.json', JSON.stringify(lease));
+    }
+    const norm = (p) => String(p || '').replace(/\\/g, '/');
+    return {
+      existsSyncFn: (p) => files.has(norm(p)),
+      readFileSyncFn: (p) => files.get(norm(p)) || '',
+    };
+  };
+
+  // 1. Active sidecar leader + standalonePort=0 -> defer daemon spawn
+  assert.equal(
+    shouldDeferDaemonToActiveSidecar({
+      env: {},
+      dataDir: '/mock-data',
+      nowMs,
+      ...makeFs({
+        settings: { standalonePort: 0 },
+        lease: {
+          pid: 42001,
+          updatedAtMs: nowMs - 2000,
+          peers: { '42001': { role: 'sidecar', updatedAtMs: nowMs - 2000 } },
+        },
+      }),
+      isPidAliveFn: (pid) => pid === 42001,
+    }),
+    true
+  );
+
+  // 2. standalonePort configured in settings -> MUST spawn daemon to host Web UI
+  assert.equal(
+    shouldDeferDaemonToActiveSidecar({
+      env: {},
+      dataDir: '/mock-data',
+      nowMs,
+      ...makeFs({
+        settings: { standalonePort: 8787 },
+        lease: {
+          pid: 42001,
+          updatedAtMs: nowMs - 2000,
+          peers: { '42001': { role: 'sidecar', updatedAtMs: nowMs - 2000 } },
+        },
+      }),
+      isPidAliveFn: (pid) => pid === 42001,
+    }),
+    false
+  );
+
+  // 3. Leader is another daemon (IDE mode) or dead PID or stale lease -> do NOT defer
+  assert.equal(
+    shouldDeferDaemonToActiveSidecar({
+      env: {},
+      dataDir: '/mock-data',
+      nowMs,
+      ...makeFs({
+        settings: { standalonePort: 0 },
+        lease: {
+          pid: 42002,
+          updatedAtMs: nowMs - 2000,
+          peers: { '42002': { role: 'daemon', updatedAtMs: nowMs - 2000 } },
+        },
+      }),
+      isPidAliveFn: (pid) => pid === 42002,
+    }),
+    false
+  );
+  assert.equal(
+    shouldDeferDaemonToActiveSidecar({
+      env: {},
+      dataDir: '/mock-data',
+      nowMs,
+      ...makeFs({
+        settings: { standalonePort: 0 },
+        lease: {
+          pid: 42001,
+          updatedAtMs: nowMs - 2000,
+          peers: { '42001': { role: 'sidecar', updatedAtMs: nowMs - 2000 } },
+        },
+      }),
+      isPidAliveFn: () => false,
+    }),
+    false
+  );
+  assert.equal(
+    shouldDeferDaemonToActiveSidecar({
+      env: {},
+      dataDir: '/mock-data',
+      nowMs,
+      ...makeFs({
+        settings: { standalonePort: 0 },
+        lease: {
+          pid: 42001,
+          updatedAtMs: nowMs - 20_000,
+          peers: { '42001': { role: 'sidecar', updatedAtMs: nowMs - 20_000 } },
+        },
+      }),
+      isPidAliveFn: (pid) => pid === 42001,
+    }),
+    false
+  );
+});
+
+test('buildDaemonSpawnArgs caps V8 semi-space to 4MB by default while respecting explicit NODE_OPTIONS', async () => {
+  const { buildDaemonSpawnArgs } = await import('../mcp-entry.mjs');
+  assert.deepEqual(buildDaemonSpawnArgs('/path/to/bridge-daemon.mjs', {}), [
+    '--max-semi-space-size=4',
+    '/path/to/bridge-daemon.mjs',
+  ]);
+  assert.deepEqual(
+    buildDaemonSpawnArgs('/path/to/bridge-daemon.mjs', {
+      NODE_OPTIONS: '--max-old-space-size=512 --max-semi-space-size=16',
+    }),
+    ['/path/to/bridge-daemon.mjs']
+  );
+});
+
+test('Issue #67: shared lease path decouples from DATA_DIR, sidecar preempts daemon, and daemon aligns DATA_DIR & defers cleanly', async () => {
+  const {
+    resolveBridgeLeaseFilePath,
+    resolveSharedSidecarDataDir,
+  } = await import('../backend/bridge-paths.mjs');
+  const { resolveDefaultDataDir } = await import('../backend/config.mjs');
+  const { createWindowBridgeController } = await import('../backend/window-bridge.mjs');
+  const { shouldDeferDaemonToActiveSidecar } = await import('../mcp-entry.mjs');
+
+  const tmpRoot = fs.mkdtempSync(path.join(os.tmpdir(), 'ag-issue67-'));
+  try {
+    const sidecarDataDir = path.join(tmpRoot, 'sidecar_data', 'usage-monitor-zip', 'panel', 'data');
+    const pluginDataDir = path.join(tmpRoot, 'plugin_data', 'usage-monitor');
+    fs.mkdirSync(sidecarDataDir, { recursive: true });
+    fs.mkdirSync(pluginDataDir, { recursive: true });
+    fs.writeFileSync(
+      path.join(sidecarDataDir, 'settings.json'),
+      JSON.stringify({ standalonePort: 0, topbarCapsuleSlots: ['cost', 'session_cost', 'gemini_5h', 'gemini_weekly'] }),
+      'utf8'
+    );
+
+    // 1. Sidecar (with ANTIGRAVITY_EXECUTABLE_DATA_DIR) and MCP daemon (without it) resolve the EXACT same shared lease path
+    const sidecarEnv = {
+      ANTIGRAVITY_GEMINI_DIR: path.join(tmpRoot, '.gemini'),
+      ANTIGRAVITY_EXECUTABLE_DATA_DIR: sidecarDataDir,
+    };
+    const daemonEnv = {
+      ANTIGRAVITY_GEMINI_DIR: path.join(tmpRoot, '.gemini'),
+      USAGE_MONITOR_PLUGIN_DATA: pluginDataDir,
+    };
+    const sidecarLeasePath = resolveBridgeLeaseFilePath({ env: sidecarEnv, tmpDir: tmpRoot });
+    const daemonLeasePath = resolveBridgeLeaseFilePath({ env: daemonEnv, tmpDir: tmpRoot });
+    assert.equal(sidecarLeasePath, daemonLeasePath, 'Sidecar and MCP daemon must share one lease path regardless of DATA_DIR');
+    assert.ok(sidecarLeasePath.startsWith(tmpRoot), 'Shared lease lives in tmpDir, decoupled from DATA_DIR');
+
+    // Test harness stays isolated to its own dataDir
+    assert.equal(
+      resolveBridgeLeaseFilePath({
+        env: { ANTIGRAVITY_LS_ADDRESS: 'test.invalid' },
+        dataDir: sidecarDataDir,
+        tmpDir: tmpRoot,
+      }),
+      path.join(sidecarDataDir, 'window-bridge-lease.json')
+    );
+
+    // 2. Role preemption: live daemon holds the shared lease -> sidecar preempts it and writes role='sidecar' + sidecarDataDir
+    const externalAlivePid = process.ppid > 0 && process.ppid !== process.pid ? process.ppid : 1;
+    fs.writeFileSync(
+      sidecarLeasePath,
+      JSON.stringify({
+        pid: externalAlivePid,
+        role: 'daemon',
+        bundleVersion: '1795870000000',
+        updatedAtMs: Date.now(),
+        peers: { [String(externalAlivePid)]: { role: 'daemon', updatedAtMs: Date.now() } },
+      }),
+      'utf8'
+    );
+
+    const sidecarCtrl = createWindowBridgeController({
+      handleApiRequest: async () => ({ status: 200, body: '{}' }),
+      readAssetFn: () => '',
+      getSettingsFn: () => ({ enableWindowOverlay: true, windowMountMode: 'dual', autoConfigureLaunch: false }),
+      getBundleVersionFn: () => '1795870000000',
+      env: sidecarEnv,
+      homeDir: tmpRoot,
+      leaseFilePath: sidecarLeasePath,
+      dataDir: sidecarDataDir,
+      hostRole: 'sidecar',
+      autoConfigureIdeArgv: false,
+      existsHostFn: () => false,
+    });
+    const sidecarSync = await sidecarCtrl.syncAllWindows();
+    assert.notEqual(sidecarSync.reason, 'follower_yield', 'Sidecar must preempt an active daemon leader');
+    const updatedLease = JSON.parse(fs.readFileSync(sidecarLeasePath, 'utf8'));
+    assert.equal(updatedLease.pid, process.pid);
+    assert.equal(updatedLease.role, 'sidecar');
+    assert.equal(updatedLease.sidecarDataDir, sidecarDataDir);
+    await sidecarCtrl.stop({ disposeWindows: false });
+
+    // 3. Re-seed lease as active external sidecar -> daemon controller yields cleanly AND resolveDefaultDataDir aligns to sidecarDataDir
+    fs.writeFileSync(
+      sidecarLeasePath,
+      JSON.stringify({
+        pid: externalAlivePid,
+        role: 'sidecar',
+        sidecarDataDir,
+        bundleVersion: '1795870000000',
+        updatedAtMs: Date.now(),
+        peers: { [String(externalAlivePid)]: { role: 'sidecar', updatedAtMs: Date.now() } },
+      }),
+      'utf8'
+    );
+
+    assert.equal(
+      resolveSharedSidecarDataDir({ env: daemonEnv, leaseFilePath: daemonLeasePath }),
+      sidecarDataDir
+    );
+    assert.equal(
+      resolveDefaultDataDir(daemonEnv, { homeDir: tmpRoot, leaseFilePath: daemonLeasePath }),
+      sidecarDataDir,
+      'Daemon DATA_DIR aligns to active sidecarDataDir from shared lease'
+    );
+
+    const daemonCtrl = createWindowBridgeController({
+      handleApiRequest: async () => ({ status: 200, body: '{}' }),
+      readAssetFn: () => '',
+      getSettingsFn: () => ({ enableWindowOverlay: true, windowMountMode: 'dual', autoConfigureLaunch: false }),
+      getBundleVersionFn: () => '1795870000000',
+      env: { ...daemonEnv, USAGE_MONITOR_HOST_PPID: '1,2' },
+      homeDir: tmpRoot,
+      leaseFilePath: daemonLeasePath,
+      dataDir: pluginDataDir,
+      hostRole: 'daemon',
+      autoConfigureIdeArgv: false,
+      existsHostFn: () => false,
+    });
+    const daemonSync = await daemonCtrl.syncAllWindows();
+    assert.equal(daemonSync.reason, 'follower_yield', 'Daemon must yield to active sidecar leader');
+    await daemonCtrl.stop({ disposeWindows: false });
+
+    // 4. mcp-entry shouldDeferDaemonToActiveSidecar defers across differing DATA_DIRs via shared lease and respects sidecarDataDir settings
+    assert.equal(
+      shouldDeferDaemonToActiveSidecar({
+        env: daemonEnv,
+        leaseFilePath: daemonLeasePath,
+        nowMs: Date.now(),
+        isPidAliveFn: (pid) => pid === externalAlivePid,
+      }),
+      true
+    );
+    fs.writeFileSync(
+      path.join(sidecarDataDir, 'settings.json'),
+      JSON.stringify({ standalonePort: 38123 }),
+      'utf8'
+    );
+    assert.equal(
+      shouldDeferDaemonToActiveSidecar({
+        env: daemonEnv,
+        leaseFilePath: daemonLeasePath,
+        nowMs: Date.now(),
+        isPidAliveFn: (pid) => pid === externalAlivePid,
+      }),
+      false,
+      'Must respect standalonePort enabled inside sidecarDataDir/settings.json'
+    );
+  } finally {
+    fs.rmSync(tmpRoot, { recursive: true, force: true });
   }
 });

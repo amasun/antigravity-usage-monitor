@@ -282,6 +282,31 @@ test('cloud catalog sync fetches from GitHub raw URL and dynamically prices newl
   assert.equal(after.consumption.account.costUsd, 1.56);
 });
 
+test('cloud catalog sync retries through GitHub Contents API when Raw is unreachable', async () => {
+  const requests = [];
+  const h = backendHarness({
+    pluginManifest: { name: 'usage-monitor', version: '1.5.7' },
+    remoteFetch: async (url, { headers }) => {
+      const parsed = new URL(url);
+      requests.push({ parsed, accept: headers.Accept });
+      if (parsed.hostname === 'raw.githubusercontent.com') throw new TypeError('fetch failed');
+      return { ok: true, json: async () => ({ latestPluginVersion: '1.5.8' }) };
+    },
+  });
+
+  const status = await h.syncCloudCatalog({ force: true });
+  assert.deepEqual(requests.map(({ parsed, accept }) => [parsed.hostname, accept]), [
+    ['raw.githubusercontent.com', 'application/json'],
+    ['api.github.com', 'application/vnd.github.raw+json'],
+  ]);
+  assert.equal(requests[1].parsed.pathname, '/repos/yuhuan-dev/antigravity-usage-monitor/contents/pricing-catalog.json');
+  assert.equal(requests[1].parsed.searchParams.get('ref'), 'main');
+  assert.equal(requests[1].parsed.searchParams.has('_t'), true);
+  assert.equal(status.latestPluginVersion, '1.5.8');
+  assert.equal(status.updateAvailable, true);
+  assert.equal(status.lastSyncError, null);
+});
+
 test('resolveModelInfo falls back to responseModel when placeholder enum is unmapped', async () => {
   const step = makeStep(1, 'MODEL_PLACEHOLDER_M777', 'gemini-4-argon-high');
   const h = backendHarness({
