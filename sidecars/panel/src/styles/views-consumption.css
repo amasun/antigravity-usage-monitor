@@ -1831,6 +1831,33 @@
   font-weight: 700;
 }
 
+.cons-fc-bar-track {
+  width: 100%;
+  height: 5px;
+  border-radius: 999px;
+  background: color-mix(in srgb, var(--text-primary) 10%, transparent);
+  overflow: hidden;
+}
+
+.cons-fc-bar-fill {
+  display: block;
+  height: 100%;
+  border-radius: 999px;
+  transition: width var(--dur-normal, 0.2s) var(--ease-fast, ease);
+}
+
+.cons-fc-bar-fill.is-safe {
+  background: var(--status-ok, #22c55e);
+}
+
+.cons-fc-bar-fill.is-tight {
+  background: var(--status-warn, #f59e0b);
+}
+
+.cons-fc-bar-fill.is-risk {
+  background: var(--status-danger, #ef4444);
+}
+
 .cons-fc-cell-status {
   font-size: var(--fs-xs);
   line-height: 1.2;

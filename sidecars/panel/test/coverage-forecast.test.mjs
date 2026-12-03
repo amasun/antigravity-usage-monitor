@@ -221,7 +221,10 @@ test('CoverageForecastCalendar renders 14 day cells, highlights risk days, and u
 
     const cells = card.el.querySelectorAll('.cons-fc-cell');
     assert.equal(cells.length, 14);
+    assert.equal(card.el.querySelectorAll('.cons-fc-bar-track').length, 14);
+    assert.equal(card.el.querySelectorAll('.cons-fc-bar-fill').length, 14);
     assert.ok(card.el.querySelectorAll('.cons-fc-cell.is-risk').length >= 1);
+    assert.ok(cells[4].querySelector('.cons-fc-cell-status').textContent.includes('%'));
 
     // Click day 0 and verify detail switches to day 0 date
     cells[0].dispatchEvent({ type: 'click', target: cells[0] });

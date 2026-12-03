@@ -43406,6 +43406,11 @@ const resetText =
 Array.isArray(day.resets)&& day.resets.length > 0
 ? day.resets.map((r)=> `${shortEmail(r.email)} (${r.poolLabel})`).join(' · ')
 : '';
+const totalCap = Math.max(1,Number(forecast?.totalFullCycleTokens || 0));
+const remPct = Math.min(
+100,
+Math.max(0,Math.round((Number(day.endOfDayRemainingTokens || 0)/ totalCap)* 100))
+);
 setChildren(detailEl,[
 h('div',{className: 'cons-fc-detail-top'},[
 h('strong',{className: 'text-mono',text: day.date}),
@@ -43415,7 +43420,7 @@ text: t(statusKey),
 }),
 h('span',{
 className: 'text-muted text-mono',
-text: `${t('cons.forecastDetailDemand')}: ${formatTokens(day.demandTokens)} · ${t('cons.forecastDetailCovered')}: ${formatTokens(day.coveredTokens)}`,
+text: `${t('cons.forecastDetailDemand')}: ${formatTokens(day.demandTokens)} · ${t('cons.forecastDetailCovered')}: ${formatTokens(day.coveredTokens)} · ${formatTokens(day.endOfDayRemainingTokens || 0)} (${remPct}%)`,
 }),
 ...(day.shortfallTokens > 0
 ?[
@@ -43454,21 +43459,26 @@ const leadingEmpty =(Number(days[0].dayOfWeek || 0)+ 6)% 7;
 for(let i = 0;i < leadingEmpty;i += 1){
 nodes.push(h('div',{className: 'cons-fc-spacer','aria-hidden': 'true'}));
 }
+const totalCap = Math.max(1,Number(forecast?.totalFullCycleTokens || 0));
 for(const day of days){
 const hasReset = Array.isArray(day.resets)&& day.resets.length > 0;
 const pctMissing = Math.max(1,Math.round((1 - Number(day.coverageRatio || 0))* 100));
-const subText =
+const remPct = Math.min(
+100,
+Math.max(0,Math.round((Number(day.endOfDayRemainingTokens || 0)/ totalCap)* 100))
+);
+const barWidth =
 day.status === 'risk'
-? `-${pctMissing}%`
-: day.status === 'tight'
-? t('cons.forecastStatusTight')
-: t('cons.forecastStatusSafe');
+? 0
+: Math.max(remPct,Number(day.endOfDayRemainingTokens || 0)> 0 ? 4 : 0);
+const subText = day.status === 'risk' ? `-${pctMissing}%` : `${remPct}%`;
 const cellBtn = h(
 'button',
 {
 type: 'button',
 className: `cons-fc-cell is-${day.status}${day.isToday ? ' is-today' : ''}${day.date === selectedDate ? ' is-selected' : ''}`,
 'data-date': day.date,
+title: `${day.date} · ${remPct}%`,
 onClick:()=>{
 selectedDate = day.date;
 for(const child of gridEl.children){
@@ -43497,7 +43507,13 @@ text: '↻',
 ]
 :[]),
 ]),
-h('div',{className: 'cons-fc-cell-status',text: subText}),
+h('div',{className: 'cons-fc-bar-track','aria-hidden': 'true'},[
+h('span',{
+className: `cons-fc-bar-fill is-${day.status}`,
+style: `width: ${barWidth}%`,
+}),
+]),
+h('div',{className: 'cons-fc-cell-status text-mono',text: subText}),
 ]
 );
 nodes.push(cellBtn);
