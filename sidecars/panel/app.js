@@ -54247,7 +54247,7 @@ return { LiveOverviewView };
 })();
 
 // --- src/views/ConsumptionView.js ---
-const { ConsumptionView } = (() => {
+const { buildAccountFilterOptions, ConsumptionView } = (() => {
 function getConsumptionTimeRangeOptions(){
 return[
 {value: 'cycle',label: t('cons.rangeCycle')},
@@ -54269,14 +54269,14 @@ selectedAccountFilter = 'all',
 const options =[{value: 'all',label: t('cons.accountAll')}];
 const curRaw = String(currentAccountEmail || '').trim();
 const curLower = curRaw.toLowerCase();
+const seen = new Set(['all','current','__unattributed__']);
 if(curRaw){
+seen.add(curLower);
 options.push({
 value: 'current',
-label: t('cons.accountCurrent'),
-meta: curRaw,
+label: `${curRaw} (${t('cons.accountCurrentMeta')})`,
 });
 }
-const seen = new Set(['all','current','__unattributed__']);
 if(Array.isArray(availableAccounts)){
 for(const email of availableAccounts){
 const clean = String(email || '').trim();
@@ -54286,7 +54286,6 @@ seen.add(lower);
 options.push({
 value: lower,
 label: clean,
-meta: curLower && lower === curLower ? t('cons.accountCurrentMeta'): '',
 });
 }
 }
@@ -55195,14 +55194,18 @@ safetyRange: null,
 }
 
 timeFilterSwitch.setValue(slice.range);
+const curLower = String(slice.currentAccountEmail || '').trim().toLowerCase();
+const normalizedAccountFilter = normalizeClientConsumptionAccountFilter(slice.accountFilter);
+const effectiveAccountValue =
+curLower && normalizedAccountFilter === curLower ? 'current' : normalizedAccountFilter;
 accountFilterSelect.setProps({
 ariaLabel: t('cons.accountAria'),
-modelValue: slice.accountFilter || 'all',
+modelValue: effectiveAccountValue || 'all',
 options: buildAccountFilterOptions({
 availableAccounts: cons.availableAccounts,
 hasUnattributedAccounts: Boolean(cons.hasUnattributedAccounts),
 currentAccountEmail: slice.currentAccountEmail,
-selectedAccountFilter: slice.accountFilter,
+selectedAccountFilter: effectiveAccountValue,
 }),
 });
 patchAttr(customRangeBar,'hidden',slice.range !== 'custom');
@@ -55962,7 +55965,7 @@ safetyMonitorCard,
 };
 },
 });
-return { ConsumptionView };
+return { buildAccountFilterOptions, ConsumptionView };
 })();
 
 // --- src/views/StepsDetailView.js ---

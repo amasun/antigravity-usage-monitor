@@ -92,7 +92,7 @@ function getConsumptionTimeRangeOptions() {
   ];
 }
 
-function buildAccountFilterOptions({
+export function buildAccountFilterOptions({
   availableAccounts = [],
   hasUnattributedAccounts = false,
   currentAccountEmail = '',
@@ -101,14 +101,14 @@ function buildAccountFilterOptions({
   const options = [{ value: 'all', label: t('cons.accountAll') }];
   const curRaw = String(currentAccountEmail || '').trim();
   const curLower = curRaw.toLowerCase();
+  const seen = new Set(['all', 'current', '__unattributed__']);
   if (curRaw) {
+    seen.add(curLower);
     options.push({
       value: 'current',
-      label: t('cons.accountCurrent'),
-      meta: curRaw,
+      label: `${curRaw} (${t('cons.accountCurrentMeta')})`,
     });
   }
-  const seen = new Set(['all', 'current', '__unattributed__']);
   if (Array.isArray(availableAccounts)) {
     for (const email of availableAccounts) {
       const clean = String(email || '').trim();
@@ -118,7 +118,6 @@ function buildAccountFilterOptions({
       options.push({
         value: lower,
         label: clean,
-        meta: curLower && lower === curLower ? t('cons.accountCurrentMeta') : '',
       });
     }
   }
@@ -1095,14 +1094,18 @@ export const ConsumptionView = defineComponent({
 
       // 始终在 0ms 同步顶部时间段滑块、账号筛选器、周期池选择器及自定义日期条显隐，给予即刻交互反馈
       timeFilterSwitch.setValue(slice.range);
+      const curLower = String(slice.currentAccountEmail || '').trim().toLowerCase();
+      const normalizedAccountFilter = normalizeClientConsumptionAccountFilter(slice.accountFilter);
+      const effectiveAccountValue =
+        curLower && normalizedAccountFilter === curLower ? 'current' : normalizedAccountFilter;
       accountFilterSelect.setProps({
         ariaLabel: t('cons.accountAria'),
-        modelValue: slice.accountFilter || 'all',
+        modelValue: effectiveAccountValue || 'all',
         options: buildAccountFilterOptions({
           availableAccounts: cons.availableAccounts,
           hasUnattributedAccounts: Boolean(cons.hasUnattributedAccounts),
           currentAccountEmail: slice.currentAccountEmail,
-          selectedAccountFilter: slice.accountFilter,
+          selectedAccountFilter: effectiveAccountValue,
         }),
       });
       patchAttr(customRangeBar, 'hidden', slice.range !== 'custom');

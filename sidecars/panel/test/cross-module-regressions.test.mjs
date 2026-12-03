@@ -3116,3 +3116,23 @@ test('Background task tracking: SQLite not_fully_idle + RUNNING task_details pre
     rmSync(root, { recursive: true, force: true });
   }
 });
+
+test('buildAccountFilterOptions deduplicates current account and includes email in current option label', async () => {
+  const { buildAccountFilterOptions } = await import('../src/views/ConsumptionView.js');
+  const { setI18nLanguage } = await import('../src/i18n/index.js');
+
+  setI18nLanguage('zh-CN');
+  const opts = buildAccountFilterOptions({
+    availableAccounts: ['alice@example.com', 'bob@example.com'],
+    hasUnattributedAccounts: true,
+    currentAccountEmail: 'Alice@Example.com',
+    selectedAccountFilter: 'current',
+  });
+  assert.deepEqual(
+    opts.map((o) => o.value),
+    ['all', 'current', 'bob@example.com', '__unattributed__']
+  );
+  const currentOpt = opts.find((o) => o.value === 'current');
+  assert.ok(currentOpt.label.includes('Alice@Example.com'));
+  assert.ok(currentOpt.label.includes('当前'));
+});
