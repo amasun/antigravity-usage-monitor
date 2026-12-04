@@ -5,7 +5,9 @@ This fork (`amasun/antigravity-usage-monitor`) isolates custom extensions into d
 ## 1. Fork Architecture
 
 ### Fork-Owned Modules (zero conflict with upstream)
-- **Styles**: `sidecars/panel/src/styles/fork-extensions.css`
+- **Styles**:
+  - `sidecars/panel/src/styles/fork-extensions.css` (view-level styles; excluded from slim capsule)
+  - `sidecars/panel/src/styles/fork-overlay.css` (`.wm-compact-btn` capsule overlay styles)
 - **Backend**:
   - `sidecars/panel/backend/coverage-forecast.mjs` (14-day + 5h intraday coverage forecast)
   - `sidecars/panel/backend/fork-account-snapshots.mjs` (multi-account quota snapshot cache + forecast wiring)
@@ -24,6 +26,7 @@ This fork (`amasun/antigravity-usage-monitor`) isolates custom extensions into d
 
 ### Minimal Upstream Hook Points
 - `sidecars/panel/scripts/build-bundle.mjs` (`cssOrder` / `jsOrder` entries)
+- `sidecars/panel/src/components/layout/overlayHostAnchors.js` (`CAPSULE_EXCLUDED_CSS_SECTIONS` entry for `fork-extensions.css`)
 - `sidecars/panel/test/backend-harness.mjs` (`BACKEND_MODULE_FILES` entries)
 - `sidecars/panel/backend/window-bridge.mjs` (re-export + thin delegation to `fork-compact.mjs`)
 - `sidecars/panel/backend/telemetry-builder.mjs` (thin delegation to `fork-account-snapshots.mjs`)
