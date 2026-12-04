@@ -6,6 +6,7 @@ import http from 'node:http';
 import os from 'node:os';
 import path from 'node:path';
 import vm from 'node:vm';
+import { stripModuleSyntax } from '../scripts/build-bundle.mjs';
 import { MockMutationObserver, createMockDom } from './mock-dom.mjs';
 import {
   associateIdeIframeRoutes,
@@ -52,12 +53,7 @@ import {
   shouldSkipDaemonForParentProcess,
 } from '../mcp-entry.mjs';
 import { computeCapsuleLayoutMode } from '../src/components/layout/WindowOverlayShell.js';
-import {
-  getCacheToneClass,
-  getSpeedToneClass,
-  getStepCostToneClass,
-  getTtftToneClass,
-} from '../src/core/formatters.js';
+import { getCacheToneClass, getSpeedToneClass, getStepCostToneClass, getTtftToneClass } from '../src/core/formatters.js';
 import { setI18nLanguage } from '../src/i18n/index.js';
 import {
   SUPPORTED_LOCALE_ENTRIES,
@@ -68,6 +64,23 @@ import {
   resolveOverviewMetricCell,
 } from '../src/registries/metricRegistry.js';
 import { backendHarness } from './backend-harness.mjs';
+
+const hostTestFetch = globalThis.fetch;
+const strictHostTest = /^(Compiled app.js|Capsule 4-stage|WindowOverlayShell|Composer mount mode|Antigravity IDE composer mount|Issue #35|Issue #44|Hover HUD|frontend:F04|Step table semantic|SettingsGeneralTab|SettingsStructureTab CLI|v1.5 feedback E2E)/;
+test.beforeEach(t => {
+  if (!strictHostTest.test(t.name)) return;
+  const unexpected = [];
+  t.mock.method(console, 'error', (...args) => unexpected.push(args));
+  t.mock.method(globalThis, 'fetch', async url => {
+    const error = new Error('Unexpected live request: ' + url);
+    unexpected.push([error]);
+    throw error;
+  });
+  t.after(async () => {
+    await new Promise(resolve => setImmediate(resolve));
+    assert.deepEqual(unexpected, [], 'normal host test produced unexpected errors or live requests');
+  });
+});
 
 test('DevToolsActivePort parsing, cross-platform discovery (2.0 + IDE), and strict target/origin filtering', () => {
   assert.equal(parseDevToolsPortFile('9222\n/devtools/browser/abc-123\n'), 9222);
@@ -781,6 +794,8 @@ test('Compiled app.js mounts dual Shadow DOM hosts, tracks /c/<uuid> routes, pro
     getComputedStyle: () => ({ paddingRight: '8px', getPropertyValue: () => '' }),
     fetch: async (url, opts = {}) => {
       const urlStr = String(url);
+      if (new URL(urlStr).pathname === '/api/host-i18n') return { ok: true, status: 200, json: async () => ({ ok: true, locale: 'off', depth: 'light', packs: [] }) };
+      if (new URL(urlStr).pathname === '/api/sessions/list') return { ok: true, status: 200, json: async () => ({ ok: true, clients: [], sessions: [], counts: { total: 0, byClient: {} }, migrationCatalog: { available: false, clients: [], sessionsByClient: {} } }) };
       fetchedUrls.push(urlStr);
       fetchedHeaders.push(opts.headers || {});
       if (urlStr.endsWith('/api/accounts') || urlStr.endsWith('/api/accounts/update')) {
@@ -858,6 +873,7 @@ test('Compiled app.js mounts dual Shadow DOM hosts, tracks /c/<uuid> routes, pro
           json: async () => ({ ...mockSettings }),
         };
       }
+      assert.equal(new URL(urlStr).pathname, '/api/telemetry');
       return {
         ok: true,
         status: 200,
@@ -2306,7 +2322,7 @@ test('Compiled app.js mounts dual Shadow DOM hosts, tracks /c/<uuid> routes, pro
     assert.equal(sec3SegControls.length, 5, 'Five independent switches rendered in 调用明细字段');
     const getRowSpeedClasses = (tableEl) =>
       Array.from(tableEl.children[1].children).map(
-        (tr) => tr.children[2].querySelector('.cell-value')?.getAttribute('class') || ''
+        (tr) => (tr.children[2].querySelector('.cell-value')?.getAttribute('class') || '').replace(' step-cell-metric', '')
       );
     assert.equal(
       getRowSpeedClasses(previewStepTable).every((cls) => cls === 'cell-value'),
@@ -2561,6 +2577,10 @@ test('Compiled app.js mounts dual Shadow DOM hosts, tracks /c/<uuid> routes, pro
     const [contextModel, contextWindow] = otherSelects.slice(1);
     const selectOption = (select, index) => {
       select.querySelector('.select-trigger').dispatchEvent({ type: 'click', stopPropagation() {} });
+      if (select.querySelector('.select-trigger').hasAttribute('disabled')) {
+        assert.equal(select.querySelector('.select-menu').hasAttribute('hidden'), true);
+        return;
+      }
       select.querySelectorAll('.select-option')[index].dispatchEvent({ type: 'click', stopPropagation() {} });
     };
     const ctxRiskMask = otherPane.querySelector('.ctx-risk-mask');
@@ -2796,7 +2816,7 @@ test('Compiled app.js mounts dual Shadow DOM hosts, tracks /c/<uuid> routes, pro
     assert.equal(stepsDataTable.classList.contains('has-turn-rail'), false, 'Turn rail off by default after full reset');
     assert.equal(
       Array.from(stepRows).every(
-        (tr) => tr.children[2].querySelector('.cell-value')?.getAttribute('class') === 'cell-value'
+        (tr) => tr.children[2].querySelector('.cell-value')?.getAttribute('class').replace(' step-cell-metric', '') === 'cell-value'
       ),
       true,
       'Speed column monochrome by default after full reset'
@@ -4139,6 +4159,8 @@ test('Composer mount mode (输入框挂载) docks capsule immediately left of Au
     removeEventListener() {},
     getComputedStyle: () => ({ display: 'flex', flexDirection: 'row', justifyContent: 'flex-start', getPropertyValue: () => '' }),
     fetch: async (url, opts = {}) => {
+      if (String(url).includes('/api/host-i18n')) return { ok: true, status: 200, json: async () => ({ ok: true, locale: 'off', depth: 'light', packs: [] }) };
+      assert.ok(String(url).includes('/api/telemetry') || String(url).includes('/api/settings'), 'unexpected composer request: ' + url);
       if (String(url).includes('/api/settings') && String(opts.method || '').toUpperCase() === 'POST') {
         Object.assign(mockSettings, JSON.parse(opts.body || '{}'));
         return { ok: true, status: 200, json: async () => ({ ...mockSettings }) };
@@ -4621,11 +4643,11 @@ test('Antigravity IDE composer mount mode (输入框挂载) docks inside extensi
 
     // Verify dynamic Origin whitelist allows CHAT-1's http://127.0.0.1:41362 origin while rejecting unassociated http://127.0.0.1:59999
     const { port, token } = bridgeCtrl.getBridgeInfo();
-    const chatOriginOk = await fetch(`http://127.0.0.1:${port}/api/telemetry`, {
+    const chatOriginOk = await hostTestFetch(`http://127.0.0.1:${port}/api/telemetry`, {
       headers: { Origin: 'http://127.0.0.1:41362', 'X-Usage-Monitor-Token': token },
     });
     assert.equal(chatOriginOk.status, 200);
-    const randomHttpOrigin = await fetch(`http://127.0.0.1:${port}/api/telemetry`, {
+    const randomHttpOrigin = await hostTestFetch(`http://127.0.0.1:${port}/api/telemetry`, {
       headers: { Origin: 'http://127.0.0.1:59999', 'X-Usage-Monitor-Token': token },
     });
     assert.equal(randomHttpOrigin.status, 403);
@@ -5214,7 +5236,7 @@ test('Issue #44: standalone Web UI & panel sync <html lang> and <title> across e
     const st = await i18nSrv.start();
 
     // Unauthenticated English browser -> localized English login page
-    const enLogin = await fetch(`${st.url}/`, { headers: { 'Accept-Language': 'en-US,en;q=0.9' } });
+    const enLogin = await hostTestFetch(`${st.url}/`, { headers: { 'Accept-Language': 'en-US,en;q=0.9' } });
     assert.equal(enLogin.status, 401);
     const enLoginHtml = await enLogin.text();
     assert.match(enLoginHtml, /<html lang="en-US">/);
@@ -5222,7 +5244,7 @@ test('Issue #44: standalone Web UI & panel sync <html lang> and <title> across e
     assert.match(enLoginHtml, /Verify and Open Monitor/);
 
     // Invalid token POST from English browser -> English error message
-    const enBadPost = await fetch(`${st.url}/api/standalone-auth`, {
+    const enBadPost = await hostTestFetch(`${st.url}/api/standalone-auth`, {
       method: 'POST',
       headers: {
         Origin: st.url,
@@ -5235,7 +5257,7 @@ test('Issue #44: standalone Web UI & panel sync <html lang> and <title> across e
     assert.match(await enBadPost.text(), /Invalid access token/);
 
     // Authenticated English browser with auto language -> localized index.html on first byte
-    const enAuthed = await fetch(`${st.url}/`, {
+    const enAuthed = await hostTestFetch(`${st.url}/`, {
       headers: {
         Authorization: 'Bearer i18n-secret',
         'Accept-Language': 'en-US,en;q=0.9',
@@ -5248,7 +5270,7 @@ test('Issue #44: standalone Web UI & panel sync <html lang> and <title> across e
 
     // Explicit zh-CN setting overrides English Accept-Language header
     mockLang = 'zh-CN';
-    const zhOverride = await fetch(`${st.url}/`, {
+    const zhOverride = await hostTestFetch(`${st.url}/`, {
       headers: {
         Authorization: 'Bearer i18n-secret',
         'Accept-Language': 'en-US,en;q=0.9',
@@ -5288,7 +5310,7 @@ test('v1.5 feedback E2E: sticky bridge port/token across hot-reloads, CDP->HTTP 
     assert.ok(info1.port >= 1024 && info1.token.length === 64);
 
     // /api/cache/rebuild is allowed over loopback bridge
-    const rebuildRes = await fetch(`http://127.0.0.1:${info1.port}/api/cache/rebuild`, {
+    const rebuildRes = await hostTestFetch(`http://127.0.0.1:${info1.port}/api/cache/rebuild`, {
       method: 'POST',
       headers: {
         Origin: 'https://127.0.0.1:55111',
@@ -5449,7 +5471,7 @@ test('v1.5 feedback E2E: sticky bridge port/token across hot-reloads, CDP->HTTP 
     getComputedStyle: () => ({ getPropertyValue: () => '', display: 'flex', flexDirection: 'row' }),
     fetch: async (_url, opts) => {
       if (failHttpOnce) {
-        throw new TypeError('Connection refused during transient restart');
+        throw new TypeError('Failed to fetch');
       }
       if (opts?.method === 'POST' && opts?.body) {
         Object.assign(savedSettings, JSON.parse(opts.body));
@@ -7297,6 +7319,7 @@ test('Issue #35: topbar capsule and hover HUD lock to main agent by default, tog
     cancelAnimationFrame: (id) => clearTimeout(id),
     fetch: async (url, opts = {}) => {
       const urlStr = String(url);
+      if (new URL(urlStr).pathname === '/api/host-i18n') return { ok: true, status: 200, json: async () => ({ ok: true, locale: 'off', depth: 'light', packs: [] }) };
       if (urlStr.includes('/styles.css')) {
         return { ok: true, status: 200, text: async () => stylesCss };
       }
@@ -7304,6 +7327,7 @@ test('Issue #35: topbar capsule and hover HUD lock to main agent by default, tog
         Object.assign(mockSettings, JSON.parse(opts.body || '{}'));
         return { ok: true, status: 200, json: async () => ({ ok: true, settings: { ...mockSettings } }) };
       }
+      assert.equal(new URL(urlStr).pathname, '/api/telemetry');
       return { ok: true, status: 200, json: async () => buildPayload() };
     },
   };
@@ -8559,7 +8583,7 @@ test('WindowOverlayShell enforces running_only visibility, right-sidebar multi-p
       import('../src/components/layout/WindowOverlayShell.js'),
       import('../src/components/layout/overlayHostAnchors.js'),
       import('../shared/window-bridge-protocol.mjs'),
-      import('../src/store/telemetryStore.js'),
+      import('../src/store/telemetryState.js'),
       import('../src/store/uiStore.js'),
     ]);
 
@@ -8647,6 +8671,10 @@ test('WindowOverlayShell enforces running_only visibility, right-sidebar multi-p
       token: 'multi-bounds-tok',
       bundleVersion: '1',
       stylesCss,
+    },
+    fetch: async url => {
+      assert.equal(new URL(url).pathname, '/api/telemetry');
+      return { ok: true, status: 200, json: async () => mkPayload({}) };
     },
     addEventListener() {},
     removeEventListener() {},
@@ -9039,5 +9067,112 @@ test('Issue #67: shared lease path decouples from DATA_DIR, sidecar preempts dae
     );
   } finally {
     fs.rmSync(tmpRoot, { recursive: true, force: true });
+  }
+});
+
+
+test('frontend:F04: production pagehide disposes the sidebar and preserves BFCache instances', async (t) => {
+  for (const timing of ['mounted', 'before-bootstrap-result', 'bfcache', 'failed-startup', 'failed-theme', 'failed-subscribe', 'failed-cleanup']) {
+    await t.test(timing, async () => {
+      const { document, makeElement } = createMockDom();
+      const root = makeElement('div');
+      root.id = 'app-root';
+      document.body.appendChild(root);
+      const pageListeners = new Map();
+      const mediaListeners = new Set();
+      const observers = [];
+      const subscriptions = new Set();
+      const timers = new Map();
+      let pollStops = 0;
+      let appDestroys = 0;
+      let appearanceUpdates = 0;
+      const startupFailure = new Error('observer setup failed');
+      const startupErrors = [];
+      let subscribeCalls = 0;
+      const subscribe = (_selector, listener) => {
+        if (timing === 'failed-subscribe' && ++subscribeCalls === 2) throw startupFailure;
+        subscriptions.add(listener);
+        return () => subscriptions.delete(listener);
+      };
+      const sandbox = {
+        document,
+        window: {
+          sidecar: { fetch() {} },
+          addEventListener(type, fn) { pageListeners.set(type, fn); },
+          removeEventListener(type, fn) { if (pageListeners.get(type) === fn) pageListeners.delete(type); },
+          matchMedia: () => ({
+            addEventListener(_type, fn) { mediaListeners.add(fn); },
+            removeEventListener(_type, fn) { mediaListeners.delete(fn); },
+          }),
+        },
+        MutationObserver: class {
+          constructor(callback) { this.callback = callback; this.connected = true; observers.push(this); }
+          observe() { if (timing === 'failed-startup') throw startupFailure; }
+          disconnect() { this.connected = false; if (timing === 'failed-cleanup') throw startupFailure; }
+        },
+        HOST_THEME_FALLBACK_STYLE_ID: 'fallback-test',
+        getHostThemeSignature: () => 'theme-test',
+        App: () => {
+          const el = makeElement('main');
+          return { el, destroy() { appDestroys++; el.remove(); } };
+        },
+        mountWindowOverlay() { assert.fail('ordinary entry must mount the sidebar'); },
+        isWindowOverlayMode: () => false,
+        applyAppearanceToRoot() { if (timing === 'failed-theme') throw startupFailure; appearanceUpdates++; },
+        syncHostThemeFallback: () => ({ mode: 'native', snapshot: {} }),
+        cacheHostThemeSnapshot() { assert.fail('disposed theme timer must not send a request'); },
+        i18nStore: { subscribe },
+        setI18nLanguage() {},
+        syncDocumentLocale() {},
+        telemetryStore: { subscribe, getState: () => ({ telemetry: { settings: {}, hostTheme: {} } }) },
+        startAsyncTelemetryLoop: () => () => { pollStops++; },
+        setTimeout(fn) { const id = timers.size + 1; timers.set(id, fn); return id; },
+        clearTimeout(id) { timers.delete(id); },
+        console: { error(...args) { startupErrors.push(args); } },
+      };
+      const source = fs.readFileSync(new URL('../src/main.js', import.meta.url), 'utf8');
+      vm.runInNewContext(stripModuleSyntax(fs.readFileSync(new URL('../src/core/disposableScope.js', import.meta.url), 'utf8')) + '\n' + stripModuleSyntax(source), sandbox, { filename: 'main.js' });
+      if (timing !== 'before-bootstrap-result') await Promise.resolve();
+      if (['failed-startup', 'failed-theme', 'failed-subscribe'].includes(timing)) {
+        assert.equal(startupErrors.length, 1);
+        assert.equal(startupErrors[0][1], startupFailure);
+        assert.equal(root.children.length, 0);
+        assert.equal(appDestroys, 1);
+        assert.equal(pollStops, 0);
+        assert.equal(subscriptions.size, 0);
+        assert.equal(timers.size, 0);
+        assert.equal(pageListeners.size, 0);
+        assert.ok(observers.every((observer) => !observer.connected));
+        return;
+      }
+      const mediaCallback = [...mediaListeners][0];
+      const onPageHide = pageListeners.get('pagehide');
+      if (timing === 'bfcache') {
+        onPageHide({ persisted: true });
+        assert.equal(pollStops, 0);
+        assert.equal(appDestroys, 0);
+        assert.equal(subscriptions.size, 3);
+        mediaCallback();
+        assert.equal(mediaListeners.size, 1);
+      }
+      onPageHide({ persisted: false });
+      await Promise.resolve();
+      assert.equal(pollStops, 1);
+      assert.equal(appDestroys, 1);
+      assert.equal(root.children.length, 0);
+      assert.equal(mediaListeners.size, 0);
+      assert.equal(subscriptions.size, 0);
+      assert.equal(timers.size, 0);
+      assert.ok(observers.every((observer) => !observer.connected));
+      assert.equal(pageListeners.size, 0);
+      if (timing === 'failed-cleanup') { assert.equal(startupErrors.length, 1); assert.equal(startupErrors[0][1], startupFailure); }
+      const beforeLateCallbacks = appearanceUpdates;
+      mediaCallback();
+      for (const observer of observers) observer.callback([]);
+      onPageHide({ persisted: false });
+      assert.equal(appearanceUpdates, beforeLateCallbacks);
+      assert.equal(pollStops, 1);
+      assert.equal(appDestroys, 1);
+    });
   }
 });

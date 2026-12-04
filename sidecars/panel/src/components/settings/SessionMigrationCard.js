@@ -7,13 +7,12 @@ import { defineComponent } from '../../core/component.js';
 import { h, patchAttr, patchClasses, patchText } from '../../core/domPatch.js';
 import { formatCompactBytes } from '../../core/formatters.js';
 import { isWindowOverlayMode } from '../../core/httpClient.js';
-import { copyPlainTextToClipboard } from '../../core/stepInspector.js';
+import { copyPlainTextToClipboard } from '../../core/browserIO.js';
 import { createSvgIcon } from '../../icons/SvgIcon.js';
 import { t } from '../../i18n/index.js';
-import {
-  executeSessionMigration,
-  fetchSessionMigrationCatalog,
-} from '../../store/telemetryStore.js';
+import { captureEndpointContext } from '../../store/telemetryActions.js';
+import { createCopiedFeedbackController } from '../ui/InlineFeedback.js';
+import { executeSessionMigration, fetchSessionMigrationCatalog } from '../../store/sessionActions.js';
 import { CustomScrollbar } from '../ui/CustomScrollbar.js';
 import { CustomSelect } from '../ui/CustomSelect.js';
 import { createSearchInput } from '../ui/SearchInput.js';
@@ -62,6 +61,7 @@ export const SessionMigrationCard = defineComponent({
     let isLoading = false;
     let isMigrating = false;
     let destroyed = false;
+    let migrationEpoch = 0;
     let bodyMounted = false;
     let sourceClient = '';
     let targetClient = '';
@@ -72,8 +72,10 @@ export const SessionMigrationCard = defineComponent({
     const selectedIds = new Set();
     let lastAnchorId = '';
     let lastResult = null;
-    let copiedCmdId = '';
-    let copiedTimer = null;
+    const copiedFeedback = createCopiedFeedbackController({
+      durationMs: 2000, onCleanup,
+      onChange: () => { if (!destroyed && bodyMounted) renderResultBox(); },
+    });
 
     let titleEl = null;
     let descEl = null;
@@ -128,7 +130,7 @@ export const SessionMigrationCard = defineComponent({
         modelValue: migrationMode,
         options: smigGetModeOptions(),
         onUpdateModelValue: (val) => {
-          if (!val || val === migrationMode) return;
+          if (isMigrating || !val || val === migrationMode) return;
           migrationMode = val;
           lastResult = null;
           syncModeControls();
@@ -147,7 +149,7 @@ export const SessionMigrationCard = defineComponent({
         modelValue: '',
         options: [],
         onUpdateModelValue: (val) => {
-          if (!val || val === sourceClient) return;
+          if (isMigrating || !val || val === sourceClient) return;
           sourceClient = val;
           visibleLimit = SMIG_PAGE_SIZE;
           selectedIds.clear();
@@ -162,7 +164,7 @@ export const SessionMigrationCard = defineComponent({
         modelValue: '',
         options: [],
         onUpdateModelValue: (val) => {
-          if (!val || val === targetClient) return;
+          if (isMigrating || !val || val === targetClient) return;
           targetClient = val;
           lastResult = null;
           syncControlsAndList();
@@ -175,6 +177,7 @@ export const SessionMigrationCard = defineComponent({
         options: [],
         className: 'smig-project-select',
         onUpdateModelValue: (val) => {
+          if (isMigrating) return;
           targetProjectId = String(val || '');
         },
       });
@@ -213,6 +216,7 @@ export const SessionMigrationCard = defineComponent({
         className: 'btn-ghost-sm smig-toggle-all-btn',
         text: t('settings.oth.migSelectAll'),
         onClick: () => {
+          if (isMigrating) return;
           const selectable = getFilteredSessions().filter((s) => !s.isRunning);
           if (selectable.length === 0) return;
           const allSelected = selectable.every((s) => selectedIds.has(s.cascadeId));
@@ -358,6 +362,7 @@ export const SessionMigrationCard = defineComponent({
     function syncModeControls() {
       if (!bodyMounted) return;
       modeSeg?.setProps({
+        disabled: isMigrating,
         ariaLabel: t('settings.oth.migModeLabel'),
         modelValue: migrationMode,
         options: smigGetModeOptions(),
@@ -372,8 +377,26 @@ export const SessionMigrationCard = defineComponent({
 
     function formatMigrationError(code) {
       if (code === 'source_locked') return t('settings.oth.migErrLocked');
-      if (code === 'target_already_exists') return t('settings.oth.migErrExists');
+      if (code === 'store_locked') return t('settings.oth.migErrStoreLocked');
+      if (code === 'process_check_failed') return t('settings.oth.migErrProcessCheck');
+      if (code === 'sqlite_unavailable') return t('settings.oth.migErrSqliteUnavailable');
+      if (code === 'target_session_conflict' || code === 'target_already_exists') {
+        return t('settings.oth.migErrExists');
+      }
       if (code === 'session_running') return t('settings.oth.migErrRunning');
+      if (
+        code === 'migration_other_target_pending' ||
+        code === 'migration_restore_pending' ||
+        code === 'migration_restored' ||
+        code === 'migration_commit_pending' ||
+        code === 'migration_target_cleanup_pending' ||
+        code === 'migration_source_summary_changed' ||
+        code === 'migration_archive_evidence_missing' ||
+        code === 'migration_snapshot_rows_changed' ||
+        code === 'migration_source_changed_after_snapshot'
+      ) {
+        return t('settings.oth.migErrRecoveryPending');
+      }
       return t('settings.oth.migFailed', { reason: code || 'unknown_error' });
     }
 
@@ -387,6 +410,7 @@ export const SessionMigrationCard = defineComponent({
       }
       ensureBodyMounted();
       syncModeControls();
+      patchAttr(refreshBtn, 'disabled', isLoading || isMigrating);
 
       const detected = getDetectedClients();
       const sourceOptions = detected
@@ -411,16 +435,19 @@ export const SessionMigrationCard = defineComponent({
       );
 
       sourceSelect.setProps({
+        disabled: isMigrating,
         ariaLabel: t('settings.oth.migSourceLabel'),
         modelValue: sourceClient,
         options: sourceOptions,
       });
       targetSelect.setProps({
+        disabled: isMigrating,
         ariaLabel: t('settings.oth.migTargetLabel'),
         modelValue: targetClient,
         options: targetOptions,
       });
       projectSelect.setProps({
+        disabled: isMigrating,
         ariaLabel: t('settings.oth.migProjectLabel'),
         modelValue: targetProjectId,
         options: projectOptions,
@@ -613,12 +640,21 @@ export const SessionMigrationCard = defineComponent({
       }
 
       if (!lastResult.ok) {
+        const firstItemError = (lastResult.results || []).find((r) => r && !r.ok && r.error)?.error;
         resultBoxEl.appendChild(
           h('div', {
             className: 'smig-result-msg',
-            text: formatMigrationError(lastResult.error),
+            text: formatMigrationError(lastResult.error || firstItemError),
           })
         );
+        if (Array.isArray(lastResult.warnings) && lastResult.warnings.length > 0) {
+          resultBoxEl.appendChild(
+            h('div', {
+              className: 'smig-result-msg',
+              text: t('settings.oth.migWarningsNote', { count: lastResult.warnings.length }),
+            })
+          );
+        }
         return;
       }
 
@@ -637,6 +673,14 @@ export const SessionMigrationCard = defineComponent({
       resultBoxEl.appendChild(
         h('div', { className: 'smig-result-msg', text: `${baseMsg}${partialSuffix}` })
       );
+      if (Array.isArray(lastResult.warnings) && lastResult.warnings.length > 0) {
+        resultBoxEl.appendChild(
+          h('div', {
+            className: 'smig-result-msg',
+            text: t('settings.oth.migWarningsNote', { count: lastResult.warnings.length }),
+          })
+        );
+      }
 
       if (lastResult.targetClient === 'desktop' && isWindowOverlayMode()) {
         resultBoxEl.appendChild(
@@ -663,7 +707,7 @@ export const SessionMigrationCard = defineComponent({
         if (okItems.length > 0) {
           const cmdWrap = h('div', { className: 'smig-cmd-list' });
           for (const item of okItems.slice(0, 6)) {
-            const isCopied = copiedCmdId === item.newCascadeId;
+            const isCopied = copiedFeedback.isCopied(item.newCascadeId);
             const copyBtn = h(
               'button',
               {
@@ -671,18 +715,12 @@ export const SessionMigrationCard = defineComponent({
                 className: 'btn-ghost-sm smig-cmd-copy',
                 text: isCopied ? t('settings.oth.migCopied') : t('settings.oth.migCopyCmd'),
                 onClick: async () => {
-                  const ok = await copyPlainTextToClipboard(item.resumeCommand);
-                  if (!ok || destroyed) return;
-                  copiedCmdId = item.newCascadeId;
-                  renderResultBox();
-                  if (copiedTimer) clearTimeout(copiedTimer);
-                  copiedTimer = setTimeout(() => {
-                    copiedTimer = null;
-                    if (!destroyed && copiedCmdId === item.newCascadeId) {
-                      copiedCmdId = '';
-                      renderResultBox();
-                    }
-                  }, 2000);
+                  try {
+                    const copied = await copyPlainTextToClipboard(item.resumeCommand);
+                    if (!destroyed && copied) copiedFeedback.trigger(item.newCascadeId);
+                  } catch (error) {
+                    console.error('Session resume command copy failed', error);
+                  }
                 },
               }
             );
@@ -699,7 +737,6 @@ export const SessionMigrationCard = defineComponent({
     }
 
     let catalogLoadSeq = 0;
-    let activeCatalogLoads = 0;
 
     function applyCatalog(nextCatalog) {
       if (destroyed) return;
@@ -718,29 +755,31 @@ export const SessionMigrationCard = defineComponent({
       }
     }
 
-    async function loadCatalog(force = false) {
-      if (!force && (isLoading || hasLoadedOnce)) return;
-      if (force && typeof props?.onRequestRefresh === 'function') {
+    async function loadCatalog(force = false, requestParent = true) {
+      if (destroyed || isMigrating || (!force && (isLoading || hasLoadedOnce))) return;
+      const seq = ++catalogLoadSeq;
+      const context = captureEndpointContext(() => !destroyed && seq === catalogLoadSeq);
+      if (force && requestParent && typeof props?.onRequestRefresh === 'function') {
         isLoading = true;
         if (refreshBtn) patchAttr(refreshBtn, 'disabled', true);
         try {
           await props.onRequestRefresh();
         } finally {
-          isLoading = false;
-          if (refreshBtn) patchAttr(refreshBtn, 'disabled', false);
+          if (context.isValid()) {
+            isLoading = false;
+            if (refreshBtn) patchAttr(refreshBtn, 'disabled', false);
+          }
         }
         return;
       }
-      const seq = ++catalogLoadSeq;
-      activeCatalogLoads += 1;
       isLoading = true;
       if (!catalog) {
         props?.onStateChange?.({ status: 'loading' });
       }
       if (refreshBtn) patchAttr(refreshBtn, 'disabled', true);
       try {
-        const res = await loadCatalogFn();
-        if (destroyed || seq !== catalogLoadSeq) return;
+        const res = await loadCatalogFn(context);
+        if (!context.isValid()) return;
         hasLoadedOnce = true;
         if (res && typeof res === 'object') {
           catalog = res;
@@ -750,27 +789,45 @@ export const SessionMigrationCard = defineComponent({
           patchAttr(rootEl, 'hidden', true);
           props?.onStateChange?.({ status: 'unavailable' });
         }
-      } catch {
-        // 本地目录或 API 暂不可用时静默隐藏卡片，避免干扰其他设置项
-        if (!destroyed && seq === catalogLoadSeq && !catalog) {
+      } catch (error) {
+        if (error?.name !== 'AbortError') console.error('Session migration catalog failed', error);
+        if (context.isValid() && !catalog) {
           patchAttr(rootEl, 'hidden', true);
-          props?.onStateChange?.({ status: 'error' });
+          props?.onStateChange?.({ status: 'error', error: error?.message || 'scan_failed' });
         }
       } finally {
-        activeCatalogLoads = Math.max(0, activeCatalogLoads - 1);
-        if (activeCatalogLoads === 0) {
+        if (context.isValid()) {
           isLoading = false;
           if (refreshBtn) patchAttr(refreshBtn, 'disabled', false);
         }
       }
     }
 
-    function markStale() {
+    function reportError(errMsg) {
+      if (destroyed) return;
       catalogLoadSeq += 1;
+      isLoading = false;
+      if (refreshBtn) patchAttr(refreshBtn, 'disabled', false);
+      const reason = String(errMsg || 'scan_failed');
+      if (!catalog) {
+        patchAttr(rootEl, 'hidden', true);
+        props?.onStateChange?.({ status: 'error', error: reason });
+      } else {
+        lastResult = { ok: false, error: reason };
+        if (bodyMounted) renderResultBox();
+      }
+    }
+
+    function markStale() {
+      migrationEpoch += 1;
+      isMigrating = false;
+      catalogLoadSeq += 1;
+      isLoading = false;
       hasLoadedOnce = false;
       catalog = null;
       selectedIds.clear();
       lastResult = null;
+      syncControlsAndList();
       if (bodyMounted) {
         renderResultBox();
       }
@@ -778,37 +835,56 @@ export const SessionMigrationCard = defineComponent({
 
     async function handleMigrate() {
       if (isMigrating || selectedIds.size === 0 || !sourceClient || !targetClient) return;
+      const operation = { sourceClient, targetClient, mode: migrationMode, targetProjectId, cascadeIds: [...selectedIds] };
+      const epoch = ++migrationEpoch;
+      const context = captureEndpointContext(() => !destroyed && epoch === migrationEpoch);
       isMigrating = true;
       lastResult = null;
-      renderSessionList();
-      renderResultBox();
+      syncControlsAndList();
+      const allIds = operation.cascadeIds;
+      let aggMigrated = 0;
+      let aggFailed = 0;
+      const aggResults = [];
+      const aggWarnings = [];
+      let lastRes = null;
+      let needsWindowReload = false;
+      let firstError = '';
+      let processedCount = 0;
       try {
-        const allIds = [...selectedIds];
-        let aggMigrated = 0;
-        let aggFailed = 0;
-        const aggResults = [];
-        let lastRes = null;
-        let needsWindowReload = false;
-        let firstError = '';
         for (let offset = 0; offset < allIds.length; offset += SMIG_BATCH_CHUNK_SIZE) {
+          if (!context.isValid()) return;
           const chunk = allIds.slice(offset, offset + SMIG_BATCH_CHUNK_SIZE);
           const payload = {
-            sourceClient,
-            targetClient,
-            mode: migrationMode,
+            sourceClient: operation.sourceClient,
+            targetClient: operation.targetClient,
+            mode: operation.mode,
             cascadeIds: chunk,
-            ...(targetClient === 'desktop' ? { targetProjectId } : {}),
+            ...(operation.targetClient === 'desktop' ? { targetProjectId: operation.targetProjectId } : {}),
           };
-          const res = await runMigrateFn(payload);
-          if (destroyed) return;
+          const res = await runMigrateFn(payload, context);
+          if (!context.isValid()) return;
           lastRes = res || { ok: false, error: 'empty_response' };
-          aggMigrated += Number(lastRes.migratedCount || 0);
-          aggFailed += Number(lastRes.failedCount || 0);
+          processedCount += chunk.length;
+          const chunkMigrated = Number(lastRes.migratedCount || 0);
+          const chunkFailed = Number(
+            lastRes.failedCount ?? (lastRes.ok ? 0 : Math.max(0, chunk.length - chunkMigrated))
+          );
+          aggMigrated += chunkMigrated;
+          aggFailed += chunkFailed;
           if (Array.isArray(lastRes.results)) aggResults.push(...lastRes.results);
+          if (Array.isArray(lastRes.warnings)) aggWarnings.push(...lastRes.warnings);
           if (lastRes.needsWindowReload) needsWindowReload = true;
-          if (!lastRes.ok && !firstError) {
-            firstError = lastRes.error || 'migrate_failed';
-            if (aggMigrated === 0) break;
+          if (!lastRes.ok) {
+            if (!firstError) firstError = lastRes.error || 'migrate_failed';
+            const isBlockingEnvError =
+              lastRes.error === 'source_locked' ||
+              lastRes.error === 'store_locked' ||
+              lastRes.error === 'process_check_failed' ||
+              lastRes.error === 'sqlite_unavailable';
+            if (aggMigrated === 0 || isBlockingEnvError) {
+              aggFailed += Math.max(0, allIds.length - processedCount);
+              break;
+            }
           }
         }
         lastResult =
@@ -818,28 +894,46 @@ export const SessionMigrationCard = defineComponent({
                 ...(lastRes || {}),
                 ok: aggMigrated > 0,
                 ...(aggMigrated === 0 && firstError ? { error: firstError } : {}),
-                sourceClient,
-                targetClient,
-                targetProjectId: lastRes?.targetProjectId || targetProjectId,
+                sourceClient: operation.sourceClient,
+                targetClient: operation.targetClient,
+                targetProjectId: lastRes?.targetProjectId || operation.targetProjectId,
                 migratedCount: aggMigrated,
                 failedCount: aggFailed,
                 needsWindowReload,
                 results: aggResults,
+                ...(aggWarnings.length > 0 ? { warnings: aggWarnings } : {}),
               };
         if (lastResult.ok) {
           selectedIds.clear();
-          void loadCatalog(true);
         }
       } catch (err) {
-        if (!destroyed) {
-          lastResult = { ok: false, error: err?.message || 'request_failed' };
+        if (err?.name !== 'AbortError') console.error('Session migration failed', err);
+        if (context.isValid()) {
+          if (aggMigrated > 0) {
+            const remaining = Math.max(0, allIds.length - processedCount);
+            const errMsg = err?.message || 'request_failed';
+            lastResult = {
+              ...(lastRes || {}),
+              ok: true,
+              sourceClient: operation.sourceClient,
+              targetClient: operation.targetClient,
+              targetProjectId: lastRes?.targetProjectId || operation.targetProjectId,
+              migratedCount: aggMigrated,
+              failedCount: aggFailed + remaining,
+              needsWindowReload,
+              results: aggResults,
+              warnings: [...aggWarnings, errMsg],
+            };
+            selectedIds.clear();
+          } else {
+            lastResult = { ok: false, error: err?.message || 'request_failed' };
+          }
         }
       } finally {
-        isMigrating = false;
-        if (!destroyed) {
-          renderSessionList();
-          renderResultBox();
-          props?.onLayoutChange?.();
+        if (!destroyed && epoch === migrationEpoch) {
+          isMigrating = false;
+          syncControlsAndList();
+          if (context.isValid() && lastResult?.ok) void loadCatalog(true);
         }
       }
     }
@@ -863,10 +957,8 @@ export const SessionMigrationCard = defineComponent({
 
     onCleanup(() => {
       destroyed = true;
-      if (copiedTimer) {
-        clearTimeout(copiedTimer);
-        copiedTimer = null;
-      }
+      migrationEpoch += 1;
+      catalogLoadSeq += 1;
       modeSeg?.destroy?.();
       listScrollbar?.destroy?.();
       sourceSelect?.destroy?.();
@@ -878,9 +970,10 @@ export const SessionMigrationCard = defineComponent({
       el: rootEl,
       refs: {
         applyCatalog,
+        reportError,
         hasCatalog: () => Boolean(hasLoadedOnce && catalog),
         ensureLoaded: () => loadCatalog(false),
-        reload: () => loadCatalog(true),
+        reload: (requestParent = true) => loadCatalog(true, requestParent),
         markStale,
         refreshLabels,
       },

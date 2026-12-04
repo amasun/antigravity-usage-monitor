@@ -275,6 +275,504 @@ function classifyMessagePrompt(m) {
   return 'userInput';
 }
 
+const CTX_DETAIL_MAX_ITEMS = 64;
+const CTX_DETAIL_MAX_NAME_LEN = 72;
+const CTX_DETAIL_MAX_SUBITEMS = 12;
+
+function normalizeCtxDetailName(raw) {
+  const s = String(raw || '').replace(/\s+/g, ' ').trim();
+  if (!s) return '';
+  return s.length > CTX_DETAIL_MAX_NAME_LEN ? `${s.slice(0, CTX_DETAIL_MAX_NAME_LEN - 1)}…` : s;
+}
+
+function classifyCtxPathScope(rawPath) {
+  const norm = String(rawPath || '').replace(/\\/g, '/').trim();
+  if (!norm) return { scope: '', pluginName: '', fileName: '' };
+  const lower = norm.toLowerCase();
+  const segments = norm.split('/').filter(Boolean);
+  const fileName = segments.length > 0 ? segments[segments.length - 1] : norm;
+  if (lower.includes('/builtin/skills/') || lower.includes('/antigravity/builtin/')) {
+    return { scope: 'builtin', pluginName: '', fileName };
+  }
+  const pluginMatch = norm.match(/\/plugins\/([^/]+)\//i);
+  if (pluginMatch && pluginMatch[1]) {
+    return { scope: 'plugin', pluginName: pluginMatch[1].trim(), fileName };
+  }
+  if (
+    lower.includes('/.gemini/config/skills/') ||
+    lower.includes('/.gemini/config/rules/') ||
+    lower.includes('/.gemini/antigravity/skills/') ||
+    lower.includes('/.gemini/antigravity/rules/')
+  ) {
+    return { scope: 'global', pluginName: '', fileName };
+  }
+  if (
+    lower.includes('/.agents/') ||
+    lower.includes('/.claude/') ||
+    lower.includes('/.cursor/') ||
+    lower.includes('/.windsurf/') ||
+    lower.includes('/.gemini/rules/')
+  ) {
+    return { scope: 'workspace', pluginName: '', fileName };
+  }
+  return { scope: 'custom', pluginName: '', fileName };
+}
+
+function finalizeCtxDetailList(rawItems) {
+  if (!Array.isArray(rawItems) || rawItems.length === 0) return [];
+  const list = rawItems
+    .filter((item) => item && item.name)
+    .sort((a, b) => (Number(b.tokens) || 0) - (Number(a.tokens) || 0) || a.name.localeCompare(b.name))
+    .slice(0, CTX_DETAIL_MAX_ITEMS);
+  return list;
+}
+
+function parseSkillsPromptDetails(promptSections, skillsTokens) {
+  const skillSections = promptSections.filter(
+    (s) => classifyPromptSection(s?.title ?? s?.name, s?.tokenType) === 'skills'
+  );
+  if (skillSections.length === 0) return [];
+  const fullText = skillSections.map((s) => String(s?.content ?? s?.text ?? '')).join('\n');
+  if (!fullText.trim()) return [];
+
+  const totalBytes = Math.max(1, Buffer.byteLength(fullText, 'utf8'));
+  const lines = fullText.split(/\r?\n/);
+  const byName = new Map();
+  let curEntry = null;
+  let inList = !/available skills\s*:/i.test(fullText);
+
+  for (const rawLine of lines) {
+    const trimmed = rawLine.trim();
+    if (!trimmed || /^<\/?skills>$/i.test(trimmed)) {
+      curEntry = null;
+      continue;
+    }
+    if (/^available skills\s*:/i.test(trimmed)) {
+      inList = true;
+      curEntry = null;
+      continue;
+    }
+    if (!inList) continue;
+
+    const mWithPath = /^\s*-\s+([^\s(:][^(:]*?)\s*\(([^)]+)\)\s*:(.*)$/.exec(rawLine);
+    const mPlain = !mWithPath ? /^\s*-\s+([^:\r\n]{1,72})\s*:(.*)$/.exec(rawLine) : null;
+    if (mWithPath || mPlain) {
+      const name = normalizeCtxDetailName((mWithPath || mPlain)[1]);
+      if (!name) {
+        curEntry = null;
+        continue;
+      }
+      const pathStr = mWithPath ? mWithPath[2].trim() : '';
+      const info = classifyCtxPathScope(pathStr);
+      const lineBytes = Buffer.byteLength(rawLine, 'utf8') + 1;
+      const existing = byName.get(name);
+      if (existing) {
+        existing.bytes += lineBytes;
+        curEntry = existing;
+      } else {
+        curEntry = {
+          name,
+          bytes: lineBytes,
+          scope: info.scope,
+          ...(info.pluginName ? { pluginName: normalizeCtxDetailName(info.pluginName) } : {}),
+        };
+        byName.set(name, curEntry);
+      }
+    } else if (curEntry && !/^\s*-\s+/.test(rawLine)) {
+      curEntry.bytes += Buffer.byteLength(rawLine, 'utf8') + 1;
+    }
+  }
+
+  if (byName.size === 0) return [];
+  const entries = Array.from(byName.values());
+  const weightSum = entries.reduce((sum, item) => sum + item.bytes, 0);
+  const denom = Math.max(totalBytes, weightSum, 1);
+  return finalizeCtxDetailList(
+    entries.map((item) => {
+      const tokens =
+        skillsTokens > 0
+          ? Math.max(1, Math.round((item.bytes / denom) * skillsTokens))
+          : Math.max(1, Math.ceil(item.bytes / 3));
+      return {
+        name: item.name,
+        tokens,
+        ...(item.scope ? { scope: item.scope } : {}),
+        ...(item.pluginName ? { pluginName: item.pluginName } : {}),
+      };
+    })
+  );
+}
+
+function parseUserRulesPromptDetails(promptSections, groups, userRulesTokens) {
+  const ruleSections = promptSections.filter(
+    (s) => classifyPromptSection(s?.title ?? s?.name, s?.tokenType) === 'userRules'
+  );
+  const byKey = new Map();
+  let totalBytes = 0;
+
+  for (const sec of ruleSections) {
+    const content = String(sec?.content ?? sec?.text ?? '');
+    if (!content.trim()) continue;
+    totalBytes += Buffer.byteLength(content, 'utf8');
+    let cursor = 0;
+    let foundRuleTag = false;
+    while (cursor < content.length) {
+      const openStart = content.indexOf('<RULE[', cursor);
+      if (openStart < 0) break;
+      const openEnd = content.indexOf(']>', openStart + 6);
+      if (openEnd < 0) break;
+      const ruleId = content.slice(openStart + 6, openEnd).trim();
+      const closeTag = `</RULE[${ruleId}]>`;
+      const closeStart = content.indexOf(closeTag, openEnd + 2);
+      const blockEnd = closeStart >= 0 ? closeStart + closeTag.length : content.length;
+      cursor = blockEnd;
+      if (!ruleId) continue;
+      foundRuleTag = true;
+
+      const blockBytes = Math.max(1, Buffer.byteLength(content.slice(openStart, blockEnd), 'utf8'));
+      let name = '';
+      let scope = '';
+      let pluginName = '';
+      if (ruleId.toLowerCase() === 'user_global') {
+        name = 'user_global';
+        scope = 'global';
+      } else {
+        const info = classifyCtxPathScope(ruleId);
+        scope = info.scope;
+        pluginName = info.pluginName;
+        name = normalizeCtxDetailName(
+          info.scope === 'plugin' && info.pluginName && info.fileName
+            ? `${info.pluginName}/${info.fileName}`
+            : info.fileName || ruleId
+        );
+      }
+      const key = `${scope}:${name}`;
+      const prev = byKey.get(key);
+      if (prev) {
+        prev.bytes += blockBytes;
+      } else {
+        byKey.set(key, {
+          name,
+          bytes: blockBytes,
+          ...(scope ? { scope } : {}),
+          ...(pluginName ? { pluginName: normalizeCtxDetailName(pluginName) } : {}),
+        });
+      }
+    }
+    if (!foundRuleTag) {
+      const secTitle = normalizeCtxDetailName(sec?.title ?? sec?.name);
+      const lowerTitle = secTitle.toLowerCase();
+      if (secTitle && lowerTitle !== 'user_rules' && lowerTitle !== 'rules') {
+        const bytes = Math.max(1, Buffer.byteLength(content, 'utf8'));
+        const prev = byKey.get(secTitle);
+        if (prev) prev.bytes += bytes;
+        else byKey.set(secTitle, { name: secTitle, bytes });
+      }
+    }
+  }
+
+  if (byKey.size === 0 && Array.isArray(groups)) {
+    const exactItems = [];
+    for (const g of groups) {
+      const gType = String(g?.type || '').toUpperCase();
+      const gName = String(g?.name || '').trim().toLowerCase();
+      if (
+        gType === 'TOKEN_TYPE_RULES' ||
+        gType === 'TOKEN_TYPE_USER_RULES' ||
+        gName === 'rules' ||
+        gName === 'user rules' ||
+        gName === 'user_rules'
+      ) {
+        const children = Array.isArray(g?.children) ? g.children : [];
+        for (const c of children) {
+          const cName = normalizeCtxDetailName(c?.name ?? c?.title);
+          const lower = cName.toLowerCase();
+          const tok = Math.max(0, Math.round(Number(c?.numTokens || 0)));
+          if (cName && tok > 0 && lower !== 'user_rules' && lower !== 'rules') {
+            exactItems.push({ name: cName, tokens: tok, exact: true });
+          }
+        }
+      }
+    }
+    return finalizeCtxDetailList(exactItems);
+  }
+
+  if (byKey.size === 0) return [];
+  const entries = Array.from(byKey.values());
+  const weightSum = entries.reduce((sum, item) => sum + item.bytes, 0);
+  const denom = Math.max(totalBytes, weightSum, 1);
+  return finalizeCtxDetailList(
+    entries.map((item) => {
+      const tokens =
+        userRulesTokens > 0
+          ? Math.max(1, Math.round((item.bytes / denom) * userRulesTokens))
+          : Math.max(1, Math.ceil(item.bytes / 3));
+      return {
+        name: item.name,
+        tokens,
+        ...(item.scope ? { scope: item.scope } : {}),
+        ...(item.pluginName ? { pluginName: item.pluginName } : {}),
+      };
+    })
+  );
+}
+
+function parseMcpPromptDetails(promptSections, tools, groups, mcpToolsTokens) {
+  const servers = new Map();
+  const ensureServer = (rawName) => {
+    const name = normalizeCtxDetailName(rawName);
+    if (!name || /^<[^>]+>$/.test(name)) return null;
+    let entry = servers.get(name);
+    if (!entry) {
+      entry = { name, bytes: 0, exactTokens: 0, toolNames: new Set() };
+      servers.set(name, entry);
+    }
+    return entry;
+  };
+
+  let promptTotalBytes = 0;
+  const mcpSections = promptSections.filter(
+    (s) => classifyPromptSection(s?.title ?? s?.name, s?.tokenType) === 'mcpTools'
+  );
+  for (const sec of mcpSections) {
+    const rawContent = String(sec?.content ?? sec?.text ?? '');
+    if (!rawContent.trim()) continue;
+    promptTotalBytes += Buffer.byteLength(rawContent, 'utf8');
+    // 剔除格式示例代码块（如 ```\n# <serverName>\nEager:\n<toolName>\n```），避免误识别示例占位符
+    const stripped = rawContent.replace(/```[\s\S]*?```/g, '');
+    const lines = stripped.split(/\r?\n/);
+    let curServer = null;
+    for (const rawLine of lines) {
+      const trimmed = rawLine.trim();
+      if (!trimmed || /^<\/?mcp_servers>$/i.test(trimmed)) continue;
+      const headMatch = /^#\s+(.+?)\s*$/.exec(trimmed);
+      if (headMatch) {
+        curServer = ensureServer(headMatch[1]);
+        if (curServer) curServer.bytes += Buffer.byteLength(rawLine, 'utf8') + 1;
+        continue;
+      }
+      if (!curServer) continue;
+      if (/^(?:eager|lazy)\s*:$/i.test(trimmed)) {
+        curServer.bytes += Buffer.byteLength(rawLine, 'utf8') + 1;
+        continue;
+      }
+      const toolName = normalizeCtxDetailName(trimmed.replace(/^-\s+/, ''));
+      if (toolName && !/^<[^>]+>$/.test(toolName)) {
+        curServer.toolNames.add(toolName);
+        curServer.bytes += Buffer.byteLength(rawLine, 'utf8') + 1;
+      }
+    }
+  }
+
+  const exactToolTokens = new Map();
+  if (Array.isArray(groups)) {
+    for (const g of groups) {
+      const gType = String(g?.type || '').toUpperCase();
+      const gName = String(g?.name || '').trim().toLowerCase();
+      const isToolsOrMcp =
+        gType === 'TOKEN_TYPE_TOOLS' ||
+        gType === 'TOKEN_TYPE_MCP_TOOLS' ||
+        gName === 'tools' ||
+        gType.includes('MCP');
+      if (!isToolsOrMcp) continue;
+      const children = Array.isArray(g?.children) ? g.children : [];
+      for (const c of children) {
+        const cName = String(c?.name || '').trim();
+        const cLower = cName.toLowerCase();
+        if (!cName || cLower === 'mcp_servers' || cLower === 'mcp_tools') continue;
+        if (isMcpToolItem(cName, c?.source || g?.source, c?.type || g?.type)) {
+          const tok = Math.max(0, Math.round(Number(c?.numTokens || 0)));
+          if (tok > 0) exactToolTokens.set(cName, (exactToolTokens.get(cName) || 0) + tok);
+        }
+      }
+    }
+  }
+
+  const matchedToolNames = new Set();
+  for (const t of tools) {
+    const tName = String(t?.name || '').trim();
+    const srvName = String(t?.serverName || '').trim();
+    const isMcp = Boolean(srvName) || isMcpToolItem(tName, t?.source, t?.type);
+    if (!isMcp || !tName) continue;
+    const entry = ensureServer(srvName || tName);
+    if (!entry) continue;
+    entry.toolNames.add(normalizeCtxDetailName(tName));
+    matchedToolNames.add(tName);
+    const exactTok = exactToolTokens.get(tName) || 0;
+    if (exactTok > 0) {
+      entry.exactTokens += exactTok;
+    } else {
+      const rawText = `${tName}${t?.description || ''}${t?.jsonSchemaString || ''}`;
+      entry.bytes += Buffer.byteLength(rawText, 'utf8');
+    }
+  }
+
+  for (const [toolName, tok] of exactToolTokens.entries()) {
+    if (matchedToolNames.has(toolName)) continue;
+    const entry = ensureServer(toolName);
+    if (entry) entry.exactTokens += tok;
+  }
+
+  if (servers.size === 0) return [];
+  const list = Array.from(servers.values());
+  const totalExact = list.reduce((sum, s) => sum + s.exactTokens, 0);
+  const remainingTokens = Math.max(0, mcpToolsTokens - totalExact);
+  const byteSum = list.reduce((sum, s) => sum + s.bytes, 0);
+  const byteDenom = Math.max(promptTotalBytes, byteSum, 1);
+
+  return finalizeCtxDetailList(
+    list.map((s) => {
+      const estFromBytes =
+        remainingTokens > 0 && s.bytes > 0
+          ? Math.max(1, Math.round((s.bytes / byteDenom) * remainingTokens))
+          : 0;
+      const tokens = s.exactTokens > 0 ? s.exactTokens + estFromBytes : estFromBytes;
+      const toolList = Array.from(s.toolNames);
+      return {
+        name: s.name,
+        tokens,
+        ...(s.exactTokens > 0 && estFromBytes === 0 ? { exact: true } : {}),
+        ...(toolList.length > 0
+          ? {
+              toolCount: toolList.length,
+              subItems: toolList.slice(0, CTX_DETAIL_MAX_SUBITEMS),
+            }
+          : {}),
+      };
+    })
+  );
+}
+
+function parseSystemToolsDetails(groups, tools) {
+  const byName = new Map();
+  let usedOfficial = false;
+  if (Array.isArray(groups)) {
+    for (const g of groups) {
+      const gType = String(g?.type || '').toUpperCase();
+      const gName = String(g?.name || '').trim().toLowerCase();
+      if (gType !== 'TOKEN_TYPE_TOOLS' && gName !== 'tools') continue;
+      const children = Array.isArray(g?.children) ? g.children : [];
+      for (const c of children) {
+        const name = normalizeCtxDetailName(c?.name ?? c?.title);
+        if (!name || isMcpToolItem(name, c?.source || g?.source, c?.type || g?.type)) continue;
+        const tok = Math.max(0, Math.round(Number(c?.numTokens || 0)));
+        if (tok <= 0) continue;
+        usedOfficial = true;
+        byName.set(name, (byName.get(name) || 0) + tok);
+      }
+    }
+  }
+  if (!usedOfficial && Array.isArray(tools) && tools.length > 0) {
+    for (const t of tools) {
+      const name = normalizeCtxDetailName(t?.name);
+      if (!name || t?.serverName || isMcpToolItem(name, t?.source, t?.type)) continue;
+      const rawText = `${t?.name || ''}${t?.description || ''}${t?.jsonSchemaString || ''}`;
+      const tok =
+        Number.isFinite(Number(t?.numTokens)) && Number(t?.numTokens) > 0
+          ? Math.round(Number(t.numTokens))
+          : estimateUtf8Tokens(rawText);
+      if (tok <= 0) continue;
+      byName.set(name, (byName.get(name) || 0) + tok);
+    }
+  }
+  if (byName.size === 0) return [];
+  return finalizeCtxDetailList(
+    Array.from(byName.entries()).map(([name, tokens]) => ({
+      name,
+      tokens,
+      ...(usedOfficial ? { exact: true } : {}),
+    }))
+  );
+}
+
+function parseSystemPromptDetails(groups, promptSections) {
+  const byName = new Map();
+  let usedOfficial = false;
+  if (Array.isArray(groups)) {
+    for (const g of groups) {
+      const gType = String(g?.type || '').toUpperCase();
+      const gName = String(g?.name || '').trim().toLowerCase();
+      const gTokens = Math.max(0, Math.round(Number(g?.numTokens || 0)));
+      const children = Array.isArray(g?.children) ? g.children : [];
+      if (gType === 'TOKEN_TYPE_SYSTEM_PROMPT' || gName === 'system prompt') {
+        for (const c of children) {
+          const name = normalizeCtxDetailName(c?.name ?? c?.title);
+          if (!name || classifyPromptSection(name, c?.type) !== 'systemPrompt') continue;
+          const tok = Math.max(0, Math.round(Number(c?.numTokens || 0)));
+          if (tok <= 0) continue;
+          usedOfficial = true;
+          byName.set(name, (byName.get(name) || 0) + tok);
+        }
+      } else if (
+        gType === 'TOKEN_TYPE_SUBAGENTS' ||
+        gType === 'TOKEN_TYPE_PLUGINS' ||
+        gName === 'subagents' ||
+        gName === 'plugins' ||
+        gName === 'featured plugins' ||
+        gName === 'featured_plugins'
+      ) {
+        if (children.length > 0) {
+          for (const c of children) {
+            const name = normalizeCtxDetailName(c?.name ?? c?.title);
+            const tok = Math.max(0, Math.round(Number(c?.numTokens || 0)));
+            if (!name || tok <= 0) continue;
+            usedOfficial = true;
+            byName.set(name, (byName.get(name) || 0) + tok);
+          }
+        } else if (gTokens > 0) {
+          const name = normalizeCtxDetailName(g?.name || gType.replace(/^TOKEN_TYPE_/i, '').toLowerCase());
+          if (name) {
+            usedOfficial = true;
+            byName.set(name, (byName.get(name) || 0) + gTokens);
+          }
+        }
+      }
+    }
+  }
+  if (!usedOfficial && Array.isArray(promptSections) && promptSections.length > 0) {
+    for (const s of promptSections) {
+      if (classifyPromptSection(s?.title ?? s?.name, s?.tokenType) !== 'systemPrompt') continue;
+      const name = normalizeCtxDetailName(s?.title ?? s?.name);
+      const tok =
+        Number.isFinite(Number(s?.numTokens)) && Number(s?.numTokens) > 0
+          ? Math.round(Number(s.numTokens))
+          : estimateUtf8Tokens(s?.content ?? s?.text ?? '');
+      if (!name || tok <= 0) continue;
+      byName.set(name, (byName.get(name) || 0) + tok);
+    }
+  }
+  if (byName.size === 0) return [];
+  return finalizeCtxDetailList(
+    Array.from(byName.entries()).map(([name, tokens]) => ({
+      name,
+      tokens,
+      ...(usedOfficial ? { exact: true } : {}),
+    }))
+  );
+}
+
+function extractContextChannelDetails({
+  groups,
+  promptSections,
+  tools,
+  skillsTokens,
+  userRulesTokens,
+  mcpToolsTokens,
+}) {
+  const details = {};
+  const skills = parseSkillsPromptDetails(promptSections, skillsTokens);
+  if (skills.length > 0) details.skills = skills;
+  const userRules = parseUserRulesPromptDetails(promptSections, groups, userRulesTokens);
+  if (userRules.length > 0) details.userRules = userRules;
+  const mcpTools = parseMcpPromptDetails(promptSections, tools, groups, mcpToolsTokens);
+  if (mcpTools.length > 0) details.mcpTools = mcpTools;
+  const systemTools = parseSystemToolsDetails(groups, tools);
+  if (systemTools.length > 0) details.systemTools = systemTools;
+  const systemPrompt = parseSystemPromptDetails(groups, promptSections);
+  if (systemPrompt.length > 0) details.systemPrompt = systemPrompt;
+  return Object.keys(details).length > 0 ? details : null;
+}
+
 /**
  * 从 `chatModel` 元数据中提取并拆解 10 大上下文 Token 构成分类：
  * - `systemPromptTokens`：核心系统提示词
@@ -583,6 +1081,15 @@ export function extractContextBreakdown(chat) {
     systemPromptTokens +
     userRulesTokens;
 
+  const details = extractContextChannelDetails({
+    groups,
+    promptSections,
+    tools,
+    skillsTokens,
+    userRulesTokens,
+    mcpToolsTokens,
+  });
+
   return {
     messagesTokens,
     userInputTokens,
@@ -596,6 +1103,7 @@ export function extractContextBreakdown(chat) {
     systemPromptTokens,
     userRulesTokens,
     totalTokens,
+    ...(details ? { details } : {}),
   };
 }
 
@@ -643,17 +1151,19 @@ export function classifyStepAnomalyError(
   ) {
     return 'timeout';
   }
+  const isTransportDisconnect =
+    /wsarecv|wsasend|forcibly closed|connection reset|broken pipe|ECONNRESET|unexpected EOF|:\s*EOF\b|The stream was interrupted|no such host|dial tcp|tls:|bad record MAC/i.test(
+      s
+    );
+  // gRPC/Connect 的传输层失败同样带 `unavailable:` 前缀：仅当不含断连特征时才把 UNAVAILABLE 视为容量不足
   if (
     errorCode === 503 ||
-    /\b503\b|UNAVAILABLE|No capacity available|overloaded|high demand/i.test(s)
+    /\b503\b|No capacity available|overloaded|high demand/i.test(s) ||
+    (/UNAVAILABLE/i.test(s) && !isTransportDisconnect)
   ) {
     return 'capacity';
   }
-  if (
-    /wsarecv|wsasend|forcibly closed|connection reset|broken pipe|ECONNRESET|unexpected EOF|:\s*EOF\b|The stream was interrupted|no such host|dial tcp|tls:|bad record MAC/i.test(
-      s
-    )
-  ) {
+  if (isTransportDisconnect) {
     return 'disconnect';
   }
   if (/safety filter|content safety|sensitive words/i.test(s)) {
@@ -988,8 +1498,174 @@ export function estimateImageGenStepUsage(step, hasGeneratedResult = true) {
   };
 }
 
+const INVALID_MODEL_VALUE_RE = /^(?:0|unknown|MODEL_(?:UNSPECIFIED|UNKNOWN))$/i;
+
+function isValidModelValue(value) {
+  return (
+    typeof value === 'string' &&
+    value.trim().length > 0 &&
+    !INVALID_MODEL_VALUE_RE.test(value.trim())
+  );
+}
+
+function extractModelIdentityFromPlannerConfig(pc, sourcePrefix = 'plannerConfig') {
+  if (!pc || typeof pc !== 'object') return null;
+  const candidates = [
+    [`${sourcePrefix}.planModel`, pc.planModel],
+    [`${sourcePrefix}.requestedModel.model`, pc.requestedModel?.model],
+    [`${sourcePrefix}.requestedModel.alias`, pc.requestedModel?.alias],
+    [`${sourcePrefix}.modelName`, pc.modelName],
+  ];
+  const hit = candidates.find(([, v]) => isValidModelValue(v));
+  if (!hit) return null;
+  const modelKey = hit[1].trim();
+  const rawModelName = isValidModelValue(pc.modelName) ? pc.modelName.trim() : '';
+  const responseModel =
+    rawModelName &&
+    rawModelName !== modelKey &&
+    !/^MODEL_PLACEHOLDER_/i.test(rawModelName)
+      ? rawModelName
+      : '';
+  return {
+    modelKey,
+    modelSource: hit[0],
+    responseModel,
+    modelDisplayName: '',
+    apiProvider: '',
+  };
+}
+
+function extractModelIdentityFromGenMeta(gm, sourcePrefix = 'genMeta') {
+  if (!gm || typeof gm !== 'object') return null;
+  const chat = gm.chatModel;
+  const customMeta = chat?.customMetadata || chat?.extraMeta || {};
+  const candidates = [
+    [`${sourcePrefix}.chat.usage.model`, chat?.usage?.model],
+    [`${sourcePrefix}.chat.model`, chat?.model],
+    [`${sourcePrefix}.chat.customMetadata.model_enum`, customMeta?.model_enum],
+    [`${sourcePrefix}.chat.responseModel`, chat?.responseModel],
+  ];
+  const hit = candidates.find(([, v]) => isValidModelValue(v));
+  const pcHit = extractModelIdentityFromPlannerConfig(
+    gm.plannerConfig,
+    `${sourcePrefix}.plannerConfig`
+  );
+  if (!hit && !pcHit) return null;
+
+  const modelKey = hit ? hit[1].trim() : pcHit.modelKey;
+  const modelSource = hit ? hit[0] : pcHit.modelSource;
+  const modelDisplayName = String(chat?.modelDisplayName || '').trim();
+  const explicitResp = isValidModelValue(chat?.responseModel) ? chat.responseModel.trim() : '';
+  // 当上游已提供真实 modelDisplayName 时，避免用带档位后缀的 plannerConfig.modelName 干扰已知响应模型对齐
+  const responseModel = explicitResp || (!modelDisplayName && pcHit?.responseModel ? pcHit.responseModel : '');
+  const apiProvider = String(chat?.usage?.apiProvider || '').trim();
+  return {
+    modelKey,
+    modelSource,
+    responseModel,
+    modelDisplayName,
+    apiProvider,
+  };
+}
+
+/**
+ * 在首个 `PLANNER_RESPONSE` 产生 `modelUsage` 之前，按 5 级只读证据链还原失败轮次的目标模型：
+ * 1. `gen_metadata` 按 `executionId` 精确关联（优先失败/未索引记录，包含 `modelDisplayName`）；
+ * 2. `gen_metadata` 按 `last_step_index` 关联触发步；
+ * 3. `USER_INPUT.userConfig.plannerConfig`（消息发出即落盘，早于构造 executor）；
+ * 4. `executorMetadatas` 按 `executionId` 兜底；
+ * 5. 错误文本中显式包含的 `MODEL_PLACEHOLDER_M*` 模型键。
+ */
+function resolvePreErrorModelIdentity({
+  turnStartSteps = [],
+  errorSteps = [],
+  genByExecutionId,
+  genByLastStepIndex,
+  execByExecutionId,
+}) {
+  const execIds = [];
+  const seenExec = new Set();
+  const pushExecId = (raw) => {
+    const id = typeof raw === 'string' ? raw.trim() : '';
+    if (id && !seenExec.has(id)) {
+      seenExec.add(id);
+      execIds.push(id);
+    }
+  };
+  for (let i = errorSteps.length - 1; i >= 0; i -= 1) {
+    pushExecId(errorSteps[i]?.metadata?.executionId);
+  }
+  for (let i = turnStartSteps.length - 1; i >= 0; i -= 1) {
+    pushExecId(turnStartSteps[i]?.step?.metadata?.executionId);
+  }
+
+  for (const eid of execIds) {
+    const gms = genByExecutionId.get(eid);
+    if (!gms || gms.length === 0) continue;
+    const ordered = [
+      ...gms.filter((g) => Boolean(g?.error) || !Array.isArray(g?.stepIndices) || g.stepIndices.length === 0),
+      ...gms.filter((g) => !g?.error && Array.isArray(g?.stepIndices) && g.stepIndices.length > 0),
+    ];
+    for (const gm of ordered) {
+      const id = extractModelIdentityFromGenMeta(gm, 'pre_error.genMeta.execId');
+      if (id) return id;
+    }
+  }
+
+  for (let i = turnStartSteps.length - 1; i >= 0; i -= 1) {
+    const startIdx = Number(turnStartSteps[i]?.stepIndex);
+    if (!Number.isInteger(startIdx) || startIdx < 0) continue;
+    const gms = genByLastStepIndex.get(startIdx);
+    if (!gms || gms.length === 0) continue;
+    for (let j = gms.length - 1; j >= 0; j -= 1) {
+      const id = extractModelIdentityFromGenMeta(gms[j], 'pre_error.genMeta.stepIdx');
+      if (id) return id;
+    }
+  }
+
+  for (let i = turnStartSteps.length - 1; i >= 0; i -= 1) {
+    const ui = turnStartSteps[i]?.step?.userInput;
+    const pc = ui?.userConfig?.plannerConfig || ui?.cascadeConfig?.plannerConfig || null;
+    const id = extractModelIdentityFromPlannerConfig(pc, 'pre_error.userInput');
+    if (id) return id;
+  }
+
+  for (const eid of execIds) {
+    const execMeta = execByExecutionId.get(eid);
+    if (!execMeta) continue;
+    const pc = execMeta.cascadeConfig?.plannerConfig || execMeta.plannerConfig || null;
+    const id = extractModelIdentityFromPlannerConfig(pc, 'pre_error.executorMeta');
+    if (id) return id;
+  }
+
+  for (let i = errorSteps.length - 1; i >= 0; i -= 1) {
+    const payload = extractErrorStepPayload(errorSteps[i]);
+    const match = String(payload?.message || '').match(/\b(MODEL_PLACEHOLDER_M\d+)\b/i);
+    if (match && isValidModelValue(match[1])) {
+      return {
+        modelKey: match[1].toUpperCase(),
+        modelSource: 'pre_error.errorMessage',
+        responseModel: '',
+        modelDisplayName: '',
+        apiProvider: '',
+      };
+    }
+  }
+
+  return {
+    modelKey: 'unknown',
+    modelSource: 'unavailable',
+    responseModel: '',
+    modelDisplayName: '',
+    apiProvider: '',
+  };
+}
+
 export function extractModelSteps(rawSteps = [], generatorMetadata = [], initialState = null) {
   const genByStep = new Map();
+  const genByExecutionId = new Map();
+  const genByLastStepIndex = new Map();
+  const execByExecutionId = new Map();
   const orchestratorExecModels = new Set(
     Array.isArray(initialState?.orchestratorExecModels) ? initialState.orchestratorExecModels : []
   );
@@ -1018,6 +1694,25 @@ export function extractModelSteps(rawSteps = [], generatorMetadata = [], initial
 
   for (const gm of generatorMetadata || []) {
     collectOrchestratorExecModel(gm?.plannerConfig);
+    const gmExecId = typeof gm?.executionId === 'string' ? gm.executionId.trim() : '';
+    if (gmExecId) {
+      let list = genByExecutionId.get(gmExecId);
+      if (!list) genByExecutionId.set(gmExecId, (list = []));
+      list.push(gm);
+    }
+    const rawLastStepIdx =
+      gm?.lastStepIndex ??
+      gm?.chatModel?.customMetadata?.last_step_index ??
+      gm?.chatModel?.extraMeta?.last_step_index;
+    const parsedLastStepIdx =
+      rawLastStepIdx !== undefined && rawLastStepIdx !== null && /^\d+$/.test(String(rawLastStepIdx).trim())
+        ? Number(String(rawLastStepIdx).trim())
+        : -1;
+    if (parsedLastStepIdx >= 0) {
+      let list = genByLastStepIndex.get(parsedLastStepIdx);
+      if (!list) genByLastStepIndex.set(parsedLastStepIdx, (list = []));
+      list.push(gm);
+    }
     if (!gm?.chatModel) {
       continue;
     }
@@ -1032,10 +1727,17 @@ export function extractModelSteps(rawSteps = [], generatorMetadata = [], initial
     if (gmMaxIdx >= 0) {
       lastKnownGmStepIdx = Math.max(lastKnownGmStepIdx, gmMaxIdx);
     }
-    if (extractContextBreakdown(gm.chatModel)) {
+    if (!(gm.error && gmMaxIdx < 0) && extractContextBreakdown(gm.chatModel)) {
       latestBreakdownChat = gm.chatModel;
       latestBreakdownStepIdx = gmMaxIdx >= 0 ? gmMaxIdx : lastKnownGmStepIdx;
       latestBreakdownUnindexed = gmMaxIdx < 0;
+    }
+  }
+
+  for (const ex of initialState?.executorMetadatas || []) {
+    const eid = typeof ex?.executionId === 'string' ? ex.executionId.trim() : '';
+    if (eid && !execByExecutionId.has(eid)) {
+      execByExecutionId.set(eid, ex);
     }
   }
 
@@ -1168,6 +1870,7 @@ export function extractModelSteps(rawSteps = [], generatorMetadata = [], initial
 
   let pendingTurnCleanPrompts = [];
   let pendingTurnDoorbellOnly = false;
+  let pendingTurnStartSteps = [];
   let pendingErrorSteps = [];
 
   const isErrorMessageStep = (step) => {
@@ -1178,6 +1881,131 @@ export function extractModelSteps(rawSteps = [], generatorMetadata = [], initial
       t === 'ERROR_MESSAGE' ||
       Boolean(step.errorMessage && typeof step.errorMessage === 'object')
     );
+  };
+
+  const consumePendingTurnMeta = () => {
+    let stepIsTurnStart = false;
+    let stepTurnPrompt = '';
+    let stepTurnPromptClean = '';
+    let stepTurnHasMedia = false;
+    let stepTurnMediaOnly = false;
+    if (hasUnconsumedTurn) {
+      turnCounter += 1;
+      activeTurnIndex = turnCounter;
+      stepIsTurnStart = true;
+      const joinedPrompt = pendingTurnPrompts.join('\n').trim();
+      const joinedClean = pendingTurnCleanPrompts.join('\n').trim();
+      stepTurnPrompt =
+        joinedPrompt.length > 180 ? `${joinedPrompt.slice(0, 179)}…` : joinedPrompt;
+      stepTurnPromptClean =
+        joinedClean.length > 180 ? `${joinedClean.slice(0, 179)}…` : joinedClean;
+      stepTurnHasMedia = pendingTurnHasMedia;
+      stepTurnMediaOnly = Boolean(pendingTurnHasMedia && !stepTurnPromptClean);
+      hasUnconsumedTurn = false;
+      pendingTurnPrompts = [];
+      pendingTurnCleanPrompts = [];
+      pendingTurnHasMedia = false;
+      pendingTurnDoorbellOnly = false;
+    }
+    return {
+      stepIsTurnStart,
+      stepTurnPrompt,
+      stepTurnPromptClean,
+      stepTurnHasMedia,
+      stepTurnMediaOnly,
+    };
+  };
+
+  const flushPendingErrors = () => {
+    if (pendingErrorSteps.length === 0) return;
+    const errEntries = pendingErrorSteps;
+    pendingErrorSteps = [];
+    const errSteps = errEntries.map((entry) => entry.step);
+
+    if (hasUnconsumedTurn || result.length === 0) {
+      const anomalyRec = buildStepAnomalyRecord(null, null, null, errSteps);
+      const startStepsSnapshot = pendingTurnStartSteps;
+      pendingTurnStartSteps = [];
+      if (!anomalyRec) return;
+
+      const {
+        stepIsTurnStart,
+        stepTurnPrompt,
+        stepTurnPromptClean,
+        stepTurnHasMedia,
+        stepTurnMediaOnly,
+      } = consumePendingTurnMeta();
+      const modelId = resolvePreErrorModelIdentity({
+        turnStartSteps: startStepsSnapshot,
+        errorSteps: errSteps,
+        genByExecutionId,
+        genByLastStepIndex,
+        execByExecutionId,
+      });
+      const firstErr = errEntries[0];
+      const lastErr = errEntries[errEntries.length - 1];
+      const errStepIndex =
+        lastErr.step?.metadata?.sourceTrajectoryStepInfo?.stepIndex ??
+        lastErr.step?.idx ??
+        lastErr.rawIndex;
+      const createdAt =
+        firstErr.step?.metadata?.createdAt ||
+        lastErr.step?.metadata?.createdAt ||
+        startStepsSnapshot[startStepsSnapshot.length - 1]?.step?.metadata?.createdAt ||
+        null;
+      const createdAtMs = Math.floor(parseIsoMs(createdAt));
+      const primaryKind = anomalyRec.anomaly.primaryKind || 'error';
+
+      result.push({
+        stepIndex: errStepIndex,
+        isCompactionStep: false,
+        isFailedAttemptStep: true,
+        modelKey: modelId.modelKey,
+        modelSource: modelId.modelSource,
+        responseModel: modelId.responseModel,
+        modelIdentityVersion: MODEL_IDENTITY_VERSION,
+        modelDisplayName: modelId.modelDisplayName,
+        apiProvider: modelId.apiProvider,
+        createdAt,
+        createdAtMs,
+        hasVisibleText: false,
+        hasToolCalls: false,
+        inputTokens: 0,
+        cacheReadTokens: 0,
+        outputTokens: 0,
+        thinkingTokens: 0,
+        responseTokens: 0,
+        estimatedContextTokens: 0,
+        maxContextBudgetTokens: 0,
+        contextBreakdown: null,
+        measurementVersion: MEASUREMENT_VERSION,
+        isComplete: false,
+        nativeTtftSec: null,
+        nativeStreamSec: null,
+        viewableDelaySec: null,
+        ttftSec: null,
+        ttftSource: 'unavailable',
+        thinkingDurationSec: null,
+        totalDurationSec: null,
+        totalTokPerSec: null,
+        speedBasis: 'unavailable',
+        speedSampleEligible: false,
+        speedReason: primaryKind === 'canceled' ? 'canceled' : 'error',
+        anomaly: anomalyRec.anomaly,
+        anomalySig: anomalyRec.anomalySig,
+        turnIndex: activeTurnIndex,
+        isTurnStart: stepIsTurnStart,
+        ...(stepIsTurnStart && stepTurnPrompt ? { turnPrompt: stepTurnPrompt } : {}),
+        ...(stepIsTurnStart && stepTurnPromptClean ? { turnPromptClean: stepTurnPromptClean } : {}),
+        ...(stepIsTurnStart ? { turnHasMedia: stepTurnHasMedia, turnMediaOnly: stepTurnMediaOnly } : {}),
+      });
+      return;
+    }
+
+    const lastPrev = result[result.length - 1];
+    if (lastPrev && lastPrev.turnIndex === activeTurnIndex) {
+      mergeTrailingErrorsIntoStep(lastPrev, errSteps);
+    }
   };
 
   const mergeTrailingErrorsIntoStep = (targetStep, errSteps) => {
@@ -1250,13 +2078,9 @@ export function extractModelSteps(rawSteps = [], generatorMetadata = [], initial
     const isHumanBoundary = isUserTurnBoundary(s);
     const isWakeupBoundary = !isHumanBoundary && isSystemWakeupBoundary(s);
     if (isHumanBoundary || isWakeupBoundary) {
-      if (pendingErrorSteps.length > 0 && result.length > 0) {
-        const lastPrev = result[result.length - 1];
-        if (lastPrev.turnIndex === activeTurnIndex) {
-          mergeTrailingErrorsIntoStep(lastPrev, pendingErrorSteps);
-        }
-      }
-      pendingErrorSteps = [];
+      flushPendingErrors();
+      const boundaryStepIndex =
+        s?.metadata?.sourceTrajectoryStepInfo?.stepIndex ?? s?.idx ?? index;
       const { cleanText, legacyPrompt, hasMedia, isDoorbellOnly = false } = isHumanBoundary
         ? extractUserTurnInfo(s)
         : extractSystemWakeupInfo(s);
@@ -1266,11 +2090,13 @@ export function extractModelSteps(rawSteps = [], generatorMetadata = [], initial
         pendingTurnCleanPrompts = cleanText ? [cleanText] : [];
         pendingTurnHasMedia = hasMedia;
         pendingTurnDoorbellOnly = Boolean(isWakeupBoundary && isDoorbellOnly);
+        pendingTurnStartSteps = [{ step: s, stepIndex: boundaryStepIndex }];
       } else if (isWakeupBoundary && pendingTurnDoorbellOnly && !isDoorbellOnly && cleanText) {
         // 合并连续唤醒步时，用紧随其后的真实简报/任务正文覆盖前置的纯 #seq 门铃提示
         pendingTurnPrompts = legacyPrompt ? [legacyPrompt] : [];
         pendingTurnCleanPrompts = [cleanText];
         pendingTurnDoorbellOnly = false;
+        pendingTurnStartSteps.push({ step: s, stepIndex: boundaryStepIndex });
       } else if (!(isWakeupBoundary && isDoorbellOnly && !pendingTurnDoorbellOnly)) {
         if (
           legacyPrompt &&
@@ -1285,11 +2111,12 @@ export function extractModelSteps(rawSteps = [], generatorMetadata = [], initial
           pendingTurnCleanPrompts.push(cleanText);
         }
         if (hasMedia) pendingTurnHasMedia = true;
+        pendingTurnStartSteps.push({ step: s, stepIndex: boundaryStepIndex });
       }
     }
 
     if (isErrorMessageStep(s)) {
-      pendingErrorSteps.push(s);
+      pendingErrorSteps.push({ step: s, rawIndex: index });
       return;
     }
 
@@ -1299,32 +2126,17 @@ export function extractModelSteps(rawSteps = [], generatorMetadata = [], initial
     if (!u && !isImageGen) {
       return;
     }
-    const stepPendingErrors = pendingErrorSteps;
+    const stepPendingErrors = pendingErrorSteps.map((entry) => entry.step);
     pendingErrorSteps = [];
+    pendingTurnStartSteps = [];
 
-    let stepIsTurnStart = false;
-    let stepTurnPrompt = '';
-    let stepTurnPromptClean = '';
-    let stepTurnHasMedia = false;
-    let stepTurnMediaOnly = false;
-    if (hasUnconsumedTurn) {
-      turnCounter += 1;
-      activeTurnIndex = turnCounter;
-      stepIsTurnStart = true;
-      const joinedPrompt = pendingTurnPrompts.join('\n').trim();
-      const joinedClean = pendingTurnCleanPrompts.join('\n').trim();
-      stepTurnPrompt =
-        joinedPrompt.length > 180 ? `${joinedPrompt.slice(0, 179)}…` : joinedPrompt;
-      stepTurnPromptClean =
-        joinedClean.length > 180 ? `${joinedClean.slice(0, 179)}…` : joinedClean;
-      stepTurnHasMedia = pendingTurnHasMedia;
-      stepTurnMediaOnly = Boolean(pendingTurnHasMedia && !stepTurnPromptClean);
-      hasUnconsumedTurn = false;
-      pendingTurnPrompts = [];
-      pendingTurnCleanPrompts = [];
-      pendingTurnHasMedia = false;
-      pendingTurnDoorbellOnly = false;
-    }
+    const {
+      stepIsTurnStart,
+      stepTurnPrompt,
+      stepTurnPromptClean,
+      stepTurnHasMedia,
+      stepTurnMediaOnly,
+    } = consumePendingTurnMeta();
 
     const stepIndex = m.sourceTrajectoryStepInfo?.stepIndex ?? index;
     if (isImageGen) {
@@ -1508,11 +2320,6 @@ export function extractModelSteps(rawSteps = [], generatorMetadata = [], initial
 
     // 模型身份 5 级证据链优先级：仅采信当前请求自身的显式字段；
     // 若 Checkpoint 压缩步骤缺失模型字段，稍后由 inferCompactionStepModels 从同轨迹邻居步骤回退推断
-    const isValidModelValue = (value) =>
-      typeof value === 'string' &&
-      value.trim() &&
-      !/^(?:0|unknown|MODEL_(?:UNSPECIFIED|UNKNOWN))$/i.test(value.trim());
-
     const modelCandidates = [
       ['usage.model', u.model],
       ['chat.usage.model', chat?.usage?.model],
@@ -1606,19 +2413,18 @@ export function extractModelSteps(rawSteps = [], generatorMetadata = [], initial
     });
   });
 
-  if (pendingErrorSteps.length > 0 && result.length > 0) {
-    const lastStep = result[result.length - 1];
-    if (lastStep.turnIndex === activeTurnIndex) {
-      mergeTrailingErrorsIntoStep(lastStep, pendingErrorSteps);
-    }
-  }
+  flushPendingErrors();
 
   // 末尾步骤上下文回填：
   // 1. 末尾为普通步骤且缺少 contextBreakdown 时，只要最近有效 generatorMetadata 未跨过压缩边界即可补齐
   //    （含回退/中断后末尾 `stepIndices: []` 沿前序位置继承的拆解；若未索引拆解规模显著高于当前步则跳过，避免放大已回退水位）；
   // 2. 末尾为压缩步骤且其前序压缩前锚点步骤缺少 contextBreakdown（常见于末尾 `stepIndices: []`）时，回填到该压缩前步骤，
   //    确保压缩后仍可继承 5 个静态上下文通道（绝不直接写到压缩步自身）。
-  if (result.length > 0 && latestBreakdownChat) {
+  let lastNonFailedPos = result.length - 1;
+  while (lastNonFailedPos >= 0 && result[lastNonFailedPos]?.isFailedAttemptStep) {
+    lastNonFailedPos -= 1;
+  }
+  if (lastNonFailedPos >= 0 && latestBreakdownChat) {
     const applyFallbackBreakdown = (targetStep) => {
       const fallbackBreakdown = extractContextBreakdown(latestBreakdownChat);
       if (!fallbackBreakdown) return;
@@ -1649,7 +2455,7 @@ export function extractModelSteps(rawSteps = [], generatorMetadata = [], initial
       }
     };
 
-    const lastStep = result[result.length - 1];
+    const lastStep = result[lastNonFailedPos];
     if (
       !lastStep.isCompactionStep &&
       !lastStep.contextBreakdown &&
@@ -1660,9 +2466,10 @@ export function extractModelSteps(rawSteps = [], generatorMetadata = [], initial
       lastStep.isCompactionStep &&
       (latestBreakdownStepIdx < 0 || latestBreakdownStepIdx <= lastCompactionStepIdx)
     ) {
-      for (let i = result.length - 2; i >= 0; i -= 1) {
+      for (let i = lastNonFailedPos - 1; i >= 0; i -= 1) {
         const preStep = result[i];
         if (!preStep || preStep.isCompactionStep) break;
+        if (preStep.isFailedAttemptStep) continue;
         if (!preStep.contextBreakdown) {
           applyFallbackBreakdown(preStep);
         }
@@ -1700,6 +2507,7 @@ export function inferCompactionStepModels(steps) {
     Boolean(
       step &&
         !step.isImageGenStep &&
+        !step.isFailedAttemptStep &&
         step.modelKey &&
         step.modelKey !== 'unknown' &&
         step.modelSource !== 'inferred_compaction' &&
@@ -1947,6 +2755,85 @@ export function speedMetric(step) {
 }
 
 /**
+ * 提取单个步骤的首字后流式输出速度（`outputTokens / nativeStreamSec`）。
+ * 仅作可选单步辅助指标展示，不影响全请求 TPS 与会话加权均速；
+ * 复用 `MIN_SPEED_DURATION_SECONDS` (0.5s) 物理时长下限过滤缓冲整包返回的畸高样本。
+ *
+ * @param {object} step 标准化步骤对象
+ * @returns {{ value: number | null, tokens: number, thinkingTokens: number, seconds: number, bufferedHint: boolean, reason: string | null }}
+ */
+export function streamSpeedMetric(step) {
+  const missing = (reason) => ({
+    value: null,
+    tokens: 0,
+    thinkingTokens: 0,
+    seconds: 0,
+    bufferedHint: false,
+    reason,
+  });
+
+  if (!step || step.measurementVersion !== MEASUREMENT_VERSION) {
+    return missing('legacy_cache');
+  }
+  if (step.isImageGenStep) {
+    return missing('stream_timing_unavailable');
+  }
+  const hardReason = step.speedReason;
+  if (
+    hardReason === 'canceled' ||
+    hardReason === 'error' ||
+    hardReason === 'interrupted' ||
+    hardReason === 'invalid_output_tokens' ||
+    hardReason === 'inconsistent_timing'
+  ) {
+    return missing(hardReason);
+  }
+  if (!step.isComplete || !Number.isFinite(step.totalDurationSec) || !(step.totalDurationSec > 0)) {
+    const reason = hardReason || 'incomplete_or_invalid_timing';
+    return missing(
+      step.isCompactionStep && reason === 'incomplete_or_invalid_timing'
+        ? 'compaction_timing_unavailable'
+        : reason
+    );
+  }
+  if (!validCount(step.outputTokens)) {
+    return missing('invalid_output_tokens');
+  }
+  const streamSec = step.nativeStreamSec;
+  if (streamSec === null || streamSec === undefined || !Number.isFinite(streamSec) || streamSec < 0) {
+    return missing('stream_timing_unavailable');
+  }
+  if (streamSec < MIN_SPEED_DURATION_SECONDS) {
+    return missing('short_stream_timing');
+  }
+  if (
+    streamSec > step.totalDurationSec + 0.01 ||
+    (step.nativeTtftSec !== null &&
+      Number.isFinite(step.nativeTtftSec) &&
+      step.nativeTtftSec > step.totalDurationSec + 0.01)
+  ) {
+    return missing('inconsistent_timing');
+  }
+
+  const thinkingTokens = validCount(step.thinkingTokens) ? Number(step.thinkingTokens) : 0;
+  const bufferedHint = Boolean(
+    step.hasToolCalls &&
+      thinkingTokens > 0 &&
+      Number.isFinite(step.thinkingDurationSec) &&
+      step.thinkingDurationSec > streamSec + 0.5
+  );
+
+  return {
+    value: step.outputTokens / streamSec,
+    tokens: step.outputTokens,
+    thinkingTokens,
+    seconds: streamSec,
+    bufferedHint,
+    reason: null,
+  };
+}
+
+/**
  * 创建用于聚合多步骤吞吐率的累加器初始状态。
  *
  * @returns {{ tokens: number, seconds: number, sampleCount: number, excludedCount: number, excludedReasons: Record<string, number> }}
@@ -1968,7 +2855,7 @@ export function createSpeedAccumulator() {
  * @param {object} step 标准化步骤对象
  */
 export function accumulateSpeed(acc, step) {
-  if (step.isCompactionStep || step.isImageGenStep) {
+  if (step.isCompactionStep || step.isImageGenStep || step.isFailedAttemptStep) {
     return;
   }
   const metric = speedMetric(step);
@@ -2023,6 +2910,7 @@ export function summarizeTtft(steps) {
       (s) =>
         !s.isCompactionStep &&
         !s.isImageGenStep &&
+        !s.isFailedAttemptStep &&
         s.measurementVersion === MEASUREMENT_VERSION &&
         s.isComplete &&
         Number.isFinite(s.totalDurationSec) &&
@@ -2049,11 +2937,15 @@ const LIVE_TERMINAL_STATUSES = new Set([
   'CORTEX_STEP_STATUS_ERROR',
   'CORTEX_STEP_STATUS_CANCELED',
   'CORTEX_STEP_STATUS_CANCELLED',
+  'CORTEX_STEP_STATUS_INTERRUPTED',
+  'CORTEX_STEP_STATUS_INVALID',
   'DONE',
   'CLEARED',
   'ERROR',
   'CANCELED',
   'CANCELLED',
+  'INTERRUPTED',
+  'INVALID',
 ]);
 
 /**
@@ -2210,6 +3102,23 @@ function cleanSingleLineSnippet(rawText, maxLen = 52, takeLastLine = false) {
   if (lines.length === 0) return '';
   const target = takeLastLine ? lines[lines.length - 1] : lines[0];
   return target.length > maxLen ? `${target.slice(0, maxLen - 1)}…` : target;
+}
+
+/**
+ * 提取字面量参数（命令行、搜索词、URL）的首行摘要：仅折叠空白并截断，不做 Markdown 清洗。
+ *
+ * @param {unknown} rawText
+ * @param {number} [maxLen=52]
+ * @returns {string}
+ */
+function cleanLiteralSnippet(rawText, maxLen = 52) {
+  if (typeof rawText !== 'string' || !rawText.trim()) return '';
+  const first = rawText
+    .split(/\r?\n/)
+    .map((l) => l.replace(/\s+/g, ' ').trim())
+    .find(Boolean);
+  if (!first) return '';
+  return first.length > maxLen ? `${first.slice(0, maxLen - 1)}…` : first;
 }
 
 /**
@@ -2587,7 +3496,7 @@ export function summarizeToolCall(rawToolCall, fallbackStep = null) {
   ) {
     const summary = pickField(['toolSummary', 'Description', 'Summary']);
     const cmd = pickField(['CommandLine', 'Command', 'command']);
-    const cmdSnippet = cleanSingleLineSnippet(cmd, 48);
+    const cmdSnippet = cleanLiteralSnippet(cmd, 48);
     const detail =
       summary && cmdSnippet && summary !== cmdSnippet
         ? `${summary} (${cmdSnippet})`
@@ -2664,8 +3573,8 @@ export function summarizeToolCall(rawToolCall, fallbackStep = null) {
     const searchPath = shortBasename(pickField(['SearchPath', 'DirectoryPath', 'Path']));
     const detail =
       query && searchPath
-        ? `${cleanSingleLineSnippet(query, 32)} (${searchPath})`
-        : cleanSingleLineSnippet(query, 48) || searchPath || '';
+        ? `${cleanLiteralSnippet(query, 32)} (${searchPath})`
+        : cleanLiteralSnippet(query, 48) || searchPath || '';
     return {
       toolName: nameLower,
       actionKey: 'grep_search',
@@ -2695,7 +3604,7 @@ export function summarizeToolCall(rawToolCall, fallbackStep = null) {
       actionKey: isUrl ? 'read_url' : 'search_web',
       isAskUser: false,
       label: isUrl ? '读取网页' : '网页搜索',
-      detail: cleanSingleLineSnippet(target, 52) || '',
+      detail: cleanLiteralSnippet(target, 52) || '',
     };
   }
 
@@ -3436,8 +4345,8 @@ export function extractLiveActivity(rawSteps = [], isRunning = false, fallbackSt
       const detailsList = infos.map((x) => x.detail).filter(Boolean);
       const combinedDetail =
         infos.length > 1 && allSameLabel
-          ? cleanSingleLineSnippet(detailsList.join(', '), 64)
-          : lastToolInfo.detail || cleanSingleLineSnippet(detailsList.join(', '), 64);
+          ? cleanLiteralSnippet(detailsList.join(', '), 64)
+          : lastToolInfo.detail || cleanLiteralSnippet(detailsList.join(', '), 64);
       const stepProgress =
         pTools.length > 1 && !hasBracketPrefix(combinedDetail)
           ? `${pTools.length}/${pTools.length}`
@@ -3692,7 +4601,13 @@ function isSwarmStepCompletedSuccess(step) {
     if (!LIVE_TERMINAL_STATUSES.has(st)) {
       return false;
     }
-    if (st.includes('ERROR') || st.includes('CANCEL') || st.includes('FAIL')) {
+    if (
+      st.includes('ERROR') ||
+      st.includes('CANCEL') ||
+      st.includes('FAIL') ||
+      st.includes('INTERRUPT') ||
+      st.includes('INVALID')
+    ) {
       return false;
     }
   }

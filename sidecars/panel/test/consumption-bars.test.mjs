@@ -2,21 +2,16 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { createMockDom } from './mock-dom.mjs';
 import { backendHarness } from './backend-harness.mjs';
-import {
-  buildDeterministicModelColorMap,
-  getCanonicalModelColorSeed,
-  mergeModelsByDisplayName,
-  resolveDeterministicModelColor,
-} from '../src/core/formatters.js';
+import { buildDeterministicModelColorMap, getCanonicalModelColorSeed, mergeModelsByDisplayName, resolveDeterministicModelColor } from '../src/domain/modelPresentation.js';
 import {
   clearConsumptionRangeCache,
   fetchTelemetry,
-  isEquivalentTelemetry,
   prefetchConsumptionPresets,
   selectConsumptionTimeRange,
   stopAsyncTelemetryLoop,
-  telemetryStore,
-} from '../src/store/telemetryStore.js';
+} from '../src/store/telemetryActions.js';
+import { isEquivalentTelemetry } from '../src/store/telemetryReconcile.js';
+import { telemetryStore } from '../src/store/telemetryState.js';
 import { createTrendAreaChart } from '../src/components/charts/TrendAreaChart.js';
 import { uiStore } from '../src/store/uiStore.js';
 import { i18nStore, setI18nLanguage } from '../src/i18n/index.js';

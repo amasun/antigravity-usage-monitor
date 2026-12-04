@@ -235,6 +235,70 @@ async function verifyPluginJsSyntax(rootDir) {
   }
 }
 
+const MAX_UPDATE_ARCHIVE_UNCOMPRESSED_BYTES = 100 * 1024 * 1024;
+const MAX_UPDATE_ARCHIVE_ENTRIES = 2000;
+
+/**
+ * 在解压前零子进程扫描 ZIP Central Directory，拒绝路径穿越 (`..` / 绝对路径 / 驱动器前缀)、符号链接条目及超大解压炸弹。
+ *
+ * @param {Buffer} buf
+ */
+function validateZipEntriesSafe(buf) {
+  let eocdOffset = -1;
+  const minOffset = Math.max(0, buf.length - 65557);
+  for (let i = buf.length - 22; i >= minOffset; i -= 1) {
+    if (buf.readUInt32LE(i) === 0x06054b50) {
+      eocdOffset = i;
+      break;
+    }
+  }
+  if (eocdOffset < 0) {
+    throw new Error('下载的更新包目录结构无效');
+  }
+  const entryCount = buf.readUInt16LE(eocdOffset + 10);
+  const cdSize = buf.readUInt32LE(eocdOffset + 12);
+  let offset = buf.readUInt32LE(eocdOffset + 16);
+  if (entryCount > MAX_UPDATE_ARCHIVE_ENTRIES || offset + cdSize > buf.length) {
+    throw new Error('下载的更新包超出安全限制');
+  }
+  let totalUncompressed = 0;
+  for (let idx = 0; idx < entryCount && offset + 46 <= buf.length; idx += 1) {
+    if (buf.readUInt32LE(offset) !== 0x02014b50) {
+      throw new Error('下载的更新包目录校验失败');
+    }
+    const versionMadeBy = buf.readUInt16LE(offset + 4);
+    const uncompressedSize = buf.readUInt32LE(offset + 24);
+    const nameLen = buf.readUInt16LE(offset + 28);
+    const extraLen = buf.readUInt16LE(offset + 30);
+    const commentLen = buf.readUInt16LE(offset + 32);
+    const extAttrs = buf.readUInt32LE(offset + 38);
+    const nextOffset = offset + 46 + nameLen + extraLen + commentLen;
+    if (nextOffset > buf.length) {
+      throw new Error('下载的更新包条目截断');
+    }
+    const entryName = buf.subarray(offset + 46, offset + 46 + nameLen).toString('utf8');
+    const normalized = entryName.replace(/\\/g, '/');
+    const segments = normalized.split('/');
+    if (
+      normalized.startsWith('/') ||
+      /^[a-zA-Z]:/.test(normalized) ||
+      entryName.includes('\0') ||
+      segments.some((seg) => seg === '..')
+    ) {
+      throw new Error(`更新包包含不安全路径: ${entryName}`);
+    }
+    // Unix external attributes high 16 bits: S_IFLNK (0o120000)
+    if ((versionMadeBy >> 8) === 3 && (((extAttrs >>> 16) & 0o170000) === 0o120000)) {
+      throw new Error(`更新包包含不允许的符号链接: ${entryName}`);
+    }
+    totalUncompressed += uncompressedSize;
+    if (totalUncompressed > MAX_UPDATE_ARCHIVE_UNCOMPRESSED_BYTES) {
+      throw new Error('下载的更新包解压体积超出限制');
+    }
+    offset = nextOffset;
+  }
+}
+
 /**
  * 执行插件本体更新（支持手动一键更新与后台静默更新）。
  *
@@ -507,10 +571,11 @@ export async function performPluginUpdate({ isAuto = false } = {}) {
             throw new Error(`下载更新包失败 (HTTP ${res.status})`);
           }
           const buf = Buffer.from(await res.arrayBuffer());
-          // 校验 ZIP 文件头魔数 ('PK') 与最小合理体积
+          // 校验 ZIP 文件头魔数 ('PK') 与最小合理体积，并预扫目录条目防 ZIP-slip / 符号链接 / 解压炸弹
           if (buf.length < 1024 || buf[0] !== 0x50 || buf[1] !== 0x4b) {
             throw new Error('下载的更新包格式校验未通过');
           }
+          validateZipEntriesSafe(buf);
           writeFileSync(zipFile, buf);
 
           if (process.platform === 'win32') {

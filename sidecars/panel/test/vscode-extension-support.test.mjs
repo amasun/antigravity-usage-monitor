@@ -50,7 +50,7 @@ import {
 } from '../src/core/settingsBackup.js';
 import { I18N_DICTIONARIES } from '../src/i18n/index.js';
 import { I18N_MESSAGES_EN_US } from '../src/i18n/en-US.js';
-import { extractHostRouteCascadeId } from '../src/store/telemetryStore.js';
+import { extractHostRouteCascadeId } from '../src/core/hostRoute.js';
 
 test('VS Code settings schema, portable backup, and all supported i18n locales support vsCodeMountMode', () => {
   const def = normalizeFullSettings({});

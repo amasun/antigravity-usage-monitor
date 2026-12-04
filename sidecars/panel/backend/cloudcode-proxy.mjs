@@ -11,6 +11,7 @@ import { existsSync, readdirSync, readFileSync, statSync } from 'node:fs';
 import { homedir } from 'node:os';
 import { join } from 'node:path';
 import { DATA_DIR, loadJson, lsRuntimeEndpoint, saveJson } from './config.mjs';
+import { getAntigravityDesktopLogDirs } from './host-paths.mjs';
 import { callLsRpc } from './ls-rpc.mjs';
 
 export const DEFAULT_UPSTREAM_CLOUDCODE_URL = 'https://daily-cloudcode-pa.googleapis.com';
@@ -99,25 +100,13 @@ function readLogFileTailUtf8(filePath, sizeBytes, fsTailOps = null) {
 }
 
 function getCcProxyLogCandidateDirs(env, platform, homeDir) {
-  const safeEnv = env || {};
-  const home = String(homeDir || '').trim();
-  if (platform === 'win32') {
-    return [
-      safeEnv.APPDATA ? join(safeEnv.APPDATA, 'Antigravity', 'logs') : '',
-      safeEnv.LOCALAPPDATA ? join(safeEnv.LOCALAPPDATA, 'Antigravity', 'logs') : '',
-      home ? join(home, '.gemini', 'antigravity', 'logs') : '',
-    ].filter(Boolean);
-  }
-  if (platform === 'darwin') {
-    return [
-      home ? join(home, 'Library', 'Application Support', 'Antigravity', 'logs') : '',
-      home ? join(home, '.gemini', 'antigravity', 'logs') : '',
-    ].filter(Boolean);
-  }
-  return [
-    home ? join(home, '.config', 'Antigravity', 'logs') : '',
-    home ? join(home, '.gemini', 'antigravity', 'logs') : '',
-  ].filter(Boolean);
+  return getAntigravityDesktopLogDirs({
+    env: env || {},
+    platform,
+    homeDir,
+    includeLocalAppData: true,
+    includeLegacyGemini: true,
+  });
 }
 
 /**
@@ -1014,7 +1003,7 @@ export function createCloudCodeProxyController({
 
     const srv = http.createServer(async (req, res) => {
       const reqUrl = req.url || '/';
-      const isFetchModels = reqUrl.includes('fetchAvailableModels');
+      const isFetchModels = /^\/v1internal:fetchAvailableModels(?:\?|$)/.test(reqUrl);
       let clientAborted = false;
       let activeUpReq = null;
       let activeUpRes = null;

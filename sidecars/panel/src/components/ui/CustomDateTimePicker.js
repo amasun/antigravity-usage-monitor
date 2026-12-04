@@ -11,8 +11,8 @@ import {
   patchClasses,
   patchKeyedList,
   patchText,
-  positionAnchoredPopup,
 } from '../../core/domPatch.js';
+import { positionAnchoredPopup } from '../../core/geometry.js';
 import { formatCompactDateTime } from '../../core/formatters.js';
 import { i18nStore, t } from '../../i18n/index.js';
 import { createSvgIcon } from '../../icons/SvgIcon.js';

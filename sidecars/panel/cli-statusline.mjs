@@ -27,6 +27,7 @@ import {
   extractLiveActivity,
   extractModelSteps,
   speedMetric,
+  streamSpeedMetric,
   summarizeSpeed,
   summarizeTtft,
 } from './trajectory-metrics.mjs';
@@ -66,6 +67,87 @@ import { normalizePathForWorkspaceMatch } from './shared/workspace-uri.mjs';
 const CLI_RUNNING_STALE_MS = 10 * 60 * 1000;
 const SNAPSHOT_LIVE_RUNNING_TTL_MS = 20 * 1000;
 const SNAPSHOT_QUOTA_TTL_MS = 6 * 3600 * 1000;
+const CLI_TRAJ_MEMO_MAX_ENTRIES = 12;
+const CLI_OTHER_WAITING_MAX_ENTRIES = 32;
+const CLI_SQLITE_READ_OPTIONS = Object.freeze({ busyTimeoutMs: 150, maxAttempts: 1 });
+
+function readCliTrajMemoEntry(prevMemo, cidKey, targetMemoKey) {
+  if (!prevMemo || typeof prevMemo !== 'object' || !targetMemoKey) return null;
+  const entries =
+    prevMemo.entries && typeof prevMemo.entries === 'object' ? prevMemo.entries : null;
+  if (entries && cidKey) {
+    const entry = entries[cidKey];
+    if (
+      entry &&
+      entry.targetKey === targetMemoKey &&
+      entry.metrics &&
+      typeof entry.metrics === 'object'
+    ) {
+      return entry.metrics;
+    }
+  }
+  if (
+    prevMemo.targetKey === targetMemoKey &&
+    prevMemo.metrics &&
+    typeof prevMemo.metrics === 'object'
+  ) {
+    return prevMemo.metrics;
+  }
+  return null;
+}
+
+function saveCliTrajMemoEntry(memoFile, cidKey, targetMemoKey, metrics, nextOtherCache, nowMs) {
+  if (!targetMemoKey) return;
+  const latestDisk = loadJson(memoFile, null);
+  const prevEntries =
+    latestDisk && latestDisk.entries && typeof latestDisk.entries === 'object'
+      ? { ...latestDisk.entries }
+      : {};
+  if (
+    Object.keys(prevEntries).length === 0 &&
+    typeof latestDisk?.targetKey === 'string' &&
+    latestDisk.metrics &&
+    typeof latestDisk.metrics === 'object'
+  ) {
+    const legacyCid = String(latestDisk.targetKey.split('::')[1] || '').trim().toLowerCase();
+    if (legacyCid) {
+      prevEntries[legacyCid] = {
+        targetKey: latestDisk.targetKey,
+        metrics: latestDisk.metrics,
+        updatedAtMs: 0,
+      };
+    }
+  }
+  const normKey =
+    cidKey || String(targetMemoKey.split('::')[1] || 'default').trim().toLowerCase();
+  prevEntries[normKey] = {
+    targetKey: targetMemoKey,
+    metrics,
+    updatedAtMs: Number.isFinite(Number(nowMs)) ? Number(nowMs) : Date.now(),
+  };
+  const prunedEntries = Object.fromEntries(
+    Object.entries(prevEntries)
+      .sort((a, b) => Number(b[1]?.updatedAtMs || 0) - Number(a[1]?.updatedAtMs || 0))
+      .slice(0, CLI_TRAJ_MEMO_MAX_ENTRIES)
+  );
+  const diskOther =
+    latestDisk && latestDisk.otherWaiting && typeof latestDisk.otherWaiting === 'object'
+      ? latestDisk.otherWaiting
+      : {};
+  const mergedOther = { ...diskOther, ...nextOtherCache };
+  const otherKeys = Object.keys(mergedOther);
+  const prunedOther =
+    otherKeys.length > CLI_OTHER_WAITING_MAX_ENTRIES
+      ? Object.fromEntries(
+          otherKeys.slice(-CLI_OTHER_WAITING_MAX_ENTRIES).map((k) => [k, mergedOther[k]])
+        )
+      : mergedOther;
+  saveJson(memoFile, {
+    version: 2,
+    entries: prunedEntries,
+    otherWaiting: prunedOther,
+  });
+}
 
 function loadFreshestCliStatusSnapshot(geminiBase) {
   if (String(process.env.USAGE_MONITOR_DATA_DIR || '').trim()) {
@@ -186,7 +268,7 @@ function findConversationIdByWorkspaceFts(cliRoot, cwd) {
         }
       }
       return '';
-    });
+    }, CLI_SQLITE_READ_OPTIONS);
     return matched || '';
   } catch {
     // 忽略不存在 conversations_fts 表或读取失败
@@ -210,7 +292,9 @@ export function resolveCliLocalSessionMetrics({
   nowMs = Date.now(),
 }) {
   const convDir = join(cliRoot, 'conversations');
-  const summariesMap = existsSync(cliRoot) ? readLocalSummaryIndex([cliRoot]) : new Map();
+  const summariesMap = existsSync(cliRoot)
+    ? readLocalSummaryIndex([cliRoot], CLI_SQLITE_READ_OPTIONS)
+    : new Map();
 
   let runningRootCount = 0;
   let runningSubCount = 0;
@@ -310,7 +394,7 @@ export function resolveCliLocalSessionMetrics({
   }
 
   if (hasDbFile) {
-    const parentLink = readLocalSqliteParentLink(dbPath);
+    const parentLink = readLocalSqliteParentLink(dbPath, CLI_SQLITE_READ_OPTIONS);
     if (parentLink?.parentConversationId || parentLink?.rootConversationId) {
       const candidateRootId = parentLink.rootConversationId || parentLink.parentConversationId;
       const rootDb = join(convDir, `${candidateRootId}.db`);
@@ -398,7 +482,7 @@ export function resolveCliLocalSessionMetrics({
       continue;
     }
     try {
-      const otherTail = readLocalSqliteLiveTail(otherDb, 16);
+      const otherTail = readLocalSqliteLiveTail(otherDb, 16, CLI_SQLITE_READ_OPTIONS);
       let isWaiting = false;
       if (otherTail && Array.isArray(otherTail.steps) && otherTail.steps.length > 0) {
         const otherAct = extractLiveActivity(otherTail.steps, true);
@@ -416,20 +500,19 @@ export function resolveCliLocalSessionMetrics({
   }
 
   const targetMemoKey = combinedSig ? `v1::${targetCid}::${combinedSig}` : '';
-  if (
-    targetMemoKey &&
-    prevMemo?.targetKey === targetMemoKey &&
-    prevMemo?.metrics &&
-    typeof prevMemo.metrics === 'object'
-  ) {
+  const cachedMetrics = readCliTrajMemoEntry(prevMemo, targetLower, targetMemoKey);
+  if (cachedMetrics) {
     if (memoDirty) {
-      saveJson(cliTrajMemoFile, {
-        targetKey: targetMemoKey,
-        metrics: prevMemo.metrics,
-        otherWaiting: { ...prevOtherCache, ...nextOtherCache },
-      });
+      saveCliTrajMemoEntry(
+        cliTrajMemoFile,
+        targetLower,
+        targetMemoKey,
+        cachedMetrics,
+        { ...prevOtherCache, ...nextOtherCache },
+        nowMs
+      );
     }
-    const m = prevMemo.metrics;
+    const m = cachedMetrics;
     if (!m.found) {
       return {
         found: false,
@@ -459,6 +542,7 @@ export function resolveCliLocalSessionMetrics({
       ),
       otherLocalWaiting,
       tps: m.tps,
+      streamTps: m.streamTps ?? null,
       avgTps: m.avgTps,
       ttft: m.ttft,
       stepCost: m.stepCost,
@@ -478,6 +562,7 @@ export function resolveCliLocalSessionMetrics({
     ? readLocalSqliteTrajectory(dbPath, {
         cascadeId: targetCid,
         isRunning: targetIsRunning,
+        ...CLI_SQLITE_READ_OPTIONS,
       })
     : null;
   if (traj?.parentConversationId) {
@@ -486,7 +571,10 @@ export function resolveCliLocalSessionMetrics({
     const rootPb = join(convDir, `${rootCid}.pb`);
     if (rootCid && rootCid !== targetCid) {
       if (existsSync(rootDb)) {
-        const rootTraj = readLocalSqliteTrajectory(rootDb, { isRunning: true });
+        const rootTraj = readLocalSqliteTrajectory(rootDb, {
+          isRunning: true,
+          ...CLI_SQLITE_READ_OPTIONS,
+        });
         if (rootTraj) {
           targetCid = rootCid;
           dbPath = rootDb;
@@ -515,11 +603,14 @@ export function resolveCliLocalSessionMetrics({
 
   if (!traj || !Array.isArray(traj.steps) || traj.steps.length === 0) {
     if (targetMemoKey) {
-      saveJson(cliTrajMemoFile, {
-        targetKey: targetMemoKey,
-        metrics: { found: false, targetIsWaiting: false, waitingApproval: false },
-        otherWaiting: { ...prevOtherCache, ...nextOtherCache },
-      });
+      saveCliTrajMemoEntry(
+        cliTrajMemoFile,
+        targetLower,
+        targetMemoKey,
+        { found: false, targetIsWaiting: false, waitingApproval: false },
+        { ...prevOtherCache, ...nextOtherCache },
+        nowMs
+      );
     }
     return {
       found: false,
@@ -545,14 +636,19 @@ export function resolveCliLocalSessionMetrics({
       nowMs - dbMtimeMs <= CLI_RUNNING_STALE_MS
   );
 
-  const steps = extractModelSteps(traj.steps, traj.generatorMetadata || []);
+  const steps = extractModelSteps(traj.steps, traj.generatorMetadata || [], {
+    executorMetadatas: traj.executorMetadatas || traj.trajectory?.executorMetadatas || [],
+  });
   if (steps.length === 0) {
     if (targetMemoKey) {
-      saveJson(cliTrajMemoFile, {
-        targetKey: targetMemoKey,
-        metrics: { found: false, targetIsWaiting, waitingApproval },
-        otherWaiting: { ...prevOtherCache, ...nextOtherCache },
-      });
+      saveCliTrajMemoEntry(
+        cliTrajMemoFile,
+        targetLower,
+        targetMemoKey,
+        { found: false, targetIsWaiting, waitingApproval },
+        { ...prevOtherCache, ...nextOtherCache },
+        nowMs
+      );
     }
     return {
       found: false,
@@ -580,21 +676,13 @@ export function resolveCliLocalSessionMetrics({
   let latestLimitTokens = 0;
   let hasReportedLimit = false;
   let latestTps = null;
+  let latestStreamTps = null;
   let latestTtft = null;
   let sessionAnomalyCount = 0;
   let latestAnomaly = null;
   let latestModelHint = '';
 
   for (const step of steps) {
-    const inTok = Math.max(0, Number(step.inputTokens || 0));
-    const cacheTok = Math.max(0, Number(step.cacheReadTokens || 0));
-    const outTok = Math.max(0, Number(step.outputTokens || 0));
-    const promptTok = inTok + cacheTok;
-
-    totalInputTokens += inTok;
-    totalCacheReadTokens += cacheTok;
-    totalOutputTokens += outTok;
-
     if (step.anomaly && Number(step.anomaly.count) > 0) {
       sessionAnomalyCount += Number(step.anomaly.count);
     }
@@ -605,6 +693,20 @@ export function resolveCliLocalSessionMetrics({
         modelInfo?.label || step.modelDisplayName || step.responseModel || ''
       ).trim();
     }
+
+    if (step.isFailedAttemptStep) {
+      continue;
+    }
+
+    const inTok = Math.max(0, Number(step.inputTokens || 0));
+    const cacheTok = Math.max(0, Number(step.cacheReadTokens || 0));
+    const outTok = Math.max(0, Number(step.outputTokens || 0));
+    const promptTok = inTok + cacheTok;
+
+    totalInputTokens += inTok;
+    totalCacheReadTokens += cacheTok;
+    totalOutputTokens += outTok;
+
     const stepUsd = computeStepCost(step, modelInfo?.pricing || null);
     if (stepUsd !== null && Number.isFinite(stepUsd)) {
       sessionCostUsd += stepUsd;
@@ -639,6 +741,9 @@ export function resolveCliLocalSessionMetrics({
       if (sm.value !== null && Number.isFinite(sm.value)) {
         latestTps = +sm.value.toFixed(1);
       }
+      const ssm = streamSpeedMetric(step);
+      latestStreamTps =
+        ssm.value !== null && Number.isFinite(ssm.value) ? +ssm.value.toFixed(1) : null;
       if (step.ttftSec !== null && Number.isFinite(step.ttftSec) && step.ttftSec >= 0) {
         latestTtft = step.ttftSec;
       }
@@ -661,16 +766,21 @@ export function resolveCliLocalSessionMetrics({
   const sessionCacheHitPct =
     totalPromptAll > 0 ? +((totalCacheReadTokens / totalPromptAll) * 100).toFixed(1) : null;
 
+  const realStepCount = steps.reduce(
+    (sum, step) => sum + (step && !step.isFailedAttemptStep ? 1 : 0),
+    0
+  );
   const resolvedUsedPct =
     latestLimitTokens > 0 && latestContextTokens > 0
       ? Math.min(100, +((latestContextTokens / latestLimitTokens) * 100).toFixed(1))
       : null;
   const computedMetrics = {
     found: true,
-    stepCount: steps.length,
+    stepCount: realStepCount,
     targetIsWaiting,
     waitingApproval,
     tps: latestTps,
+    streamTps: latestStreamTps,
     avgTps: speedSum?.avgTokPerSec != null ? +speedSum.avgTokPerSec.toFixed(1) : null,
     ttft: latestTtft ?? ttftSum?.avgSec ?? null,
     stepCost: latestStepCostUsd,
@@ -685,11 +795,14 @@ export function resolveCliLocalSessionMetrics({
     usedPct: resolvedUsedPct,
   };
   if (targetMemoKey) {
-    saveJson(cliTrajMemoFile, {
-      targetKey: targetMemoKey,
-      metrics: computedMetrics,
-      otherWaiting: { ...prevOtherCache, ...nextOtherCache },
-    });
+    saveCliTrajMemoEntry(
+      cliTrajMemoFile,
+      targetLower,
+      targetMemoKey,
+      computedMetrics,
+      { ...prevOtherCache, ...nextOtherCache },
+      nowMs
+    );
   }
 
   return {
@@ -704,6 +817,7 @@ export function resolveCliLocalSessionMetrics({
     targetWaitingApprovalFresh,
     otherLocalWaiting,
     tps: computedMetrics.tps,
+    streamTps: computedMetrics.streamTps,
     avgTps: computedMetrics.avgTps,
     ttft: computedMetrics.ttft,
     stepCost: computedMetrics.stepCost,
@@ -717,6 +831,23 @@ export function resolveCliLocalSessionMetrics({
     hasReportedLimit: computedMetrics.hasReportedLimit,
     usedPct: computedMetrics.usedPct,
   };
+}
+
+function hasUsableCliQuotaData(quotas) {
+  if (!quotas || typeof quotas !== 'object') return false;
+  const hasPoolPct = (pool) => {
+    if (!pool || typeof pool !== 'object') return false;
+    const p5h = pool.remainingPct;
+    if (p5h != null && Number.isFinite(Number(p5h))) return true;
+    const pWk = pool.weeklyRemainingPct ?? pool.remainingWeeklyPct;
+    if (pWk != null && Number.isFinite(Number(pWk))) return true;
+    return false;
+  };
+  if (hasPoolPct(quotas.activePool)) return true;
+  if (quotas.weekly?.remainingPct != null && Number.isFinite(Number(quotas.weekly.remainingPct))) {
+    return true;
+  }
+  return Array.isArray(quotas.pools) && quotas.pools.some(hasPoolPct);
 }
 
 function buildStdinFallbackQuotas(stdinData) {
@@ -736,6 +867,7 @@ function buildStdinFallbackQuotas(stdinData) {
       poolLabel: key,
       family: isThirdParty ? 'claude' : 'gemini',
       remainingPct,
+      windowUnknown: true,
     });
   }
   if (pools.length === 0) return null;
@@ -1007,8 +1139,9 @@ export function buildMergedCliCapsuleContext({
   const activeModelHint = String(
     stdinData?.model?.display_name || stdinData?.model?.id || localMetrics?.latestModelHint || ''
   ).trim();
-  const rawQuotas =
-    (snapQuotaFresh && snapshot?.quotas) || buildStdinFallbackQuotas(stdinData) || null;
+  const snapQuotas =
+    snapQuotaFresh && hasUsableCliQuotaData(snapshot?.quotas) ? snapshot.quotas : null;
+  const rawQuotas = snapQuotas || buildStdinFallbackQuotas(stdinData) || null;
   const mergedQuotas = selectCliActiveQuotaPool(rawQuotas, activeModelHint);
 
   const hasTelemetry = Boolean(
@@ -1031,6 +1164,7 @@ export function buildMergedCliCapsuleContext({
     runningSubCount,
     usedPct,
     tps: localMetrics?.tps ?? snapActive?.latestTokPerSec ?? null,
+    streamTps: localMetrics?.streamTps ?? snapActive?.latestStreamTokPerSec ?? null,
     avgTps: localMetrics?.avgTps ?? snapActive?.avgTokPerSec ?? null,
     ttft: localMetrics?.ttft ?? snapActive?.latestTtftSec ?? null,
     stepCost: localMetrics?.stepCost ?? snapActive?.latestStepCostUsd ?? null,

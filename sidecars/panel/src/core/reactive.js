@@ -18,8 +18,12 @@ function flushAsyncJobs() {
   isFlushPending = false;
   const jobs = Array.from(pendingJobs);
   pendingJobs.clear();
+  const errors = [];
   for (const job of jobs) {
-    job();
+    errors.push(...job());
+  }
+  if (errors.length) {
+    console.error('Reactive store notification errors', errors);
   }
 }
 
@@ -56,16 +60,25 @@ export function createReactiveStore(initialState) {
   }
 
   function notifyAll() {
+    const errors = [];
     for (const sub of Array.from(subscribers)) {
       if (!subscribers.has(sub)) continue;
-      const nextSlice = sub.selector(state);
-      const equal = sub.compare(sub.lastSlice, nextSlice);
-      if (!equal) {
-        const prevSlice = sub.lastSlice;
-        sub.lastSlice = nextSlice;
-        sub.listener(nextSlice, prevSlice);
+      let phase = 'selector';
+      try {
+        const nextSlice = sub.selector(state);
+        phase = 'compare';
+        const equal = sub.compare(sub.lastSlice, nextSlice);
+        if (!equal) {
+          const prevSlice = sub.lastSlice;
+          sub.lastSlice = nextSlice;
+          phase = 'listener';
+          sub.listener(nextSlice, prevSlice);
+        }
+      } catch (error) {
+        errors.push({ error, phase, selector: sub.selector, listener: sub.listener, getState });
       }
     }
+    return errors;
   }
 
   function setState(patchOrUpdater, { sync = false } = {}) {
@@ -86,7 +99,11 @@ export function createReactiveStore(initialState) {
     state = nextState;
 
     if (sync) {
-      notifyAll();
+      const errors = notifyAll();
+      if (errors.length > 1) {
+        console.error('Additional reactive store notification errors', errors.slice(1));
+      }
+      if (errors.length) throw errors[0].error;
     } else {
       scheduleAsyncJob(notifyAll);
     }
@@ -102,7 +119,12 @@ export function createReactiveStore(initialState) {
     };
     subscribers.add(sub);
     if (immediate) {
-      listener(initialSlice, undefined);
+      try {
+        listener(initialSlice, undefined);
+      } catch (error) {
+        subscribers.delete(sub);
+        throw error;
+      }
     }
     return () => {
       subscribers.delete(sub);

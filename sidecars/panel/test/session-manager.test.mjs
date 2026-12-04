@@ -1253,6 +1253,9 @@ test('SessionManagerCard wide split-view avoids duplicate DOM rows and callSessi
     if (simulateLegacy404 && pathname.startsWith('/api/sessions/')) {
       return { ok: false, status: 404, json: async () => ({ error: 'Not found' }) };
     }
+    if (pathname === '/api/sessions/delete' || (pathname === '/api/settings' && body?.__sessionManagerAction === 'delete')) {
+      return { ok: false, status: 409, json: async () => ({ ok: false, error: 'client_running' }) };
+    }
     const out = await dispatchBridgeApiRequest(pathname, method, body, {
       sessionOptions: {
         runningClientsOverride: { desktop: true, cli: false, ide_legacy: false, checked: true },
@@ -1269,7 +1272,7 @@ test('SessionManagerCard wide split-view avoids duplicate DOM rows and callSessi
 
   try {
     const { SessionManagerCard } = await import('../src/components/settings/SessionManagerCard.js');
-    const { deleteLocalSessionsAction } = await import('../src/store/telemetryStore.js');
+    const { deleteLocalSessionsAction } = await import('../src/store/sessionActions.js');
 
     const cid1 = '95555555-5555-4555-8555-555555555501';
     const cid2 = '95555555-5555-4555-8555-555555555502';
@@ -1506,7 +1509,7 @@ test('audit fixes: production parent_id & raw_summary relations, workspace revea
     // 5. CDP transport 409 business response preserves structured data without HTTP replay
     const { WINDOW_BRIDGE_KEY } = await import('../shared/window-bridge-protocol.mjs');
     const { deliverCdpBridgeResponses } = await import('../src/core/httpClient.js');
-    const { deleteLocalSessionsAction } = await import('../src/store/telemetryStore.js');
+    const { deleteLocalSessionsAction } = await import('../src/store/sessionActions.js');
     const prevWin = globalThis.window;
     const prevFetch = globalThis.fetch;
     const prevDoc = globalThis.document;

@@ -84,6 +84,10 @@ export function redactLedgerMetaObject(
       changed = true;
     }
   }
+  if (Object.prototype.hasOwnProperty.call(meta, 'remoteIncMeta')) {
+    delete meta.remoteIncMeta;
+    changed = true;
+  }
   if (meta.archived !== true) {
     meta.archived = true;
     changed = true;
@@ -125,12 +129,14 @@ const TSL_FLAG_SPEED_ELIGIBLE = 1 << 3;
 const TSL_FLAG_VISIBLE_TEXT = 1 << 4;
 const TSL_FLAG_TOOL_CALLS = 1 << 5;
 const TSL_FLAG_REVERTED = 1 << 6;
+const TSL_FLAG_FAILED_ATTEMPT = 1 << 7;
 
 const TSL_CORE_STEP_KEYS = new Set([
   'stepIndex',
   'createdAtMs',
   'isCompactionStep',
   'isImageGenStep',
+  'isFailedAttemptStep',
   'isComplete',
   'speedSampleEligible',
   'hasVisibleText',
@@ -169,15 +175,10 @@ function tslCreateInternPool() {
   };
 }
 
-/**
- * 为单步 `accounting_json` 与可选 `detail_json` 计算紧凑的双路 FNV-1a 64-bit 摘要签名，
- * 避免在 `persistedByLower` 中常驻保存每步数百至上千字节的原始 JSON 字符串。
- *
- * @param {string} accJson
- * @param {string | null | undefined} detJson
- * @returns {string}
- */
-function tslHashStepStorageSig(accJson, detJson) {
+// Two lengths and two hash words per step. A single buffer belongs to each hot session.
+const TSL_SIG_WORDS = 4;
+
+function tslStoreStepSignature(signatures, pos, accJson, detJson, previous = null) {
   const a = typeof accJson === 'string' ? accJson : '';
   const hasDet = typeof detJson === 'string';
   const d = hasDet ? detJson : '';
@@ -197,7 +198,20 @@ function tslHashStepStorageSig(accJson, detJson) {
       h2 = Math.imul(h2 ^ (c + i), 0x85ebca6b);
     }
   }
-  return `${a.length}:${hasDet ? d.length : -1}:${(h1 >>> 0).toString(36)}:${(h2 >>> 0).toString(36)}`;
+  const offset = pos * TSL_SIG_WORDS;
+  // Reserve zero for SQL NULL, keeping it distinct from an empty detail string.
+  const detailLength = hasDet ? d.length + 1 : 0;
+  signatures[offset] = a.length;
+  signatures[offset + 1] = detailLength;
+  signatures[offset + 2] = h1;
+  signatures[offset + 3] = h2;
+  return (
+    previous !== null &&
+    previous[offset] === a.length &&
+    previous[offset + 1] === detailLength &&
+    previous[offset + 2] === (h1 >>> 0) &&
+    previous[offset + 3] === (h2 >>> 0)
+  );
 }
 
 /**
@@ -265,6 +279,7 @@ export function computePrecomputedStepFlags(steps) {
     if (
       !st.isCompactionStep &&
       !st.isImageGenStep &&
+      !st.isFailedAttemptStep &&
       Number(st.reportedContextLimitTokens) > 0 &&
       st.modelKey &&
       st.modelKey !== 'unknown'
@@ -305,6 +320,7 @@ function buildStepAccountingTuple(step) {
   if (s.hasVisibleText) flags |= TSL_FLAG_VISIBLE_TEXT;
   if (s.hasToolCalls) flags |= TSL_FLAG_TOOL_CALLS;
   if (s.isReverted) flags |= TSL_FLAG_REVERTED;
+  if (s.isFailedAttemptStep) flags |= TSL_FLAG_FAILED_ATTEMPT;
 
   return [
     s.stepIndex ?? null,
@@ -352,13 +368,6 @@ export function splitStepForStorage(step) {
   return { accountingTuple, detailObj };
 }
 
-/**
- * Rebuilds a fixed-shape slim step object from a compact accounting tuple (or legacy plain object).
- *
- * @param {any[] | Record<string, any>} rawAccounting
- * @param {(val: string) => string} [internFn]
- * @returns {object}
- */
 function isSqliteCorruptError(err) {
   const msg = String(err?.message || err?.errstr || err?.code || '');
   return /SQLITE_CORRUPT|SQLITE_NOTADB|database disk image is malformed|file is not a database/i.test(
@@ -386,14 +395,22 @@ function tslQuarantineCorruptDbFiles(sqliteFilePath) {
   return quarantineBase;
 }
 
-export function buildSlimStepFromAccounting(rawAccounting, internFn = (v) => v || '') {
+const TSL_SLIM_MARKER = { value: true, enumerable: false, configurable: true, writable: true };
+
+/** Rebuilds a cold accounting step from a compact tuple or legacy plain object. */
+export function buildSlimStepFromAccounting(rawAccounting, internFn) {
   if (!Array.isArray(rawAccounting)) {
     if (isPlainObject(rawAccounting)) {
       return buildSlimStepFromAccounting(buildStepAccountingTuple(rawAccounting), internFn);
     }
     return {};
   }
-  const t = rawAccounting;
+  const slim = tslUnpackAccountingTuple(rawAccounting, internFn);
+  Object.defineProperty(slim, '_isSlimStep', TSL_SLIM_MARKER);
+  return slim;
+}
+
+function tslUnpackAccountingTuple(t, internFn = (v) => v || '') {
   const flags = Number(t[2] || 0);
   const slim = {
     stepIndex: t[0] ?? null,
@@ -426,18 +443,15 @@ export function buildSlimStepFromAccounting(rawAccounting, internFn = (v) => v |
   if (flags & TSL_FLAG_REVERTED) {
     slim.isReverted = true;
   }
+  if (flags & TSL_FLAG_FAILED_ATTEMPT) {
+    slim.isFailedAttemptStep = true;
+  }
   if (t[19]) {
     slim.accountName = internFn(t[19]);
   }
   if (t[20]) {
     slim.anomaly = t[20];
   }
-  Object.defineProperty(slim, '_isSlimStep', {
-    value: true,
-    enumerable: false,
-    configurable: true,
-    writable: true,
-  });
   return slim;
 }
 
@@ -450,13 +464,15 @@ export function buildSlimStepFromAccounting(rawAccounting, internFn = (v) => v |
  * @returns {object}
  */
 export function mergeStepFromStorage(accountingOrSlim, detailObj, internFn) {
-  const base = Array.isArray(accountingOrSlim)
-    ? buildSlimStepFromAccounting(accountingOrSlim, internFn)
-    : { ...(accountingOrSlim || {}) };
   if (detailObj && typeof detailObj === 'object' && !Array.isArray(detailObj)) {
+    const base = Array.isArray(accountingOrSlim)
+      ? tslUnpackAccountingTuple(accountingOrSlim, internFn)
+      : accountingOrSlim;
     return { ...base, ...detailObj };
   }
-  return base;
+  return Array.isArray(accountingOrSlim)
+    ? buildSlimStepFromAccounting(accountingOrSlim, internFn)
+    : { ...(accountingOrSlim || {}) };
 }
 
 /**
@@ -601,7 +617,7 @@ export function createTrajectorySqliteLedger({
   loadJsonFn = null,
 }) {
   const internString = tslCreateInternPool();
-  // Tracks per-conversation persisted signatures (`{ metaJson, stepSigs: string[] }`) for O(delta) step writes
+  // Cold sessions keep only the header. Hot sessions also keep a packed Uint32Array per-step digest.
   const persistedByLower = new Map();
   let localEpoch = 1;
   let localWriteSeq = 0;
@@ -688,20 +704,12 @@ export function createTrajectorySqliteLedger({
                 const metaJson = JSON.stringify(header);
                 const archivedInt = entry.archived ? 1 : 0;
                 insConv.run(cascadeId, lowerId, archivedInt, steps.length, seq, nowMs, metaJson);
-                const stepSigs = new Array(steps.length);
                 for (let pos = 0; pos < steps.length; pos += 1) {
                   const { accountingTuple, detailObj } = splitStepForStorage(steps[pos]);
                   const accJson = JSON.stringify(accountingTuple);
                   const detJson = detailObj ? JSON.stringify(detailObj) : null;
                   insStep.run(cascadeId, pos, accJson, detJson);
-                  stepSigs[pos] = tslHashStepStorageSig(accJson, detJson);
                 }
-                persistedByLower.set(lowerId, {
-                  cascadeId,
-                  metaJson,
-                  archivedInt,
-                  stepSigs,
-                });
               }
               migratedLegacy = true;
             }
@@ -760,13 +768,13 @@ export function createTrajectorySqliteLedger({
       return { cacheObj: Object.create(null) };
     }
     const cacheObj = Object.create(null);
+    const walSigBeforeRead = computeSqliteWalSig(sqliteFilePath).sig;
     tslWithSqliteConnection(sqliteFilePath, { readOnly: true }, (db) => {
+      db.exec('BEGIN');
       localEpoch = tslReadMetaInt(db, 'ledger_epoch', 1);
       localWriteSeq = tslReadMetaInt(db, 'last_write_seq', 0);
       const convRows = db
-        .prepare(
-          'SELECT cascade_id, lower_id, is_archived, step_count, meta_json FROM conversations'
-        )
+        .prepare('SELECT cascade_id, lower_id, is_archived, meta_json FROM conversations')
         .all();
 
       for (const row of convRows) {
@@ -796,7 +804,7 @@ export function createTrajectorySqliteLedger({
         }
       }
 
-      const HYDRATE_STEP_CHUNK_SIZE = 4096;
+      const HYDRATE_STEP_CHUNK_SIZE = 1024;
       const firstChunkStmt = db.prepare(
         `SELECT cascade_id, pos, accounting_json
          FROM steps
@@ -815,11 +823,17 @@ export function createTrajectorySqliteLedger({
         firstChunkStmt.setReturnArrays(true);
         nextChunkStmt.setReturnArrays(true);
       }
+      let lastCascadeId;
+      let target;
       let chunk = firstChunkStmt.all(HYDRATE_STEP_CHUNK_SIZE);
       while (chunk.length > 0) {
         for (let i = 0; i < chunk.length; i += 1) {
           const sRow = chunk[i];
-          const target = cacheObj[arrayRows ? sRow[0] : sRow.cascade_id];
+          const cascadeId = arrayRows ? sRow[0] : sRow.cascade_id;
+          if (cascadeId !== lastCascadeId) {
+            lastCascadeId = cascadeId;
+            target = cacheObj[cascadeId];
+          }
           if (!target) continue;
           let parsedAcc = null;
           try {
@@ -837,8 +851,9 @@ export function createTrajectorySqliteLedger({
           HYDRATE_STEP_CHUNK_SIZE
         );
       }
+      db.exec('COMMIT');
     });
-    lastSeenWalSig = computeSqliteWalSig(sqliteFilePath).sig;
+    lastSeenWalSig = walSigBeforeRead;
     return { cacheObj };
   }
 
@@ -871,7 +886,11 @@ export function createTrajectorySqliteLedger({
       if (arrayRows) first.setReturnArrays(true);
       let detailRows = paged ? first.all(dbCid, pageSize) : first.all(dbCid);
       const hydrated = [];
-      const hydratedStepSigs = [];
+      const prevDigest = persistedByLower.get(lower);
+      const hydratedStepSigs =
+        prevDigest?.cascadeId === dbCid && !prevDigest.stepSigs
+          ? new Uint32Array(slimSteps.length * TSL_SIG_WORDS)
+          : null;
       let posAligned = true;
       let nextPage = null;
       while (detailRows.length > 0) {
@@ -894,7 +913,9 @@ export function createTrajectorySqliteLedger({
               det = null;
             }
           }
-          hydratedStepSigs.push(tslHashStepStorageSig(accounting, detail));
+          if (hydratedStepSigs && posAligned && hydrated.length < slimSteps.length) {
+            tslStoreStepSignature(hydratedStepSigs, hydrated.length, accounting, detail);
+          }
           hydrated.push(mergeStepFromStorage(acc, det, internString));
         }
         if (!paged || detailRows.length < pageSize) break;
@@ -909,11 +930,8 @@ export function createTrajectorySqliteLedger({
       }
       if (paged) db.exec('COMMIT');
       if (hydrated.length === 0) return slimSteps.map((s) => ({ ...s }));
-      if (posAligned) {
-        const prevDigest = persistedByLower.get(lower);
-        if (prevDigest && prevDigest.cascadeId === dbCid && !prevDigest.stepSigs) {
-          prevDigest.stepSigs = hydratedStepSigs;
-        }
+      if (hydratedStepSigs && posAligned && hydrated.length === slimSteps.length) {
+        prevDigest.stepSigs = hydratedStepSigs;
       }
       return hydrated;
     });
@@ -1098,10 +1116,10 @@ export function createTrajectorySqliteLedger({
             }
 
             const prevStepSigs =
-              prevDigest?.cascadeId === cascadeId && Array.isArray(prevDigest.stepSigs)
+              prevDigest?.cascadeId === cascadeId && prevDigest.stepSigs instanceof Uint32Array
                 ? prevDigest.stepSigs
                 : null;
-            const nextStepSigs = new Array(steps.length);
+            const nextStepSigs = new Uint32Array(steps.length * TSL_SIG_WORDS);
             let anyStepWritten = false;
 
             for (let pos = 0; pos < steps.length; pos += 1) {
@@ -1110,9 +1128,7 @@ export function createTrajectorySqliteLedger({
               const accJson = JSON.stringify(accountingTuple);
               const detJson = detailObj ? JSON.stringify(detailObj) : null;
               const isUnexpandedSlim = Boolean(rawStep?._isSlimStep === true && detJson === null);
-              const sig = tslHashStepStorageSig(accJson, detJson);
-              nextStepSigs[pos] = sig;
-              if (!prevStepSigs || prevStepSigs[pos] !== sig) {
+              if (!tslStoreStepSignature(nextStepSigs, pos, accJson, detJson, prevStepSigs)) {
                 if (isUnexpandedSlim) {
                   upSlimStepKeepDetail.run(cascadeId, pos, accJson);
                 } else {
@@ -1125,7 +1141,7 @@ export function createTrajectorySqliteLedger({
             const prevCount = prevDbRow
               ? Number(prevDbRow.step_count || 0)
               : prevStepSigs
-                ? prevStepSigs.length
+                ? prevStepSigs.length / TSL_SIG_WORDS
                 : 0;
             if (steps.length < prevCount) {
               truncSteps.run(cascadeId, steps.length);

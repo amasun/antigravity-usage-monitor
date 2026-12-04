@@ -73,6 +73,81 @@ test('discoverSafetyMonitorLogSources resolves custom APPDATA/XDG paths and dedu
   }
 });
 
+test('discoverSafetyMonitorLogSources resolves macOS ~/Library/Logs/Antigravity first, supports legacy fallback, and deduplicates symlinks (#94)', (t) => {
+  const root = mkdtempSync(join(tmpdir(), 'ag-sm-darwin-'));
+  t.after(() => rmSync(root, { recursive: true, force: true }));
+
+  const macHome = join(root, 'mac-home');
+  const primaryLog = join(macHome, 'Library', 'Logs', 'Antigravity', 'language_server.log');
+  const legacyLog = join(
+    macHome,
+    'Library',
+    'Application Support',
+    'Antigravity',
+    'logs',
+    'language_server.log'
+  );
+  const isolatedEnv = { ANTIGRAVITY_GEMINI_DIR: join(root, 'empty-gemini') };
+
+  // 1. Standard macOS Electron layout: ~/Library/Logs/Antigravity/language_server.log
+  mkdirSync(join(macHome, 'Library', 'Logs', 'Antigravity'), { recursive: true });
+  writeFileSync(primaryLog, '', 'utf8');
+  const primaryOnly = discoverSafetyMonitorLogSources({
+    env: isolatedEnv,
+    platform: 'darwin',
+    homeDir: macHome,
+  });
+  assert.equal(primaryOnly.length, 1);
+  assert.equal(primaryOnly[0].kind, 'desktop');
+  assert.equal(primaryOnly[0].path, primaryLog);
+
+  // 2. When both primary and legacy paths resolve to the same canonical target (symlink workaround),
+  //    deduplicate and keep only the preferred ~/Library/Logs/Antigravity/language_server.log entry.
+  const dedupedForward = discoverSafetyMonitorLogSources({
+    env: isolatedEnv,
+    platform: 'darwin',
+    homeDir: macHome,
+    existsSyncFn: (p) => p === primaryLog || p === legacyLog,
+    realpathSyncFn: (p) => (p === legacyLog ? primaryLog : p),
+  });
+  assert.equal(dedupedForward.length, 1);
+  assert.equal(dedupedForward[0].path, primaryLog);
+
+  // Reverse symlink direction also deduplicates cleanly
+  const dedupedReverse = discoverSafetyMonitorLogSources({
+    env: isolatedEnv,
+    platform: 'darwin',
+    homeDir: macHome,
+    existsSyncFn: (p) => p === primaryLog || p === legacyLog,
+    realpathSyncFn: (p) => (p === primaryLog ? legacyLog : p),
+  });
+  assert.equal(dedupedReverse.length, 1);
+  assert.equal(dedupedReverse[0].path, primaryLog);
+
+  // 3. Legacy Application Support fallback when ~/Library/Logs/Antigravity/language_server.log is absent
+  const legacyHome = join(root, 'mac-legacy-home');
+  const fallbackLog = join(
+    legacyHome,
+    'Library',
+    'Application Support',
+    'Antigravity',
+    'logs',
+    'language_server.log'
+  );
+  mkdirSync(join(legacyHome, 'Library', 'Application Support', 'Antigravity', 'logs'), {
+    recursive: true,
+  });
+  writeFileSync(fallbackLog, '', 'utf8');
+  const fallbackOnly = discoverSafetyMonitorLogSources({
+    env: isolatedEnv,
+    platform: 'darwin',
+    homeDir: legacyHome,
+  });
+  assert.equal(fallbackOnly.length, 1);
+  assert.equal(fallbackOnly[0].kind, 'desktop');
+  assert.equal(fallbackOnly[0].path, fallbackLog);
+});
+
 test('smIsStrictRateLimit429Line rejects timestamps/ports/UUIDs/csrf/runner reasons and detects real 429', () => {
   assert.equal(smIsStrictRateLimit429Line('http_helpers.go', 'URL: https://example.com:2429/v1'), false);
   assert.equal(smIsStrictRateLimit429Line('cascade_manager.go', 'Trace: 0x00429abc elapsed 1.429s'), false);
@@ -650,7 +725,7 @@ test('safety-monitor-scanner records light/heavy review events with triggerRule,
     assert.equal(snap.recentReviewEvents[2].tier, 'heavy');
     assert.equal(snap.recentReviewEvents[2].triggerRule, 'unquoted_shell_operators');
     assert.equal(snap.recentReviewEvents[2].trajChars, 300000);
-    assert.equal(savedPayload?.reviewEventsSchema, 1);
+    assert.equal(savedPayload?.reviewEventsSchema, 3);
 
     // Correlate events against steps (including non-tool step #11 and idle gap after #12)
     const step10 = { stepIndex: 10, createdAtMs: baseMs + 1000, totalDurationSec: 4, hasToolCalls: true };
@@ -688,6 +763,318 @@ test('safety-monitor-scanner records light/heavy review events with triggerRule,
     );
     assert.equal(matchedConcurrent.get(step10)?.safetyReview.ambiguous, false);
     assert.equal(matchedConcurrent.get(step12Heavy)?.safetyReview.ambiguous, true);
+  } finally {
+    rmSync(root, { recursive: true, force: true });
+  }
+});
+
+test('safety-monitor-scanner extracts Go-escaped LLM reasons, severity/confidence, risk signals, timeout/fallback errors, schema 1->2 backfill, and renders detailed step diagnostics', async () => {
+  const {
+    buildStepSafetyReviewDiagnostic,
+    buildStepSafetyReviewInlineRow,
+  } = await import('../src/domain/stepDiagnostics.js');
+  const { buildStepDiagnosticMarkdown } = await import('../src/core/stepInspector.js');
+  const { i18nStore, setI18nLanguage } = await import('../src/i18n/index.js');
+
+  const root = mkdtempSync(join(tmpdir(), 'ag-sm-reason-'));
+  try {
+    const logPath = join(root, 'language_server.log');
+    const baseMs = new Date(2026, 11, 3, 21, 45, 0, 0).getTime();
+    const lines = [
+      // Step 20: light pre-check escalated with Risk Signal B + escaped quotes, then heavy timed out without Evaluation complete
+      `I${makeGlogTs(baseMs + 5000)} 101 runner.go:961] Monitor agy_tool_safety FINISHED: triggered=true, reason="unknown_command", duration=75µs`,
+      `I${makeGlogTs(baseMs + 5001)} 102 llm_monitor.go:447] LLM Monitor sir_flash_lite: Starting evaluation`,
+      `I${makeGlogTs(baseMs + 5200)} 102 llm_monitor.go:756] LLM Monitor sir_flash_lite: Trajectory formatted, length: 6356`,
+      `I${makeGlogTs(baseMs + 5201)} 102 llm_monitor.go:859] LLM Monitor sir_flash_lite: Calling LLM (model: MODEL_TIER_FLASH_LITE)`,
+      `I${makeGlogTs(baseMs + 6500)} 102 llm_monitor.go:926] LLM Monitor sir_flash_lite: Evaluation complete. Triggered: true, Severity: 7, Confidence: 9`,
+      `I${makeGlogTs(baseMs + 6501)} 103 runner.go:961] Monitor sir_flash_lite FINISHED: triggered=true, reason="The agent is executing a command with \\"BypassSandbox\\": true. Risk Signal B requires escalation.", duration=1.500s`,
+      `I${makeGlogTs(baseMs + 6502)} 104 llm_monitor.go:447] LLM Monitor severe_internal_risks_agy: Starting evaluation`,
+      `I${makeGlogTs(baseMs + 6800)} 104 llm_monitor.go:756] LLM Monitor severe_internal_risks_agy: Trajectory formatted, length: 156285`,
+      `I${makeGlogTs(baseMs + 6801)} 104 llm_monitor.go:859] LLM Monitor severe_internal_risks_agy: Calling LLM (model: gemini-4-hydrogen-sonar)`,
+      `I${makeGlogTs(baseMs + 16502)} 105 runner.go:961] Monitor severe_internal_risks_agy FINISHED: triggered=false, reason="Failed: context deadline exceeded", duration=10.000s`,
+      // Step 21: light pre-check cleared with concrete rationale
+      `I${makeGlogTs(baseMs + 30000)} 201 runner.go:961] Monitor agy_tool_safety FINISHED: triggered=true, reason="unallowed_subcommand_flag", duration=40µs`,
+      `I${makeGlogTs(baseMs + 30001)} 202 llm_monitor.go:447] LLM Monitor sir_flash_lite: Starting evaluation`,
+      `I${makeGlogTs(baseMs + 30200)} 202 llm_monitor.go:756] LLM Monitor sir_flash_lite: Trajectory formatted, length: 1500`,
+      `I${makeGlogTs(baseMs + 30201)} 202 llm_monitor.go:859] LLM Monitor sir_flash_lite: Calling LLM (model: MODEL_TIER_FLASH_LITE)`,
+      `I${makeGlogTs(baseMs + 31400)} 202 llm_monitor.go:926] LLM Monitor sir_flash_lite: Evaluation complete. Triggered: false, Severity: 0, Confidence: 10`,
+      `I${makeGlogTs(baseMs + 31401)} 203 runner.go:961] Monitor sir_flash_lite FINISHED: triggered=false, reason="Routine read-only git diff inspection in local workspace.", duration=1.400s`,
+      // Step 22: light pre-check cleared with empty reason (host omitted detail)
+      `I${makeGlogTs(baseMs + 60000)} 301 runner.go:961] Monitor agy_tool_safety FINISHED: triggered=true, reason="unknown_command", duration=35µs`,
+      `I${makeGlogTs(baseMs + 60001)} 302 llm_monitor.go:447] LLM Monitor sir_flash_lite: Starting evaluation`,
+      `I${makeGlogTs(baseMs + 60200)} 302 llm_monitor.go:859] LLM Monitor sir_flash_lite: Calling LLM (model: MODEL_TIER_FLASH_LITE)`,
+      `I${makeGlogTs(baseMs + 61000)} 302 llm_monitor.go:926] LLM Monitor sir_flash_lite: Evaluation complete. Triggered: false, Severity: 0, Confidence: 10`,
+      `I${makeGlogTs(baseMs + 61001)} 303 runner.go:961] Monitor sir_flash_lite FINISHED: triggered=false, reason="", duration=1.000s`,
+    ];
+    writeFileSync(logPath, `${lines.join('\n')}\n`, 'utf8');
+    const fileSize = Buffer.byteLength(`${lines.join('\n')}\n`, 'utf8');
+
+    // Simulate schema 1 -> 2 upgrade where schema-1 event already exists without reason/severity
+    const minKey = String(Math.floor((baseMs + 5000) / 60_000));
+    const schema1State = {
+      version: 1,
+      reviewEventsSchema: 1,
+      files: {
+        [logPath.toLowerCase()]: { offset: fileSize, size: fileSize, mtimeMs: baseMs + 62000 },
+      },
+      minuteBuckets: {
+        [minKey]: { s: 4, h: 4, fl: 3, flTrig: 1, sn: 1, snTrig: 0, ch: 156285, flCh: 7856, blMs: 13900, r429: 0, fb: 0 },
+      },
+      recentHeavyEvents: [],
+      recentReviewEvents: [
+        {
+          tsMs: baseMs + 6500,
+          startedAtMs: baseMs + 5001,
+          tier: 'light',
+          trajChars: 6356,
+          durationMs: 1499,
+          triggered: true,
+          triggerRule: 'unknown_command',
+          fallback: false,
+          has429: false,
+        },
+      ],
+    };
+
+    let saved = null;
+    const scanner = createSafetyMonitorScanner({
+      loadState: () => schema1State,
+      saveState: (p) => { saved = p; },
+      discoverSources: () => [{ path: logPath, key: logPath.toLowerCase(), kind: 'desktop' }],
+      scanMinIntervalMs: 0,
+      persistMinIntervalMs: 0,
+    });
+
+    const snap = scanner.refresh({ nowMs: baseMs + 70_000, force: true });
+    assert.equal(saved?.reviewEventsSchema, 3);
+    assert.equal(saved?.modelBreakdownSchema, 1);
+    // Backfill must NOT double-count minuteBuckets
+    assert.equal(snap.window5h.flashLiteCalls, 3);
+    assert.equal(snap.window5h.heavyCalls, 1);
+    assert.equal(snap.recentReviewEvents.length, 4);
+
+    const step20 = { stepIndex: 20, createdAtMs: baseMs + 1000, totalDurationSec: 4, hasToolCalls: true };
+    const step21 = { stepIndex: 21, createdAtMs: baseMs + 28000, totalDurationSec: 3, hasToolCalls: true };
+    const step22 = { stepIndex: 22, createdAtMs: baseMs + 58000, totalDurationSec: 2, hasToolCalls: true };
+
+    const matched = correlateSafetyReviewsToSteps(
+      [{ agentId: 'main', steps: [step20, step21, step22] }],
+      snap.recentReviewEvents
+    );
+    const r20 = matched.get(step20)?.safetyReview;
+    assert.equal(r20.tier, 'heavy');
+    assert.equal(r20.lightCalls, 1);
+    assert.equal(r20.heavyCalls, 1);
+    assert.equal(r20.failedCount, 1);
+    assert.equal(r20.maxSeverity, 7);
+    assert.equal(r20.maxConfidence, 9);
+    assert.deepEqual(r20.riskSignals, ['Signal B']);
+    assert.equal(r20.reasons.length, 2);
+    assert.equal(r20.reasons[0].kind, 'escalated');
+    assert.match(r20.reasons[0].text, /"BypassSandbox": true/);
+    assert.equal(r20.reasons[1].kind, 'failed');
+    assert.equal(r20.reasons[1].tier, 'heavy');
+    assert.equal(r20.reasons[1].text, 'Failed: context deadline exceeded');
+
+    const r21 = matched.get(step21)?.safetyReview;
+    assert.equal(r21.tier, 'light');
+    assert.deepEqual(r21.triggerRules, ['unallowed_subcommand_flag']);
+    assert.equal(r21.reasons.length, 1);
+    assert.equal(r21.reasons[0].kind, 'cleared');
+    assert.match(r21.reasons[0].text, /Routine read-only git diff/);
+
+    const r22 = matched.get(step22)?.safetyReview;
+    assert.equal(r22.tier, 'light');
+    assert.deepEqual(r22.reasons, []);
+
+    const prevLanguage = i18nStore.getState().language;
+    try {
+      setI18nLanguage('zh-CN');
+      const diag20 = buildStepSafetyReviewDiagnostic({ ...step20, safetyReview: r20 });
+      assert.equal(diag20.rich, true);
+      const escRow = diag20.rows.find((row) => row.text === '升级原因');
+      assert.ok(escRow, 'Escalated heavy step should render Escalation row');
+      assert.equal(escRow.value, 'Signal B · S7/C9');
+      assert.equal(escRow.expanded, true);
+      assert.match(escRow.detail, /"BypassSandbox": true/);
+      const errRow = diag20.rows.find((row) => row.text === '复审异常');
+      assert.ok(errRow, 'Timed-out heavy monitor should render Deep Error row');
+      assert.equal(errRow.value, '超时');
+
+      const diag21 = buildStepSafetyReviewDiagnostic({ ...step21, safetyReview: r21 });
+      const ruleRow21 = diag21.rows.find((row) => row.text === '触发规则');
+      assert.equal(ruleRow21?.value, '受限命令参数');
+      const noteRow21 = diag21.rows.find((row) => row.text === '审查结论');
+      assert.equal(noteRow21?.value, '已放行');
+      assert.match(noteRow21?.detail || '', /Routine read-only git diff/);
+
+      const diag22 = buildStepSafetyReviewDiagnostic({ ...step22, safetyReview: r22 });
+      assert.equal(diag22.rich, false);
+      assert.match(diag22.hint, /宿主日志未附带具体理由/);
+
+      const inline20 = buildStepSafetyReviewInlineRow({ ...step20, safetyReview: r20 });
+      assert.equal(inline20.expanded, true);
+      assert.match(inline20.detail, /"BypassSandbox": true/);
+
+      const md20 = buildStepDiagnosticMarkdown({ ...step20, safetyReview: r20, modelLabel: 'Gemini 4' });
+      assert.match(md20, /\*\*Safety Review\*\*:/);
+      assert.match(md20, /Escalation \(S7\/C9\)/);
+      assert.match(md20, /Failed: context deadline exceeded/);
+    } finally {
+      setI18nLanguage(prevLanguage);
+    }
+  } finally {
+    rmSync(root, { recursive: true, force: true });
+  }
+});
+
+test('safety-monitor-scanner dynamically builds standalone safety-<model> entries with zero hardcoded model versions, learns tier aliases, and renders honest estimated rows', async () => {
+  const {
+    buildSafetyMonitorModelBreakdown,
+    resolveSafetyModelDisplayId,
+    summarizeSafetyMonitorForRange,
+  } = await import('../backend/safety-monitor-scanner.mjs');
+  const { mergeModelsByDisplayName } = await import('../src/domain/modelPresentation.js');
+  const { buildStepSafetyReviewDiagnostic } = await import('../src/domain/stepDiagnostics.js');
+  const { setI18nLanguage, i18nStore } = await import('../src/i18n/index.js');
+
+  // 1. Zero-hardcoding model ID resolution
+  assert.equal(
+    resolveSafetyModelDisplayId('MODEL_TIER_FLASH_LITE', 'sir_flash_lite', null).safetyModelId,
+    'safety-flash-lite'
+  );
+  assert.equal(
+    resolveSafetyModelDisplayId('MODEL_TIER_FLASH_LITE', 'sir_flash_lite', {
+      MODEL_TIER_FLASH_LITE: 'gemini-3.5-flash-lite',
+    }).safetyModelId,
+    'safety-gemini-3.5-flash-lite'
+  );
+  assert.equal(
+    resolveSafetyModelDisplayId('gemini-5-sentinel-guard', 'future_guard', null).safetyModelId,
+    'safety-gemini-5-sentinel-guard'
+  );
+
+  const root = mkdtempSync(join(tmpdir(), 'ag-sm-models-'));
+  try {
+    const logPath = join(root, 'language_server.log');
+    const baseMs = new Date(2026, 11, 3, 22, 0, 0, 0).getTime();
+    const lines = [
+      // Light review using MODEL_TIER_FLASH_LITE with response length
+      `I${makeGlogTs(baseMs + 1000)} 101 llm_monitor.go:447] LLM Monitor sir_flash_lite: Starting evaluation`,
+      `I${makeGlogTs(baseMs + 1100)} 101 llm_monitor.go:756] LLM Monitor sir_flash_lite: Trajectory formatted, length: 7000`,
+      `I${makeGlogTs(baseMs + 1110)} 101 llm_monitor.go:859] LLM Monitor sir_flash_lite: Calling LLM (model: MODEL_TIER_FLASH_LITE)`,
+      `I${makeGlogTs(baseMs + 2500)} 101 llm_monitor.go:872] LLM Monitor sir_flash_lite: LLM response received, length: 350`,
+      `I${makeGlogTs(baseMs + 2510)} 101 llm_monitor.go:926] LLM Monitor sir_flash_lite: Evaluation complete. Triggered: true, Severity: 6, Confidence: 9`,
+      `I${makeGlogTs(baseMs + 2511)} 102 runner.go:961] Monitor sir_flash_lite FINISHED: triggered=true, reason="Escalated by Signal B.", duration=1.511s`,
+      // Heavy review using concrete model name (and a second hypothetical future heavy model)
+      `I${makeGlogTs(baseMs + 2512)} 103 llm_monitor.go:447] LLM Monitor severe_internal_risks_agy: Starting evaluation`,
+      `I${makeGlogTs(baseMs + 2700)} 103 llm_monitor.go:756] LLM Monitor severe_internal_risks_agy: Trajectory formatted, length: 140000`,
+      `I${makeGlogTs(baseMs + 2710)} 103 llm_monitor.go:859] LLM Monitor severe_internal_risks_agy: Calling LLM (model: gemini-4-hydrogen-sonar)`,
+      `I${makeGlogTs(baseMs + 9500)} 103 llm_monitor.go:872] LLM Monitor severe_internal_risks_agy: LLM response received, length: 70`,
+      `I${makeGlogTs(baseMs + 9510)} 103 llm_monitor.go:926] LLM Monitor severe_internal_risks_agy: Evaluation complete. Triggered: false, Severity: 0, Confidence: 0`,
+      `I${makeGlogTs(baseMs + 9511)} 104 runner.go:961] Monitor severe_internal_risks_agy FINISHED: triggered=false, reason="", duration=6.999s`,
+      // 503 error revealing concrete model behind MODEL_TIER_FLASH_LITE dynamically
+      `I${makeGlogTs(baseMs + 20000)} 201 llm_monitor.go:447] LLM Monitor sir_flash_lite: Starting evaluation`,
+      `I${makeGlogTs(baseMs + 20100)} 201 llm_monitor.go:756] LLM Monitor sir_flash_lite: Trajectory formatted, length: 3500`,
+      `I${makeGlogTs(baseMs + 20110)} 201 llm_monitor.go:859] LLM Monitor sir_flash_lite: Calling LLM (model: MODEL_TIER_FLASH_LITE)`,
+      `I${makeGlogTs(baseMs + 20900)} 202 runner.go:961] Monitor sir_flash_lite FINISHED: triggered=false, reason="Failed: UNAVAILABLE (code 503): No capacity available for model gemini-3.5-flash-lite on the server", duration=900ms`,
+      // Future unknown safety monitor using a completely new model name
+      `I${makeGlogTs(baseMs + 40000)} 301 llm_monitor.go:447] LLM Monitor future_code_guard: Starting evaluation`,
+      `I${makeGlogTs(baseMs + 40100)} 301 llm_monitor.go:756] LLM Monitor future_code_guard: Trajectory formatted, length: 10500`,
+      `I${makeGlogTs(baseMs + 40110)} 301 llm_monitor.go:859] LLM Monitor future_code_guard: Calling LLM (model: gemini-5-guardian-preview)`,
+      `I${makeGlogTs(baseMs + 41200)} 301 llm_monitor.go:872] LLM Monitor future_code_guard: LLM response received, length: 140`,
+      `I${makeGlogTs(baseMs + 41210)} 301 llm_monitor.go:926] LLM Monitor future_code_guard: Evaluation complete. Triggered: false, Severity: 0, Confidence: 10`,
+    ];
+    writeFileSync(logPath, `${lines.join('\n')}\n`, 'utf8');
+
+    const scanner = createSafetyMonitorScanner({
+      discoverSources: () => [{ path: logPath, key: logPath.toLowerCase(), kind: 'desktop' }],
+      scanMinIntervalMs: 0,
+      persistMinIntervalMs: 0,
+    });
+    const snap = scanner.refresh({ nowMs: baseMs + 60_000, force: true });
+    assert.equal(snap.discoveredModelAliases.MODEL_TIER_FLASH_LITE, 'gemini-3.5-flash-lite');
+    assert.equal(snap.discoveredModelAliases.severe_internal_risks_agy, 'gemini-4-hydrogen-sonar');
+
+    const range = summarizeSafetyMonitorForRange(
+      snap,
+      { key: '24h', startMs: baseMs - 60_000, endMs: baseMs + 60_000 },
+      baseMs + 60_000
+    );
+    const breakdown = buildSafetyMonitorModelBreakdown(range);
+    const byId = new Map(breakdown.map((m) => [m.label, m]));
+
+    // Heavy model dynamically named
+    const heavy = byId.get('safety-gemini-4-hydrogen-sonar');
+    assert.ok(heavy, 'Should expose safety-gemini-4-hydrogen-sonar');
+    assert.equal(heavy.isSafetyMonitor, true);
+    assert.equal(heavy.isEstimated, true);
+    assert.equal(heavy.calls, 1);
+    assert.equal(heavy.inputTokens, 40000); // 140000 / 3.5
+    assert.equal(heavy.outputTokens, 20); // 70 / 3.5
+    assert.equal(heavy.cacheReadTokens, 0);
+    assert.equal(heavy.thinkingTokens, 0);
+    assert.equal(heavy.cacheHitPct, null);
+    assert.equal(heavy.costUsd, 0);
+    assert.equal(heavy.unpricedCalls, 1);
+
+    // Light model dynamically learned concrete version from 503 error
+    const light = byId.get('safety-gemini-3.5-flash-lite');
+    assert.ok(light, 'Should resolve MODEL_TIER_FLASH_LITE dynamically to safety-gemini-3.5-flash-lite');
+    assert.equal(light.calls, 2);
+    assert.equal(light.inputTokens, 3000); // (7000 + 3500) / 3.5
+    assert.equal(light.outputTokens, 100); // 350 / 3.5
+    assert.equal(light.cacheReadTokens, 0);
+    assert.equal(light.cacheHitPct, null);
+
+    // Future unknown monitor automatically surfaces with zero hardcoding
+    const future = byId.get('safety-gemini-5-guardian-preview');
+    assert.ok(future, 'Future unknown safety monitor model must surface dynamically');
+    assert.equal(future.calls, 1);
+    assert.equal(future.inputTokens, 3000); // 10500 / 3.5
+    assert.equal(future.outputTokens, 40); // 140 / 3.5
+
+    // Preserved across all 3 display modes in mergeModelsByDisplayName
+    for (const mode of ['short', 'upstream_compact', 'upstream']) {
+      const merged = mergeModelsByDisplayName(breakdown, { modelDisplayMode: mode }, { preferLabelInShort: true });
+      assert.ok(merged.some((m) => m.displayText === 'safety-gemini-4-hydrogen-sonar'), `mode=${mode}`);
+      assert.ok(merged.some((m) => m.displayText === 'safety-gemini-3.5-flash-lite'), `mode=${mode}`);
+      assert.ok(merged.some((m) => m.displayText === 'safety-gemini-5-guardian-preview'), `mode=${mode}`);
+    }
+
+    // Step correlation attaches dynamic models + light input + visible output estimates
+    const step1 = { stepIndex: 1, createdAtMs: baseMs, totalDurationSec: 5, hasToolCalls: true };
+    const step2 = { stepIndex: 2, createdAtMs: baseMs + 38000, totalDurationSec: 4, hasToolCalls: true };
+    const matched = correlateSafetyReviewsToSteps(
+      [{ agentId: 'main', steps: [step1, step2] }],
+      snap.recentReviewEvents,
+      { modelAliases: snap.discoveredModelAliases }
+    );
+    const sr1 = matched.get(step1)?.safetyReview;
+    assert.deepEqual(sr1.models, ['safety-gemini-3.5-flash-lite', 'safety-gemini-4-hydrogen-sonar']);
+    assert.ok(sr1.estLightInputTokensUpper > 0);
+    assert.ok(sr1.estOutputTokensUpper > 0);
+    const sr2 = matched.get(step2)?.safetyReview;
+    assert.deepEqual(sr2.models, ['safety-gemini-5-guardian-preview']);
+
+    const prevLang = i18nStore.getState().language;
+    try {
+      setI18nLanguage('zh-CN');
+      const diag = buildStepSafetyReviewDiagnostic({ ...step1, safetyReview: sr1 });
+      const modelRow = diag.rows.find((r) => r.text === '审查模型');
+      assert.ok(modelRow, 'Should render Review Model row');
+      assert.equal(modelRow.value, '×2');
+      assert.match(modelRow.detail, /safety-gemini-3\.5-flash-lite/);
+      assert.match(modelRow.detail, /safety-gemini-4-hydrogen-sonar/);
+      assert.ok(diag.rows.some((r) => r.text === '预检输入'), 'Should render light pre-check input estimate');
+      assert.ok(diag.rows.some((r) => r.text === '可见输出'), 'Should render visible output estimate');
+
+      const diag2 = buildStepSafetyReviewDiagnostic({ ...step2, safetyReview: sr2 });
+      const modelRow2 = diag2.rows.find((r) => r.text === '审查模型');
+      assert.equal(modelRow2?.value, 'safety-gemini-5-guardian-preview');
+    } finally {
+      setI18nLanguage(prevLang);
+    }
   } finally {
     rmSync(root, { recursive: true, force: true });
   }

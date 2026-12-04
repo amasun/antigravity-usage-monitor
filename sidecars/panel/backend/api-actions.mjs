@@ -136,9 +136,10 @@ function sanitizePositiveFiniteMs(val) {
 
 function projectDisplayStep(st) {
   const {
-    stepIndex, createdAtMs, isCompactionStep, isImageGenStep, isReverted, modelKey, modelShort, modelLabel,
-    modelUpstream, responseModel, modelSource, tokPerSec, ttftSec, totalDurationSec,
-    nativeStreamSec, thinkingDurationSec, hasToolCalls, selectedSpeedReason, anomaly, anomalySig,
+    stepIndex, createdAtMs, isCompactionStep, isImageGenStep, isFailedAttemptStep, isReverted, modelKey, modelShort, modelLabel,
+    modelUpstream, responseModel, modelSource, tokPerSec, streamTokPerSec, ttftSec, totalDurationSec,
+    nativeStreamSec, thinkingDurationSec, hasToolCalls, selectedSpeedReason, streamSpeedReason,
+    streamBufferedHint, anomaly, anomalySig,
     safetyReview, safetyReviewSig,
     contextTokens, inputTokens, cacheReadTokens,
     outputTokens, thinkingTokens, responseTokens, cacheHitPct, costUsd, inCostUsd,
@@ -151,10 +152,12 @@ function projectDisplayStep(st) {
   } = st;
   return {
     stepIndex, createdAtMs, isCompactionStep, isImageGenStep,
+    ...(isFailedAttemptStep ? { isFailedAttemptStep: true } : {}),
     ...(isReverted ? { isReverted: true } : {}),
     modelKey, modelShort, modelLabel,
-    modelUpstream, responseModel, modelSource, tokPerSec, ttftSec, totalDurationSec,
-    nativeStreamSec, thinkingDurationSec, hasToolCalls, selectedSpeedReason,
+    modelUpstream, responseModel, modelSource, tokPerSec, streamTokPerSec, ttftSec, totalDurationSec,
+    nativeStreamSec, thinkingDurationSec, hasToolCalls, selectedSpeedReason, streamSpeedReason,
+    ...(streamBufferedHint ? { streamBufferedHint: true } : {}),
     ...(anomaly ? { anomaly, anomalySig } : {}),
     ...(safetyReview ? { safetyReview, safetyReviewSig } : {}),
     contextTokens, inputTokens, cacheReadTokens,
@@ -170,8 +173,138 @@ function projectDisplayStep(st) {
 
 const MAX_DISPLAY_STEP_CACHE_ENTRIES = 8;
 const MAX_DISPLAY_STEP_CACHE_TOTAL_STEPS = 6000;
+const MAX_SLIM_SPARKLINE_STEPS = 64;
 const displayStepsCache = new Map();
 const displayConversationLists = new Map();
+
+function projectSparklineStep(st) {
+  if (!st || typeof st !== 'object') return null;
+  const out = {};
+  let hasMetric = false;
+  const tokPerSec = Number(st.tokPerSec);
+  if (Number.isFinite(tokPerSec) && tokPerSec > 0) {
+    out.tokPerSec = tokPerSec;
+    hasMetric = true;
+  }
+  const streamTokPerSec = Number(st.streamTokPerSec);
+  if (Number.isFinite(streamTokPerSec) && streamTokPerSec > 0) {
+    out.streamTokPerSec = streamTokPerSec;
+    hasMetric = true;
+  }
+  if (st.ttftSec != null) {
+    const ttftSec = Number(st.ttftSec);
+    if (Number.isFinite(ttftSec) && ttftSec >= 0) {
+      out.ttftSec = ttftSec;
+      hasMetric = true;
+    }
+  }
+  if (st.costUsd != null) {
+    const costUsd = Number(st.costUsd);
+    if (Number.isFinite(costUsd) && costUsd >= 0) {
+      out.costUsd = costUsd;
+      hasMetric = true;
+    }
+  }
+  if (st.cacheHitPct != null) {
+    const cacheHitPct = Number(st.cacheHitPct);
+    if (Number.isFinite(cacheHitPct) && cacheHitPct >= 0) {
+      out.cacheHitPct = cacheHitPct;
+      hasMetric = true;
+    }
+  }
+  const contextTokens = Number(st.contextTokens);
+  if (Number.isFinite(contextTokens) && contextTokens > 0) {
+    out.contextTokens = contextTokens;
+    hasMetric = true;
+  }
+  const inputTokens = Number(st.inputTokens);
+  if (Number.isFinite(inputTokens) && inputTokens > 0) {
+    out.inputTokens = inputTokens;
+    hasMetric = true;
+  }
+  const cacheReadTokens = Number(st.cacheReadTokens);
+  if (Number.isFinite(cacheReadTokens) && cacheReadTokens > 0) {
+    out.cacheReadTokens = cacheReadTokens;
+    hasMetric = true;
+  }
+  const outputTokens = Number(st.outputTokens);
+  if (Number.isFinite(outputTokens) && outputTokens > 0) {
+    out.outputTokens = outputTokens;
+    hasMetric = true;
+  }
+  return hasMetric ? out : null;
+}
+
+function isSparklineSourceStepNewer(a, b) {
+  const aMs = Number(a?.createdAtMs || 0);
+  const bMs = Number(b?.createdAtMs || 0);
+  if (aMs !== bMs) return aMs > bMs;
+  const aAg = Number(a?.agentIndex || 0);
+  const bAg = Number(b?.agentIndex || 0);
+  if (aAg !== bAg) return aAg > bAg;
+  return Number(a?.stepIndex || 0) > Number(b?.stepIndex || 0);
+}
+
+function buildSlimSparklineSteps(active, maxSteps = MAX_SLIM_SPARKLINE_STEPS) {
+  if (!active || typeof active !== 'object' || maxSteps <= 0) return [];
+  const agents = Array.isArray(active.agents) ? active.agents : [];
+  const hasSubagents = Boolean(active.hasSubagents && agents.length > 1);
+  if (!hasSubagents) {
+    const mainAgent = agents.find((ag) => ag?.isMain);
+    const source = Array.isArray(active.recentSteps)
+      ? active.recentSteps
+      : Array.isArray(mainAgent?.recentSteps)
+        ? mainAgent.recentSteps
+        : [];
+    const out = [];
+    for (let i = 0; i < source.length && out.length < maxSteps; i += 1) {
+      const projected = projectSparklineStep(source[i]);
+      if (projected) out.push(projected);
+    }
+    return out;
+  }
+
+  const lists = [];
+  const seenLists = new Set();
+  for (const ag of agents) {
+    const steps = ag?.isMain ? ag.recentSteps || active.recentSteps : ag?.recentSteps;
+    if (Array.isArray(steps) && steps.length > 0 && !seenLists.has(steps)) {
+      seenLists.add(steps);
+      lists.push(steps);
+    }
+  }
+  if (lists.length === 0) return [];
+  if (lists.length === 1) {
+    const out = [];
+    const list = lists[0];
+    for (let i = 0; i < list.length && out.length < maxSteps; i += 1) {
+      const projected = projectSparklineStep(list[i]);
+      if (projected) out.push(projected);
+    }
+    return out;
+  }
+
+  const cursors = new Array(lists.length).fill(0);
+  const out = [];
+  while (out.length < maxSteps) {
+    let bestListIdx = -1;
+    let bestStep = null;
+    for (let i = 0; i < lists.length; i += 1) {
+      const cursor = cursors[i];
+      if (cursor >= lists[i].length) continue;
+      const cand = lists[i][cursor];
+      if (bestListIdx < 0 || isSparklineSourceStepNewer(cand, bestStep)) {
+        bestListIdx = i;
+        bestStep = cand;
+      }
+    }
+    if (bestListIdx < 0) break;
+    cursors[bestListIdx] += 1;
+    const projected = projectSparklineStep(bestStep);
+    if (projected) out.push(projected);
+  }
+  return out;
+}
 
 function countProjectedDisplaySteps(stepLists) {
   let total = 0;
@@ -244,15 +377,41 @@ function haveSameDisplaySteps(previous, current) {
     const before = previous[i];
     const after = current[i];
     for (const key of displayStepFields) {
-      if (before[key] !== after[key]) return false;
+      if (key === 'isReverted') {
+        if (Boolean(before[key]) !== Boolean(after[key])) return false;
+      } else if (key === 'anomalySig' || key === 'safetyReviewSig') {
+        if (String(before[key] || '') !== String(after[key] || '')) return false;
+      } else if (before[key] !== after[key]) {
+        return false;
+      }
     }
   }
   return true;
 }
 
-function projectDisplayTelemetry(payload, requestedRevision) {
-  const active = payload.activeConversation;
-  const agents = active.agents;
+function projectDisplayTelemetry(payload, requestedRevision, { omitSteps = false } = {}) {
+  const active = payload?.activeConversation;
+  if (!active || typeof active !== 'object') {
+    return omitSteps ? { ...payload, stepsOmitted: true } : payload;
+  }
+  const agents = Array.isArray(active.agents) ? active.agents : [];
+  if (omitSteps) {
+    const sparklineSteps = buildSlimSparklineSteps(active);
+    return {
+      ...payload,
+      stepsOmitted: true,
+      activeConversation: {
+        ...active,
+        recentSteps: undefined,
+        ...(sparklineSteps.length > 0 ? { sparklineSteps } : {}),
+        agents: agents.map((agent) =>
+          Object.prototype.hasOwnProperty.call(agent, 'recentSteps')
+            ? { ...agent, recentSteps: undefined }
+            : agent
+        ),
+      },
+    };
+  }
   const endpointKey = payload.endpoint?.id || LOCAL_ENDPOINT_ID;
   const sourceSteps = [active.recentSteps, ...agents.map((agent) => agent.recentSteps)];
   let projected;
@@ -423,9 +582,14 @@ export async function executeTelemetryAction(data, opts = {}) {
   const isScopedConsumptionPayload =
     payload?.scope === 'consumption' || payload?.scope === 'consumption-presets';
   const displayMode = !isScopedConsumptionPayload && data?.stepDetails === 'display';
+  const omitSteps =
+    !isScopedConsumptionPayload &&
+    (data?.includeSteps === '0' || data?.includeSteps === false);
   const responsePayload = displayMode
-    ? projectDisplayTelemetry(payload, data.stepRevision)
-    : payload;
+    ? projectDisplayTelemetry(payload, data.stepRevision, { omitSteps })
+    : omitSteps
+      ? projectDisplayTelemetry(payload, undefined, { omitSteps: true })
+      : payload;
   return {
     status: 200,
     contentType: 'application/json',

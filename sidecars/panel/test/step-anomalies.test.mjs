@@ -6,27 +6,22 @@ import { join } from 'node:path';
 import { readLocalSqliteTrajectory } from '../backend/cli-sqlite-reader.mjs';
 import { classifyStepAnomalyError, extractModelSteps } from '../trajectory-metrics.mjs';
 import { buildScopedModelBreakdown } from '../backend/usage-aggregator.mjs';
+import {
+  buildSlimStepFromAccounting,
+  splitStepForStorage,
+} from '../backend/trajectory-sqlite-ledger.mjs';
+import { backendHarness } from './backend-harness.mjs';
 import { createMockDom } from './mock-dom.mjs';
 import { i18nStore, setI18nLanguage } from '../src/i18n/index.js';
-import {
-  buildModelAnomalyDiagnostic,
-  buildStepAnomalyDiagnostic,
-  buildStepCompactionDiagnostic,
-  buildStepTimingDiagnostic,
-  formatAnomalyTagText,
-  formatMetric,
-  formatSpeedMetric,
-  hasStepTimingData,
-} from '../src/core/formatters.js';
-import { ContextSegmentMeter } from '../src/components/ui/ContextSegmentMeter.js';
+import { buildModelAnomalyDiagnostic, buildStepAnomalyDiagnostic, buildStepCompactionDiagnostic, buildStepTimingDiagnostic, formatAnomalyTagText, hasStepTimingData } from '../src/domain/stepDiagnostics.js';
+import { formatMetric, formatSpeedMetric } from '../src/core/formatters.js';
+import { ContextSegmentMeter } from '../src/components/widgets/ContextSegmentMeter.js';
 import { STEP_COLUMN_REGISTRY } from '../src/registries/stepColumnRegistry.js';
 import { StepTableWidget } from '../src/components/widgets/StepTableWidget.js';
-import {
-  createModelFitChart,
-  createSessionLineChart,
-} from '../src/components/charts/SessionStepCharts.js';
+import { createModelFitChart } from '../src/components/charts/ModelFitChart.js';
+import { createSessionLineChart } from '../src/components/charts/SessionLineChart.js';
 import { StepsDetailView } from '../src/views/StepsDetailView.js';
-import { telemetryStore } from '../src/store/telemetryStore.js';
+import { telemetryStore } from '../src/store/telemetryState.js';
 import { uiStore } from '../src/store/uiStore.js';
 
 function encodeVarint(val) {
@@ -159,6 +154,7 @@ function installMockBrowser() {
   globalThis.cancelAnimationFrame = () => {};
   globalThis.ResizeObserver = class {
     observe() {}
+    unobserve() {}
     disconnect() {}
   };
   return {
@@ -358,6 +354,18 @@ test('SQLite protobuf decoder + trajectory-metrics + usage-aggregator decode cha
   // Also check classifyStepAnomalyError directly for rate_limit & safety
   assert.equal(classifyStepAnomalyError('HTTP 429 RESOURCE_EXHAUSTED quota exceeded'), 'rate_limit');
   assert.equal(classifyStepAnomalyError('blocked by safety filter policy'), 'safety');
+  assert.equal(
+    classifyStepAnomalyError('unavailable: stream error: unexpected EOF'),
+    'disconnect'
+  );
+  assert.equal(
+    classifyStepAnomalyError('UNAVAILABLE: wsarecv: connection reset by peer'),
+    'disconnect'
+  );
+  assert.equal(
+    classifyStepAnomalyError('UNAVAILABLE: No capacity available'),
+    'capacity'
+  );
 
   const breakdown = buildScopedModelBreakdown(extracted, (st) => ({
     label: st.responseModel || 'Unknown',
@@ -450,12 +458,17 @@ test('formatSpeedMetric drops decimals at >= 100 tok/s and STEP_COLUMN_REGISTRY.
     assert.equal(compactTtftCell.refs.valEl.textContent, '5.2s');
 
     // ContextSegmentMeter renders crisp separated blocks (.ctx-segment-meter + .is-active + .has-sep)
+    // and routes hover details through onSegmentEnter instead of native browser title tooltips
+    let hoveredMeta = null;
     const meter = ContextSegmentMeter({
       context: {
         limitTokens: 200_000,
         toolResultsTokens: 60_000,
         assistantTokens: 20_000,
         skillsTokens: 1_000,
+      },
+      onSegmentEnter(meta) {
+        hoveredMeta = meta;
       },
     });
     assert.equal(meter.el.classList.contains('ctx-segment-meter'), true);
@@ -464,7 +477,11 @@ test('formatSpeedMetric drops decimals at >= 100 tok/s and STEP_COLUMN_REGISTRY.
     assert.equal(activeSegs[0].classList.contains('has-sep'), false, 'First active segment has no left cut gap');
     assert.equal(activeSegs[1].classList.contains('has-sep'), true, 'Second active segment has 2px cut gap');
     assert.equal(activeSegs[2].classList.contains('has-sep'), true, 'Third active segment has 2px cut gap');
-    assert.match(activeSegs[0].getAttribute('title') || '', /60\.0k/);
+    assert.equal(activeSegs[0].getAttribute('data-seg-key'), 'toolResults');
+    assert.equal(activeSegs[0].getAttribute('title'), null, 'Native title tooltip must be omitted in favor of custom hover popover');
+    activeSegs[0].dispatchEvent({ type: 'mouseenter', clientX: 40, clientY: 10 });
+    assert.equal(hoveredMeta?.key, 'toolResults');
+    assert.equal(hoveredMeta?.val, 60_000);
     const inactiveSegs = meter.refs.segments.filter((s) => !s.classList.contains('is-active'));
     assert.equal(inactiveSegs.length, 7);
     assert.equal(inactiveSegs.every((s) => !s.classList.contains('has-sep') && !s.getAttribute('title')), true);
@@ -932,7 +949,8 @@ test('Compiled styles.css centers odometer capsule slot text and ships both clas
   assert.match(builtCss, /\.steps-header-filters\s*\{[\s\S]*?justify-content:\s*flex-end;[\s\S]*?margin-left:\s*auto;/);
   assert.match(builtCss, /\.steps-inline-scope-select,\s*\.steps-inline-model-select\s*\{[\s\S]*?flex:\s*0\s+1\s+auto;/);
   assert.match(builtCss, /\.steps-inline-scope-select\s+\.select-trigger[\s\S]*?border-radius:\s*var\(--radius-pill\)/);
-  assert.match(builtCss, /\[data-modern-ui="true"\]\s*\.form-row\s*>\s*\.custom-select\s*>\s*\.select-trigger,[\s\S]*?\.steps-inline-scope-select\s+\.select-trigger[\s\S]*?border-radius:\s*var\(--radius-pill\)[\s\S]*?var\(--modern-pill-select-bg\)/);
+  assert.match(builtCss, /\[data-modern-ui="true"\]\s*\.form-row\s*>\s*\.custom-select\s*>\s*\.select-trigger\s*\{[^}]*border-radius:\s*var\(--radius-pill\)[^}]*var\(--modern-pill-select-bg\)/);
+  assert.match(builtCss, /\[data-modern-ui="true"\]\s*\.steps-inline-scope-select\s+\.select-trigger,[\s\S]*?border-radius:\s*var\(--radius-pill\)[\s\S]*?var\(--modern-pill-select-bg\)/);
   assert.match(builtCss, /\.step-anomaly-tag\s*\{/);
   assert.match(builtCss, /\.step-anomaly-tip\s*\{/);
   assert.match(builtCss, /\.steps-anomaly-strip\s*\{/);
@@ -1139,6 +1157,414 @@ test('buildStepTimingDiagnostic and StepTableWidget TTFT/duration hover tooltips
     );
   } finally {
     widget?.destroy();
+    setI18nLanguage(prevLang);
+    env.restore();
+  }
+});
+
+test('SQLite decoder + extractModelSteps resolve pre-error model identity across gen_metadata, USER_INPUT.userConfig, and executor_metadata', (t) => {
+  const sqliteMod =
+    typeof process.getBuiltinModule === 'function' ? process.getBuiltinModule('node:sqlite') : null;
+  if (!sqliteMod?.DatabaseSync) {
+    t.skip('node:sqlite not available');
+    return;
+  }
+
+  const encodeUserInputPayload = ({ text, planModelInt = 0, requestedModelInt = 0, modelName = '' }) => {
+    const uiParts = [];
+    if (text) uiParts.push(encodeFieldBytes(2, text));
+    const pcParts = [];
+    if (planModelInt) pcParts.push(encodeFieldVarint(1, planModelInt));
+    if (requestedModelInt) pcParts.push(encodeFieldBytes(15, encodeFieldVarint(1, requestedModelInt)));
+    if (modelName) pcParts.push(encodeFieldBytes(28, modelName));
+    if (pcParts.length > 0) {
+      const cfg = encodeFieldBytes(1, Buffer.concat(pcParts));
+      uiParts.push(encodeFieldBytes(12, cfg));
+    }
+    return encodeFieldBytes(19, Buffer.concat(uiParts));
+  };
+
+  const encodeExecMeta = ({ executionId, planModelInt, modelName = '' }) => {
+    const pcParts = [];
+    if (planModelInt) pcParts.push(encodeFieldVarint(1, planModelInt));
+    if (modelName) pcParts.push(encodeFieldBytes(28, modelName));
+    const cascadeCfg = encodeFieldBytes(1, Buffer.concat(pcParts));
+    return Buffer.concat([
+      encodeFieldBytes(9, executionId),
+      encodeFieldBytes(10, cascadeCfg),
+    ]);
+  };
+
+  const dir = mkdtempSync(join(tmpdir(), 'ag-pre-error-model-'));
+  try {
+    // Case 1: Desktop 2.x — gen_metadata (stepIndices=[], executionId, error, modelDisplayName) + USER_INPUT
+    const db1Path = join(dir, 'case1-genmeta.db');
+    const db1 = new sqliteMod.DatabaseSync(db1Path);
+    db1.exec(`
+      CREATE TABLE steps (idx INTEGER PRIMARY KEY, step_type INTEGER, status INTEGER, metadata BLOB, step_payload BLOB);
+      CREATE TABLE gen_metadata (idx INTEGER PRIMARY KEY, data BLOB);
+    `);
+    const execId1 = 'exec-desktop-400';
+    const metaUi1 = Buffer.concat([
+      encodeStepMeta({ createdSec: 1796133849, stepIndex: 0 }),
+      encodeFieldBytes(12, execId1),
+    ]);
+    db1.prepare('INSERT INTO steps VALUES (0, 14, 3, ?, ?)').run(
+      metaUi1,
+      encodeUserInputPayload({ text: 'test desktop pre-error', planModelInt: 1535 })
+    );
+    db1.prepare('INSERT INTO steps VALUES (1, 17, 3, ?, ?)').run(
+      encodeStepMeta({ createdSec: 1796133851, stepIndex: 1 }),
+      encodeErrorMessagePayload({
+        shortError: 'FAILED_PRECONDITION (code 400): User location is not supported',
+        errorCode: '400',
+        shouldShowUser: true,
+      })
+    );
+    const gm1Chat = Buffer.concat([
+      encodeFieldVarint(3, 1535),
+      encodeFieldBytes(21, 'Gemini 4 Neon (XHigh)'),
+    ]);
+    const gm1Pc = Buffer.concat([
+      encodeFieldVarint(1, 1535),
+      encodeFieldBytes(28, 'gemini-4-neon-xhigh'),
+    ]);
+    db1.prepare('INSERT INTO gen_metadata VALUES (0, ?)').run(
+      Buffer.concat([
+        encodeFieldBytes(1, gm1Chat),
+        encodeFieldBytes(3, gm1Pc),
+        encodeFieldBytes(4, execId1),
+        encodeFieldBytes(5, 'HTTP 400: User location is not supported'),
+      ])
+    );
+    db1.close();
+
+    const traj1 = readLocalSqliteTrajectory(db1Path, { cascadeId: 'case1-genmeta' });
+    const steps1 = extractModelSteps(traj1.steps, traj1.generatorMetadata, {
+      executorMetadatas: traj1.executorMetadatas || [],
+    });
+    assert.equal(steps1.length, 1);
+    assert.equal(steps1[0].isFailedAttemptStep, true);
+    assert.equal(steps1[0].modelKey, 'MODEL_PLACEHOLDER_M535');
+    assert.equal(steps1[0].modelDisplayName, 'Gemini 4 Neon (XHigh)');
+    assert.equal(steps1[0].modelSource, 'pre_error.genMeta.execId.chat.model');
+    assert.equal(steps1[0].turnIndex, 1);
+    assert.equal(steps1[0].turnPrompt, 'test desktop pre-error');
+    assert.equal(steps1[0].anomaly.primaryKind, 'auth_or_model');
+    assert.equal(steps1[0].anomaly.count, 1);
+
+    // Case 2: Pre-executor failure (gen_metadata = 0, executor_metadata = 0) — resolved directly from USER_INPUT requestedModel
+    const db2Path = join(dir, 'case2-userinput.db');
+    const db2 = new sqliteMod.DatabaseSync(db2Path);
+    db2.exec(`
+      CREATE TABLE steps (idx INTEGER PRIMARY KEY, step_type INTEGER, status INTEGER, metadata BLOB, step_payload BLOB);
+      CREATE TABLE gen_metadata (idx INTEGER PRIMARY KEY, data BLOB);
+    `);
+    db2.prepare('INSERT INTO steps VALUES (0, 14, 3, ?, ?)').run(
+      encodeStepMeta({ createdSec: 1787599217, stepIndex: 0 }),
+      encodeUserInputPayload({ text: 'hello ide', requestedModelInt: 1298 })
+    );
+    db2.prepare('INSERT INTO steps VALUES (1, 17, 3, ?, ?)').run(
+      encodeStepMeta({ createdSec: 1787599218, stepIndex: 1 }),
+      encodeErrorMessagePayload({
+        shortError: 'failed to construct executor: model not found',
+        shouldShowUser: true,
+      })
+    );
+    db2.close();
+
+    const traj2 = readLocalSqliteTrajectory(db2Path, { cascadeId: 'case2-userinput' });
+    const steps2 = extractModelSteps(traj2.steps, traj2.generatorMetadata);
+    assert.equal(steps2.length, 1);
+    assert.equal(steps2[0].isFailedAttemptStep, true);
+    assert.equal(steps2[0].modelKey, 'MODEL_PLACEHOLDER_M298');
+    assert.equal(steps2[0].modelSource, 'pre_error.userInput.requestedModel.model');
+
+    // Case 3: Cleared USER_INPUT (no userConfig) & no gen_metadata — resolved via executor_metadata executionId
+    const db3Path = join(dir, 'case3-execmeta.db');
+    const db3 = new sqliteMod.DatabaseSync(db3Path);
+    db3.exec(`
+      CREATE TABLE steps (idx INTEGER PRIMARY KEY, step_type INTEGER, status INTEGER, metadata BLOB, step_payload BLOB);
+      CREATE TABLE gen_metadata (idx INTEGER PRIMARY KEY, data BLOB);
+      CREATE TABLE executor_metadata (idx INTEGER PRIMARY KEY, data BLOB);
+    `);
+    const execId3 = 'exec-fallback-318';
+    db3.prepare('INSERT INTO steps VALUES (0, 14, 5, ?, ?)').run(
+      Buffer.concat([
+        encodeStepMeta({ createdSec: 1796100000, stepIndex: 0 }),
+        encodeFieldBytes(12, execId3),
+      ]),
+      encodeUserInputPayload({ text: 'cleared prompt' })
+    );
+    db3.prepare('INSERT INTO steps VALUES (1, 17, 3, ?, ?)').run(
+      encodeStepMeta({ createdSec: 1796100005, stepIndex: 1 }),
+      encodeErrorMessagePayload({
+        shortError: 'unexpected EOF',
+        shouldShowUser: true,
+      })
+    );
+    db3.prepare('INSERT INTO executor_metadata VALUES (0, ?)').run(
+      encodeExecMeta({ executionId: execId3, planModelInt: 1318, modelName: 'gemini-3.8-flash-high' })
+    );
+    db3.close();
+
+    const traj3 = readLocalSqliteTrajectory(db3Path, { cascadeId: 'case3-execmeta' });
+    const steps3 = extractModelSteps(traj3.steps, traj3.generatorMetadata, {
+      executorMetadatas: traj3.executorMetadatas || [],
+    });
+    assert.equal(steps3.length, 1);
+    assert.equal(steps3[0].isFailedAttemptStep, true);
+    assert.equal(steps3[0].modelKey, 'MODEL_PLACEHOLDER_M318');
+    assert.equal(steps3[0].responseModel, 'gemini-3.8-flash-high');
+    assert.equal(steps3[0].modelSource, 'pre_error.executorMeta.planModel');
+    assert.equal(steps3[0].anomaly.primaryKind, 'disconnect');
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+test('pre-error failed attempt steps preserve turn isolation, avoid duplicate rows on same-turn retry, and never inflate calls, cost, context, or consumption', async () => {
+  const mkUser = (text, planModel, execId) => ({
+    type: 'CORTEX_STEP_TYPE_USER_INPUT',
+    metadata: { createdAt: '2026-12-03T10:00:00Z', ...(execId ? { executionId: execId } : {}) },
+    userInput: {
+      userResponse: text,
+      ...(planModel ? { userConfig: { plannerConfig: { planModel } } } : {}),
+    },
+  });
+  const mkModel = (idx, model = 'MODEL_PLACEHOLDER_M535') => ({
+    type: 'CORTEX_STEP_TYPE_PLANNER_RESPONSE',
+    status: 'CORTEX_STEP_STATUS_DONE',
+    metadata: {
+      createdAt: '2026-12-03T10:00:01Z',
+      finishedGeneratingAt: '2026-12-03T10:00:05Z',
+      sourceTrajectoryStepInfo: { stepIndex: idx },
+      modelUsage: {
+        model,
+        inputTokens: 12000,
+        cacheReadTokens: 68000,
+        outputTokens: 400,
+      },
+    },
+  });
+  const mkErr = (idx, shortError) => ({
+    type: 'CORTEX_STEP_TYPE_ERROR_MESSAGE',
+    status: 'CORTEX_STEP_STATUS_DONE',
+    metadata: {
+      createdAt: '2026-12-03T10:01:00Z',
+      sourceTrajectoryStepInfo: { stepIndex: idx },
+    },
+    errorMessage: { error: { shortError }, shouldShowUser: true },
+  });
+
+  // Turn 1 succeeds, Turn 2 fails before model response -> Turn 1 stays clean, Turn 2 gets a failed attempt step
+  const rawFailedTurn = [
+    mkUser('turn 1', 'MODEL_PLACEHOLDER_M535'),
+    mkModel(1),
+    mkUser('turn 2', 'MODEL_PLACEHOLDER_M535'),
+    mkErr(3, 'HTTP 429 RESOURCE_EXHAUSTED'),
+  ];
+  const extractedFailed = extractModelSteps(rawFailedTurn, []);
+  assert.equal(extractedFailed.length, 2);
+  assert.equal(extractedFailed[0].anomaly, undefined);
+  assert.equal(extractedFailed[1].isFailedAttemptStep, true);
+  assert.equal(extractedFailed[1].modelKey, 'MODEL_PLACEHOLDER_M535');
+  assert.equal(extractedFailed[1].turnIndex, 2);
+  assert.equal(extractedFailed[1].turnPrompt, 'turn 2');
+  assert.equal(extractedFailed[1].anomaly.primaryKind, 'rate_limit');
+
+  // Same-turn retry succeeds -> error merges into succeeding model step, no separate failed attempt row
+  const extractedRetried = extractModelSteps([...rawFailedTurn, mkModel(4)], []);
+  assert.equal(extractedRetried.length, 2);
+  assert.equal(extractedRetried[1].isFailedAttemptStep, undefined);
+  assert.equal(extractedRetried[1].anomaly.count, 1);
+  assert.equal(extractedRetried[1].anomaly.primaryKind, 'rate_limit');
+
+  // Ledger compact tuple preserves isFailedAttemptStep round-trip
+  const { accountingTuple } = splitStepForStorage(extractedFailed[1]);
+  const slimRestored = buildSlimStepFromAccounting(accountingTuple);
+  assert.equal(slimRestored.isFailedAttemptStep, true);
+
+  // End-to-end backendHarness: error-only conversation + multi-turn with trailing failure
+  const h = backendHarness({
+    summaries: {
+      'cid-err-only': { stepCount: 2 },
+      'cid-multi-fail': { stepCount: 4 },
+    },
+    trajectories: {
+      'cid-err-only': {
+        trajectory: {
+          steps: [
+            mkUser('hello fail', 'MODEL_PLACEHOLDER_M535', 'exec-err-1'),
+            mkErr(1, 'HTTP 429 RESOURCE_EXHAUSTED'),
+          ],
+          generatorMetadata: [
+            {
+              executionId: 'exec-err-1',
+              error: 'HTTP 429 RESOURCE_EXHAUSTED',
+              chatModel: { model: 'MODEL_PLACEHOLDER_M535', modelDisplayName: 'Gemini 4 Neon (XHigh)' },
+            },
+          ],
+        },
+      },
+      'cid-multi-fail': {
+        trajectory: {
+          steps: rawFailedTurn,
+          generatorMetadata: [],
+        },
+      },
+    },
+  });
+
+  const payloadErrOnly = await h.buildTelemetryPayloadInternal('cid-err-only');
+  assert.equal(payloadErrOnly.activeConversation.stepCount, 0);
+  assert.equal(payloadErrOnly.activeConversation.recentSteps.length, 1);
+  const failedRow = payloadErrOnly.activeConversation.recentSteps[0];
+  assert.equal(failedRow.isFailedAttemptStep, true);
+  assert.equal(failedRow.costUsd, null);
+  assert.equal(failedRow.cacheHitPct, null);
+  assert.equal(failedRow.anomaly.primaryKind, 'rate_limit');
+  assert.equal(payloadErrOnly.activeConversation.sessionUnpricedCalls, 0);
+  assert.equal(payloadErrOnly.activeConversation.modelBreakdown.length, 1);
+  assert.equal(payloadErrOnly.activeConversation.modelBreakdown[0].calls, 0);
+  assert.equal(payloadErrOnly.activeConversation.modelBreakdown[0].anomalyCount, 1);
+  assert.equal(payloadErrOnly.activeConversation.modelBreakdown[0].anomalyByKind.rate_limit, 1);
+  // Global consumption must NOT count error-only failed attempts or leak a 0-call model row
+  assert.equal(payloadErrOnly.consumption.account.calls, 1, 'only the real model step from cid-multi-fail counts');
+  const cliSnapErrOnly = h.buildCliStatusSnapshot(payloadErrOnly).activeConversation;
+  assert.equal(cliSnapErrOnly.stepCount, 0);
+  assert.equal(cliSnapErrOnly.sessionAnomalyCount, 1);
+  assert.equal(cliSnapErrOnly.latestAnomaly.primaryKind, 'rate_limit');
+
+  const payloadMulti = await h.buildTelemetryPayloadInternal('cid-multi-fail');
+  assert.equal(payloadMulti.activeConversation.stepCount, 1);
+  assert.equal(payloadMulti.activeConversation.recentSteps.length, 2);
+  // Context watermark and latest speed must remain anchored on Turn 1 (80,400 tokens), not dropped to 0
+  assert.equal(payloadMulti.activeConversation.context.totalTokens, 80400);
+  assert.equal(payloadMulti.activeConversation.latestTokPerSec, 100);
+  // CLI snapshot must inspect activeSteps[0] (newest step = Turn 2 failed attempt) for latestAnomaly
+  const cliSnapMulti = h.buildCliStatusSnapshot(payloadMulti).activeConversation;
+  assert.equal(cliSnapMulti.stepCount, 1);
+  assert.equal(cliSnapMulti.sessionAnomalyCount, 1);
+  assert.equal(cliSnapMulti.latestAnomaly.primaryKind, 'rate_limit');
+});
+
+test('StepTableWidget, STEP_COLUMN_REGISTRY, and charts render failed attempt steps with em-dash metrics and zero extra turn-errors DOM', async () => {
+  const env = installMockBrowser();
+  const prevLang = i18nStore.getState().locale;
+  let view = null;
+  try {
+    setI18nLanguage('zh-CN');
+
+    const failedStep = {
+      stepIndex: 1,
+      isFailedAttemptStep: true,
+      modelKey: 'MODEL_PLACEHOLDER_M535',
+      modelShort: 'neon-4-xhigh',
+      modelLabel: 'Gemini 4 Neon (XHigh)',
+      baseModelLabel: 'Gemini 4 Neon (XHigh)',
+      tokPerSec: null,
+      ttftSec: null,
+      totalDurationSec: null,
+      inputTokens: 0,
+      cacheReadTokens: 0,
+      outputTokens: 0,
+      thinkingTokens: 0,
+      responseTokens: 0,
+      contextTokens: 0,
+      cacheHitPct: null,
+      costUsd: null,
+      turnIndex: 1,
+      isTurnStart: true,
+      turnPrompt: '为什么报错了',
+      anomaly: {
+        count: 1,
+        primaryKind: 'rate_limit',
+        severity: 'danger',
+        totalDelaySec: 0,
+        kinds: { rate_limit: 1 },
+        events: [{ attempt: 1, kind: 'rate_limit', message: 'HTTP 429', terminal: true }],
+      },
+      anomalySig: 'rate_limit:1:danger:0:rate_limit=1',
+    };
+
+    // Column cells render '—' rather than '0 / 0 / 0' or '0%'
+    const tokComboCell = STEP_COLUMN_REGISTRY.tokens_combo.createCell();
+    STEP_COLUMN_REGISTRY.tokens_combo.updateCell(tokComboCell.refs, failedStep, {});
+    assert.equal(tokComboCell.refs.valEl.textContent, '—');
+
+    const ioCacheCell = STEP_COLUMN_REGISTRY.tokens_io_cache.createCell();
+    STEP_COLUMN_REGISTRY.tokens_io_cache.updateCell(ioCacheCell.refs, failedStep, {});
+    assert.equal(ioCacheCell.refs.valEl.textContent, '—');
+
+    const cacheCell = STEP_COLUMN_REGISTRY.cache.createCell();
+    STEP_COLUMN_REGISTRY.cache.updateCell(cacheCell.refs, failedStep, {});
+    assert.equal(cacheCell.refs.valEl.textContent, '—');
+
+    // Line & fit charts exclude failed attempt steps cleanly
+    const lineChart = createSessionLineChart();
+    const lineRes = lineChart.update({
+      steps: [failedStep],
+      metric: 'context',
+      modelGroupKey: '__all__',
+      modelGroupKeys: ['__all__'],
+    });
+    assert.equal(lineRes.summaryBadge, '0 步');
+
+    const fitChart = createModelFitChart();
+    const fitRes = fitChart.update({
+      steps: [failedStep],
+      metric: 'tps',
+      modelGroupKey: '__all__',
+      modelGroupKeys: ['__all__'],
+    });
+    assert.ok(fitRes);
+
+    // StepsDetailView reuses existing table + summary anomaly strip with zero ad-hoc .turn-errors panel
+    uiStore.setState({ activeView: 'steps', stepsSubTab: 'steps', selectedAgentScope: 'all' });
+    view = StepsDetailView();
+    telemetryStore.setState({
+      telemetry: {
+        settings: {
+          modelDisplayMode: 'short',
+          stepTableColumns: ['step', 'model', 'tps', 'tokens_combo', 'cache', 'cost'],
+          showStepTurnRail: true,
+        },
+        activeConversation: {
+          cascadeId: 'cid-failed-ui',
+          stepCount: 0,
+          recentSteps: [failedStep],
+          modelBreakdown: [
+            {
+              label: 'Gemini 4 Neon (XHigh)',
+              shortName: 'neon-4-xhigh',
+              calls: 0,
+              inputTokens: 0,
+              cacheReadTokens: 0,
+              outputTokens: 0,
+              totalTokens: 0,
+              costUsd: 0,
+              anomalySteps: 1,
+              anomalyCount: 1,
+              anomalyDangerCount: 1,
+              anomalyByKind: { rate_limit: 1 },
+            },
+          ],
+        },
+      },
+    });
+    await Promise.resolve();
+
+    assert.equal(view.el.querySelector('.turn-errors'), null, 'must not render ad-hoc .turn-errors details box');
+    const tr = view.refs.stepsTbody.children[0];
+    assert.ok(tr, 'failed attempt step renders directly in step table');
+    assert.equal(tr.classList.contains('is-anomaly-danger'), true);
+    assert.equal(tr.children[1].textContent, 'neon-4-xhigh');
+    assert.equal(tr.children[3].textContent, '—');
+    assert.equal(tr.children[4].textContent, '—');
+    assert.equal(tr.children[5].textContent, '—');
+  } finally {
+    view?.destroy();
     setI18nLanguage(prevLang);
     env.restore();
   }

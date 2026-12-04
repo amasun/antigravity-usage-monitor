@@ -8,17 +8,14 @@ import { defineComponent } from '../../core/component.js';
 import { h, patchAttr, patchClasses, patchText } from '../../core/domPatch.js';
 import { i18nStore, t } from '../../i18n/index.js';
 import { createSvgIcon, patchSvgIcon } from '../../icons/SvgIcon.js';
+import { fetchTelemetry, selectConversation } from '../../store/telemetryActions.js';
+import { formatAgentBadgeText, formatConversationMeta } from '../../domain/agentPresentation.js';
+import { getDefaultCtxInspectorAgentId, resolveHostRouteMatch } from '../../domain/telemetrySelectors.js';
 import {
-  fetchTelemetry,
-  formatAgentBadgeText,
-  formatConversationMeta,
-  getDefaultCtxInspectorAgentId,
-  normalizeClientUpdateMode,
-  resolveHostRouteMatch,
-  selectConversation,
-  telemetryStore,
-  triggerPluginUpdate,
-} from '../../store/telemetryStore.js';
+  normalizePluginUpdateMode as normalizeClientUpdateMode,
+} from '../../../shared/settings-normalization.mjs';
+import { telemetryStore } from '../../store/telemetryState.js';
+import { triggerPluginUpdate } from '../../store/maintenanceActions.js';
 import { uiStore } from '../../store/uiStore.js';
 import { CustomSelect } from '../ui/CustomSelect.js';
 
@@ -76,6 +73,7 @@ function formatConvOptionTitle(c) {
 export const TopSessionHeader = defineComponent({
   name: 'TopSessionHeader',
   setup({ onCleanup }) {
+    let disposed = false;
     const convSelect = CustomSelect({
       className: 'session-select',
       modelValue: telemetryStore.getState().selectedConversationId,
@@ -120,21 +118,25 @@ export const TopSessionHeader = defineComponent({
           patchAttr(updateBtn, 'disabled', true);
           try {
             const res = await triggerPluginUpdate();
+            if (disposed) return;
             if (!res?.ok) {
               uiStore.setState({ activeView: 'settings' });
             }
-          } catch {
-            uiStore.setState({ activeView: 'settings' });
+          } catch (error) {
+            console.error('Header plugin update failed', error);
+            if (!disposed) uiStore.setState({ activeView: 'settings' });
           } finally {
             isHeaderUpdating = false;
-            patchAttr(updateBtn, 'disabled', false);
-            const cs = telemetryStore.getState().telemetry?.cloudStatus;
-            patchText(
-              updateBtnText,
-              cs?.latestPluginVersion
-                ? t('header.upgradeToVer', { ver: cs.latestPluginVersion })
-                : t('header.hasUpdate')
-            );
+            if (!disposed) {
+              patchAttr(updateBtn, 'disabled', false);
+              const cs = telemetryStore.getState().telemetry?.cloudStatus;
+              patchText(
+                updateBtnText,
+                cs?.latestPluginVersion
+                  ? t('header.upgradeToVer', { ver: cs.latestPluginVersion })
+                  : t('header.hasUpdate')
+              );
+            }
           }
         },
       },
@@ -443,6 +445,7 @@ export const TopSessionHeader = defineComponent({
     );
 
     onCleanup(() => {
+      disposed = true;
       unsubTelemetry();
       unsubI18n();
       unsubVisibility();

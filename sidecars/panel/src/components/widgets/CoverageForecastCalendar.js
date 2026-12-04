@@ -190,13 +190,13 @@ export const CoverageForecastCalendar = defineComponent({
 
       const nodes = slots.map((slot) => {
         if (slot.isPast) {
+          const pastFill = h('span', { className: 'cons-fc-bar-fill is-past' });
+          pastFill.style.width = '0%';
           return h('div', { className: 'cons-fc-cell cons-fc-intraday-cell is-past' }, [
             h('div', { className: 'cons-fc-cell-top' }, [
               h('span', { className: 'cons-fc-date text-mono', text: slot.label }),
             ]),
-            h('div', { className: 'cons-fc-bar-track', 'aria-hidden': 'true' }, [
-              h('span', { className: 'cons-fc-bar-fill is-past', style: 'width: 0%' }),
-            ]),
+            h('div', { className: 'cons-fc-bar-track', 'aria-hidden': 'true' }, [pastFill]),
             h('div', { className: 'cons-fc-cell-status', text: t('cons.forecastPast') }),
           ]);
         }
@@ -210,6 +210,8 @@ export const CoverageForecastCalendar = defineComponent({
             : Math.max(remPct, Number(slot.endRemainingTokens || 0) > 0 ? 4 : 0);
         const subText = slot.status === 'risk' ? `-${pctMissing}%` : `${remPct}%`;
 
+        const slotFill = h('span', { className: `cons-fc-bar-fill is-${slot.status}` });
+        slotFill.style.width = `${barWidth}%`;
         return h(
           'button',
           {
@@ -229,9 +231,7 @@ export const CoverageForecastCalendar = defineComponent({
                 ? [h('span', { className: 'cons-fc-reset-tag', title: t('cons.forecastResetTag'), text: '↻' })]
                 : []),
             ]),
-            h('div', { className: 'cons-fc-bar-track', 'aria-hidden': 'true' }, [
-              h('span', { className: `cons-fc-bar-fill is-${slot.status}`, style: `width: ${barWidth}%` }),
-            ]),
+            h('div', { className: 'cons-fc-bar-track', 'aria-hidden': 'true' }, [slotFill]),
             h('div', { className: 'cons-fc-cell-status text-mono', text: subText }),
           ]
         );
@@ -339,6 +339,8 @@ export const CoverageForecastCalendar = defineComponent({
             : Math.max(remPct, Number(day.endOfDayRemainingTokens || 0) > 0 ? 4 : 0);
         const subText = day.status === 'risk' ? `-${pctMissing}%` : `${remPct}%`;
 
+        const dayFill = h('span', { className: `cons-fc-bar-fill is-${day.status}` });
+        dayFill.style.width = `${barWidth}%`;
         const cellBtn = h(
           'button',
           {
@@ -369,12 +371,7 @@ export const CoverageForecastCalendar = defineComponent({
                   ]
                 : []),
             ]),
-            h('div', { className: 'cons-fc-bar-track', 'aria-hidden': 'true' }, [
-              h('span', {
-                className: `cons-fc-bar-fill is-${day.status}`,
-                style: `width: ${barWidth}%`,
-              }),
-            ]),
+            h('div', { className: 'cons-fc-bar-track', 'aria-hidden': 'true' }, [dayFill]),
             h('div', { className: 'cons-fc-cell-status text-mono', text: subText }),
           ]
         );

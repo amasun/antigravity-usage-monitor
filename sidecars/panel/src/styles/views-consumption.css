@@ -1693,18 +1693,18 @@
 }
 
 .cons-fc-badge.is-safe {
-  background: color-mix(in srgb, var(--status-ok, #22c55e) 14%, transparent);
-  color: var(--status-ok, #22c55e);
+  background: color-mix(in srgb, var(--metric-ok) 14%, transparent);
+  color: var(--metric-ok);
 }
 
 .cons-fc-badge.is-tight {
-  background: color-mix(in srgb, var(--status-warn, #f59e0b) 15%, transparent);
-  color: var(--status-warn, #f59e0b);
+  background: color-mix(in srgb, var(--metric-warn) 15%, transparent);
+  color: var(--metric-warn);
 }
 
 .cons-fc-badge.is-risk {
-  background: color-mix(in srgb, var(--status-danger, #ef4444) 16%, transparent);
-  color: var(--status-danger, #ef4444);
+  background: color-mix(in srgb, var(--metric-danger) 16%, transparent);
+  color: var(--metric-danger);
 }
 
 .cons-fc-meta {
@@ -1811,18 +1811,18 @@
 }
 
 .cons-fc-cell.is-safe {
-  background: color-mix(in srgb, var(--status-ok, #22c55e) 9%, var(--surface-panel));
-  border-color: color-mix(in srgb, var(--status-ok, #22c55e) 26%, transparent);
+  background: color-mix(in srgb, var(--metric-ok) 9%, var(--surface-panel));
+  border-color: color-mix(in srgb, var(--metric-ok) 26%, transparent);
 }
 
 .cons-fc-cell.is-tight {
-  background: color-mix(in srgb, var(--status-warn, #f59e0b) 11%, var(--surface-panel));
-  border-color: color-mix(in srgb, var(--status-warn, #f59e0b) 34%, transparent);
+  background: color-mix(in srgb, var(--metric-warn) 11%, var(--surface-panel));
+  border-color: color-mix(in srgb, var(--metric-warn) 34%, transparent);
 }
 
 .cons-fc-cell.is-risk {
-  background: color-mix(in srgb, var(--status-danger, #ef4444) 14%, var(--surface-panel));
-  border-color: color-mix(in srgb, var(--status-danger, #ef4444) 44%, transparent);
+  background: color-mix(in srgb, var(--metric-danger) 14%, var(--surface-panel));
+  border-color: color-mix(in srgb, var(--metric-danger) 44%, transparent);
 }
 
 .cons-fc-cell.is-today {
@@ -1878,15 +1878,15 @@
 }
 
 .cons-fc-bar-fill.is-safe {
-  background: var(--status-ok, #22c55e);
+  background: var(--metric-ok);
 }
 
 .cons-fc-bar-fill.is-tight {
-  background: var(--status-warn, #f59e0b);
+  background: var(--metric-warn);
 }
 
 .cons-fc-bar-fill.is-risk {
-  background: var(--status-danger, #ef4444);
+  background: var(--metric-danger);
 }
 
 .cons-fc-cell-status {
@@ -1899,7 +1899,7 @@
 }
 
 .cons-fc-cell.is-risk .cons-fc-cell-status {
-  color: var(--status-danger, #ef4444);
+  color: var(--metric-danger);
   font-weight: 600;
 }
 
@@ -1923,7 +1923,7 @@
 }
 
 .cons-fc-shortfall {
-  color: var(--status-danger, #ef4444);
+  color: var(--metric-danger);
   font-weight: 600;
 }
 
@@ -1934,4 +1934,24 @@
 .cons-fc-empty {
   font-size: var(--fs-sm);
   padding: 4px 0;
+}
+
+.cons-matrix-text {
+  font-size: var(--fs-md);
+}
+
+.cons-hover-hint {
+  font-size: var(--fs-sm);
+}
+
+.cons-apply-range {
+  height: 26px;
+  padding: 0 10px;
+}
+
+.cons-content-stack {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-3);
+  padding-bottom: var(--space-3);
 }

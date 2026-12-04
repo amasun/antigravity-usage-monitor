@@ -23,6 +23,7 @@ export const SettingsSessionsTab = defineComponent({
   setup({ getProps, onCleanup }) {
     let activeMode = 'manage'; // 'manage' | 'migrate'
     let migrationStatus = 'loading';
+    let migrationError = '';
 
     // --- 顶部三级子导航栏（与「结构」页保持一致，固定于 SettingsView 顶部不随内容滚动） ---
     const thirdNavBtnMap = new Map();
@@ -110,9 +111,14 @@ export const SettingsSessionsTab = defineComponent({
       patchAttr(emptyPanel, 'hidden', !showFallback);
       if (!showFallback) return;
       const isLoading = migrationStatus === 'loading';
+      const isError = migrationStatus === 'error';
       patchText(
         emptyDescEl,
-        isLoading ? t('settings.sessions.loading') : t('settings.sessions.unavailableDesc')
+        isLoading
+          ? t('settings.sessions.loading')
+          : isError
+            ? t('settings.sessions.loadFailed', { reason: migrationError || 'scan_failed' })
+            : t('settings.sessions.unavailableDesc')
       );
       patchAttr(rescanBtn, 'hidden', isLoading);
     }
@@ -126,6 +132,7 @@ export const SettingsSessionsTab = defineComponent({
         const status = String(next?.status || '').trim();
         if (!status) return;
         migrationStatus = status;
+        migrationError = status === 'error' ? String(next?.error || '').trim() : '';
         syncEmptyFallback();
         getProps()?.onLayoutChange?.();
       },
@@ -149,6 +156,9 @@ export const SettingsSessionsTab = defineComponent({
           });
         }
       },
+      onCatalogError: (errMsg) => {
+        sessionMigrationCard.refs.reportError?.(errMsg);
+      },
     });
 
     async function ensureSharedLoaded() {
@@ -161,9 +171,14 @@ export const SettingsSessionsTab = defineComponent({
     }
 
     async function reloadSharedCatalog() {
+      if (migrationStatus === 'error') {
+        migrationStatus = 'loading';
+        migrationError = '';
+        syncEmptyFallback();
+      }
       await sessionManagerCard.refs.reload();
       if (activeMode === 'migrate' && !sessionMigrationCard.refs.hasCatalog()) {
-        await sessionMigrationCard.refs.reload();
+        await sessionMigrationCard.refs.reload(false);
       }
     }
 
@@ -237,6 +252,9 @@ export const SettingsSessionsTab = defineComponent({
         ensureLoaded: ensureSharedLoaded,
         reload: reloadSharedCatalog,
         markStale: () => {
+          migrationStatus = 'loading';
+          migrationError = '';
+          syncEmptyFallback();
           sessionManagerCard.refs.markStale?.();
           sessionMigrationCard.refs.markStale?.();
         },

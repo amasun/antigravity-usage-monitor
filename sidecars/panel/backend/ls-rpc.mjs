@@ -28,6 +28,8 @@ const REMOTE_ALLOWED_LS_METHODS = new Set([
   'GetAvailableModels',
   'GetAllCascadeTrajectories',
   'GetCascadeTrajectory',
+  'GetCascadeTrajectorySteps',
+  'GetCascadeTrajectoryGeneratorMetadata',
   'RetrieveUserQuotaSummary',
 ]);
 
@@ -397,6 +399,7 @@ export async function getOfficialQuotaSummary(forceRefresh = false, accountName 
       lastAttemptTs: 0,
       data: null,
       error: null,
+      inFlight: null,
     });
   }
   const generation = qCache.accountGeneration;
@@ -426,43 +429,53 @@ export async function getOfficialQuotaSummary(forceRefresh = false, accountName 
       fromCache: true,
     };
   }
+  if (qCache.inFlight && qCache.inFlight.generation === generation) {
+    return qCache.inFlight.promise;
+  }
 
   qCache.lastAttemptTs = now;
-  try {
-    const res = await callLsRpc('RetrieveUserQuotaSummary', { forceRefresh: true }, 6000, endpoint);
-    const { userStatus } = await callLsRpc('GetUserStatus', {}, 2500, endpoint);
-    if ((userStatus?.email || userStatus?.name || '') !== accountName) return {};
-    if (generation !== qCache.accountGeneration) return {};
-    const payload = res?.response !== undefined ? res.response : res;
-    if (payload && typeof payload === 'object' && !Array.isArray(payload)) {
-      const normalized =
-        Array.isArray(payload.groups) || Array.isArray(payload.buckets)
-          ? payload
-          : { ...payload, groups: [] };
-      qCache.ts = now;
-      qCache.data = normalized;
-      qCache.error = null;
-      return {
-        data: normalized,
-        fetchedAtMs: now,
-        isStale: false,
-        refreshFailed: false,
-        error: null,
-        fromCache: false,
-      };
+  const flight = { generation, promise: null };
+  flight.promise = (async () => {
+    try {
+      const res = await callLsRpc('RetrieveUserQuotaSummary', { forceRefresh: true }, 6000, endpoint);
+      const { userStatus } = await callLsRpc('GetUserStatus', {}, 2500, endpoint);
+      if ((userStatus?.email || userStatus?.name || '') !== accountName) return {};
+      if (generation !== qCache.accountGeneration) return {};
+      const payload = res?.response !== undefined ? res.response : res;
+      if (payload && typeof payload === 'object' && !Array.isArray(payload)) {
+        const normalized =
+          Array.isArray(payload.groups) || Array.isArray(payload.buckets)
+            ? payload
+            : { ...payload, groups: [] };
+        qCache.ts = now;
+        qCache.data = normalized;
+        qCache.error = null;
+        return {
+          data: normalized,
+          fetchedAtMs: now,
+          isStale: false,
+          refreshFailed: false,
+          error: null,
+          fromCache: false,
+        };
+      }
+      qCache.error = 'Quota summary empty';
+    } catch (err) {
+      if (generation !== qCache.accountGeneration) return {};
+      console.error(`RetrieveUserQuotaSummary failed: ${err.message}`);
+      qCache.error = err.message;
     }
-    qCache.error = 'Quota summary empty';
-  } catch (err) {
-    if (generation !== qCache.accountGeneration) return {};
-    console.error(`RetrieveUserQuotaSummary failed: ${err.message}`);
-    qCache.error = err.message;
-  }
-  return {
-    data: qCache.data,
-    fetchedAtMs: qCache.ts || 0,
-    isStale: Boolean(qCache.data),
-    refreshFailed: true,
-    error: qCache.error || 'Quota RPC unavailable',
-    fromCache: false,
-  };
+    return {
+      data: qCache.data,
+      fetchedAtMs: qCache.ts || 0,
+      isStale: Boolean(qCache.data),
+      refreshFailed: true,
+      error: qCache.error || 'Quota RPC unavailable',
+      fromCache: false,
+    };
+  })().finally(() => {
+    if (qCache.inFlight === flight) qCache.inFlight = null;
+  });
+  qCache.inFlight = flight;
+  return flight.promise;
 }

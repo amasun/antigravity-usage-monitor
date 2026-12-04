@@ -31,11 +31,7 @@ import {
   buildExportableSettingsJson,
   parseImportedSettingsJson,
 } from '../src/core/settingsBackup.js';
-import {
-  formatCnyApprox,
-  formatFxRateCaption,
-  formatSecondaryCostApprox,
-} from '../src/core/formatters.js';
+import { formatCnyApprox, formatFxRateCaption, formatSecondaryCostApprox } from '../src/core/formatters.js';
 import { setI18nLanguage } from '../src/i18n/index.js';
 
 function createTempDir(t, prefix = 'ag-fx-rates-test-') {

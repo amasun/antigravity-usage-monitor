@@ -1136,7 +1136,7 @@ test('SettingsOtherTab renders live progressive cacheRebuild status, supports lo
 
   const [{ setI18nLanguage }, { stopAsyncTelemetryLoop }, { SettingsOtherTab }] = await Promise.all([
     import('../src/i18n/index.js'),
-    import('../src/store/telemetryStore.js'),
+    import('../src/store/telemetryActions.js'),
     import('../src/views/settings/SettingsOtherTab.js'),
   ]);
   setI18nLanguage('zh-CN');
@@ -1594,8 +1594,8 @@ test('Progressive sync & rebuild hardening: silent modified-session drain, mid-r
     globalThis.fetch = origFetch;
   });
 
-  const { fetchTelemetry, selectConversation, telemetryStore, stopAsyncTelemetryLoop } =
-    await import('../src/store/telemetryStore.js');
+  const { fetchTelemetry, selectConversation, stopAsyncTelemetryLoop } = await import('../src/store/telemetryActions.js');
+  const { telemetryStore } = await import('../src/store/telemetryState.js');
   await fetchTelemetry({ force: false });
   await selectConversation(swarmParentCid);
   await selectConversation(cids[0]);
@@ -1679,6 +1679,34 @@ test('SQLite ledger compacts step signatures to 64-bit hashes, releases signatur
   assert.equal(reloaded.steps[0].turnPrompt, `Prompt A for ${ids[0]}`);
   assert.equal(reloaded.steps[1].turnPrompt, 'Updated detail prompt after cold reload');
   assert.equal(reloaded.steps[1].inputTokens, 1550);
+
+  // Hydration rebuilt the digest from disk. Only a same-length detail edit should write a row.
+  const { DatabaseSync } = process.getBuiltinModule('node:sqlite');
+  const audit = new DatabaseSync(dbPath);
+  try {
+    audit.exec(`
+      CREATE TABLE written_steps (pos INTEGER);
+      CREATE TRIGGER count_step_writes AFTER INSERT ON steps
+      BEGIN INSERT INTO written_steps VALUES (NEW.pos); END;
+    `);
+    reader.setCachedTrajectory(ids[0], reloaded);
+    assert.equal(reader.flushTrajectoryCacheNow(), true);
+    assert.equal(audit.prepare('SELECT COUNT(*) AS n FROM written_steps').get().n, 0);
+    const changed = reloaded.steps.map((step, i) =>
+      i === 0 ? { ...step, turnPrompt: `Prompt Z for ${ids[0]}` } : step
+    );
+    reader.setCachedTrajectory(ids[0], { ...reloaded, steps: changed });
+    assert.equal(reader.flushTrajectoryCacheNow(), true);
+    assert.deepEqual(
+      audit
+        .prepare('SELECT pos FROM written_steps')
+        .all()
+        .map((row) => row.pos),
+      [0]
+    );
+  } finally {
+    audit.close();
+  }
 });
 
 test('loadExternalDeepStatsCache prunes ledger-covered entries, persists zero-unique skip memo, and restores data on cache loss or rebuild', async (t) => {

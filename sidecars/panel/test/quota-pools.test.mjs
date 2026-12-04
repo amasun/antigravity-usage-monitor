@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { isEquivalentTelemetry } from '../src/store/telemetryStore.js';
+import { isEquivalentTelemetry } from '../src/store/telemetryReconcile.js';
 import { backendHarness } from './backend-harness.mjs';
 
 const FLASH = 'MODEL_PLACEHOLDER_M318';
@@ -1110,5 +1110,135 @@ test('GetUserStatus >6h weekly resetTime fallback and usageRevision bump when of
   assert.ok(
     warmPayload.consumption.revision > revBefore,
     'usageRevision must increment when official weekly reset anchor arrives and alters cycle window'
+  );
+});
+
+test('accounts without Claude quota entitlement hide Claude & GPT pool, skip reservation tracking, and auto-hide Claude slots while preserving full-outage fallback', async () => {
+  const [
+    { buildQuotaPoolItems },
+    { getCapsuleMetricOptions, resolveCapsuleMetricPresentation },
+    { formatCliStatusLineCapsule },
+    { setI18nLanguage },
+  ] = await Promise.all([
+    import('../src/components/widgets/QuotaPoolsWidget.js'),
+    import('../src/registries/metricRegistry.js'),
+    import('../backend/cli-statusline-config.mjs'),
+    import('../src/i18n/index.js'),
+  ]);
+  setI18nLanguage('zh-CN');
+
+  const gemini5hReset = new Date(Date.now() + 2 * 3600_000).toISOString();
+  const geminiWkReset = new Date(Date.now() + 5 * 24 * 3600_000).toISOString();
+
+  // Case A: Account has Gemini quota but NO Claude entitlement (locked/disabled Claude configs, no 3p group in summary)
+  const hGeminiOnly = backendHarness({
+    userStatus: {
+      email: 'gemini-only@example.com',
+      userTier: { id: 'g1-ultra-lite-tier', name: 'Google AI Ultra' },
+      cascadeModelConfigData: {
+        clientModelConfigs: [
+          {
+            label: 'Gemini 4 Neon (Extra High)',
+            modelId: 'gemini-4-neon',
+            modelOrAlias: { model: FLASH },
+            quotaInfo: { remainingFraction: 0.78, resetTime: geminiWkReset },
+          },
+          {
+            label: 'Claude Opus 5.5',
+            modelId: 'claude-opus-5-5',
+            modelOrAlias: { model: 'MODEL_CLAUDE_OPUS_5_5' },
+            disabled: true,
+            quotaInfo: { disabled: true },
+          },
+          {
+            label: 'Claude Sonnet 5.5',
+            modelId: 'claude-sonnet-5-5',
+            modelOrAlias: { model: 'MODEL_CLAUDE_SONNET_5_5' },
+          },
+        ],
+      },
+    },
+    quotaSummary: {
+      groups: [
+        {
+          displayName: 'Gemini Models',
+          buckets: [
+            { bucketId: 'gemini-5h', window: '5h', remainingFraction: 0.64, resetTime: gemini5hReset },
+            { bucketId: 'gemini-weekly', window: 'weekly', remainingFraction: 0.78, resetTime: geminiWkReset },
+          ],
+        },
+      ],
+    },
+  });
+
+  const pOnly = await hGeminiOnly.buildTelemetryPayloadInternal('none');
+  assert.deepEqual(
+    Array.from(pOnly.quotas.pools, (pool) => pool.poolKey),
+    ['Gemini'],
+    'Unentitled empty Claude & GPT pool must be omitted when Gemini quota is available'
+  );
+  assert.equal(pOnly.quotas.pools[0].isAvailable, true);
+  assert.equal(pOnly.quotas.pools[0].remainingPct, 64);
+
+  // Frontend defensive filter also hides stale unavailable pools when another pool has real data
+  const widgetItems = buildQuotaPoolItems({
+    pools: [
+      { poolKey: 'Gemini', poolLabel: 'Gemini', isAvailable: true, usedPct: 36, remainingPct: 64 },
+      { poolKey: 'Claude & GPT', poolLabel: 'Claude & GPT', isAvailable: false, usedPct: null, remainingPct: null },
+    ],
+  });
+  assert.deepEqual(
+    widgetItems.map((item) => item.key),
+    ['Gemini']
+  );
+
+  // Capsule / CLI metric picker & presentation auto-hide claude_5h / claude_weekly on Gemini-only accounts
+  const pickerOpts = getCapsuleMetricOptions({ quotas: pOnly.quotas });
+  assert.equal(pickerOpts.some((o) => o.value === 'claude_5h'), false);
+  assert.equal(pickerOpts.some((o) => o.value === 'claude_weekly'), false);
+  const pickerWithSelected = getCapsuleMetricOptions({
+    quotas: pOnly.quotas,
+    selectedSlots: ['claude_5h'],
+  });
+  assert.equal(pickerWithSelected.some((o) => o.value === 'claude_5h'), true);
+
+  const capClaude5h = resolveCapsuleMetricPresentation(
+    'claude_5h',
+    { hasTelemetry: true, quotas: pOnly.quotas },
+    34.56
+  );
+  assert.equal(capClaude5h.hidden, true);
+  const capClaudeWk = resolveCapsuleMetricPresentation(
+    'claude_weekly',
+    { hasTelemetry: true, quotas: pOnly.quotas },
+    34.56
+  );
+  assert.equal(capClaudeWk.hidden, true);
+
+  const cliLine = formatCliStatusLineCapsule(
+    { hasTelemetry: true, stepCount: 2, tps: 50, usedPct: 25, quotas: pOnly.quotas },
+    { slots: ['tps', 'claude_5h', 'claude_weekly', 'context'], language: 'zh-CN', color: false }
+  );
+  assert.doesNotMatch(cliLine, /C5h|C周/);
+  assert.match(cliLine, /50\.0 t\/s/);
+
+  // Case B: Full quota RPC failure (zero available pools) still keeps fallback placeholders visible
+  const hOutage = backendHarness({
+    userStatus: {
+      email: 'outage@example.com',
+      cascadeModelConfigData: { clientModelConfigs: [] },
+    },
+    quotaSummary: null,
+  });
+  const pOutage = await hOutage.buildTelemetryPayloadInternal('none');
+  assert.deepEqual(
+    Array.from(pOutage.quotas.pools, (pool) => pool.poolKey),
+    ['Gemini', 'Claude & GPT']
+  );
+  assert.equal(pOutage.quotas.pools.every((pool) => pool.isAvailable === false), true);
+  const outageWidgetItems = buildQuotaPoolItems(pOutage.quotas);
+  assert.deepEqual(
+    Array.from(outageWidgetItems, (item) => item.key),
+    ['Gemini', 'Claude & GPT']
   );
 });

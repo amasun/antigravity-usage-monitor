@@ -4998,6 +4998,558 @@
       "flags": "",
       "replace": "1 日の上限をすべて消費しました。$1 後に完全にリセットされます。",
       "hint": "your daily limit, it will fully"
+    },
+    {
+      "source": "^Couldn't import cookies for (.+?)\\. Try again\\.$",
+      "flags": "",
+      "replace": "$1 の Cookie をインポートできませんでした。再試行してください。",
+      "hint": "Couldn't import cookies for"
+    },
+    {
+      "source": "^and (\\d+) others?$",
+      "flags": "",
+      "replace": "その他 $1 件",
+      "hint": "and"
+    },
+    {
+      "source": "^, expires (.+?)$",
+      "flags": "",
+      "replace": "、有効期限：$1",
+      "hint": ", expires"
+    },
+    {
+      "source": "^Add & apply (.+?)$",
+      "flags": "",
+      "replace": "$1 を追加して適用",
+      "hint": "Add & apply"
+    },
+    {
+      "source": "^Allow stays disabled until (.+?) verifies this app\\. You can wait, retry, or deny\\.$",
+      "flags": "",
+      "replace": "$1 がこのアプリを検証するまで「許可」は無効のままです。待機、再試行、または拒否できます。",
+      "hint": "verifies this app. You can wait,"
+    },
+    {
+      "source": "^Already saved in (.+?)$",
+      "flags": "",
+      "replace": "$1 に保存済み",
+      "hint": "Already saved in"
+    },
+    {
+      "source": "^Always allow (.+?) \\(still asks before deleting or sending\\)$",
+      "flags": "",
+      "replace": "$1 を常に許可（削除や送信の前には確認します）",
+      "hint": "(still asks before deleting or s"
+    },
+    {
+      "source": "^Bad message length (.+?)$",
+      "flags": "",
+      "replace": "不正なメッセージ長：$1",
+      "hint": "Bad message length"
+    },
+    {
+      "source": "^Changes take effect after restarting (.+?)\\.$",
+      "flags": "",
+      "replace": "変更は $1 の再起動後に反映されます。",
+      "hint": "Changes take effect after restar"
+    },
+    {
+      "source": "^Chrome: (.+?)$",
+      "flags": "",
+      "replace": "Chrome：$1",
+      "hint": "Chrome:"
+    },
+    {
+      "source": "^Click again in (.+?)\\.$",
+      "flags": "",
+      "replace": "$1 後にもう一度クリックしてください。",
+      "hint": "Click again in"
+    },
+    {
+      "source": "^Clone from (.+?)$",
+      "flags": "",
+      "replace": "$1 からクローン",
+      "hint": "Clone from"
+    },
+    {
+      "source": "^Configure global network secrets and environment variables for your (.+?) environments\\.$",
+      "flags": "",
+      "replace": "$1 環境向けのグローバルネットワークシークレットおよび環境変数を設定します。",
+      "hint": "Configure global network secrets"
+    },
+    {
+      "source": "^Configure global network secrets for your (.+?) environments\\.$",
+      "flags": "",
+      "replace": "$1 環境向けのグローバルネットワークシークレットを設定します。",
+      "hint": "Configure global network secrets"
+    },
+    {
+      "source": "^Controls permissions for (.+?) conversations\\.$",
+      "flags": "",
+      "replace": "$1 会話の権限を制御します。",
+      "hint": "Controls permissions for"
+    },
+    {
+      "source": "^Could not import cookies for (.+?)\\.$",
+      "flags": "",
+      "replace": "$1 の Cookie をインポートできませんでした。",
+      "hint": "Could not import cookies for"
+    },
+    {
+      "source": "^Couldn't fetch the (.+?)'s title\\.$",
+      "flags": "",
+      "replace": "$1 のタイトルを取得できませんでした。",
+      "hint": "Couldn't fetch the"
+    },
+    {
+      "source": "^Couldn't load (.+?) title$",
+      "flags": "",
+      "replace": "$1 のタイトルを読み込めませんでした",
+      "hint": "Couldn't load"
+    },
+    {
+      "source": "^Couldn’t verify this app with (.+?)\\. Allow stays disabled — deny this request\\.$",
+      "flags": "",
+      "replace": "$1 でこのアプリを検証できませんでした。「許可」は無効のままです — このリクエストを拒否してください。",
+      "hint": ". Allow stays disabled — deny th"
+    },
+    {
+      "source": "^Couldn’t verify this app with (.+?)\\. Allow stays disabled — retry or deny\\.$",
+      "flags": "",
+      "replace": "$1 でこのアプリを検証できませんでした。「許可」は無効のままです — 再試行または拒否してください。",
+      "hint": ". Allow stays disabled — retry o"
+    },
+    {
+      "source": "^Delete All (.+?) Data\\?$",
+      "flags": "",
+      "replace": "すべての $1 データを削除しますか？",
+      "hint": "Delete All"
+    },
+    {
+      "source": "^Delete all (.+?) data$",
+      "flags": "",
+      "replace": "すべての $1 データを削除",
+      "hint": "Delete all"
+    },
+    {
+      "source": "^Edit (.+?) in chat$",
+      "flags": "",
+      "replace": "チャットで $1 を編集",
+      "hint": "in chat"
+    },
+    {
+      "source": "^Enable & apply (.+?)$",
+      "flags": "",
+      "replace": "$1 を有効にして適用",
+      "hint": "Enable & apply"
+    },
+    {
+      "source": "^Enabling (.+?)$",
+      "flags": "",
+      "replace": "$1 を有効化中",
+      "hint": "Enabling"
+    },
+    {
+      "source": "^Enter your (.+?) to connect an account\\.$",
+      "flags": "",
+      "replace": "アカウントを接続するには $1 を入力してください。",
+      "hint": "to connect an account."
+    },
+    {
+      "source": "^Enter your (.+?) to continue to OAuth sign-in\\.$",
+      "flags": "",
+      "replace": "OAuth サインインを続行するには $1 を入力してください。",
+      "hint": "to continue to OAuth sign-in."
+    },
+    {
+      "source": "^Failed to create (.+?) project$",
+      "flags": "",
+      "replace": "$1 プロジェクトの作成に失敗しました",
+      "hint": "Failed to create"
+    },
+    {
+      "source": "^Failed to upload (.+?)\\.$",
+      "flags": "",
+      "replace": "$1 のアップロードに失敗しました。",
+      "hint": "Failed to upload"
+    },
+    {
+      "source": "^Help me update my remote automation (.+?):$",
+      "flags": "",
+      "replace": "リモートオートメーション $1 の更新を手伝ってください：",
+      "hint": "Help me update my remote automat"
+    },
+    {
+      "source": "^Imported (.+?) for (.+?); couldn't import (.+?)\\.$",
+      "flags": "",
+      "replace": "$2 に $1 をインポートしました（$3 はインポートできませんでした）。",
+      "hint": "; couldn't import"
+    },
+    {
+      "source": "^Its (.+?) appear when it reconnects\\.$",
+      "flags": "",
+      "replace": "再接続すると $1 が表示されます。",
+      "hint": "appear when it reconnects."
+    },
+    {
+      "source": "^Keyboard input for (.+?)$",
+      "flags": "",
+      "replace": "$1 へのキーボード入力",
+      "hint": "Keyboard input for"
+    },
+    {
+      "source": "^Last used (.+?)$",
+      "flags": "",
+      "replace": "最終使用：$1",
+      "hint": "Last used"
+    },
+    {
+      "source": "^Live tab of (.+?)$",
+      "flags": "",
+      "replace": "$1 のライブタブ",
+      "hint": "Live tab of"
+    },
+    {
+      "source": "^Location: (.+?)$",
+      "flags": "",
+      "replace": "場所：$1",
+      "hint": "Location:"
+    },
+    {
+      "source": "^Manage (.+?) (.+?)\\.$",
+      "flags": "",
+      "replace": "$1 $2 を管理します。",
+      "hint": "Manage"
+    },
+    {
+      "source": "^Managed by (.+?)$",
+      "flags": "",
+      "replace": "$1 による管理",
+      "hint": "Managed by"
+    },
+    {
+      "source": "^Never allow (.+?)$",
+      "flags": "",
+      "replace": "$1 を許可しない",
+      "hint": "Never allow"
+    },
+    {
+      "source": "^No cookies found for (.+?) in Chrome\\.$",
+      "flags": "",
+      "replace": "Chrome に $1 の Cookie が見つかりませんでした。",
+      "hint": "No cookies found for"
+    },
+    {
+      "source": "^No sites match “(.+?)”\\.$",
+      "flags": "",
+      "replace": "「$1」に一致するサイトはありません。",
+      "hint": "No sites match “"
+    },
+    {
+      "source": "^Organization: (.+?)$",
+      "flags": "",
+      "replace": "組織：$1",
+      "hint": "Organization:"
+    },
+    {
+      "source": "^Permission for (.+?)$",
+      "flags": "",
+      "replace": "$1 の権限",
+      "hint": "Permission for"
+    },
+    {
+      "source": "^Project ID: (.+?)$",
+      "flags": "",
+      "replace": "プロジェクト ID：$1",
+      "hint": "Project ID:"
+    },
+    {
+      "source": "^React with (.+?)$",
+      "flags": "",
+      "replace": "$1 でリアクション",
+      "hint": "React with"
+    },
+    {
+      "source": "^Redeemed (.+?)! (.+?) (.+?) back to 100%\\.$",
+      "flags": "",
+      "replace": "$1 を利用しました！$2 $3 が 100% に復元されました。",
+      "hint": "back to 100%."
+    },
+    {
+      "source": "^Relaunch (.+?) for (.+?)$",
+      "flags": "",
+      "replace": "$2 用に $1 を再起動",
+      "hint": "Relaunch"
+    },
+    {
+      "source": "^Retry loading sign-in for (.+?)$",
+      "flags": "",
+      "replace": "$1 のサインイン読み込みを再試行",
+      "hint": "Retry loading sign-in for"
+    },
+    {
+      "source": "^Saved Gemini API key ending in (.+?)$",
+      "flags": "",
+      "replace": "末尾が $1 の Gemini API キーを保存しました",
+      "hint": "Saved Gemini API key ending in"
+    },
+    {
+      "source": "^Screenshot of (.+?) in (.+?)$",
+      "flags": "",
+      "replace": "$2 の $1 のスクリーンショット",
+      "hint": "Screenshot of"
+    },
+    {
+      "source": "^Search (.+?)…$",
+      "flags": "",
+      "replace": "$1 を検索…",
+      "hint": "Search"
+    },
+    {
+      "source": "^Show (.+?) more$",
+      "flags": "",
+      "replace": "さらに $1 件表示",
+      "hint": "Show"
+    },
+    {
+      "source": "^Show (.+?) more \\((.+?) remaining\\)$",
+      "flags": "",
+      "replace": "さらに $1 件表示（残り $2 件）",
+      "hint": "remaining)"
+    },
+    {
+      "source": "^Sign in to (.+?) \\((.+?)\\)$",
+      "flags": "",
+      "replace": "$1 にサインイン（$2）",
+      "hint": "Sign in to"
+    },
+    {
+      "source": "^Stopped (.+?) (.+?) · Always-allowed apps unchanged$",
+      "flags": "",
+      "replace": "$1 $2 を停止しました · 「常に許可」アプリは変更されていません",
+      "hint": "· Always-allowed apps unchanged"
+    },
+    {
+      "source": "^The (.+?) workspace is not running$",
+      "flags": "",
+      "replace": "$1 ワークスペースが実行されていません",
+      "hint": "workspace is not running"
+    },
+    {
+      "source": "^Thinking for (.+?)s…$",
+      "flags": "",
+      "replace": "$1 秒間思考中…",
+      "hint": "Thinking for"
+    },
+    {
+      "source": "^Timed out fetching the (.+?)'s title\\.$",
+      "flags": "",
+      "replace": "$1 のタイトル取得がタイムアウトしました。",
+      "hint": "Timed out fetching the"
+    },
+    {
+      "source": "^Trust folders in (.+?)\\?$",
+      "flags": "",
+      "replace": "$1 内のフォルダを信頼しますか？",
+      "hint": "Trust folders in"
+    },
+    {
+      "source": "^Trust (.+?)$",
+      "flags": "",
+      "replace": "$1 を信頼",
+      "hint": "Trust"
+    },
+    {
+      "source": "^Trusted through (.+?)$",
+      "flags": "",
+      "replace": "$1 から信頼を継承",
+      "hint": "Trusted through"
+    },
+    {
+      "source": "^Unsupported remote control command: (.+?)$",
+      "flags": "",
+      "replace": "未対応のリモート制御コマンド：$1",
+      "hint": "Unsupported remote control comma"
+    },
+    {
+      "source": "^Untrust (.+?)$",
+      "flags": "",
+      "replace": "$1 の信頼を解除",
+      "hint": "Untrust"
+    },
+    {
+      "source": "^Upload all local \\((\\d+(?:\\.\\d+)?)\\)$",
+      "flags": "",
+      "replace": "ローカル項目をすべてアップロード（$1）",
+      "hint": "Upload all local ("
+    },
+    {
+      "source": "^Upload (.+?) to Remote$",
+      "flags": "",
+      "replace": "$1 をリモートにアップロード",
+      "hint": "to Remote"
+    },
+    {
+      "source": "^Use banked reset \\((.+?) left\\)$",
+      "flags": "",
+      "replace": "予備リセットを使用（残り $1 回）",
+      "hint": "Use banked reset ("
+    },
+    {
+      "source": "^Verified by (.+?)$",
+      "flags": "",
+      "replace": "$1 による検証済み",
+      "hint": "Verified by"
+    },
+    {
+      "source": "^You don't have access to this (.+?), so its title couldn't be added\\.$",
+      "flags": "",
+      "replace": "この $1 へのアクセス権がないため、タイトルを追加できませんでした。",
+      "hint": ", so its title couldn't be added"
+    },
+    {
+      "source": "^Your connection expired\\. Enter your (.+?) to reconnect\\.$",
+      "flags": "",
+      "replace": "接続の有効期限が切れました。再接続するには $1 を入力してください。",
+      "hint": "Your connection expired. Enter y"
+    },
+    {
+      "source": "^Your (.+?) setting$",
+      "flags": "",
+      "replace": "$1 の設定",
+      "hint": "setting"
+    },
+    {
+      "source": "^(.+?) Conversations$",
+      "flags": "",
+      "replace": "$1 会話",
+      "hint": "Conversations"
+    },
+    {
+      "source": "^(.+?) Data$",
+      "flags": "",
+      "replace": "$1 データ",
+      "hint": "Data"
+    },
+    {
+      "source": "^(.+?) Permissions$",
+      "flags": "",
+      "replace": "$1 権限",
+      "hint": "Permissions"
+    },
+    {
+      "source": "^(.+?) Project$",
+      "flags": "",
+      "replace": "$1 プロジェクト",
+      "hint": "Project"
+    },
+    {
+      "source": "^(.+?) available$",
+      "flags": "",
+      "replace": "$1 利用可能",
+      "hint": "available"
+    },
+    {
+      "source": "^(.+?) banked resets$",
+      "flags": "",
+      "replace": "予備リセット $1 回",
+      "hint": "banked resets"
+    },
+    {
+      "source": "^(.+?) cookies for (.+?)$",
+      "flags": "",
+      "replace": "$2 の Cookie $1 件",
+      "hint": "cookies for"
+    },
+    {
+      "source": "^(.+?) couldn't save this change\\. Try again\\.$",
+      "flags": "",
+      "replace": "$1 がこの変更を保存できませんでした。再試行してください。",
+      "hint": "couldn't save this change. Try a"
+    },
+    {
+      "source": "^(.+?) couldn't save this choice\\. Choose an option below instead\\.$",
+      "flags": "",
+      "replace": "$1 がこの選択を保存できませんでした。下のオプションから選んでください。",
+      "hint": "couldn't save this choice. Choos"
+    },
+    {
+      "source": "^(.+?) file uploads are not currently supported in remote mode$",
+      "flags": "",
+      "replace": "リモートモードでは現在 $1 ファイルのアップロードに対応していません",
+      "hint": "file uploads are not currently s"
+    },
+    {
+      "source": "^(.+?) is offline$",
+      "flags": "",
+      "replace": "$1 はオフラインです",
+      "hint": "is offline"
+    },
+    {
+      "source": "^(.+?) link$",
+      "flags": "",
+      "replace": "$1 リンク",
+      "hint": "link"
+    },
+    {
+      "source": "^(.+?) only$",
+      "flags": "",
+      "replace": "$1 のみ",
+      "hint": "only"
+    },
+    {
+      "source": "^(.+?) others$",
+      "flags": "",
+      "replace": "その他 $1 件",
+      "hint": "others"
+    },
+    {
+      "source": "^(\\d+(?:\\.\\d+)?) people$",
+      "flags": "",
+      "replace": "$1 人",
+      "hint": "people"
+    },
+    {
+      "source": "^(\\d+(?:\\.\\d+)?) sites$",
+      "flags": "",
+      "replace": "$1 件のサイト",
+      "hint": "sites"
+    },
+    {
+      "source": "^(.+?) uploaded$",
+      "flags": "",
+      "replace": "$1 をアップロードしました",
+      "hint": "uploaded"
+    },
+    {
+      "source": "^(.+?) uploaded to Remote$",
+      "flags": "",
+      "replace": "$1 をリモートにアップロードしました",
+      "hint": "uploaded to Remote"
+    },
+    {
+      "source": "^(.+?) users$",
+      "flags": "",
+      "replace": "$1 人のユーザー",
+      "hint": "users"
+    },
+    {
+      "source": "^(.+?), Offline$",
+      "flags": "",
+      "replace": "$1、オフライン",
+      "hint": ", Offline"
+    },
+    {
+      "source": "^· Expires (.+?) \\((.+?)d left\\)$",
+      "flags": "",
+      "replace": "· 有効期限：$1（残り $2 日）",
+      "hint": "· Expires"
+    },
+    {
+      "source": "^· verified by (.+?)$",
+      "flags": "",
+      "replace": "· $1 による検証済み",
+      "hint": "· verified by"
     }
   ],
   "light": [
@@ -5697,6 +6249,102 @@
       "flags": "",
       "replace": "$1 件のAgentがバックグラウンドで静かに作業しています。あなたの入力が必要な項目はここに表示されます。",
       "hint": "working quietly in the backgroun"
+    },
+    {
+      "source": "^Configure what the agent can do in local and (.+?) conversations\\.$",
+      "flags": "",
+      "replace": "ローカルおよび $1 会話でAgentが実行できる操作を設定します。",
+      "hint": "Configure what the agent can do"
+    },
+    {
+      "source": "^Connect an account for (.+?) so the agent can run automations while you're offline\\.$",
+      "flags": "",
+      "replace": "オフライン中もAgentがオートメーションを実行できるよう、$1 のアカウントを接続してください。",
+      "hint": "so the agent can run automations"
+    },
+    {
+      "source": "^Context window about (.+?)% full, compacted since the last response$",
+      "flags": "",
+      "replace": "Context ウィンドウ使用率 約 $1%、前回の応答以降に圧縮済み",
+      "hint": "% full, compacted since the last"
+    },
+    {
+      "source": "^Context window (.+?)% full$",
+      "flags": "",
+      "replace": "Context ウィンドウ使用率 $1%",
+      "hint": "Context window"
+    },
+    {
+      "source": "^Invalid skill folder name \"(.+?)\"\\.$",
+      "flags": "",
+      "replace": "無効なSkillフォルダ名「$1」です。",
+      "hint": "Invalid skill folder name \""
+    },
+    {
+      "source": "^Live browser view unavailable: (.+?)$",
+      "flags": "",
+      "replace": "ライブBrowserビューは利用できません：$1",
+      "hint": "Live browser view unavailable:"
+    },
+    {
+      "source": "^Messaging subagents isn't supported in (.+?) conversations yet\\.$",
+      "flags": "",
+      "replace": "$1 会話ではまだSubagentへのメッセージ送信に対応していません。",
+      "hint": "Messaging subagents isn't suppor"
+    },
+    {
+      "source": "^No server is listening on port (.+?) inside the (.+?) workspace\\. Start it, or ask the agent to, then retry\\.$",
+      "flags": "",
+      "replace": "$2 ワークスペース内のポート $1 で待機中のサーバーがありません。サーバーを起動するかAgentに起動を依頼してから再試行してください。",
+      "hint": "workspace. Start it, or ask the"
+    },
+    {
+      "source": "^Permanently delete your (.+?) conversations, projects, scheduled tasks, connected plugins and settings\\. Data in the desktop app and your Google account are not affected\\.$",
+      "flags": "",
+      "replace": "$1 の会話、プロジェクト、スケジュール済みタスク、接続済みPlugin、設定を完全に削除します。デスクトップアプリと Google アカウントのデータには影響しません。",
+      "hint": "conversations, projects, schedul"
+    },
+    {
+      "source": "^(.+?) Agents$",
+      "flags": "",
+      "replace": "$1 Agent",
+      "hint": "Agents"
+    },
+    {
+      "source": "^(.+?) agents$",
+      "flags": "",
+      "replace": "$1 件のAgent",
+      "hint": "agents"
+    },
+    {
+      "source": "^(.+?) agents are busy$",
+      "flags": "",
+      "replace": "$1 件のAgentが処理中です",
+      "hint": "agents are busy"
+    },
+    {
+      "source": "^(.+?) has stopped; other agents keep working\\. The tab is yours until you select Done\\.$",
+      "flags": "",
+      "replace": "$1 は停止しましたが、他のAgentは作業を続けています。「完了」を選択するまでこのタブを操作できます。",
+      "hint": "has stopped; other agents keep w"
+    },
+    {
+      "source": "^(\\d+(?:\\.\\d+)?) skills uploaded to Remote$",
+      "flags": "",
+      "replace": "$1 件のSkillをリモートにアップロードしました",
+      "hint": "skills uploaded to Remote"
+    },
+    {
+      "source": "^(.+?) waits while you use its tab; other agents keep working\\. Select Done to hand the tab back\\.$",
+      "flags": "",
+      "replace": "このタブを使用している間、$1 は待機し、他のAgentは作業を続けます。「完了」を選択するとタブが返されます。",
+      "hint": "waits while you use its tab; oth"
+    },
+    {
+      "source": "^(.+?)% of the context window used$",
+      "flags": "",
+      "replace": "Context ウィンドウの $1% を使用済み",
+      "hint": "% of the context window used"
     }
   ],
   "deep": [
@@ -6396,6 +7044,102 @@
       "flags": "",
       "replace": "$1 件のエージェントがバックグラウンドで静かに作業しています。あなたの入力が必要な項目はここに表示されます。",
       "hint": "working quietly in the backgroun"
+    },
+    {
+      "source": "^Configure what the agent can do in local and (.+?) conversations\\.$",
+      "flags": "",
+      "replace": "ローカルおよび $1 会話でエージェントが実行できる操作を設定します。",
+      "hint": "Configure what the agent can do"
+    },
+    {
+      "source": "^Connect an account for (.+?) so the agent can run automations while you're offline\\.$",
+      "flags": "",
+      "replace": "オフライン中もエージェントがオートメーションを実行できるよう、$1 のアカウントを接続してください。",
+      "hint": "so the agent can run automations"
+    },
+    {
+      "source": "^Context window about (.+?)% full, compacted since the last response$",
+      "flags": "",
+      "replace": "コンテキストウィンドウ使用率 約 $1%、前回の応答以降に圧縮済み",
+      "hint": "% full, compacted since the last"
+    },
+    {
+      "source": "^Context window (.+?)% full$",
+      "flags": "",
+      "replace": "コンテキストウィンドウ使用率 $1%",
+      "hint": "Context window"
+    },
+    {
+      "source": "^Invalid skill folder name \"(.+?)\"\\.$",
+      "flags": "",
+      "replace": "無効なスキルフォルダ名「$1」です。",
+      "hint": "Invalid skill folder name \""
+    },
+    {
+      "source": "^Live browser view unavailable: (.+?)$",
+      "flags": "",
+      "replace": "ライブブラウザビューは利用できません：$1",
+      "hint": "Live browser view unavailable:"
+    },
+    {
+      "source": "^Messaging subagents isn't supported in (.+?) conversations yet\\.$",
+      "flags": "",
+      "replace": "$1 会話ではまだサブエージェントへのメッセージ送信に対応していません。",
+      "hint": "Messaging subagents isn't suppor"
+    },
+    {
+      "source": "^No server is listening on port (.+?) inside the (.+?) workspace\\. Start it, or ask the agent to, then retry\\.$",
+      "flags": "",
+      "replace": "$2 ワークスペース内のポート $1 で待機中のサーバーがありません。サーバーを起動するかエージェントに起動を依頼してから再試行してください。",
+      "hint": "workspace. Start it, or ask the"
+    },
+    {
+      "source": "^Permanently delete your (.+?) conversations, projects, scheduled tasks, connected plugins and settings\\. Data in the desktop app and your Google account are not affected\\.$",
+      "flags": "",
+      "replace": "$1 の会話、プロジェクト、スケジュール済みタスク、接続済みプラグイン、設定を完全に削除します。デスクトップアプリと Google アカウントのデータには影響しません。",
+      "hint": "conversations, projects, schedul"
+    },
+    {
+      "source": "^(.+?) Agents$",
+      "flags": "",
+      "replace": "$1 エージェント",
+      "hint": "Agents"
+    },
+    {
+      "source": "^(.+?) agents$",
+      "flags": "",
+      "replace": "$1 件のエージェント",
+      "hint": "agents"
+    },
+    {
+      "source": "^(.+?) agents are busy$",
+      "flags": "",
+      "replace": "$1 件のエージェントが処理中です",
+      "hint": "agents are busy"
+    },
+    {
+      "source": "^(.+?) has stopped; other agents keep working\\. The tab is yours until you select Done\\.$",
+      "flags": "",
+      "replace": "$1 は停止しましたが、他のエージェントは作業を続けています。「完了」を選択するまでこのタブを操作できます。",
+      "hint": "has stopped; other agents keep w"
+    },
+    {
+      "source": "^(\\d+(?:\\.\\d+)?) skills uploaded to Remote$",
+      "flags": "",
+      "replace": "$1 件のスキルをリモートにアップロードしました",
+      "hint": "skills uploaded to Remote"
+    },
+    {
+      "source": "^(.+?) waits while you use its tab; other agents keep working\\. Select Done to hand the tab back\\.$",
+      "flags": "",
+      "replace": "このタブを使用している間、$1 は待機し、他のエージェントは作業を続けます。「完了」を選択するとタブが返されます。",
+      "hint": "waits while you use its tab; oth"
+    },
+    {
+      "source": "^(.+?)% of the context window used$",
+      "flags": "",
+      "replace": "コンテキストウィンドウの $1% を使用済み",
+      "hint": "% of the context window used"
     }
   ]
 }

@@ -8,10 +8,8 @@ import {
   readInjectedWindowBridge,
   resolveClientEffectiveOverlayMountMode,
 } from '../../../shared/window-bridge-protocol.mjs';
-import {
-  extractHostRouteCascadeId,
-  telemetryStore,
-} from '../../store/telemetryStore.js';
+import { extractHostRouteCascadeId } from '../../core/hostRoute.js';
+import { telemetryStore } from '../../store/telemetryState.js';
 
 export const CAPSULE_HOST_ID = 'ag-usage-monitor-capsule';
 export const PORTAL_HOST_ID = 'ag-usage-monitor-portal';
@@ -60,56 +58,56 @@ export function computeCapsuleLayoutMode(availWidth, currentMode = 'wide', optio
   return 'ring-only';
 }
 
-function findIdeWorkbenchTitlebar() {
+function queryScopedChild(root, scopedSelector, fallbackSelector) {
+  if (!root || typeof root.querySelector !== 'function') return null;
   try {
-    if (typeof document === 'undefined' || typeof document.querySelector !== 'function') {
-      return null;
-    }
-    const workbench = document.querySelector('.monaco-workbench');
-    if (!workbench?.querySelector) return null;
-    const partTitlebar = workbench.querySelector('.part.titlebar');
-    if (!partTitlebar?.querySelector) return null;
-    if (partTitlebar.getBoundingClientRect) {
-      const pr = partTitlebar.getBoundingClientRect();
-      if (pr.width <= 0 || pr.height <= 0) return null;
-    }
-    const container =
-      partTitlebar.querySelector(':scope > .titlebar-container') ||
-      partTitlebar.querySelector('.titlebar-container');
-    const rightGroup =
-      container?.querySelector?.(':scope > .titlebar-right') ||
-      container?.querySelector?.('.titlebar-right');
-    if (!container || !rightGroup) return null;
-    const actionToolbar =
-      rightGroup.querySelector?.(':scope > .action-toolbar-container') ||
-      rightGroup.querySelector?.('.action-toolbar-container') ||
-      null;
-    return {
-      kind: 'ide-titlebar',
-      workbench,
-      titlebar: container,
-      targetContainer: rightGroup,
-      actionToolbar,
-    };
-  } catch {
+    const direct = root.querySelector(scopedSelector);
+    if (direct) return direct;
+  } catch (error) {
+    if (!(error instanceof SyntaxError) && error?.name !== 'SyntaxError') throw error;
+  }
+  return root.querySelector(fallbackSelector);
+}
+
+function findIdeWorkbenchTitlebar() {
+  if (typeof document === 'undefined' || typeof document.querySelector !== 'function') {
     return null;
   }
+  const workbench = document.querySelector('.monaco-workbench');
+  if (!workbench?.querySelector) return null;
+  const partTitlebar = workbench.querySelector('.part.titlebar');
+  if (!partTitlebar?.querySelector) return null;
+  if (partTitlebar.getBoundingClientRect) {
+    const pr = partTitlebar.getBoundingClientRect();
+    if (pr.width <= 0 || pr.height <= 0) return null;
+  }
+  const container = queryScopedChild(partTitlebar, ':scope > .titlebar-container', '.titlebar-container');
+  const rightGroup = queryScopedChild(container, ':scope > .titlebar-right', '.titlebar-right');
+  if (!container || !rightGroup) return null;
+  const actionToolbar = queryScopedChild(
+    rightGroup,
+    ':scope > .action-toolbar-container',
+    '.action-toolbar-container'
+  );
+  return {
+    kind: 'ide-titlebar',
+    workbench,
+    titlebar: container,
+    targetContainer: rightGroup,
+    actionToolbar,
+  };
 }
 
 function findHostTitlebar() {
-  try {
-    if (typeof document === 'undefined' || typeof document.querySelector !== 'function') {
-      return null;
-    }
-    const tb = document.querySelector('[class*="@container/titlebar"]');
-    if (tb?.getBoundingClientRect) {
-      const r = tb.getBoundingClientRect();
-      if (r.width <= 0 || r.height <= 0) return null;
-    }
-    return tb;
-  } catch {
+  if (typeof document === 'undefined' || typeof document.querySelector !== 'function') {
     return null;
   }
+  const tb = document.querySelector('[class*="@container/titlebar"]');
+  if (tb?.getBoundingClientRect) {
+    const r = tb.getBoundingClientRect();
+    if (r.width <= 0 || r.height <= 0) return null;
+  }
+  return tb;
 }
 
 const COMPOSER_EXCLUDED_ANCESTOR_SELECTOR =
@@ -132,11 +130,7 @@ function querySimpleSelectorList(root, selectors) {
   const out = [];
   for (const sel of selectors) {
     let list = [];
-    try {
-      list = root.querySelectorAll(sel) || [];
-    } catch {
-      list = [];
-    }
+    list = root.querySelectorAll(sel) || [];
     for (const item of list) {
       if (item && !seen.has(item)) {
         seen.add(item);
@@ -191,8 +185,8 @@ function hasExcludedComposerAncestor(el) {
   if (typeof el.closest === 'function') {
     try {
       if (el.closest(COMPOSER_EXCLUDED_ANCESTOR_SELECTOR)) return true;
-    } catch {
-      // 忽略选择器异常并回退祖先链遍历
+    } catch (error) {
+      if (!(error instanceof SyntaxError) && error?.name !== 'SyntaxError') throw error;
     }
   }
   let cur = el.parentElement || el.parentNode;
@@ -218,12 +212,8 @@ function isNodeHiddenByStyle(el) {
   if (!el) return true;
   if (el.hasAttribute?.('hidden') || el.getAttribute?.('aria-hidden') === 'true') return true;
   if (typeof window !== 'undefined' && typeof window.getComputedStyle === 'function') {
-    try {
-      const cs = window.getComputedStyle(el);
-      if (cs?.display === 'none' || cs?.visibility === 'hidden') return true;
-    } catch {
-      // 忽略样式读取异常
-    }
+    const cs = window.getComputedStyle(el);
+    if (cs?.display === 'none' || cs?.visibility === 'hidden') return true;
   }
   return false;
 }
@@ -236,13 +226,9 @@ function getInFlowHostChildren(container, capsuleNode, portalNode) {
     if (ch.id === CAPSULE_HOST_ID || ch.id === PORTAL_HOST_ID) continue;
     if (ch.hasAttribute?.('hidden')) continue;
     if (typeof window !== 'undefined' && typeof window.getComputedStyle === 'function') {
-      try {
-        const cs = window.getComputedStyle(ch);
-        if (cs?.display === 'none') continue;
-        if (cs?.position === 'absolute' || cs?.position === 'fixed') continue;
-      } catch {
-        // 忽略计算样式异常
-      }
+      const cs = window.getComputedStyle(ch);
+      if (cs?.display === 'none') continue;
+      if (cs?.position === 'absolute' || cs?.position === 'fixed') continue;
     }
     out.push(ch);
   }
@@ -254,14 +240,10 @@ function isHorizontalFlexContainer(el) {
   const cls = String(el.className || '');
   if (/\b(?:inline-)?flex\b/.test(cls) && !/\bflex-col\b/.test(cls)) return true;
   if (typeof window !== 'undefined' && typeof window.getComputedStyle === 'function') {
-    try {
-      const cs = window.getComputedStyle(el);
-      const disp = String(cs?.display || '');
-      const dir = String(cs?.flexDirection || 'row');
-      if (disp.includes('flex') && !dir.startsWith('column')) return true;
-    } catch {
-      // 忽略计算样式异常
-    }
+    const cs = window.getComputedStyle(el);
+    const disp = String(cs?.display || '');
+    const dir = String(cs?.flexDirection || 'row');
+    if (disp.includes('flex') && !dir.startsWith('column')) return true;
   }
   return false;
 }
@@ -271,13 +253,9 @@ function isSpaceDistributedFlexContainer(el) {
   const cls = String(el.className || '');
   if (/\bjustify-(?:between|around|evenly)\b/.test(cls)) return true;
   if (typeof window !== 'undefined' && typeof window.getComputedStyle === 'function') {
-    try {
-      const jc = String(window.getComputedStyle(el)?.justifyContent || '');
-      if (jc.includes('space-between') || jc.includes('space-around') || jc.includes('space-evenly')) {
-        return true;
-      }
-    } catch {
-      // 忽略计算样式异常
+    const jc = String(window.getComputedStyle(el)?.justifyContent || '');
+    if (jc.includes('space-between') || jc.includes('space-around') || jc.includes('space-evenly')) {
+      return true;
     }
   }
   return false;
@@ -330,16 +308,12 @@ function buildComposerDockDescriptor(autoBtn, composerCard, bottomRowBtns, capsu
       typeof window !== 'undefined' &&
       typeof window.getComputedStyle === 'function'
     ) {
-      try {
-        const mlPx = parseFloat(window.getComputedStyle(anchorNode)?.marginLeft) || 0;
-        const prevSib = hostChildren[anchorIdx - 1];
-        const aRect = anchorNode.getBoundingClientRect?.();
-        const pRect = prevSib?.getBoundingClientRect?.();
-        if (mlPx > 24 && aRect && pRect && aRect.left - pRect.right >= mlPx - 6) {
-          computedLargeMl = true;
-        }
-      } catch {
-        // 忽略边距测量异常
+      const mlPx = parseFloat(window.getComputedStyle(anchorNode)?.marginLeft) || 0;
+      const prevSib = hostChildren[anchorIdx - 1];
+      const aRect = anchorNode.getBoundingClientRect?.();
+      const pRect = prevSib?.getBoundingClientRect?.();
+      if (mlPx > 24 && aRect && pRect && aRect.left - pRect.right >= mlPx - 6) {
+        computedLargeMl = true;
       }
     }
 
@@ -581,179 +555,175 @@ function resolveComposerEditorRect(ed) {
 }
 
 function findHostComposerAutoTarget(capsuleNode = null, portalNode = null, patchedNode = null) {
-  try {
-    if (typeof document === 'undefined' || typeof document.querySelectorAll !== 'function') {
-      return null;
-    }
-    const capEl = capsuleNode || document.getElementById?.(CAPSULE_HOST_ID) || null;
-    const porEl = portalNode || document.getElementById?.(PORTAL_HOST_ID) || null;
-    const activeRouteId = extractHostRouteCascadeId();
-
-    // 1. 优先从活跃会话的输入框编辑器向上定位底部工具栏和 Auto / 右簇发送按钮
-    const rawEditors = querySimpleSelectorList(document, [
-      'textarea',
-      '[contenteditable]',
-      '[role="textbox"]',
-      '[data-lexical-editor]',
-      '.ProseMirror',
-      '.monaco-editor',
-    ]);
-    const scoredEditors = [];
-    for (const ed of rawEditors) {
-      if (!ed || capEl?.contains?.(ed) || porEl?.contains?.(ed)) continue;
-      if (ed.hasAttribute?.('contenteditable')) {
-        const ce = String(ed.getAttribute('contenteditable') || '').trim().toLowerCase();
-        if (ce === 'false' && ed.getAttribute?.('role') !== 'textbox') continue;
-      }
-      if (isNodeHiddenByStyle(ed) || hasExcludedComposerAncestor(ed)) continue;
-      const er = resolveComposerEditorRect(ed);
-      if (!er || er.width < 100 || er.height < 12 || er.height > 540) continue;
-
-      let score = Math.min(1200, er.width) + Math.max(0, er.bottom) * 0.2;
-      if (activeRouteId) {
-        let anc = ed.parentElement || ed.parentNode;
-        while (anc) {
-          const cid = anc.getAttribute?.('data-cascade-id');
-          if (cid) {
-            score += cid === activeRouteId ? 4000 : -2000;
-            break;
-          }
-          anc = anc.parentElement || anc.parentNode;
-        }
-      }
-      if (
-        document.activeElement &&
-        (ed === document.activeElement || ed.contains?.(document.activeElement))
-      ) {
-        score += 1000;
-      }
-      scoredEditors.push({ ed, rect: er, score });
-    }
-    scoredEditors.sort((a, b) => b.score - a.score);
-
-    for (const { ed, rect: er } of scoredEditors) {
-      const isMonacoCandidate = String(ed.className || '').includes('monaco-editor') ||
-        String(ed.className || '').includes('inputarea');
-      let tier3Candidate = null;
-      let tier4Candidate = null;
-      let cur = ed.parentElement || ed.parentNode;
-      for (let depth = 0; depth < 18 && cur; depth += 1) {
-        if (cur === document.body || cur === document.documentElement) break;
-        const tag = String(cur.tagName || '').toLowerCase();
-        if (tag === 'main' || String(cur.className || '').includes('monaco-workbench')) break;
-        const cr = cur.getBoundingClientRect?.();
-        if (cr && cr.height > 680) break;
-        if (cr && cr.width >= 180 && cr.height > 0) {
-          const bottomRowBtns = collectComposerBottomButtons(cur, ed, er, capEl, porEl);
-          const picked = pickAutoButtonFromRow(bottomRowBtns, cr, {
-            requireModelForFallback: isMonacoCandidate,
-          });
-          if (picked) {
-            if (picked.tier <= 2) {
-              const desc = buildComposerDockDescriptor(
-                picked.btn,
-                cur,
-                bottomRowBtns,
-                capEl,
-                porEl,
-                patchedNode
-              );
-              if (desc) return desc;
-            } else if (picked.tier === 3 && !tier3Candidate) {
-              tier3Candidate = { btn: picked.btn, card: cur, bottomRowBtns };
-            } else if (picked.tier === 4 && !tier4Candidate) {
-              tier4Candidate = { leftAnchorBtn: picked.leftAnchorBtn, card: cur, bottomRowBtns };
-            }
-          }
-        }
-        cur = cur.parentElement || cur.parentNode;
-      }
-      if (tier3Candidate) {
-        const desc = buildComposerDockDescriptor(
-          tier3Candidate.btn,
-          tier3Candidate.card,
-          tier3Candidate.bottomRowBtns,
-          capEl,
-          porEl,
-          patchedNode
-        );
-        if (desc) return desc;
-      }
-      if (tier4Candidate) {
-        const desc = buildComposerRightEndDockDescriptor(
-          tier4Candidate.leftAnchorBtn,
-          tier4Candidate.card,
-          tier4Candidate.bottomRowBtns,
-          capEl,
-          porEl
-        );
-        if (desc) return desc;
-      }
-    }
-
-    // 2. 兜底路径：编辑器自定义封装或暂时只读时，直接扫描底部包含模型选择器或 Auto 按钮的输入工具栏
-    const vh = Number(window.innerHeight || 800);
-    const allBtns = querySimpleSelectorList(document, ['button', '[role="button"]', '[aria-haspopup]']);
-    let modelToolbarFallback = null;
-    for (const btn of allBtns) {
-      if (!btn || capEl?.contains?.(btn) || porEl?.contains?.(btn)) continue;
-      if (isNodeHiddenByStyle(btn) || hasExcludedComposerAncestor(btn)) continue;
-      const br = btn.getBoundingClientRect?.();
-      if (!br || br.width <= 0 || br.height <= 0 || br.height > 48 || br.top < vh * 0.2) continue;
-      const clean = cleanComposerButtonText(btn);
-      const attr = `${btn.getAttribute?.('data-testid') || ''} ${btn.getAttribute?.('aria-label') || ''} ${btn.getAttribute?.('title') || ''}`.trim();
-      const itemProbe = { cleanText: clean, attrText: attr };
-      const isModeBtn =
-        COMPOSER_MODE_EXACT_RE.test(clean) ||
-        (!isComposerModelButtonItem(itemProbe) &&
-          ((clean && COMPOSER_MODE_TEXT_RE.test(clean)) || (attr && COMPOSER_MODE_ATTR_RE.test(attr))));
-      const isModelBtn = isComposerModelButtonItem(itemProbe);
-      if (!isModeBtn && !isModelBtn) continue;
-
-      let cur = btn.parentElement || btn.parentNode;
-      for (let depth = 0; depth < 12 && cur; depth += 1) {
-        if (cur === document.body || cur === document.documentElement) break;
-        if (String(cur.className || '').includes('monaco-workbench')) break;
-        const cr = cur.getBoundingClientRect?.();
-        if (!cr || cr.height > 560) break;
-        if (cr.width >= 200) {
-          const rowBtns = collectComposerBottomButtons(cur, null, null, capEl, porEl);
-          if (isModeBtn) {
-            const hasModelSibling = rowBtns.some((b) => b.btn !== btn && isComposerModelButtonItem(b));
-            if (hasModelSibling) {
-              const desc = buildComposerDockDescriptor(btn, cur, rowBtns, capEl, porEl, patchedNode);
-              if (desc) return desc;
-            }
-          } else if (isModelBtn && !modelToolbarFallback) {
-            const picked = pickAutoButtonFromRow(rowBtns, cr, { requireModelForFallback: true });
-            if (picked) {
-              const desc =
-                picked.tier <= 3 && picked.btn
-                  ? buildComposerDockDescriptor(picked.btn, cur, rowBtns, capEl, porEl, patchedNode)
-                  : picked.tier === 4 && picked.leftAnchorBtn
-                    ? buildComposerRightEndDockDescriptor(
-                        picked.leftAnchorBtn,
-                        cur,
-                        rowBtns,
-                        capEl,
-                        porEl
-                      )
-                    : null;
-              if (desc) {
-                if (picked.tier <= 2) return desc;
-                modelToolbarFallback = desc;
-                break;
-              }
-            }
-          }
-        }
-        cur = cur.parentElement || cur.parentNode;
-      }
-    }
-    if (modelToolbarFallback) return modelToolbarFallback;
-  } catch {
-    // 忽略输入框探测异常
+  if (typeof document === 'undefined' || typeof document.querySelectorAll !== 'function') {
+    return null;
   }
+  const capEl = capsuleNode || document.getElementById?.(CAPSULE_HOST_ID) || null;
+  const porEl = portalNode || document.getElementById?.(PORTAL_HOST_ID) || null;
+  const activeRouteId = extractHostRouteCascadeId();
+
+  // 1. 优先从活跃会话的输入框编辑器向上定位底部工具栏和 Auto / 右簇发送按钮
+  const rawEditors = querySimpleSelectorList(document, [
+    'textarea',
+    '[contenteditable]',
+    '[role="textbox"]',
+    '[data-lexical-editor]',
+    '.ProseMirror',
+    '.monaco-editor',
+  ]);
+  const scoredEditors = [];
+  for (const ed of rawEditors) {
+    if (!ed || capEl?.contains?.(ed) || porEl?.contains?.(ed)) continue;
+    if (ed.hasAttribute?.('contenteditable')) {
+      const ce = String(ed.getAttribute('contenteditable') || '').trim().toLowerCase();
+      if (ce === 'false' && ed.getAttribute?.('role') !== 'textbox') continue;
+    }
+    if (isNodeHiddenByStyle(ed) || hasExcludedComposerAncestor(ed)) continue;
+    const er = resolveComposerEditorRect(ed);
+    if (!er || er.width < 100 || er.height < 12 || er.height > 540) continue;
+
+    let score = Math.min(1200, er.width) + Math.max(0, er.bottom) * 0.2;
+    if (activeRouteId) {
+      let anc = ed.parentElement || ed.parentNode;
+      while (anc) {
+        const cid = anc.getAttribute?.('data-cascade-id');
+        if (cid) {
+          score += cid === activeRouteId ? 4000 : -2000;
+          break;
+        }
+        anc = anc.parentElement || anc.parentNode;
+      }
+    }
+    if (
+      document.activeElement &&
+      (ed === document.activeElement || ed.contains?.(document.activeElement))
+    ) {
+      score += 1000;
+    }
+    scoredEditors.push({ ed, rect: er, score });
+  }
+  scoredEditors.sort((a, b) => b.score - a.score);
+
+  for (const { ed, rect: er } of scoredEditors) {
+    const isMonacoCandidate = String(ed.className || '').includes('monaco-editor') ||
+      String(ed.className || '').includes('inputarea');
+    let tier3Candidate = null;
+    let tier4Candidate = null;
+    let cur = ed.parentElement || ed.parentNode;
+    for (let depth = 0; depth < 18 && cur; depth += 1) {
+      if (cur === document.body || cur === document.documentElement) break;
+      const tag = String(cur.tagName || '').toLowerCase();
+      if (tag === 'main' || String(cur.className || '').includes('monaco-workbench')) break;
+      const cr = cur.getBoundingClientRect?.();
+      if (cr && cr.height > 680) break;
+      if (cr && cr.width >= 180 && cr.height > 0) {
+        const bottomRowBtns = collectComposerBottomButtons(cur, ed, er, capEl, porEl);
+        const picked = pickAutoButtonFromRow(bottomRowBtns, cr, {
+          requireModelForFallback: isMonacoCandidate,
+        });
+        if (picked) {
+          if (picked.tier <= 2) {
+            const desc = buildComposerDockDescriptor(
+              picked.btn,
+              cur,
+              bottomRowBtns,
+              capEl,
+              porEl,
+              patchedNode
+            );
+            if (desc) return desc;
+          } else if (picked.tier === 3 && !tier3Candidate) {
+            tier3Candidate = { btn: picked.btn, card: cur, bottomRowBtns };
+          } else if (picked.tier === 4 && !tier4Candidate) {
+            tier4Candidate = { leftAnchorBtn: picked.leftAnchorBtn, card: cur, bottomRowBtns };
+          }
+        }
+      }
+      cur = cur.parentElement || cur.parentNode;
+    }
+    if (tier3Candidate) {
+      const desc = buildComposerDockDescriptor(
+        tier3Candidate.btn,
+        tier3Candidate.card,
+        tier3Candidate.bottomRowBtns,
+        capEl,
+        porEl,
+        patchedNode
+      );
+      if (desc) return desc;
+    }
+    if (tier4Candidate) {
+      const desc = buildComposerRightEndDockDescriptor(
+        tier4Candidate.leftAnchorBtn,
+        tier4Candidate.card,
+        tier4Candidate.bottomRowBtns,
+        capEl,
+        porEl
+      );
+      if (desc) return desc;
+    }
+  }
+
+  // 2. 兜底路径：编辑器自定义封装或暂时只读时，直接扫描底部包含模型选择器或 Auto 按钮的输入工具栏
+  const vh = Number(window.innerHeight || 800);
+  const allBtns = querySimpleSelectorList(document, ['button', '[role="button"]', '[aria-haspopup]']);
+  let modelToolbarFallback = null;
+  for (const btn of allBtns) {
+    if (!btn || capEl?.contains?.(btn) || porEl?.contains?.(btn)) continue;
+    if (isNodeHiddenByStyle(btn) || hasExcludedComposerAncestor(btn)) continue;
+    const br = btn.getBoundingClientRect?.();
+    if (!br || br.width <= 0 || br.height <= 0 || br.height > 48 || br.top < vh * 0.2) continue;
+    const clean = cleanComposerButtonText(btn);
+    const attr = `${btn.getAttribute?.('data-testid') || ''} ${btn.getAttribute?.('aria-label') || ''} ${btn.getAttribute?.('title') || ''}`.trim();
+    const itemProbe = { cleanText: clean, attrText: attr };
+    const isModeBtn =
+      COMPOSER_MODE_EXACT_RE.test(clean) ||
+      (!isComposerModelButtonItem(itemProbe) &&
+        ((clean && COMPOSER_MODE_TEXT_RE.test(clean)) || (attr && COMPOSER_MODE_ATTR_RE.test(attr))));
+    const isModelBtn = isComposerModelButtonItem(itemProbe);
+    if (!isModeBtn && !isModelBtn) continue;
+
+    let cur = btn.parentElement || btn.parentNode;
+    for (let depth = 0; depth < 12 && cur; depth += 1) {
+      if (cur === document.body || cur === document.documentElement) break;
+      if (String(cur.className || '').includes('monaco-workbench')) break;
+      const cr = cur.getBoundingClientRect?.();
+      if (!cr || cr.height > 560) break;
+      if (cr.width >= 200) {
+        const rowBtns = collectComposerBottomButtons(cur, null, null, capEl, porEl);
+        if (isModeBtn) {
+          const hasModelSibling = rowBtns.some((b) => b.btn !== btn && isComposerModelButtonItem(b));
+          if (hasModelSibling) {
+            const desc = buildComposerDockDescriptor(btn, cur, rowBtns, capEl, porEl, patchedNode);
+            if (desc) return desc;
+          }
+        } else if (isModelBtn && !modelToolbarFallback) {
+          const picked = pickAutoButtonFromRow(rowBtns, cr, { requireModelForFallback: true });
+          if (picked) {
+            const desc =
+              picked.tier <= 3 && picked.btn
+                ? buildComposerDockDescriptor(picked.btn, cur, rowBtns, capEl, porEl, patchedNode)
+                : picked.tier === 4 && picked.leftAnchorBtn
+                  ? buildComposerRightEndDockDescriptor(
+                      picked.leftAnchorBtn,
+                      cur,
+                      rowBtns,
+                      capEl,
+                      porEl
+                    )
+                  : null;
+            if (desc) {
+              if (picked.tier <= 2) return desc;
+              modelToolbarFallback = desc;
+              break;
+            }
+          }
+        }
+      }
+      cur = cur.parentElement || cur.parentNode;
+    }
+  }
+  if (modelToolbarFallback) return modelToolbarFallback;
   return null;
 }
 
@@ -772,13 +742,9 @@ export function isImmediatelyBeforeNode(node, refNode) {
 }
 
 export function isIdeExtensionChatFrame() {
-  try {
-    if (typeof window === 'undefined') return false;
-    if (readInjectedWindowBridge()?.isIdeChatFrame === true) return true;
-    return /[?&]extension(?:View|Variant)=/i.test(String(window.location?.search || ''));
-  } catch {
-    return false;
-  }
+  if (typeof window === 'undefined') return false;
+  if (readInjectedWindowBridge()?.isIdeChatFrame === true) return true;
+  return /[?&]extension(?:View|Variant)=/i.test(String(window.location?.search || ''));
 }
 
 export function resolveActiveDockTarget(options = undefined) {
@@ -806,13 +772,9 @@ export function resolveActiveDockTarget(options = undefined) {
   const titlebar = findHostTitlebar();
   if (!titlebar) return null;
   let targetContainer = titlebar;
-  try {
-    const rightGroup = titlebar.querySelector(':scope > div.shrink-0') || titlebar.lastElementChild;
-    if (rightGroup && rightGroup !== titlebar.firstElementChild) {
-      targetContainer = rightGroup;
-    }
-  } catch {
-    // 忽略子选择器不兼容场景
+  const rightGroup = titlebar.querySelector(':scope > div.shrink-0') || titlebar.lastElementChild;
+  if (rightGroup && rightGroup !== titlebar.firstElementChild) {
+    targetContainer = rightGroup;
   }
   return {
     kind: 'flow',
@@ -824,46 +786,38 @@ export function resolveActiveDockTarget(options = undefined) {
 }
 
 export function findNativeTopRightAnchor() {
-  try {
-    if (typeof document === 'undefined' || typeof document.querySelector !== 'function') {
-      return null;
-    }
-    const auxToggle = document.querySelector('[data-testid="toggle-aux-sidebar"]');
-    if (auxToggle?.closest) {
-      return auxToggle.closest('div.absolute.right-0.top-0') || auxToggle;
-    }
-    const candidates = document.querySelectorAll('button, a, [role="button"]');
-    for (const btn of candidates) {
-      const text = String(btn.textContent || '').trim();
-      if (
-        (text === 'Open IDE' || text === '打开 IDE' || text.includes('Open IDE') || text.includes('打开 IDE')) &&
-        btn.getBoundingClientRect?.().top < 52
-      ) {
-        return btn.closest?.('div.flex.items-center, div.absolute.right-0') || btn;
-      }
-    }
-    return document.querySelector('div.absolute.right-0.top-0');
-  } catch {
+  if (typeof document === 'undefined' || typeof document.querySelector !== 'function') {
     return null;
   }
+  const auxToggle = document.querySelector('[data-testid="toggle-aux-sidebar"]');
+  if (auxToggle?.closest) {
+    return auxToggle.closest('div.absolute.right-0.top-0') || auxToggle;
+  }
+  const candidates = document.querySelectorAll('button, a, [role="button"]');
+  for (const btn of candidates) {
+    const text = String(btn.textContent || '').trim();
+    if (
+      (text === 'Open IDE' || text === '打开 IDE' || text.includes('Open IDE') || text.includes('打开 IDE')) &&
+      btn.getBoundingClientRect?.().top < 52
+    ) {
+      return btn.closest?.('div.flex.items-center, div.absolute.right-0') || btn;
+    }
+  }
+  return document.querySelector('div.absolute.right-0.top-0');
 }
 
 export function getLeftSidebarRightEdge(vw) {
-  try {
-    if (typeof document !== 'undefined' && typeof document.querySelector === 'function') {
-      if (document.querySelector('.monaco-workbench')) {
-        return 0;
-      }
-      const navEl = document.querySelector('div[role="navigation"]');
-      if (navEl?.getBoundingClientRect) {
-        const nr = navEl.getBoundingClientRect();
-        if (nr.width > 0 && nr.left <= 8 && nr.right > 0 && nr.right < vw - 280) {
-          return Math.ceil(nr.right);
-        }
+  if (typeof document !== 'undefined' && typeof document.querySelector === 'function') {
+    if (document.querySelector('.monaco-workbench')) {
+      return 0;
+    }
+    const navEl = document.querySelector('div[role="navigation"]');
+    if (navEl?.getBoundingClientRect) {
+      const nr = navEl.getBoundingClientRect();
+      if (nr.width > 0 && nr.left <= 8 && nr.right > 0 && nr.right < vw - 280) {
+        return Math.ceil(nr.right);
       }
     }
-  } catch {
-    // 忽略侧栏测量异常
   }
   return 0;
 }
@@ -877,65 +831,60 @@ export function getLeftSidebarRightEdge(vw) {
  * @returns {number}
  */
 export function getRightSidebarLeftEdge(vw) {
-  try {
-    if (typeof document === 'undefined' || typeof document.querySelector !== 'function') {
-      return 0;
-    }
-    const safeVw = Number(vw || 0);
-    if (!(safeVw > 320)) return 0;
-
-    const sashEl = document.querySelector('[data-testid="aux-pane-sash"]');
-    if (sashEl && !isNodeHiddenByStyle(sashEl) && sashEl.getBoundingClientRect) {
-      const sr = sashEl.getBoundingClientRect();
-      if (
-        (sr.width > 0 || sr.height > 0) &&
-        sr.left > 240 &&
-        sr.left < safeVw - 40
-      ) {
-        return Math.floor(sr.left);
-      }
-    }
-
-    const auxSelectors = [
-      '.monaco-workbench .part.auxiliarybar',
-      '.monaco-workbench .part.sidebar.right',
-      '[data-testid="aux-pane"]',
-      '[data-testid="aux-sidebar"]',
-      'aside[data-side="right"]',
-      'iframe[src*="usage-monitor"]',
-      'webview[src*="usage-monitor"]',
-    ];
-    let minLeftEdge = 0;
-    for (const sel of auxSelectors) {
-      const el = document.querySelector(sel);
-      if (!el || el.id === CAPSULE_HOST_ID || el.id === PORTAL_HOST_ID) continue;
-      if (isNodeHiddenByStyle(el) || !el.getBoundingClientRect) continue;
-      const r = el.getBoundingClientRect();
-      if (
-        r.width >= 120 &&
-        r.height > 0 &&
-        r.left > 240 &&
-        r.left < safeVw - 40 &&
-        r.right >= safeVw - 24
-      ) {
-        const edge = Math.floor(r.left);
-        if (minLeftEdge === 0 || edge < minLeftEdge) {
-          minLeftEdge = edge;
-        }
-      }
-    }
-    if (minLeftEdge > 0) return minLeftEdge;
-
-    const tbEl = findHostTitlebar();
-    if (tbEl && !isNodeHiddenByStyle(tbEl) && tbEl.getBoundingClientRect) {
-      const tr = tbEl.getBoundingClientRect();
-      if (tr.width >= 300 && tr.height > 0 && tr.right > 300 && tr.right < safeVw - 160) {
-        return Math.floor(tr.right);
-      }
-    }
+  if (typeof document === 'undefined' || typeof document.querySelector !== 'function') {
     return 0;
-  } catch {
-    // 忽略右侧栏测量异常
+  }
+  const safeVw = Number(vw || 0);
+  if (!(safeVw > 320)) return 0;
+
+  const sashEl = document.querySelector('[data-testid="aux-pane-sash"]');
+  if (sashEl && !isNodeHiddenByStyle(sashEl) && sashEl.getBoundingClientRect) {
+    const sr = sashEl.getBoundingClientRect();
+    if (
+      (sr.width > 0 || sr.height > 0) &&
+      sr.left > 240 &&
+      sr.left < safeVw - 40
+    ) {
+      return Math.floor(sr.left);
+    }
+  }
+
+  const auxSelectors = [
+    '.monaco-workbench .part.auxiliarybar',
+    '.monaco-workbench .part.sidebar.right',
+    '[data-testid="aux-pane"]',
+    '[data-testid="aux-sidebar"]',
+    'aside[data-side="right"]',
+    'iframe[src*="usage-monitor"]',
+    'webview[src*="usage-monitor"]',
+  ];
+  let minLeftEdge = 0;
+  for (const sel of auxSelectors) {
+    const el = document.querySelector(sel);
+    if (!el || el.id === CAPSULE_HOST_ID || el.id === PORTAL_HOST_ID) continue;
+    if (isNodeHiddenByStyle(el) || !el.getBoundingClientRect) continue;
+    const r = el.getBoundingClientRect();
+    if (
+      r.width >= 120 &&
+      r.height > 0 &&
+      r.left > 240 &&
+      r.left < safeVw - 40 &&
+      r.right >= safeVw - 24
+    ) {
+      const edge = Math.floor(r.left);
+      if (minLeftEdge === 0 || edge < minLeftEdge) {
+        minLeftEdge = edge;
+      }
+    }
+  }
+  if (minLeftEdge > 0) return minLeftEdge;
+
+  const tbEl = findHostTitlebar();
+  if (tbEl && !isNodeHiddenByStyle(tbEl) && tbEl.getBoundingClientRect) {
+    const tr = tbEl.getBoundingClientRect();
+    if (tr.width >= 300 && tr.height > 0 && tr.right > 300 && tr.right < safeVw - 160) {
+      return Math.floor(tr.right);
+    }
   }
   return 0;
 }
@@ -949,6 +898,12 @@ const CAPSULE_EXCLUDED_CSS_SECTIONS = new Set([
   'src/styles/views-tables.css',
   'src/styles/views-settings.css',
   'src/styles/controls.css',
+  'src/styles/ui/panel.css',
+  'src/styles/ui/button.css',
+  'src/styles/ui/fields.css',
+  'src/styles/ui/navigation.css',
+  'src/styles/ui/feedback.css',
+  'src/styles/popovers.css',
 ]);
 
 let sharedOverlayStyleSheetMemo = { rawCss: '', sheet: null };
@@ -969,6 +924,7 @@ export function attachShadowStyles(shadowRoot, fullCss, { slimCapsule = false } 
   if (
     fullCss &&
     typeof CSSStyleSheet === 'function' &&
+    typeof CSSStyleSheet.prototype?.replaceSync === 'function' &&
     Array.isArray(shadowRoot.adoptedStyleSheets)
   ) {
     try {
@@ -979,8 +935,12 @@ export function attachShadowStyles(shadowRoot, fullCss, { slimCapsule = false } 
       }
       shadowRoot.adoptedStyleSheets = [sharedOverlayStyleSheetMemo.sheet];
       return;
-    } catch {
-      // 降级到传统 <style> 节点
+    } catch (error) {
+      const isDomCompatError =
+        (typeof DOMException !== 'undefined' && error instanceof DOMException) ||
+        error?.name === 'NotAllowedError' ||
+        error?.name === 'SecurityError';
+      if (!isDomCompatError) throw error;
     }
   }
   const styleEl = document.createElement('style');

@@ -15,6 +15,25 @@ concurrency:
   cancel-in-progress: true
 
 jobs:
+  frontend-check:
+    name: Frontend ownership and bundle
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Setup Node.js 22
+        uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+
+      - name: Check frontend boundaries
+        run: npm --prefix sidecars/panel run check:frontend
+
+      - name: Check committed bundle without writing
+        run: npm --prefix sidecars/panel run check:bundle
+
   test:
     name: Test (${{ matrix.os }})
     runs-on: ${{ matrix.os }}

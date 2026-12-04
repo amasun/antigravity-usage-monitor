@@ -8,7 +8,7 @@ import { defineComponent } from '../core/component.js';
 import { h, patchAttr, patchClasses } from '../core/domPatch.js';
 import { i18nStore, t } from '../i18n/index.js';
 import { isRiskyFeaturesGateOpen } from '../../shared/settings-normalization.mjs';
-import { telemetryStore } from '../store/telemetryStore.js';
+import { telemetryStore } from '../store/telemetryState.js';
 import { getVisibleMonitorView, uiStore } from '../store/uiStore.js';
 import { CustomScrollbar } from '../components/ui/CustomScrollbar.js';
 import { SegmentedControl } from '../components/ui/SegmentedControl.js';
@@ -66,6 +66,7 @@ export const SettingsView = defineComponent({
     const accountTab = SettingsAccountTab({ onLayoutChange: refreshScroll });
     const otherTab = SettingsOtherTab({ onLayoutChange: refreshScroll });
 
+    let showingGeneral = false;
     let showingAccount = false;
     let preloadedAccountOnce = false;
     function applyActiveSubTab(subTab, activeView) {
@@ -76,6 +77,9 @@ export const SettingsView = defineComponent({
         (accountTab && accountTabVisible && subTab === 'account')
           ? subTab
           : 'general';
+      const nextShowingGeneral = target === 'general' && activeView === 'settings';
+      if (nextShowingGeneral && !showingGeneral) void generalTab.refs.beginHostI18nVisit();
+      showingGeneral = nextShowingGeneral;
       subNavSwitch.setValue(target);
       patchAttr(generalTab.el, 'hidden', target !== 'general');
       patchAttr(structureTab.el, 'hidden', target !== 'structure');
@@ -102,6 +106,24 @@ export const SettingsView = defineComponent({
     }
 
     function syncAccountTabVisibility(settings, { forceNavRefresh = false } = {}) {
+      if (!settings) {
+        if (!forceNavRefresh) return;
+        const ui = uiStore.getState();
+        const nextSubTab = ui.settingsSubTab || 'general';
+        const normalizedTarget =
+          nextSubTab === 'structure' ||
+          nextSubTab === 'sessions' ||
+          nextSubTab === 'other' ||
+          (accountTabVisible && nextSubTab === 'account')
+            ? nextSubTab
+            : 'general';
+        subNavSwitch.setProps({
+          ariaLabel: t('settings.subTab.aria'),
+          modelValue: normalizedTarget,
+          options: getSettingsSubTabOptions(accountTabVisible),
+        });
+        return;
+      }
       const nextVisible = isAccountTabVisible(settings);
       const changed = nextVisible !== accountTabVisible;
       if (!changed && !forceNavRefresh) return;
@@ -155,15 +177,21 @@ export const SettingsView = defineComponent({
       viewScrollbar.el,
     ]);
 
+    let lastEndpointEpoch = telemetryStore.getState().endpointEpoch;
     let lastEndpointId = telemetryStore.getState().telemetry?.endpoint?.id || '';
     function syncActiveTab() {
       const ui = uiStore.getState();
       const telemetry = telemetryStore.getState().telemetry;
-      const curEndpointId = telemetry?.endpoint?.id || '';
-      if (curEndpointId && curEndpointId !== lastEndpointId) {
-        lastEndpointId = curEndpointId;
+      const endpointEpoch = telemetryStore.getState().endpointEpoch;
+      const endpointId = telemetry?.endpoint?.id || '';
+      if (endpointEpoch !== lastEndpointEpoch || (endpointId && lastEndpointId && endpointId !== lastEndpointId)) {
+        lastEndpointEpoch = endpointEpoch;
+        lastEndpointId = endpointId;
         sessionsTab.refs.markStale?.();
+        accountTab.refs.markStale();
+        preloadedAccountOnce = false;
       }
+      if (endpointId) lastEndpointId = endpointId;
       const settings = telemetry?.settings;
       syncAccountTabVisibility(settings);
       if (getVisibleMonitorView(ui) !== 'settings') return;
@@ -211,6 +239,7 @@ export const SettingsView = defineComponent({
 
     const unsubTelemetry = telemetryStore.subscribe(
       (st) => ({
+        endpointEpoch: st.endpointEpoch,
         endpointId: st.telemetry?.endpoint?.id,
         settings: st.telemetry?.settings,
         windowBridge: st.telemetry?.windowBridge,

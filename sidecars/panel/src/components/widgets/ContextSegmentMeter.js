@@ -6,8 +6,6 @@
 
 import { defineComponent } from '../../core/component.js';
 import { h, patchAttr, patchClasses, patchStyleVar } from '../../core/domPatch.js';
-import { formatPctNumber, formatTokens } from '../../core/formatters.js';
-import { t } from '../../i18n/index.js';
 
 const SEGMENT_DEFS = [
   { key: 'assistant', labelKey: 'ctx.ch.assistant', cls: 'seg-assistant', getVal: (c) => Number(c.assistantTokens || 0) },
@@ -30,10 +28,33 @@ const SEGMENT_DEFS = [
 export const ContextSegmentMeter = defineComponent({
   name: 'ContextSegmentMeter',
   setup({ getProps }) {
+    const slotMeta = new Array(SEGMENT_DEFS.length).fill(null);
+
     // 固定 10 个位置槽位节点，不通过 appendChild 移动 DOM，防止浏览器中断 CSS transition 动画
-    const slotEls = SEGMENT_DEFS.map((def) =>
-      h('div', { className: `progress-seg ${def.cls}` })
-    );
+    const slotEls = SEGMENT_DEFS.map((def, idx) => {
+      const el = h('div', { className: `progress-seg ${def.cls}` });
+      el.addEventListener?.('mouseenter', (ev) => {
+        const meta = slotMeta[idx];
+        const cb = getProps()?.onSegmentEnter;
+        if (meta?.isActive && typeof cb === 'function') {
+          cb(meta, el, ev);
+        }
+      });
+      el.addEventListener?.('mousemove', (ev) => {
+        const meta = slotMeta[idx];
+        const cb = getProps()?.onSegmentMove;
+        if (meta?.isActive && typeof cb === 'function') {
+          cb(meta, el, ev);
+        }
+      });
+      el.addEventListener?.('mouseleave', () => {
+        const cb = getProps()?.onSegmentLeave;
+        if (typeof cb === 'function') {
+          cb(el);
+        }
+      });
+      return el;
+    });
 
     const trackEl = h(
       'div',
@@ -79,14 +100,17 @@ export const ContextSegmentMeter = defineComponent({
         if (isActive) seenActive = true;
         const cls = `progress-seg ${item.def.cls}${isActive ? ' is-active' : ''}${hasSep ? ' has-sep' : ''}`;
         patchAttr(slotEl, 'class', cls);
+        patchAttr(slotEl, 'data-seg-key', item.def.key);
+        patchAttr(slotEl, 'title', null);
         patchStyleVar(slotEl, '--seg-w', isActive ? `${item.pct.toFixed(2)}%` : '0%');
-        patchAttr(
-          slotEl,
-          'title',
-          isActive
-            ? `${t(item.def.labelKey)} · ${formatTokens(item.val)} (${formatPctNumber(item.pct, { withSymbol: true })})`
-            : null
-        );
+        slotMeta[i] = {
+          key: item.def.key,
+          labelKey: item.def.labelKey,
+          cls: item.def.cls,
+          val: item.val,
+          pct: item.pct,
+          isActive,
+        };
       }
 
       patchAttr(trackEl, 'aria-valuenow', Math.round(ctx.compactionUsedPct ?? ctx.usedPct ?? 0));

@@ -11,9 +11,12 @@ import {
 import { App } from './App.js';
 import { mountWindowOverlay } from './components/layout/WindowOverlayShell.js';
 import { applyAppearanceToRoot, syncHostThemeFallback } from './core/appearance.js';
-import { callSidecarApi, isWindowOverlayMode } from './core/httpClient.js';
+import { createDisposableScope } from './core/disposableScope.js';
+import { isWindowOverlayMode } from './core/httpClient.js';
+import { cacheHostThemeSnapshot } from './api/settingsApi.js';
 import { i18nStore, setI18nLanguage, syncDocumentLocale } from './i18n/index.js';
-import { startAsyncTelemetryLoop, telemetryStore } from './store/telemetryStore.js';
+import { startAsyncTelemetryLoop } from './store/telemetryActions.js';
+import { telemetryStore } from './store/telemetryState.js';
 
 function isTitleNode(node) {
   return String(node?.tagName || '').toUpperCase() === 'TITLE';
@@ -38,87 +41,98 @@ function isOwnHeadMutation(record) {
 
 async function bootstrapApp(mountTarget = document.getElementById('app-root')) {
   if (!mountTarget) return null;
-  const appInstance = App();
-  mountTarget.appendChild(appInstance.el);
-
-  let syncingAppearance = false;
-  let lastReportedNativeThemeSig = '';
-  let nativeReportTimer = null;
-
-  const scheduleNativeHostThemeCache = (snapshot) => {
-    const sig = getHostThemeSignature(snapshot);
-    if (!sig || sig === lastReportedNativeThemeSig) return;
-    if (typeof window === 'undefined' || !window.sidecar?.fetch) return;
-    if (nativeReportTimer) {
-      clearTimeout(nativeReportTimer);
-    }
-    nativeReportTimer = setTimeout(() => {
-      nativeReportTimer = null;
-      if (sig === lastReportedNativeThemeSig) return;
-      lastReportedNativeThemeSig = sig;
-      void callSidecarApi('/api/settings', {
-        method: 'POST',
-        body: { __hostThemeAction: 'cache', payload: snapshot },
-      }).catch(() => {});
-    }, 250);
-  };
-
-  const syncDocAppearance = (settings, hostTheme = telemetryStore.getState().telemetry?.hostTheme) => {
-    if (syncingAppearance) return;
-    syncingAppearance = true;
-    try {
-      setI18nLanguage(settings?.language);
-      syncDocumentLocale(typeof document !== 'undefined' ? document : null);
-      if (typeof document !== 'undefined' && document.documentElement) {
-        const isStandalone = document.documentElement.getAttribute?.('data-standalone') === 'true';
-        const telemetryLoaded = Boolean(telemetryStore.getState().telemetry);
-        const fallbackRes = syncHostThemeFallback(hostTheme, {
-          doc: document,
-          win: typeof window !== 'undefined' ? window : null,
-          isStandalone,
-          telemetryLoaded,
-        });
-        applyAppearanceToRoot(document.documentElement, settings, {
-          includeFontScale: true,
-          fallbackHostTheme: hostTheme || null,
-        });
-        if (fallbackRes.mode === 'native' && fallbackRes.snapshot && !isStandalone) {
-          scheduleNativeHostThemeCache(fallbackRes.snapshot);
-        }
-      }
-    } finally {
-      syncingAppearance = false;
-    }
-  };
-
-  const initialTel = telemetryStore.getState().telemetry;
-  syncDocAppearance(initialTel?.settings, initialTel?.hostTheme);
-
-  const unsubDocLocale = i18nStore.subscribe(
-    (st) => st.locale,
-    () => syncDocumentLocale(typeof document !== 'undefined' ? document : null)
-  );
-  const unsubAppearance = telemetryStore.subscribe(
-    (st) => st.telemetry?.settings,
-    (settings) => syncDocAppearance(settings, telemetryStore.getState().telemetry?.hostTheme)
-  );
-  const unsubHostTheme = telemetryStore.subscribe(
-    (st) => st.telemetry?.hostTheme,
-    (hostTheme) => syncDocAppearance(telemetryStore.getState().telemetry?.settings, hostTheme)
-  );
-
-  let hostThemeObserver = null;
-  let colorSchemeMql = null;
-  const onHostThemeChange = (records) => {
-    if (Array.isArray(records) && records.length > 0 && records.every(isOwnHeadMutation)) {
-      return;
-    }
-    const tel = telemetryStore.getState().telemetry;
-    syncDocAppearance(tel?.settings, tel?.hostTheme);
-  };
+  const scope = createDisposableScope('Panel');
+  let disposed = false;
+  function dispose() {
+    if (disposed) return;
+    disposed = true;
+    scope.dispose();
+  }
   try {
+    const appInstance = App();
+    scope.add(() => appInstance.destroy());
+    mountTarget.appendChild(appInstance.el);
+
+    let syncingAppearance = false;
+    let lastReportedNativeThemeSig = '';
+    let nativeReportTimer = null;
+    scope.add(() => { if (nativeReportTimer) clearTimeout(nativeReportTimer); nativeReportTimer = null; });
+
+    const scheduleNativeHostThemeCache = (snapshot) => {
+      const sig = getHostThemeSignature(snapshot);
+      if (!sig || sig === lastReportedNativeThemeSig) return;
+      if (typeof window === 'undefined' || !window.sidecar?.fetch) return;
+      if (nativeReportTimer) {
+        clearTimeout(nativeReportTimer);
+      }
+      nativeReportTimer = setTimeout(() => {
+        nativeReportTimer = null;
+        if (disposed || sig === lastReportedNativeThemeSig) return;
+        lastReportedNativeThemeSig = sig;
+        void cacheHostThemeSnapshot(snapshot).catch((error) => console.error('Host theme cache failed', error));
+      }, 250);
+    };
+
+    const syncDocAppearance = (settings, hostTheme = telemetryStore.getState().telemetry?.hostTheme) => {
+      if (disposed || syncingAppearance) return;
+      syncingAppearance = true;
+      try {
+        setI18nLanguage(settings?.language);
+        syncDocumentLocale(typeof document !== 'undefined' ? document : null);
+        if (typeof document !== 'undefined' && document.documentElement) {
+          const isStandalone = document.documentElement.getAttribute?.('data-standalone') === 'true';
+          const telemetryLoaded = Boolean(telemetryStore.getState().telemetry);
+          const fallbackRes = syncHostThemeFallback(hostTheme, {
+            doc: document,
+            win: typeof window !== 'undefined' ? window : null,
+            isStandalone,
+            telemetryLoaded,
+          });
+          applyAppearanceToRoot(document.documentElement, settings, {
+            includeFontScale: true,
+            fallbackHostTheme: hostTheme || null,
+          });
+          if (fallbackRes.mode === 'native' && fallbackRes.snapshot && !isStandalone) {
+            scheduleNativeHostThemeCache(fallbackRes.snapshot);
+          }
+        }
+      } finally {
+        syncingAppearance = false;
+      }
+    };
+
+    const initialTel = telemetryStore.getState().telemetry;
+    syncDocAppearance(initialTel?.settings, initialTel?.hostTheme);
+
+    const unsubDocLocale = i18nStore.subscribe(
+      (st) => st.locale,
+      () => syncDocumentLocale(typeof document !== 'undefined' ? document : null)
+    );
+    scope.add(unsubDocLocale);
+    const unsubAppearance = telemetryStore.subscribe(
+      (st) => st.telemetry?.settings,
+      (settings) => syncDocAppearance(settings, telemetryStore.getState().telemetry?.hostTheme)
+    );
+    scope.add(unsubAppearance);
+    const unsubHostTheme = telemetryStore.subscribe(
+      (st) => st.telemetry?.hostTheme,
+      (hostTheme) => syncDocAppearance(telemetryStore.getState().telemetry?.settings, hostTheme)
+    );
+    scope.add(unsubHostTheme);
+
+    let hostThemeObserver = null;
+    let colorSchemeMql = null;
+    const onHostThemeChange = (records) => {
+      if (disposed) return;
+      if (Array.isArray(records) && records.length > 0 && records.every(isOwnHeadMutation)) {
+        return;
+      }
+      const tel = telemetryStore.getState().telemetry;
+      syncDocAppearance(tel?.settings, tel?.hostTheme);
+    };
     if (typeof MutationObserver !== 'undefined' && typeof document !== 'undefined') {
       hostThemeObserver = new MutationObserver(onHostThemeChange);
+      scope.add(() => hostThemeObserver.disconnect());
       if (document.documentElement) {
         hostThemeObserver.observe(document.documentElement, {
           attributes: true,
@@ -141,28 +155,15 @@ async function bootstrapApp(mountTarget = document.getElementById('app-root')) {
     }
     if (typeof window !== 'undefined' && typeof window.matchMedia === 'function') {
       colorSchemeMql = window.matchMedia('(prefers-color-scheme: dark)');
-      colorSchemeMql?.addEventListener?.('change', () => onHostThemeChange(null));
+      colorSchemeMql?.addEventListener?.('change', onHostThemeChange);
+      scope.add(() => colorSchemeMql?.removeEventListener?.('change', onHostThemeChange));
     }
-  } catch {
-    // ignore observer setup errors in constrained environments
+    scope.add(startAsyncTelemetryLoop(2000));
+    return { appInstance, dispose };
+  } catch (error) {
+    dispose();
+    throw error;
   }
-
-  const stopPolling = startAsyncTelemetryLoop(2000);
-  return {
-    appInstance,
-    stopPolling: () => {
-      if (nativeReportTimer) {
-        clearTimeout(nativeReportTimer);
-        nativeReportTimer = null;
-      }
-      hostThemeObserver?.disconnect?.();
-      colorSchemeMql?.removeEventListener?.('change', onHostThemeChange);
-      unsubDocLocale();
-      unsubAppearance();
-      unsubHostTheme();
-      stopPolling();
-    },
-  };
 }
 
 function startEntry() {
@@ -178,7 +179,25 @@ function startEntry() {
   ) {
     document.documentElement.setAttribute('data-standalone', 'true');
   }
-  bootstrapApp();
+  let runtime = null;
+  let exited = false;
+  const onPageHide = (event) => {
+    if (event.persisted) return;
+    exited = true;
+    window.removeEventListener('pagehide', onPageHide);
+    runtime?.dispose();
+  };
+  window.addEventListener('pagehide', onPageHide);
+  void bootstrapApp().then(
+    (instance) => {
+      if (exited) instance?.dispose();
+      else runtime = instance;
+    },
+    (error) => {
+      window.removeEventListener('pagehide', onPageHide);
+      console.error('Panel startup failed', error);
+    }
+  );
 }
 
 function init() {

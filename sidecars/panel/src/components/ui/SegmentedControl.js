@@ -103,23 +103,16 @@ export const SegmentedControl = defineComponent({
     function updateObservedActiveButton(nextActiveBtn) {
       if (!resizeObs || observedBtnEl === nextActiveBtn) return;
       if (observedBtnEl) {
-        try {
-          resizeObs.unobserve(observedBtnEl);
-        } catch {
-          // ignore
-        }
+        resizeObs.unobserve(observedBtnEl);
       }
       observedBtnEl = nextActiveBtn || null;
       if (observedBtnEl) {
-        try {
-          resizeObs.observe(observedBtnEl);
-        } catch {
-          // ignore
-        }
+        resizeObs.observe(observedBtnEl);
       }
     }
 
     function selectValue(nextVal) {
+      if (getProps().disabled) return;
       const { modelValue, deselectToValue } = getProps();
       const targetVal =
         modelValue === nextVal &&
@@ -135,9 +128,7 @@ export const SegmentedControl = defineComponent({
 
     function syncSegments() {
       const { options = [], modelValue, ariaLabel } = getProps();
-      if (ariaLabel) {
-        patchAttr(rootEl, 'aria-label', ariaLabel);
-      }
+      patchAttr(rootEl, 'aria-label', ariaLabel || t('ui.seg.defaultAria'));
 
       const validKeys = new Set(options.map((opt) => String(opt.value)));
       for (const [key, btn] of btnMap.entries()) {
@@ -165,6 +156,7 @@ export const SegmentedControl = defineComponent({
               selectValue(opt.value);
             },
             onKeydown: (e) => {
+              if (getProps().disabled) return;
               if (e.key === 'ArrowRight' || e.key === 'ArrowLeft') {
                 e.preventDefault();
                 const curOpts = getProps().options || [];
@@ -189,6 +181,7 @@ export const SegmentedControl = defineComponent({
         const active = opt.value === modelValue;
         patchText(btn, opt.label);
         patchClasses(btn, { 'is-active': active });
+        patchAttr(btn, 'disabled', Boolean(getProps().disabled));
         patchAttr(btn, 'aria-pressed', active ? 'true' : 'false');
         patchAttr(btn, 'data-seg-value', opt.value);
         patchAttr(btn, 'title', opt.title || null);
@@ -228,7 +221,6 @@ export const SegmentedControl = defineComponent({
       el: rootEl,
       refs: { gliderEl, refreshGlider: syncGliderGeometry },
       onPropsChange: syncSegments,
-      getValue: () => getProps().modelValue,
     };
   },
 });

@@ -5,21 +5,15 @@
  * 2. Live Overview / Hover First-Row Metric Matrix (1..4 items out of 9 metrics)
  */
 
+import { formatAgentBadgeText } from '../domain/agentPresentation.js';
+import { formatCachePct, formatMetric, formatQuotaPoolLabel, formatTokens, formatUsd, getCacheToneClass, getSpeedToneClass, getStepCostToneClass, getTtftToneClass } from '../core/formatters.js';
+import { resolveModelDisplayInfo } from '../domain/modelPresentation.js';
 import {
-  formatAgentBadgeText,
-  formatCachePct,
-  formatMetric,
-  formatQuotaPoolLabel,
-  formatTokens,
-  formatUsd,
-  getCacheToneClass,
-  getSpeedToneClass,
-  getStepCostToneClass,
-  getTtftToneClass,
-  resolveModelDisplayInfo,
+  formatStreamSpeedHoverTip,
+  formatTimingDetailSec,
   sampleSummary,
   speedReasonText,
-} from '../core/formatters.js';
+} from '../domain/stepDiagnostics.js';
 import { t } from '../i18n/index.js';
 import {
   OVERVIEW_METRIC_KEYS,
@@ -28,7 +22,9 @@ import {
 import {
   formatCompactCapsuleCost,
   formatCompactCapsuleTtft,
+  hasAnyAvailableQuotaPool,
   hasArgonWeeklyQuotaPool,
+  hasClaudeQuotaPool,
   resolveCapsuleQuotaSlotPct,
 } from '../../shared/telemetry-display-rules.mjs';
 
@@ -36,20 +32,26 @@ export {
   OVERVIEW_METRIC_KEYS,
   formatCompactCapsuleCost,
   formatCompactCapsuleTtft,
+  hasAnyAvailableQuotaPool,
   hasArgonWeeklyQuotaPool,
+  hasClaudeQuotaPool,
 };
 export const CAPSULE_METRIC_KEYS = TOPBAR_SLOT_KEYS;
 
 export function getCapsuleMetricOptions({ quotas = null, selectedSlots = [] } = {}) {
-  const showArgonWeekly =
-    hasArgonWeeklyQuotaPool(quotas) ||
-    (Array.isArray(selectedSlots) && selectedSlots.includes('argon_weekly'));
-  return CAPSULE_METRIC_KEYS.filter((key) => key !== 'argon_weekly' || showArgonWeekly).map(
-    (key) => ({
-      value: key,
-      label: t(`capMetric.${key}`),
-    })
-  );
+  const selectedSet = new Set(Array.isArray(selectedSlots) ? selectedSlots : []);
+  const showArgonWeekly = hasArgonWeeklyQuotaPool(quotas) || selectedSet.has('argon_weekly');
+  const hideClaudeSlots = hasAnyAvailableQuotaPool(quotas) && !hasClaudeQuotaPool(quotas);
+  return CAPSULE_METRIC_KEYS.filter((key) => {
+    if (key === 'argon_weekly') return showArgonWeekly;
+    if ((key === 'claude_5h' || key === 'claude_weekly') && hideClaudeSlots) {
+      return selectedSet.has(key);
+    }
+    return true;
+  }).map((key) => ({
+    value: key,
+    label: t(`capMetric.${key}`),
+  }));
 }
 
 export function getOverviewMetricOptions() {
@@ -195,6 +197,9 @@ export function extractOverviewMetricSeries(
     let val = null;
     if (metricKey === 'tps') {
       const v = Number(s.tokPerSec);
+      if (Number.isFinite(v) && v > 0) val = v;
+    } else if (metricKey === 'stream_tps') {
+      const v = Number(s.streamTokPerSec);
       if (Number.isFinite(v) && v > 0) val = v;
     } else if (metricKey === 'ttft') {
       if (s.ttftSec != null && Number.isFinite(Number(s.ttftSec)) && Number(s.ttftSec) >= 0) {
@@ -523,6 +528,26 @@ export function resolveCapsuleMetricPresentation(metricKey, slotCtx, ringCircumf
     };
   }
 
+  if (metricKey === 'stream_tps') {
+    const streamVal = slotCtx.hasTelemetry ? slotCtx.streamTps : null;
+    const valid = Number.isFinite(streamVal) && streamVal > 0;
+    const toneClass = valid ? getSpeedToneClass(streamVal) : '';
+    return {
+      hidden: false,
+      metric: 'stream_tps',
+      segClass: 'wm-cap-slot wm-seg-speed',
+      textClass: 'wm-slot-text wm-speed-text',
+      showRing: false,
+      dashOffset: ringCircumference,
+      prefix: t('fmt.capsuleStreamPrefix'),
+      text: valid ? `${streamVal >= 100 ? Math.round(streamVal) : streamVal.toFixed(1)} t/s` : '-- t/s',
+      toneClass,
+      running: false,
+      warn: toneClass === 'tone-warn',
+      danger: toneClass === 'tone-danger',
+    };
+  }
+
   if (metricKey === 'avg_tps') {
     const avgVal = slotCtx.hasTelemetry ? slotCtx.avgTps : null;
     const valid = Number.isFinite(avgVal) && avgVal > 0;
@@ -625,7 +650,13 @@ export function resolveCapsuleMetricPresentation(metricKey, slotCtx, ringCircumf
     };
   }
 
-  if (metricKey === 'argon_weekly' && slotCtx.hasTelemetry && !hasArgonWeeklyQuotaPool(slotCtx.quotas)) {
+  const hideUnavailableSpecificPoolSlot =
+    slotCtx.hasTelemetry &&
+    ((metricKey === 'argon_weekly' && !hasArgonWeeklyQuotaPool(slotCtx.quotas)) ||
+      ((metricKey === 'claude_5h' || metricKey === 'claude_weekly') &&
+        hasAnyAvailableQuotaPool(slotCtx.quotas) &&
+        !hasClaudeQuotaPool(slotCtx.quotas)));
+  if (hideUnavailableSpecificPoolSlot) {
     return {
       hidden: true,
       metric: 'none',
@@ -739,6 +770,47 @@ export function resolveOverviewMetricCell(metricKey, cellCtx = {}) {
         val: formatMetric(active.ttftSummary?.avgSec, 's'),
       }),
       subClass: 'cell-sub',
+    };
+  }
+
+  if (metricKey === 'stream_tps') {
+    const activeModelDisplay = resolveModelDisplayInfo(active, settings, {
+      fallback: t('fmt.unknownModel'),
+    }).text;
+    const badgeStr = resolveActiveBadgeText(active);
+    const modelAndAgent =
+      hasSubagents && badgeStr ? `[${badgeStr}] ${activeModelDisplay}` : activeModelDisplay;
+    const streamVal = active.latestStreamTokPerSec;
+    const hasSpeed = Number.isFinite(streamVal) && Number(streamVal) > 0;
+    const speedTone = hasAnySteps && hasSpeed ? getSpeedToneClass(streamVal) : '';
+    const streamSec = active.latestStreamSec;
+    const outTok = active.latestOutputTokens;
+    const thinkTok = active.latestThinkingTokens;
+    const reason = !hasSpeed ? speedReasonText(active.latestStreamSpeedReason) : '';
+    const tooltip = formatStreamSpeedHoverTip({
+      outputTokens: outTok,
+      thinkingTokens: thinkTok,
+      streamSec,
+      bufferedHint: Boolean(active.latestStreamBufferedHint),
+      reason: hasSpeed ? null : active.latestStreamSpeedReason,
+    });
+    const subText =
+      hasSpeed && Number.isFinite(Number(outTok)) && Number(streamSec) > 0
+        ? `${formatTokens(outTok)} / ${formatTimingDetailSec(streamSec)}`
+        : reason
+          ? `${reason} · ${modelAndAgent}`
+          : modelAndAgent;
+    return {
+      key: 'stream_tps',
+      label: t('ovMetric.stream_tps'),
+      icon: 'dot',
+      iconSize: 10,
+      isPulsing: Boolean(active.isRunning),
+      valueText: formatMetric(streamVal, ' tok/s'),
+      valueClass: speedTone ? `cell-value ${speedTone}` : 'cell-value',
+      subText,
+      subClass: 'cell-sub',
+      tooltip,
     };
   }
 

@@ -537,6 +537,41 @@ function normalizeOwnerAccount(value) {
  */
 const MAX_PRESERVED_BREAKDOWN_STEPS = 64;
 
+function scaleStaticChannelDetails(rawDetails, scale = 1) {
+  if (!rawDetails || typeof rawDetails !== 'object') return null;
+  const effScale = Number.isFinite(scale) && scale > 0 ? scale : 1;
+  const out = {};
+  for (const key of ['systemTools', 'mcpTools', 'skills', 'systemPrompt', 'userRules']) {
+    const list = Array.isArray(rawDetails[key]) ? rawDetails[key] : null;
+    if (!list || list.length === 0) continue;
+    out[key] = list.map((item) => ({
+      ...item,
+      tokens:
+        effScale === 1
+          ? Math.max(0, Math.round(Number(item.tokens || 0)))
+          : Math.max(Number(item.tokens || 0) > 0 ? 1 : 0, Math.round(Number(item.tokens || 0) * effScale)),
+    }));
+  }
+  return Object.keys(out).length > 0 ? out : null;
+}
+
+function hasStaticContextBreakdownWithoutDetails(cached) {
+  const steps = Array.isArray(cached?.steps) ? cached.steps : [];
+  for (let i = steps.length - 1; i >= 0; i--) {
+    const cb = steps[i]?.contextBreakdown;
+    if (!cb || typeof cb !== 'object') continue;
+    if (cb.details && typeof cb.details === 'object') return false;
+    const staticSum =
+      Number(cb.systemToolsTokens || 0) +
+      Number(cb.mcpToolsTokens || 0) +
+      Number(cb.skillsTokens || 0) +
+      Number(cb.systemPromptTokens || 0) +
+      Number(cb.userRulesTokens || 0);
+    return staticSum > 0;
+  }
+  return false;
+}
+
 function extractStaticContextFromStep(st) {
   const bd = st?.contextBreakdown;
   if (!bd || typeof bd !== 'object') return null;
@@ -562,6 +597,7 @@ function extractStaticContextFromStep(st) {
     Math.max(0, Number(st?.inputTokens || 0)) + Math.max(0, Number(st?.cacheReadTokens || 0));
   const scale =
     rawTotal > 0 && promptTokens >= rawTotal * 0.5 ? promptTokens / rawTotal : 1;
+  const details = scaleStaticChannelDetails(bd.details, scale);
 
   return {
     systemPromptTokens: Math.round(sysPrompt * scale),
@@ -569,6 +605,7 @@ function extractStaticContextFromStep(st) {
     mcpToolsTokens: Math.round(mcpTools * scale),
     skillsTokens: Math.round(skills * scale),
     userRulesTokens: Math.round(userRules * scale),
+    ...(details ? { details } : {}),
   };
 }
 
@@ -645,7 +682,7 @@ function mergeRetainedRevertedSteps(liveSteps, prev) {
     !prev.speedClearedTelemetry ||
     !prev.turnRailTelemetry ||
     Number(prev.contextGroupsTelemetry || 0) < 3 ||
-    !prev.anomalyTelemetry ||
+    Number(prev.anomalyTelemetry || 0) < 2 ||
     !prev.imageGenTelemetry;
   if (isLegacySchemaPrev) return safeLive;
   const prevSteps = Array.isArray(prev.steps) ? prev.steps : [];
@@ -662,7 +699,7 @@ function mergeRetainedRevertedSteps(liveSteps, prev) {
 
   const retainedReverted = [];
   for (const ps of prevSteps) {
-    if (!ps || typeof ps !== 'object') continue;
+    if (!ps || typeof ps !== 'object' || ps.isFailedAttemptStep) continue;
     const idx = Number(ps.stepIndex);
     const liveMatch = Number.isFinite(idx) ? liveByIndex.get(idx) : null;
     if (ps.isReverted) {
@@ -869,6 +906,8 @@ const stepTitleProbeMemo = new Map();
 const MAX_STEP_TITLE_PROBE_MEMO = 2048;
 const sqliteIncrementalCursorMap = new Map();
 const MAX_SQLITE_INCREMENTAL_CURSORS = 32;
+const remoteIncrementalCursorMap = new Map();
+const MAX_REMOTE_INCREMENTAL_CURSORS = 32;
 const activeTasksMemo = new Map();
 const MAX_ACTIVE_TASKS_MEMO = 32;
 const swarmManifestMemo = new Map();
@@ -1110,6 +1149,10 @@ export function clearScannerRuntimeMemos(endpointId = null, { totalHint = 0, arm
       ep.liveActivityMemo.clear();
       ep.lastKnownLiveCascadeIds = null;
     }
+    const prefix = `${String(endpointId)}::`;
+    for (const k of Array.from(remoteIncrementalCursorMap.keys())) {
+      if (k.startsWith(prefix)) remoteIncrementalCursorMap.delete(k);
+    }
     return;
   }
   resetLocalCacheRebuildState({ totalHint, armed });
@@ -1119,6 +1162,7 @@ export function clearScannerRuntimeMemos(endpointId = null, { totalHint = 0, arm
   transcriptBackfillMemo.clear();
   stepTitleProbeMemo.clear();
   sqliteIncrementalCursorMap.clear();
+  remoteIncrementalCursorMap.clear();
   activeTasksMemo.clear();
   swarmManifestMemo.clear();
   brainDirListingMemo.clear();
@@ -1136,6 +1180,17 @@ function setSqliteIncrementalCursor(cidLower, cursor) {
     if (oldestKey !== undefined) sqliteIncrementalCursorMap.delete(oldestKey);
   }
   sqliteIncrementalCursorMap.set(cidLower, cursor);
+}
+
+function setRemoteIncrementalCursor(cursorKey, cursor) {
+  if (!cursorKey) return;
+  remoteIncrementalCursorMap.delete(cursorKey);
+  if (!cursor) return;
+  if (remoteIncrementalCursorMap.size >= MAX_REMOTE_INCREMENTAL_CURSORS) {
+    const oldestKey = remoteIncrementalCursorMap.keys().next().value;
+    if (oldestKey !== undefined) remoteIncrementalCursorMap.delete(oldestKey);
+  }
+  remoteIncrementalCursorMap.set(cursorKey, cursor);
 }
 
 function readCachedActiveBackgroundTasks(cidLower, dbPath, diskFileSig) {
@@ -1299,6 +1354,7 @@ function buildSqliteIncrementalCursor({
       cand &&
       cand.isComplete === true &&
       !cand.isCompactionStep &&
+      !cand.isFailedAttemptStep &&
       Number.isFinite(Number(cand.stepIndex)) &&
       Number.isFinite(Number(nextModel?.stepIndex)) &&
       !hasErrorBetween(Number(cand.stepIndex), Number(nextModel.stepIndex))
@@ -1425,6 +1481,368 @@ function buildSqliteIncrementalCursor({
     rootConversationId: trajRes.rootConversationId || '',
     parentConversationId: trajRes.parentConversationId || '',
     trajectoryMetadata: trajRes.trajectory?.metadata || null,
+  };
+}
+
+function buildRemoteIncrementalCursor({
+  trajRes,
+  rawSteps,
+  rawStepsUnfilteredLen,
+  generatorMeta,
+  extractedSteps,
+  mergedSteps,
+  rpcSwarmMeta,
+  prevCursor = null,
+}) {
+  if (!trajRes || rpcSwarmMeta) return null;
+  if (!Array.isArray(extractedSteps) || extractedSteps.length < 4) return null;
+  if (!Array.isArray(mergedSteps) || mergedSteps.some((st) => Boolean(st?.isReverted))) {
+    return null;
+  }
+  if (!trajRes.incremental && rawSteps.length !== rawStepsUnfilteredLen) {
+    return null;
+  }
+  if (!prevCursor && (!Array.isArray(rawSteps) || rawSteps.length < 16)) {
+    return null;
+  }
+
+  const baseOffset = prevCursor && trajRes.incremental ? Number(prevCursor.stableRawStepOffset || 0) : 0;
+  const errorRawIdxSet = new Set();
+  for (let i = 0; i < (rawSteps || []).length; i += 1) {
+    const s = rawSteps[i];
+    const t = String(s?.type || '').trim().toUpperCase();
+    if (
+      t === 'CORTEX_STEP_TYPE_ERROR_MESSAGE' ||
+      t === 'ERROR_MESSAGE' ||
+      Boolean(s?.errorMessage && typeof s.errorMessage === 'object')
+    ) {
+      const eIdx = Number(s?.idx ?? s?.metadata?.sourceTrajectoryStepInfo?.stepIndex ?? baseOffset + i);
+      if (Number.isFinite(eIdx)) errorRawIdxSet.add(eIdx);
+    }
+  }
+  const hasErrorBetween = (afterIdx, beforeIdx) => {
+    if (errorRawIdxSet.size === 0) return false;
+    for (const eIdx of errorRawIdxSet) {
+      if (eIdx > afterIdx && eIdx < beforeIdx) return true;
+    }
+    return false;
+  };
+  let cutModelPos = -1;
+  for (let i = extractedSteps.length - 3; i >= 0; i -= 1) {
+    const cand = extractedSteps[i];
+    const nextModel = extractedSteps[i + 1];
+    if (
+      cand &&
+      cand.isComplete === true &&
+      !cand.isCompactionStep &&
+      !cand.isFailedAttemptStep &&
+      cand.stepIndex != null &&
+      Number.isFinite(Number(cand.stepIndex)) &&
+      nextModel?.stepIndex != null &&
+      Number.isFinite(Number(nextModel.stepIndex)) &&
+      Number(cand.stepIndex) < Number(nextModel.stepIndex) &&
+      !hasErrorBetween(Number(cand.stepIndex), Number(nextModel.stepIndex))
+    ) {
+      cutModelPos = i;
+      break;
+    }
+  }
+  if (cutModelPos < 2) return null;
+
+  const cutStep = extractedSteps[cutModelPos];
+  const stableRawIdx = Math.floor(Number(cutStep.stepIndex));
+  const stableRawStepOffset = stableRawIdx + 1;
+
+  const computeNextGenMetaOffset = () => {
+    const gmList = Array.isArray(generatorMeta) ? generatorMeta : [];
+    const prevOff = Math.max(0, Math.floor(Number(prevCursor?.stableGenMetaOffset || 0)));
+    if (!prevCursor || !trajRes.incremental) {
+      return Math.max(0, gmList.length - 8);
+    }
+    if (gmList.length === 0) {
+      return prevOff;
+    }
+    const firstIndices = Array.isArray(gmList[0]?.stepIndices)
+      ? gmList[0].stepIndices.map(Number).filter(Number.isFinite)
+      : [];
+    const firstGmStepIdx = firstIndices.length > 0 ? Math.max(...firstIndices) : NaN;
+    const serverIgnoredGmOffset =
+      prevOff >= 16 &&
+      Number.isFinite(firstGmStepIdx) &&
+      firstGmStepIdx >= 0 &&
+      firstGmStepIdx < Math.max(0, stableRawIdx - 500) &&
+      gmList.length >= prevOff;
+    const totalGenMetaCount = serverIgnoredGmOffset ? gmList.length : prevOff + gmList.length;
+    return Math.max(0, totalGenMetaCount - 8);
+  };
+
+  let prefixSubagentRefs = [];
+  let hasHumanUserTurn = Boolean(prevCursor?.hasHumanUserTurn);
+  let lastCompactionStepIdx = Number.isFinite(Number(prevCursor?.lastCompactionStepIdx))
+    ? Number(prevCursor.lastCompactionStepIdx)
+    : -1;
+  if (prevCursor && trajRes.incremental) {
+    const newlyFrozenRaw = [];
+    for (let i = 0; i < (rawSteps || []).length; i += 1) {
+      const s = rawSteps[i];
+      const idx = Number(s?.idx ?? s?.metadata?.sourceTrajectoryStepInfo?.stepIndex ?? baseOffset + i);
+      if (!Number.isFinite(idx) || idx > stableRawIdx) break;
+      newlyFrozenRaw.push(s);
+      if (
+        !hasHumanUserTurn &&
+        (s?.type === 'CORTEX_STEP_TYPE_USER_INPUT' ||
+          s?.type === 'USER_INPUT' ||
+          (s?.userInput && typeof s.userInput === 'object'))
+      ) {
+        hasHumanUserTurn = true;
+      }
+    }
+    const nextTaskSteps = resolveTurnTaskStepsFromRaw(rawSteps, prevCursor.lastTaskSteps || null);
+    if (newlyFrozenRaw.length === 0) {
+      const refreshedGenMetaOffset = computeNextGenMetaOffset();
+      return {
+        ...prevCursor,
+        stepsRef: new WeakRef(mergedSteps),
+        stableGenMetaOffset: Math.max(
+          Math.max(0, Math.floor(Number(prevCursor.stableGenMetaOffset || 0))),
+          refreshedGenMetaOffset
+        ),
+        lastTaskSteps: nextTaskSteps || null,
+      };
+    }
+    const mergedRefs = Array.isArray(prevCursor.prefixSubagentRefs)
+      ? prevCursor.prefixSubagentRefs.slice()
+      : [];
+    const seen = new Set(mergedRefs.map((r) => r.cascadeId));
+    for (const r of extractSubagentRefsFromSteps(newlyFrozenRaw)) {
+      if (!seen.has(r.cascadeId)) {
+        seen.add(r.cascadeId);
+        mergedRefs.push(r);
+      }
+    }
+    prefixSubagentRefs = mergedRefs;
+  } else {
+    const prefixRaw = [];
+    for (let i = 0; i < rawSteps.length; i += 1) {
+      const s = rawSteps[i];
+      const idx = Number(s?.idx ?? s?.metadata?.sourceTrajectoryStepInfo?.stepIndex ?? i);
+      if (!Number.isFinite(idx) || idx > stableRawIdx) break;
+      prefixRaw.push(s);
+      if (
+        !hasHumanUserTurn &&
+        (s?.type === 'CORTEX_STEP_TYPE_USER_INPUT' ||
+          s?.type === 'USER_INPUT' ||
+          (s?.userInput && typeof s.userInput === 'object'))
+      ) {
+        hasHumanUserTurn = true;
+      }
+    }
+    if (prefixRaw.length === 0) return null;
+    prefixSubagentRefs = extractSubagentRefsFromSteps(prefixRaw);
+  }
+
+  for (let i = 0; i <= cutModelPos; i += 1) {
+    const st = extractedSteps[i];
+    if (st?.isCompactionStep && st.stepIndex != null && Number.isFinite(Number(st.stepIndex))) {
+      lastCompactionStepIdx = Math.max(lastCompactionStepIdx, Number(st.stepIndex));
+    }
+  }
+
+  const stableModelStepsCount = cutModelPos + 1;
+  const turnCounter = Number.isFinite(Number(cutStep.turnIndex)) ? Number(cutStep.turnIndex) : 0;
+  const activeTurnIndex = cutStep.turnIndex ?? null;
+  const orchSet = new Set([
+    ...(Array.isArray(prevCursor?.orchestratorExecModels) ? prevCursor.orchestratorExecModels : []),
+    ...collectOrchestratorExecModelsFromRaw(rawSteps, generatorMeta),
+  ]);
+  const stableGenMetaOffset = computeNextGenMetaOffset();
+  const lastTaskSteps = resolveTurnTaskStepsFromRaw(
+    rawSteps,
+    prevCursor?.lastTaskSteps || null
+  );
+
+  return {
+    stepsRef: new WeakRef(mergedSteps),
+    stableRawIdx,
+    stableRawStepOffset,
+    stableModelStepsCount,
+    stableGenMetaOffset,
+    turnCounter,
+    activeTurnIndex,
+    hasHumanUserTurn,
+    lastCompactionStepIdx,
+    lastKnownGmStepIdx: stableRawIdx,
+    orchestratorExecModels: Array.from(orchSet),
+    lastExplicitDonorStep: findLastExplicitDonorStep(extractedSteps, stableModelStepsCount),
+    lastTaskSteps,
+    prefixSubagentRefs,
+    isSideQuestion: Boolean(trajRes.isSideQuestion),
+    trajectoryType: Number(trajRes.trajectoryType || trajRes.trajectory?.trajectoryType || 0),
+    forkParentConversationId: trajRes.forkParentConversationId || '',
+    firstOwnUserPrompt: trajRes.firstOwnUserPrompt || '',
+    trajectoryMetadata: trajRes.trajectory?.metadata || null,
+  };
+}
+
+function compactRemoteTrajectoryMetadata(meta) {
+  if (!meta || typeof meta !== 'object') return null;
+  const out = {};
+  if (meta.parentConversationId) out.parentConversationId = String(meta.parentConversationId);
+  if (meta.rootConversationId) out.rootConversationId = String(meta.rootConversationId);
+  if (meta.subagentSpec && typeof meta.subagentSpec === 'object') {
+    const cleanSpec = { ...meta.subagentSpec };
+    delete cleanSpec.initialPrompt;
+    out.subagentSpec = cleanSpec;
+  }
+  if (meta.agentScript && typeof meta.agentScript === 'object' && meta.agentScript.name) {
+    out.agentScript = { name: String(meta.agentScript.name) };
+  }
+  if (meta.createdAt) out.createdAt = meta.createdAt;
+  if (meta.createdTime) out.createdTime = meta.createdTime;
+  return Object.keys(out).length > 0 ? out : null;
+}
+
+function serializeRemoteIncMeta(cursor) {
+  if (!cursor || typeof cursor !== 'object') return null;
+  if (!Number.isFinite(Number(cursor.stableRawIdx)) || !Number.isFinite(Number(cursor.stableRawStepOffset))) {
+    return null;
+  }
+  const compactMeta = compactRemoteTrajectoryMetadata(cursor.trajectoryMetadata);
+  return {
+    v: 1,
+    stableRawIdx: Math.floor(Number(cursor.stableRawIdx)),
+    stableRawStepOffset: Math.floor(Number(cursor.stableRawStepOffset)),
+    stableGenMetaOffset: Math.max(0, Math.floor(Number(cursor.stableGenMetaOffset || 0))),
+    hasHumanUserTurn: Boolean(cursor.hasHumanUserTurn),
+    lastCompactionStepIdx: Number.isFinite(Number(cursor.lastCompactionStepIdx))
+      ? Number(cursor.lastCompactionStepIdx)
+      : -1,
+    orchestratorExecModels: Array.isArray(cursor.orchestratorExecModels)
+      ? cursor.orchestratorExecModels.slice(0, 16)
+      : [],
+    isSideQuestion: Boolean(cursor.isSideQuestion),
+    trajectoryType: Number(cursor.trajectoryType || 0),
+    forkParentConversationId: String(cursor.forkParentConversationId || ''),
+    ...(compactMeta ? { trajectoryMetadata: compactMeta } : {}),
+  };
+}
+
+function buildSeedRemoteIncrementalCursorFromCachedEntry(prev, conv = null) {
+  if (!prev || typeof prev !== 'object') return null;
+  if (prev._coldSteps) return null;
+  if (prev.offlineTranscriptFallback || prev.swarmMeta) return null;
+  if (!Array.isArray(prev.steps) || prev.steps.length < 4) return null;
+  if (!Array.isArray(prev.subagentRefs)) return null;
+  if (
+    !prev.contextLimitTelemetry ||
+    !prev.speedClearedTelemetry ||
+    !prev.turnRailTelemetry ||
+    Number(prev.contextGroupsTelemetry || 0) < 3 ||
+    Number(prev.anomalyTelemetry || 0) < 2 ||
+    Number(prev.contextDetailsTelemetry || 0) < 1 ||
+    !prev.imageGenTelemetry
+  ) {
+    return null;
+  }
+  const lastStepIdx = prev.steps[prev.steps.length - 1]?.stepIndex;
+  const rawCount = Math.max(
+    Number(prev.rawStepCount || 0),
+    Number(conv?.rawStepCount || 0),
+    lastStepIdx != null && Number.isFinite(Number(lastStepIdx)) ? Number(lastStepIdx) + 1 : 0
+  );
+  if (rawCount < 16) return null;
+  if (prev.steps.some((st) => Boolean(st?.isReverted))) return null;
+
+  let cutModelPos = -1;
+  for (let i = prev.steps.length - 3; i >= 0; i -= 1) {
+    const cand = prev.steps[i];
+    const nextModel = prev.steps[i + 1];
+    if (
+      cand &&
+      cand.isComplete === true &&
+      !cand.isCompactionStep &&
+      !cand.isFailedAttemptStep &&
+      cand.stepIndex != null &&
+      Number.isFinite(Number(cand.stepIndex)) &&
+      nextModel?.stepIndex != null &&
+      Number.isFinite(Number(nextModel.stepIndex)) &&
+      Number(cand.stepIndex) < Number(nextModel.stepIndex) &&
+      !nextModel?.anomaly
+    ) {
+      cutModelPos = i;
+      break;
+    }
+  }
+  if (cutModelPos < 2) return null;
+
+  const cutStep = prev.steps[cutModelPos];
+  const stableRawIdx = Math.floor(Number(cutStep.stepIndex));
+  const stableRawStepOffset = stableRawIdx + 1;
+  const stableModelStepsCount = cutModelPos + 1;
+
+  const savedMeta =
+    prev.remoteIncMeta && typeof prev.remoteIncMeta === 'object' ? prev.remoteIncMeta : null;
+  const savedGenMetaOffset = Number(savedMeta?.stableGenMetaOffset);
+  const savedRawOffset = Number(savedMeta?.stableRawStepOffset);
+  const stableGenMetaOffset =
+    Number.isFinite(savedGenMetaOffset) &&
+    savedGenMetaOffset >= 0 &&
+    Number.isFinite(savedRawOffset) &&
+    savedRawOffset <= stableRawStepOffset
+      ? Math.floor(savedGenMetaOffset)
+      : 0;
+
+  let lastCompactionStepIdx = Number.isFinite(Number(savedMeta?.lastCompactionStepIdx))
+    ? Number(savedMeta.lastCompactionStepIdx)
+    : -1;
+  let hasHumanUserTurn = Boolean(savedMeta?.hasHumanUserTurn);
+  for (let i = 0; i <= cutModelPos; i += 1) {
+    const st = prev.steps[i];
+    if (st?.isCompactionStep && st.stepIndex != null && Number.isFinite(Number(st.stepIndex))) {
+      lastCompactionStepIdx = Math.max(lastCompactionStepIdx, Number(st.stepIndex));
+    }
+    if (
+      !hasHumanUserTurn &&
+      (Number(st?.turnIndex) > 0 || Boolean(st?.turnPrompt || st?.turnPromptClean))
+    ) {
+      hasHumanUserTurn = true;
+    }
+  }
+
+  const fallbackTrajectoryMeta = compactRemoteTrajectoryMetadata({
+    parentConversationId: prev.parentConversationId || conv?.parentConversationId || '',
+    rootConversationId: prev.rootConversationId || conv?.rootConversationId || '',
+    subagentSpec: prev.subagentSpec || conv?.subagentSpec || null,
+    agentScript: prev.agentScriptName
+      ? { name: prev.agentScriptName }
+      : conv?.agentScriptName
+        ? { name: conv.agentScriptName }
+        : null,
+    createdAt: prev.createdTimeMs ? new Date(prev.createdTimeMs).toISOString() : '',
+  });
+
+  return {
+    stepsRef: new WeakRef(prev.steps),
+    stableRawIdx,
+    stableRawStepOffset,
+    stableModelStepsCount,
+    stableGenMetaOffset,
+    turnCounter: Number.isFinite(Number(cutStep.turnIndex)) ? Number(cutStep.turnIndex) : 0,
+    activeTurnIndex: cutStep.turnIndex ?? null,
+    hasHumanUserTurn,
+    lastCompactionStepIdx,
+    lastKnownGmStepIdx: stableRawIdx,
+    orchestratorExecModels: Array.isArray(savedMeta?.orchestratorExecModels)
+      ? savedMeta.orchestratorExecModels.slice()
+      : [],
+    lastExplicitDonorStep: findLastExplicitDonorStep(prev.steps, stableModelStepsCount),
+    lastTaskSteps: null,
+    prefixSubagentRefs: prev.subagentRefs.slice(),
+    isSideQuestion: Boolean(savedMeta?.isSideQuestion ?? prev.isSideQuestion ?? conv?.isSideQuestion),
+    trajectoryType: Number(savedMeta?.trajectoryType || 0),
+    forkParentConversationId: String(savedMeta?.forkParentConversationId || ''),
+    firstOwnUserPrompt: '',
+    trajectoryMetadata: savedMeta?.trajectoryMetadata || fallbackTrajectoryMeta,
   };
 }
 
@@ -2425,7 +2843,10 @@ function loadOfflineTranscriptConversation(
       }
     }
 
-    steps = extractModelSteps(sqliteRawSteps, sqliteTraj.generatorMetadata || []);
+    steps = extractModelSteps(sqliteRawSteps, sqliteTraj.generatorMetadata || [], {
+      executorMetadatas:
+        sqliteTraj.executorMetadatas || sqliteTraj.trajectory?.executorMetadatas || [],
+    });
   }
 
   if (!fromSqlite && steps.length === 0 && transcriptLines.length > 0) {
@@ -3619,8 +4040,9 @@ export async function enumerateAndSyncConversations({
                     prev.speedClearedTelemetry &&
                     prev.turnRailTelemetry &&
                     Number(prev.contextGroupsTelemetry || 0) >= 3 &&
-                    prev.anomalyTelemetry &&
+                    Number(prev.anomalyTelemetry || 0) >= 2 &&
                     prev.imageGenTelemetry &&
+                    Number(prev.contextDetailsTelemetry || 0) >= 1 &&
                     !hasMissingStepFields(prev) &&
                     !hasMissingTurnRailFields(prev) &&
                     Array.isArray(prev.subagentRefs) &&
@@ -3651,6 +4073,8 @@ export async function enumerateAndSyncConversations({
                           lastKnownGmStepIdx: candCursor.lastKnownGmStepIdx,
                           orchestratorExecModels: candCursor.orchestratorExecModels,
                           lastExplicitDonorStep: candCursor.lastExplicitDonorStep,
+                          executorMetadatas:
+                            incRes.executorMetadatas || incRes.trajectory?.executorMetadatas || [],
                         }
                       );
                       if (tailModelSteps.length > 0) {
@@ -3701,6 +4125,176 @@ export async function enumerateAndSyncConversations({
                 }
               }
             }
+            let usedIncrementalRemote = false;
+            let incrementalKeepPrevSteps = false;
+            const remoteCursorKey = isRemote ? `${String(endpoint?.id || 'remote')}::${cidLower}` : '';
+            if (!trajRes && isRemote && !endpoint?._remoteIncrementalUnsupported) {
+              let candCursor = remoteIncrementalCursorMap.get(remoteCursorKey) || null;
+              if ((!candCursor || !prev || prev.steps !== candCursor.stepsRef.deref()) && prev) {
+                candCursor = buildSeedRemoteIncrementalCursorFromCachedEntry(prev, conv);
+              }
+              const canUseRemoteIncremental = Boolean(
+                candCursor &&
+                  prev &&
+                  prev.steps === candCursor.stepsRef.deref() &&
+                  !prev.offlineTranscriptFallback &&
+                  prev.contextLimitTelemetry &&
+                  prev.speedClearedTelemetry &&
+                  prev.turnRailTelemetry &&
+                  Number(prev.contextGroupsTelemetry || 0) >= 3 &&
+                  Number(prev.anomalyTelemetry || 0) >= 2 &&
+                  Number(prev.contextDetailsTelemetry || 0) >= 1 &&
+                  prev.imageGenTelemetry &&
+                  !hasMissingStepFields(prev) &&
+                  !hasMissingTurnRailFields(prev) &&
+                  Array.isArray(prev.subagentRefs) &&
+                  !prev.swarmMeta &&
+                  prev.steps.length >= candCursor.stableModelStepsCount &&
+                  Number(conv.rawStepCount || 0) >= candCursor.stableRawStepOffset
+              );
+              if (canUseRemoteIncremental) {
+                const incTimeoutMs = Math.min(
+                  REMOTE_TRAJECTORY_RPC_TIMEOUT_MS,
+                  Math.max(REMOTE_MIN_REMAINING_BUDGET_MS, getRemoteRemainingBudgetMs())
+                );
+                try {
+                  const [stepsRes, gmRes] = await Promise.all([
+                    callLsRpc(
+                      'GetCascadeTrajectorySteps',
+                      { cascadeId: conv.cascadeId, stepOffset: candCursor.stableRawStepOffset },
+                      incTimeoutMs,
+                      endpoint
+                    ),
+                    callLsRpc(
+                      'GetCascadeTrajectoryGeneratorMetadata',
+                      { cascadeId: conv.cascadeId, generatorMetadataOffset: candCursor.stableGenMetaOffset },
+                      incTimeoutMs,
+                      endpoint
+                    ).catch(() => ({ generatorMetadata: [] })),
+                  ]);
+                  if (shouldAbort?.()) return;
+                  const rawTailSteps = Array.isArray(stepsRes?.steps) ? stepsRes.steps : null;
+                  const rawTailGm = Array.isArray(gmRes?.generatorMetadata) ? gmRes.generatorMetadata : [];
+                  if (rawTailSteps && rawTailSteps.length > 0) {
+                    const firstIdx = rawTailSteps[0]?.metadata?.sourceTrajectoryStepInfo?.stepIndex;
+                    const serverIgnoredOffset =
+                      (firstIdx !== undefined &&
+                        Number.isFinite(Number(firstIdx)) &&
+                        Number(firstIdx) < candCursor.stableRawStepOffset - 1) ||
+                      (Number(conv.rawStepCount || 0) > 0 &&
+                        rawTailSteps.length >= Number(conv.rawStepCount) &&
+                        candCursor.stableRawStepOffset >= 8);
+                    if (serverIgnoredOffset) {
+                      if (endpoint && !endpoint._remoteIncrementalUnsupported) {
+                        endpoint._remoteIncrementalUnsupported = true;
+                        console.warn(
+                          `[remote-inc] Server ignored stepOffset=${candCursor.stableRawStepOffset} (firstIdx=${firstIdx}, tailLen=${rawTailSteps.length}, rawCount=${conv.rawStepCount}) on ${endpoint.id || 'remote'}; falling back to full GetCascadeTrajectory`
+                        );
+                      }
+                    } else {
+                      const normalizedTail = rawTailSteps.map((s, localIdx) => {
+                        if (!s || typeof s !== 'object') return s;
+                        const globalIdx =
+                          s.metadata?.sourceTrajectoryStepInfo?.stepIndex ??
+                          candCursor.stableRawStepOffset + localIdx;
+                        if (s.metadata?.sourceTrajectoryStepInfo?.stepIndex !== undefined) {
+                          return s;
+                        }
+                        return {
+                          ...s,
+                          idx: globalIdx,
+                          metadata: {
+                            ...(s.metadata || {}),
+                            sourceTrajectoryStepInfo: {
+                              ...(s.metadata?.sourceTrajectoryStepInfo || {}),
+                              stepIndex: globalIdx,
+                            },
+                          },
+                        };
+                      });
+                      const filteredTail = filterClonedTrajectorySteps(normalizedTail, rawTailGm, cidLower);
+                      const tailSwarm = extractSwarmMetaFromSteps(filteredTail.steps);
+                      if (filteredTail.steps.length === normalizedTail.length && !tailSwarm) {
+                        const tailModelSteps = extractModelSteps(
+                          filteredTail.steps,
+                          filteredTail.generatorMeta,
+                          {
+                            turnCounter: candCursor.turnCounter,
+                            activeTurnIndex: candCursor.activeTurnIndex,
+                            hasHumanUserTurn: candCursor.hasHumanUserTurn,
+                            lastCompactionStepIdx: candCursor.lastCompactionStepIdx,
+                            lastKnownGmStepIdx: candCursor.lastKnownGmStepIdx,
+                            orchestratorExecModels: candCursor.orchestratorExecModels,
+                            lastExplicitDonorStep: candCursor.lastExplicitDonorStep,
+                          }
+                        );
+                        const canAcceptEmptyModelTail =
+                          tailModelSteps.length === 0 &&
+                          filteredTail.steps.length > 0 &&
+                          (prev.steps.length === candCursor.stableModelStepsCount ||
+                            (isRunning && Number(conv.rawStepCount || 0) >= Number(prev.rawStepCount || 0)));
+                        if (tailModelSteps.length > 0 || canAcceptEmptyModelTail) {
+                          trajRes = {
+                            incremental: true,
+                            cascadeId: conv.cascadeId,
+                            numTotalSteps: candCursor.stableRawStepOffset + filteredTail.steps.length,
+                            isSideQuestion: candCursor.isSideQuestion,
+                            trajectoryType: candCursor.trajectoryType,
+                            forkParentConversationId: candCursor.forkParentConversationId,
+                            firstOwnUserPrompt: candCursor.firstOwnUserPrompt,
+                            trajectory: {
+                              metadata: candCursor.trajectoryMetadata || {},
+                              steps: filteredTail.steps,
+                              generatorMetadata: filteredTail.generatorMeta,
+                            },
+                          };
+                          usedIncrementalSqlite = true;
+                          usedIncrementalRemote = true;
+                          prevCursorForInc = candCursor;
+                          incrementalTailModelSteps = tailModelSteps;
+                          incrementalKeepPrevSteps = canAcceptEmptyModelTail;
+                        }
+                      }
+                    }
+                  } else if (
+                    rawTailSteps &&
+                    rawTailSteps.length === 0 &&
+                    prev.steps.length === candCursor.stableModelStepsCount &&
+                    Number(conv.rawStepCount || 0) === candCursor.stableRawStepOffset
+                  ) {
+                    trajRes = {
+                      incremental: true,
+                      cascadeId: conv.cascadeId,
+                      numTotalSteps: candCursor.stableRawStepOffset,
+                      isSideQuestion: candCursor.isSideQuestion,
+                      trajectoryType: candCursor.trajectoryType,
+                      forkParentConversationId: candCursor.forkParentConversationId,
+                      firstOwnUserPrompt: candCursor.firstOwnUserPrompt,
+                      trajectory: {
+                        metadata: candCursor.trajectoryMetadata || {},
+                        steps: [],
+                        generatorMetadata: rawTailGm,
+                      },
+                    };
+                    usedIncrementalSqlite = true;
+                    usedIncrementalRemote = true;
+                    prevCursorForInc = candCursor;
+                    incrementalTailModelSteps = [];
+                    incrementalKeepPrevSteps = true;
+                  }
+                } catch (incErr) {
+                  const incMsg = String(incErr?.message || '');
+                  if (/\b(?:404|501)\b|unimplemented|not allowed|not found|unknown method/i.test(incMsg)) {
+                    if (endpoint && !endpoint._remoteIncrementalUnsupported) {
+                      endpoint._remoteIncrementalUnsupported = true;
+                      console.warn(
+                        `[remote-inc] GetCascadeTrajectorySteps unsupported on ${endpoint.id || 'remote'}: ${incMsg.slice(0, 160)}`
+                      );
+                    }
+                  }
+                }
+              }
+            }
             if (!trajRes) {
               const rpcTimeoutMs = isRemote
                 ? Math.min(
@@ -3723,7 +4317,7 @@ export async function enumerateAndSyncConversations({
               throw new Error('Trajectory steps unavailable');
             }
             const rawStepsUnfiltered = trajRes.trajectory.steps;
-            if (!loadedViaSqlite && Number(trajRes.numTotalSteps) > rawStepsUnfiltered.length) {
+            if (!loadedViaSqlite && !usedIncrementalRemote && Number(trajRes.numTotalSteps) > rawStepsUnfiltered.length) {
               if (rawStepsUnfiltered.length > 0) {
                 partialTailSteps = rawStepsUnfiltered;
                 const tailIdx =
@@ -3735,7 +4329,7 @@ export async function enumerateAndSyncConversations({
             }
             activeCooldownMap.delete(cooldownKey);
             const rawGenMeta = trajRes?.trajectory?.generatorMetadata || [];
-            const { steps: rawSteps, generatorMeta } = loadedViaSqlite
+            const { steps: rawSteps, generatorMeta } = loadedViaSqlite || usedIncrementalRemote
               ? { steps: rawStepsUnfiltered, generatorMeta: rawGenMeta }
               : filterClonedTrajectorySteps(rawStepsUnfiltered, rawGenMeta, cidLower);
             if (!isRemote && !loadedViaSqlite) {
@@ -3752,10 +4346,15 @@ export async function enumerateAndSyncConversations({
               }
             }
             const steps = usedIncrementalSqlite
-              ? prev.steps
-                  .slice(0, prevCursorForInc.stableModelStepsCount)
-                  .concat(incrementalTailModelSteps)
-              : extractModelSteps(rawSteps, generatorMeta);
+              ? incrementalKeepPrevSteps
+                ? prev.steps.slice()
+                : prev.steps
+                    .slice(0, prevCursorForInc.stableModelStepsCount)
+                    .concat(incrementalTailModelSteps)
+              : extractModelSteps(rawSteps, generatorMeta, {
+                  executorMetadatas:
+                    trajRes?.executorMetadatas || trajRes?.trajectory?.executorMetadatas || [],
+                });
             if (
               steps.length === 0 &&
               (prev?.steps?.length || 0) > 0 &&
@@ -3943,9 +4542,13 @@ export async function enumerateAndSyncConversations({
               entryAccountName
             );
             const mergedSteps = mergeRetainedRevertedSteps(stepsWithOwners, prev);
+            const countBillableSteps = (list) =>
+              Array.isArray(list)
+                ? list.reduce((sum, st) => sum + (st && !st.isFailedAttemptStep ? 1 : 0), 0)
+                : 0;
             const preservedRawStepCount = conv.rawStepCount ?? steps.length;
             conv.rawStepCount = preservedRawStepCount;
-            conv.stepCount = mergedSteps.length;
+            conv.stepCount = countBillableSteps(mergedSteps);
             const cacheEntry = {
               signature: finalSig,
               accountName: entryAccountName,
@@ -3960,8 +4563,9 @@ export async function enumerateAndSyncConversations({
               turnRailTelemetry: true,
               wakeupTurnTelemetry: true,
               contextGroupsTelemetry: 3,
-              anomalyTelemetry: 1,
+              anomalyTelemetry: 2,
               imageGenTelemetry: 1,
+              contextDetailsTelemetry: 1,
               steps: mergedSteps,
               ...(contextPreserved.lastKnownStaticContext
                 ? { lastKnownStaticContext: contextPreserved.lastKnownStaticContext }
@@ -4009,11 +4613,35 @@ export async function enumerateAndSyncConversations({
               !prev.speedClearedTelemetry ||
               !prev.turnRailTelemetry ||
               Number(prev.contextGroupsTelemetry || 0) < 3 ||
-              !prev.anomalyTelemetry ||
+              Number(prev.anomalyTelemetry || 0) < 2 ||
               !prev.imageGenTelemetry ||
+              Number(prev.contextDetailsTelemetry || 0) < 1 ||
               metaChanged;
 
             if (!stepsContentChanged) cacheEntry.steps = prev.steps;
+            let nextRemoteCursor = null;
+            if (isRemote) {
+              nextRemoteCursor = buildRemoteIncrementalCursor({
+                trajRes,
+                rawSteps,
+                rawStepsUnfilteredLen: rawStepsUnfiltered.length,
+                generatorMeta,
+                extractedSteps: steps,
+                mergedSteps: cacheEntry.steps,
+                rpcSwarmMeta,
+                prevCursor: usedIncrementalRemote ? prevCursorForInc : null,
+              });
+              const nextRemoteIncMeta = serializeRemoteIncMeta(nextRemoteCursor);
+              if (nextRemoteIncMeta) {
+                cacheEntry.remoteIncMeta = nextRemoteIncMeta;
+              }
+            }
+            const remoteIncMetaChanged =
+              isRemote &&
+              Boolean(cacheEntry.remoteIncMeta) &&
+              (!prev?.remoteIncMeta ||
+                prev.remoteIncMeta.stableGenMetaOffset !== cacheEntry.remoteIncMeta.stableGenMetaOffset ||
+                prev.remoteIncMeta.stableRawStepOffset !== cacheEntry.remoteIncMeta.stableRawStepOffset);
             setEntry(conv.cascadeId, cacheEntry);
             if (!isRemote && loadedViaSqlite) {
               const nextCursor = buildSqliteIncrementalCursor({
@@ -4027,10 +4655,12 @@ export async function enumerateAndSyncConversations({
                 prevCursor: usedIncrementalSqlite ? prevCursorForInc : null,
               });
               setSqliteIncrementalCursor(cidLower, nextCursor);
+            } else if (isRemote) {
+              setRemoteIncrementalCursor(remoteCursorKey, nextRemoteCursor);
             } else {
               sqliteIncrementalCursorMap.delete(cidLower);
             }
-            if (stepsChanged) {
+            if (stepsChanged || remoteIncMetaChanged) {
               cacheDirty = true;
             }
           } catch (err) {
@@ -4104,7 +4734,10 @@ export async function enumerateAndSyncConversations({
                 offlineRecovered = true;
                 conv.title = offlineFallback.title;
                 conv.lastModifiedMs = offlineFallback.lastModifiedMs;
-                conv.stepCount = offlineFallback.steps.length;
+                conv.stepCount = offlineFallback.steps.reduce(
+                  (sum, st) => sum + (st && !st.isFailedAttemptStep ? 1 : 0),
+                  0
+                );
                 conv.subagentRefs = offlineFallback.subagentRefs;
                 if (offlineFallback.parentConversationId) {
                   conv.parentConversationId = offlineFallback.parentConversationId;
@@ -4143,7 +4776,7 @@ export async function enumerateAndSyncConversations({
                   turnRailTelemetry: true,
                   wakeupTurnTelemetry: true,
                   contextGroupsTelemetry: 3,
-                  anomalyTelemetry: 1,
+                  anomalyTelemetry: 2,
                   steps: offlineStepsWithOwners,
                   ...(offlinePreserved.lastKnownStaticContext
                     ? { lastKnownStaticContext: offlinePreserved.lastKnownStaticContext }
@@ -4165,6 +4798,7 @@ export async function enumerateAndSyncConversations({
                   Boolean(prev.wasRunning) !== isRunning ||
                   Boolean(prev.offlineSqliteTelemetry) !== Boolean(offlineEntry.offlineSqliteTelemetry) ||
                   JSON.stringify(prev.subagentRefs || []) !== JSON.stringify(offlineEntry.subagentRefs || []) ||
+                  Number(prev.anomalyTelemetry || 0) < 2 ||
                   !isDeepStrictEqual(prev.steps, offlineEntry.steps);
                 if (!changed) offlineEntry.steps = prev.steps;
                 setEntry(conv.cascadeId, offlineEntry);
@@ -4386,9 +5020,19 @@ export async function enumerateAndSyncConversations({
     if (!cached.imageGenTelemetry && isImgGenAgent) {
       return true;
     }
+    const needsAnomalyUpgrade =
+      Number(cached.anomalyTelemetry || 0) < 2 &&
+      (Boolean(reqLower) || cached.rawStepCount != null || conv.inSummaries);
+    const needsContextDetailsUpgrade =
+      Number(cached.contextDetailsTelemetry || 0) < 1 &&
+      !cached.offlineTranscriptFallback &&
+      hasLiveBacking &&
+      hasStaticContextBreakdownWithoutDetails(cached);
     if (
       (!cached.turnRailTelemetry ||
         !cached.anomalyTelemetry ||
+        needsAnomalyUpgrade ||
+        needsContextDetailsUpgrade ||
         hasMissingTurnRailFields(cached) ||
         needsWakeupTurnRefresh(conv, cached) ||
         hasDroppedContextGroups(cached)) &&
@@ -4724,7 +5368,10 @@ export async function enumerateAndSyncConversations({
               subConv.spawnOrder = ref.spawnOrder;
             }
             if (Array.isArray(subCached?.steps)) {
-              subConv.stepCount = subCached.steps.length;
+              subConv.stepCount = subCached.steps.reduce(
+                (sum, st) => sum + (st && !st.isFailedAttemptStep ? 1 : 0),
+                0
+              );
             }
           }
 
@@ -4758,7 +5405,7 @@ export async function enumerateAndSyncConversations({
             (!isImgGenSub || Boolean(existingSubCache.imageGenTelemetry)) &&
             (!isSelectedSubFamily ||
               (Boolean(existingSubCache.turnRailTelemetry) &&
-                Boolean(existingSubCache.anomalyTelemetry) &&
+                Number(existingSubCache.anomalyTelemetry || 0) >= 2 &&
                 !hasMissingTurnRailFields(existingSubCache) &&
                 !needsWakeupTurnRefresh(subConv, existingSubCache) &&
                 !hasDroppedContextGroups(existingSubCache)));

@@ -185,6 +185,12 @@ foreach ($rt in $runTargets) {
       $rk = $rt.Root.OpenSubKey($rt.SubPath, $false)
       if (-not $rk) { continue }
       $rawCmd = [string]$rk.GetValue($valName, '', [Microsoft.Win32.RegistryValueOptions]::DoNotExpandEnvironmentNames)
+      $valKind = [Microsoft.Win32.RegistryValueKind]::String
+      try {
+        if ($rk.GetValueKind($valName) -eq [Microsoft.Win32.RegistryValueKind]::ExpandString) {
+          $valKind = [Microsoft.Win32.RegistryValueKind]::ExpandString
+        }
+      } catch {}
       $rk.Close()
       if (-not $rawCmd) { continue }
       if ($rawCmd -notmatch '^\s*(?:"([^"]+)"|([^\s"]+))(.*)$') { continue }
@@ -204,7 +210,7 @@ foreach ($rt in $runTargets) {
         try {
           $wk = $rt.Root.OpenSubKey($rt.SubPath, $true)
           if ($wk) {
-            $wk.SetValue($valName, $nextVal, [Microsoft.Win32.RegistryValueKind]::String)
+            $wk.SetValue($valName, $nextVal, $valKind)
             $wk.Close()
             $saved = $true
           }
@@ -223,7 +229,7 @@ foreach ($rt in $runTargets) {
           try {
             $wk = $rt.Root.OpenSubKey($rt.SubPath, $true)
             if ($wk) {
-              $wk.SetValue($valName, $nextVal, [Microsoft.Win32.RegistryValueKind]::String)
+              $wk.SetValue($valName, $nextVal, $valKind)
               $wk.Close()
               $saved = $true
             }
@@ -269,6 +275,12 @@ foreach ($cr in $classRoots) {
       $rOpen = $cr.Root.OpenSubKey($relSubKey, $false)
       if (-not $rOpen) { continue }
       $rawOpen = [string]$rOpen.GetValue('', '', [Microsoft.Win32.RegistryValueOptions]::DoNotExpandEnvironmentNames)
+      $openKind = [Microsoft.Win32.RegistryValueKind]::String
+      try {
+        if ($rawOpen -and $rOpen.GetValueKind('') -eq [Microsoft.Win32.RegistryValueKind]::ExpandString) {
+          $openKind = [Microsoft.Win32.RegistryValueKind]::ExpandString
+        }
+      } catch {}
       $rOpen.Close()
       if (-not $rawOpen) { continue }
       if ($rawOpen -notmatch '^\s*(?:"([^"]+)"|([^\s"]+))(.*)$') { continue }
@@ -287,7 +299,7 @@ foreach ($cr in $classRoots) {
         try {
           $wOpen = $cr.Root.OpenSubKey($relSubKey, $true)
           if ($wOpen) {
-            $wOpen.SetValue('', $nextOpen, [Microsoft.Win32.RegistryValueKind]::String)
+            $wOpen.SetValue('', $nextOpen, $openKind)
             $wOpen.Close()
             $saved = $true
           }
@@ -306,7 +318,7 @@ foreach ($cr in $classRoots) {
           try {
             $wOpen = $cr.Root.OpenSubKey($relSubKey, $true)
             if ($wOpen) {
-              $wOpen.SetValue('', $nextOpen, [Microsoft.Win32.RegistryValueKind]::String)
+              $wOpen.SetValue('', $nextOpen, $openKind)
               $wOpen.Close()
               $saved = $true
             }

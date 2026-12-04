@@ -12,17 +12,8 @@ import {
   patchStyleVar,
   patchText,
 } from '../../core/domPatch.js';
-import {
-  formatFxRateCaption,
-  formatMetric,
-  formatPctNumber,
-  formatSecondaryCostApprox,
-  formatSpeedMetric,
-  formatTokensPrecise,
-  formatUsd,
-  getCanonicalModelColorSeed,
-  resolveDeterministicModelColor,
-} from '../../core/formatters.js';
+import { formatFxRateCaption, formatMetric, formatPctNumber, formatSecondaryCostApprox, formatSpeedMetric, formatTokensPrecise, formatUsd } from '../../core/formatters.js';
+import { getCanonicalModelColorSeed, resolveDeterministicModelColor } from '../../domain/modelPresentation.js';
 import { t } from '../../i18n/index.js';
 import { createFourSegmentBar } from '../ui/FourSegmentBar.js';
 
@@ -313,13 +304,41 @@ export function createBreakdownItemRow() {
   };
 }
 
+function formatSafetyAvgDuration(rawMs) {
+  const ms = Math.max(0, Number(rawMs) || 0);
+  if (ms <= 0) return '';
+  if (ms < 1000) return `${Math.round(ms)}ms`;
+  return `${Number((ms / 1000).toFixed(1))}s`;
+}
+
 /**
  * Incrementally patches a model ranking row.
  */
 export function updateBreakdownItemRow(refs, item, totalsCtx, sortMode = 'tokens') {
   const displayLabel = item.label || item.name || item.shortName || '—';
+  const isEst = Boolean(item.isSafetyMonitor || item.isEstimated);
+  const estLowIn = Math.max(0, Number(item.estInputTokensLower) || 0);
+  const estHighIn = Math.max(0, Number(item.estInputTokensUpper) || 0);
+  const estRangeText =
+    isEst && estHighIn > 0
+      ? t('cons.safetyModelInRange', {
+          low: formatTokensPrecise(estLowIn),
+          high: formatTokensPrecise(estHighIn),
+        })
+      : '';
+  const safetyAvgDur = isEst ? formatSafetyAvgDuration(item.safetyAvgMs) : '';
+  const rowTitle = isEst
+    ? [
+        item.title || displayLabel,
+        estRangeText,
+        safetyAvgDur ? t('cons.safetyModelAvgDur', { dur: safetyAvgDur }) : '',
+      ]
+        .filter(Boolean)
+        .join(' · ')
+    : item.title || displayLabel;
+
   patchText(refs.nameTextEl, displayLabel);
-  patchAttr(refs.nameEl, 'title', item.title || displayLabel);
+  patchAttr(refs.nameEl, 'title', rowTitle);
 
   const total = Number(item.totalTokens || 0);
   const costVal = Number(item.costUsd || 0);
@@ -329,6 +348,7 @@ export function updateBreakdownItemRow(refs, item, totalsCtx, sortMode = 'tokens
   const costText = formatUsd(isAllUnpriced ? null : costVal, {
     precise: costVal > 0 && costVal < 0.1,
   });
+  const fmtTok = (n) => (isEst ? `~${formatTokensPrecise(n)}` : formatTokensPrecise(n));
 
   const avgTps =
     item.avgTokPerSec != null &&
@@ -404,11 +424,13 @@ export function updateBreakdownItemRow(refs, item, totalsCtx, sortMode = 'tokens
             cost: formatUsd(effCostPer1M, { precise: effCostPer1M < 0.1 }),
           })
         : '';
-    const cachePart = t('cons.topConvCacheMeta', { pct: cachePctStr });
+    const cachePart = isEst
+      ? t('cons.safetyModelCacheUnknown')
+      : t('cons.topConvCacheMeta', { pct: cachePctStr });
     patchText(refs.focusLeftEl, unitPart ? `${unitPart} · ${cachePart}` : cachePart);
     patchText(
       refs.focusRightEl,
-      `${formatTokensPrecise(total)} · ${t('cons.callsCount', { calls: callsCount })}`
+      `${fmtTok(total)} · ${t('cons.callsCount', { calls: callsCount })}`
     );
     return;
   }
@@ -422,7 +444,11 @@ export function updateBreakdownItemRow(refs, item, totalsCtx, sortMode = 'tokens
     patchText(refs.pctBadge, avgTps !== null ? `${Math.round(speedPct)}%` : '');
     patchText(
       refs.totalTokEl,
-      avgTtft !== null ? t('cons.focusTtft', { ttft: formatMetric(avgTtft, 's') }) : ''
+      avgTtft !== null
+        ? t('cons.focusTtft', { ttft: formatMetric(avgTtft, 's') })
+        : safetyAvgDur
+          ? t('cons.safetyModelAvgDur', { dur: safetyAvgDur })
+          : ''
     );
     patchText(refs.costEl, formatSpeedMetric(avgTps, ' tok/s'));
 
@@ -440,11 +466,15 @@ export function updateBreakdownItemRow(refs, item, totalsCtx, sortMode = 'tokens
     patchAttr(refs.focusFootEl, 'hidden', false);
     patchText(
       refs.focusLeftEl,
-      t('cons.focusSpeedMeta', {
-        ttft: formatMetric(avgTtft, 's'),
-        cache: cachePctStr,
-        out: formatTokensPrecise(outTok),
-      })
+      isEst
+        ? safetyAvgDur
+          ? t('cons.safetyModelAvgDur', { dur: safetyAvgDur })
+          : t('cons.safetyModelCacheUnknown')
+        : t('cons.focusSpeedMeta', {
+            ttft: formatMetric(avgTtft, 's'),
+            cache: cachePctStr,
+            out: formatTokensPrecise(outTok),
+          })
     );
     patchText(refs.focusRightEl, t('cons.callsCount', { calls: callsCount }));
     return;
@@ -460,7 +490,7 @@ export function updateBreakdownItemRow(refs, item, totalsCtx, sortMode = 'tokens
     patchAttr(refs.pctBadge, 'hidden', false);
     patchAttr(refs.pctBadge, 'title', null);
     patchText(refs.pctBadge, formatPctNumber(callsShare, { withSymbol: true }));
-    patchText(refs.totalTokEl, formatTokensPrecise(total));
+    patchText(refs.totalTokEl, fmtTok(total));
     patchText(refs.costEl, t('cons.callsCount', { calls: callsCount }));
 
     patchAttr(refs.segBar.el, 'hidden', true);
@@ -479,11 +509,18 @@ export function updateBreakdownItemRow(refs, item, totalsCtx, sortMode = 'tokens
     patchText(
       refs.focusLeftEl,
       t('cons.focusCallsMeta', {
-        avgTok: formatTokensPrecise(avgPerCall),
+        avgTok: fmtTok(avgPerCall),
         cost: costText,
       })
     );
-    patchText(refs.focusRightEl, t('cons.topConvCacheMeta', { pct: cachePctStr }));
+    patchText(
+      refs.focusRightEl,
+      isEst
+        ? safetyAvgDur
+          ? t('cons.safetyModelAvgDur', { dur: safetyAvgDur })
+          : t('cons.safetyModelCacheUnknown')
+        : t('cons.topConvCacheMeta', { pct: cachePctStr })
+    );
     return;
   }
 
@@ -499,7 +536,7 @@ export function updateBreakdownItemRow(refs, item, totalsCtx, sortMode = 'tokens
   patchAttr(refs.pctBadge, 'hidden', false);
   patchAttr(refs.pctBadge, 'title', null);
   patchText(refs.pctBadge, formatPctNumber(share, { withSymbol: true }));
-  patchText(refs.totalTokEl, formatTokensPrecise(total));
+  patchText(refs.totalTokEl, fmtTok(total));
   patchText(refs.costEl, costText);
 
   const responseTok =
@@ -520,37 +557,12 @@ export function updateBreakdownItemRow(refs, item, totalsCtx, sortMode = 'tokens
 
   patchAttr(refs.tokenFootEl, 'hidden', false);
   patchAttr(refs.focusFootEl, 'hidden', true);
-  patchText(refs.inVal, formatTokensPrecise(item.inputTokens || 0));
-  patchText(refs.cacheVal, formatTokensPrecise(item.cacheReadTokens || 0));
-  patchText(refs.outVal, formatTokensPrecise(responseTok));
-  patchText(refs.thinkVal, formatTokensPrecise(thinkingTok));
+  patchAttr(refs.perfFootEl, 'hidden', true);
+  patchText(refs.inVal, fmtTok(item.inputTokens || 0));
+  patchText(refs.cacheVal, isEst ? '—' : formatTokensPrecise(item.cacheReadTokens || 0));
+  patchText(refs.outVal, fmtTok(responseTok));
+  patchText(refs.thinkVal, isEst ? '—' : formatTokensPrecise(thinkingTok));
   patchText(refs.callsVal, String(callsCount));
-
-  const hasPerfMeta = avgTps !== null || avgTtft !== null || effCostPer1M !== null;
-  patchAttr(refs.perfFootEl, 'hidden', !hasPerfMeta);
-  if (hasPerfMeta) {
-    if (avgTps !== null || avgTtft !== null) {
-      patchText(
-        refs.perfMainEl,
-        t('steps.modelPerfFoot', {
-          tps: formatSpeedMetric(avgTps, ' tok/s'),
-          ttft: formatMetric(avgTtft, 's'),
-          cache: cachePctStr,
-        })
-      );
-    } else {
-      patchText(refs.perfMainEl, t('cons.topConvCacheMeta', { pct: cachePctStr }));
-    }
-    patchAttr(refs.perfUnitCostEl, 'hidden', effCostPer1M === null);
-    patchText(
-      refs.perfUnitCostEl,
-      effCostPer1M !== null
-        ? t('cons.modelUnitCost', {
-            cost: formatUsd(effCostPer1M, { precise: effCostPer1M < 0.1 }),
-          })
-        : ''
-    );
-  }
 }
 
 /**

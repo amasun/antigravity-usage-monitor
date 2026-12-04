@@ -30,6 +30,7 @@ import {
 } from '../../core/hostI18nClient.js';
 import { createSvgIcon } from '../../icons/SvgIcon.js';
 import { t } from '../../i18n/index.js';
+import { InlineFeedback } from '../ui/InlineFeedback.js';
 import { CustomSelect } from '../ui/CustomSelect.js';
 import { SegmentedControl } from '../ui/SegmentedControl.js';
 import { BridgeStatusNotice } from './BridgeStatusNotice.js';
@@ -58,11 +59,14 @@ export const HostI18nCard = defineComponent({
     let latestHostPlatform = 'win32';
     let lastBridgeRenderSig = '';
     let hasLoadedOnce = false;
+    let visitAttempted = false;
+    let loadSeq = 0;
+    let inFlight = null;
     let isBusy = false;
     let isCollecting = false;
     let destroyed = false;
-    let feedbackTimer = null;
     let lastCollected = null;
+    const context = { scope: {}, isValid: () => !destroyed };
 
     const titleEl = h('span', { text: t('settings.hostI18n.title') });
     const statusMsgEl = h('span', {
@@ -70,22 +74,17 @@ export const HostI18nCard = defineComponent({
       text: '',
     });
 
+    const feedback = InlineFeedback({
+      onCleanup,
+      onChange: (value) => {
+        patchText(statusMsgEl, value?.text || '');
+        patchClasses(statusMsgEl, { 'is-error': Boolean(value?.isError && value?.text) });
+      },
+    });
     function showFeedback(text, { isError = false, autoClearMs = 2800 } = {}) {
-      if (feedbackTimer) {
-        clearTimeout(feedbackTimer);
-        feedbackTimer = null;
-      }
-      patchText(statusMsgEl, text || '');
-      patchClasses(statusMsgEl, { 'is-error': Boolean(isError && text) });
-      if (text && autoClearMs > 0) {
-        feedbackTimer = setTimeout(() => {
-          feedbackTimer = null;
-          if (!destroyed) {
-            patchText(statusMsgEl, '');
-            patchClasses(statusMsgEl, { 'is-error': false });
-          }
-        }, autoClearMs);
-      }
+      if (destroyed) return;
+      if (text) feedback.show({ text, isError }, autoClearMs);
+      else feedback.clear();
     }
 
     function getPackList() {
@@ -147,7 +146,7 @@ export const HostI18nCard = defineComponent({
           { autoClearMs: 0 }
         );
         try {
-          const res = await selectHostI18nLanguage(nextLocale, draftDepth);
+          const res = await selectHostI18nLanguage(nextLocale, draftDepth, context);
           if (destroyed) return;
           applyStatusPayload(res);
           if (res?.ok === false) {
@@ -163,8 +162,10 @@ export const HostI18nCard = defineComponent({
             showFeedback(t('settings.hostI18n.appliedMsg'), { autoClearMs: 2200 });
           }
         } catch (err) {
+          if (err?.name !== 'AbortError') console.error('Host language select failed', err);
           if (!destroyed) {
-            if (status) applyStatusPayload(status);
+            if (err?.data && typeof err.data === 'object' && 'locale' in err.data) applyStatusPayload(err.data);
+            else if (status) applyStatusPayload(status);
             showFeedback(err?.message || t('settings.hostI18n.actionFailed'), {
               isError: true,
               autoClearMs: 5000,
@@ -198,13 +199,22 @@ export const HostI18nCard = defineComponent({
         syncControls();
         showFeedback(t('settings.saving'), { autoClearMs: 0 });
         try {
-          const res = await updateHostI18nDepth(nextDepth);
+          const res = await updateHostI18nDepth(nextDepth, context);
           if (destroyed) return;
           applyStatusPayload(res);
-          showFeedback(t('settings.hostI18n.depthSwitchedMsg'), { autoClearMs: 2000 });
+          if (res?.ok === false) {
+            showFeedback(res.error || t('settings.saveFailed'), {
+              isError: true,
+              autoClearMs: 3500,
+            });
+          } else {
+            showFeedback(t('settings.hostI18n.depthSwitchedMsg'), { autoClearMs: 2000 });
+          }
         } catch (err) {
+          if (err?.name !== 'AbortError') console.error('Host language depth update failed', err);
           if (!destroyed) {
-            if (status) applyStatusPayload(status);
+            if (err?.data && typeof err.data === 'object' && 'locale' in err.data) applyStatusPayload(err.data);
+            else if (status) applyStatusPayload(status);
             showFeedback(err?.message || t('settings.saveFailed'), {
               isError: true,
               autoClearMs: 3500,
@@ -247,7 +257,7 @@ export const HostI18nCard = defineComponent({
             { autoClearMs: 0 }
           );
           try {
-            const res = await installOrUpdateHostI18nPack(draftLocale);
+            const res = await installOrUpdateHostI18nPack(draftLocale, context);
             if (destroyed) return;
             applyStatusPayload(res);
             if (res?.ok === false) {
@@ -270,7 +280,9 @@ export const HostI18nCard = defineComponent({
               showFeedback(t('settings.hostI18n.packUpdatedMsg'), { autoClearMs: 3000 });
             }
           } catch (err) {
+            if (err?.name !== 'AbortError') console.error('Host language pack update failed', err);
             if (!destroyed) {
+              if (err?.data && typeof err.data === 'object' && 'locale' in err.data) applyStatusPayload(err.data);
               showFeedback(err?.message || t('settings.hostI18n.actionFailed'), {
                 isError: true,
                 autoClearMs: 5000,
@@ -297,9 +309,7 @@ export const HostI18nCard = defineComponent({
         hidden: true,
         onClick: async () => {
           if (!lastCollected?.template) return;
-          await copyTextWithFeedback(JSON.stringify(lastCollected.template, null, 2), {
-            onFeedback: (msg) => showFeedback(msg, { autoClearMs: 2400 }),
-          });
+          await copyTextWithFeedback(JSON.stringify(lastCollected.template, null, 2), t('export.copied'));
         },
       },
       [createSvgIcon('copy', { size: 11 }), copyCollectedBtnText]
@@ -315,12 +325,11 @@ export const HostI18nCard = defineComponent({
         onClick: async () => {
           if (!lastCollected?.template) return;
           const fileLocale = draftLocale === HOST_I18N_OFF_LOCALE ? 'en-source' : draftLocale;
-          await exportTextFileWithFeedback({
-            filename: `host-i18n-missing-${fileLocale}.json`,
-            content: JSON.stringify(lastCollected.template, null, 2) + '\n',
-            mimeType: 'application/json',
-            onFeedback: (msg) => showFeedback(msg, { autoClearMs: 3200 }),
-          });
+          await exportTextFileWithFeedback(
+            `host-i18n-missing-${fileLocale}.json`,
+            JSON.stringify(lastCollected.template, null, 2) + '\n',
+            'application/json'
+          );
         },
       },
       [createSvgIcon('download', { size: 11 }), exportCollectedBtnText]
@@ -346,7 +355,7 @@ export const HostI18nCard = defineComponent({
           patchAttr(collectBtn, 'disabled', true);
           patchText(collectBtnText, t('settings.hostI18n.collectingBtn'));
           try {
-            const res = await collectHostI18nUntranslated();
+            const res = await collectHostI18nUntranslated(context);
             if (destroyed) return;
             if (res?.ok) {
               lastCollected = res;
@@ -367,7 +376,16 @@ export const HostI18nCard = defineComponent({
               patchAttr(exportCollectedBtn, 'hidden', !hasItems);
             } else {
               lastCollected = null;
-              patchText(collectResultEl, res?.error || t('settings.hostI18n.collectFailed'));
+              const rawErr = String(res?.error || '').trim();
+              const isCollectorUnavailable =
+                !rawErr ||
+                rawErr === 'collector_unavailable' ||
+                rawErr === 'host_i18n_collector_unavailable' ||
+                rawErr === 'host_i18n_collector_no_targets';
+              patchText(
+                collectResultEl,
+                isCollectorUnavailable ? t('settings.hostI18n.collectFailed') : rawErr
+              );
               patchClasses(collectResultEl, { 'is-error': true });
               patchAttr(collectResultBoxEl, 'hidden', false);
               patchAttr(collectResultActionsEl, 'hidden', true);
@@ -375,9 +393,19 @@ export const HostI18nCard = defineComponent({
               patchAttr(exportCollectedBtn, 'hidden', true);
             }
           } catch (err) {
+            if (err?.name !== 'AbortError') console.error('Host language collect failed', err);
             if (!destroyed) {
               lastCollected = null;
-              patchText(collectResultEl, err?.message || t('settings.hostI18n.collectFailed'));
+              const rawErr = String(err?.message || '').trim();
+              const isCollectorUnavailable =
+                !rawErr ||
+                rawErr === 'collector_unavailable' ||
+                rawErr === 'host_i18n_collector_unavailable' ||
+                rawErr === 'host_i18n_collector_no_targets';
+              patchText(
+                collectResultEl,
+                isCollectorUnavailable ? t('settings.hostI18n.collectFailed') : rawErr
+              );
               patchClasses(collectResultEl, { 'is-error': true });
               patchAttr(collectResultBoxEl, 'hidden', false);
               patchAttr(collectResultActionsEl, 'hidden', true);
@@ -448,6 +476,7 @@ export const HostI18nCard = defineComponent({
       depthSwitch.setProps({
         modelValue: draftDepth,
         options: getHostI18nDepthOptions(),
+        disabled: isBusy,
       });
       patchText(
         depthHintEl,
@@ -480,18 +509,40 @@ export const HostI18nCard = defineComponent({
       });
     }
 
-    async function load(force = false) {
-      if (destroyed) return;
-      if (hasLoadedOnce && !force) return;
-      hasLoadedOnce = true;
-      try {
-        const res = await fetchHostI18nStatus();
-        if (destroyed) return;
-        applyStatusPayload(res);
-        props.onLayoutChange?.();
-      } catch {
-        // 静默兜底
+    function beginVisit() {
+      visitAttempted = false;
+      return load(false);
+    }
+
+    function load(force = false) {
+      if (destroyed) return Promise.resolve();
+      if (!force && inFlight) {
+        visitAttempted = true;
+        return inFlight;
       }
+      if (!force && (hasLoadedOnce || visitAttempted)) return inFlight || Promise.resolve();
+      visitAttempted = true;
+      const seq = ++loadSeq;
+      const requestContext = { scope: context.scope, isValid: () => !destroyed && seq === loadSeq };
+      const task = (async () => {
+        try {
+          const res = await fetchHostI18nStatus(requestContext);
+          if (!requestContext.isValid()) return;
+          if (res?.ok !== true || typeof res.locale !== 'string' || typeof res.depth !== 'string' || !Array.isArray(res.packs)) {
+            throw new TypeError('Invalid host language status response');
+          }
+          applyStatusPayload(res);
+          hasLoadedOnce = true;
+          props.onLayoutChange?.();
+        } catch (error) {
+          if (error?.name !== 'AbortError') console.error('Host language status failed', error);
+          if (requestContext.isValid()) showFeedback(error?.message || t('settings.hostI18n.actionFailed'), { isError: true, autoClearMs: 5000 });
+        } finally {
+          if (seq === loadSeq) inFlight = null;
+        }
+      })();
+      inFlight = task;
+      return task;
     }
 
     function renderBridgeStatus(windowBridge, hostPlatform) {
@@ -529,11 +580,9 @@ export const HostI18nCard = defineComponent({
 
     onCleanup(() => {
       destroyed = true;
+      loadSeq += 1;
+      inFlight = null;
       abortSidecarApiKey('host-i18n-get');
-      if (feedbackTimer) {
-        clearTimeout(feedbackTimer);
-        feedbackTimer = null;
-      }
       langSelect.destroy();
       depthSwitch.destroy();
       bridgeNotice.destroy();
@@ -545,6 +594,7 @@ export const HostI18nCard = defineComponent({
         langSelect,
         depthSwitch,
         load,
+        beginVisit,
         renderBridgeStatus,
         refreshLabels,
       },

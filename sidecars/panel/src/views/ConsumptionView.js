@@ -9,39 +9,18 @@
  * 5. 按月细分：12 个月垂直 4 段堆叠柱状图，直观对比全年各月费用、Token 总量与缓存/思考结构。
  */
 
+import { createConsumptionViewModel, floorToStartOfMinuteMs, ceilToEndOfMinuteMs, buildCyclePoolSelectOptions, formatCycleMinuteSpanTip } from '../features/consumption/consumptionViewModel.js';
+import { createConsumptionRankingPanel } from '../features/consumption/ConsumptionRankingPanel.js';
+import { createConsumptionBreakdownPanel } from '../features/consumption/ConsumptionBreakdownPanel.js';
 import { defineComponent } from '../core/component.js';
-import {
-  h,
-  patchAttr,
-  patchClasses,
-  patchKeyedList,
-  patchStyleVar,
-  patchText,
-} from '../core/domPatch.js';
-import {
-  buildDeterministicModelColorMap,
-  formatDateSpanBadge,
-  formatFxRateCaption,
-  formatMetric,
-  formatPctNumber,
-  formatQuotaPoolLabel,
-  formatSecondaryCostApprox,
-  formatSpeedMetric,
-  formatTokensPrecise,
-  formatUsd,
-  getCanonicalModelColorSeed,
-  mergeModelsByDisplayName,
-  normalizeModelDisplayMode,
-  resolveDeterministicModelColor,
-} from '../core/formatters.js';
+import { h, patchAttr, patchText } from '../core/domPatch.js';
+
+import { formatDateSpanBadge, formatFxRateCaption, formatPctNumber, formatQuotaPoolLabel, formatSecondaryCostApprox, formatTokensPrecise, formatUsd } from '../core/formatters.js';
+import { normalizeModelDisplayMode } from '../../shared/settings-normalization.mjs';
 import { normalizeDisplayCurrency } from '../../shared/currency-catalog.mjs';
 import { scaleBucketsExact } from '../../shared/telemetry-display-rules.mjs';
-import {
-  buildConsumptionExportBaseName,
-  buildConsumptionMarkdownReport,
-  buildConsumptionXlsx,
-  sanitizeExportFilename,
-} from '../core/reportExporter.js';
+import { buildConsumptionExportBaseName, buildConsumptionMarkdownReport, buildConsumptionXlsx } from '../reports/consumptionReport.js';
+import { sanitizeExportFilename } from '../reports/exportCommon.js';
 import {
   copyTextWithFeedback,
   exportBinaryFileWithFeedback,
@@ -49,16 +28,16 @@ import {
 import { getEffectiveLocale, i18nStore, t } from '../i18n/index.js';
 import { createSvgIcon } from '../icons/SvgIcon.js';
 import { ActionMenu } from '../components/ui/ActionMenu.js';
+import { getDefaultCtxInspectorAgentId } from '../domain/telemetrySelectors.js';
+import { normalizeClientConsumptionAccountFilter } from '../store/telemetryCache.js';
 import {
-  getDefaultCtxInspectorAgentId,
-  normalizeClientConsumptionAccountFilter,
   prefetchConsumptionPresets,
   selectConsumptionAccount,
   selectConsumptionCyclePool,
   selectConsumptionTimeRange,
   selectConversation,
-  telemetryStore,
-} from '../store/telemetryStore.js';
+} from '../store/telemetryActions.js';
+import { telemetryStore } from '../store/telemetryState.js';
 import { getVisibleMonitorView, uiStore } from '../store/uiStore.js';
 import {
   createTrendAreaChart,
@@ -68,14 +47,9 @@ import { CustomDateTimePicker } from '../components/ui/CustomDateTimePicker.js';
 import { CustomScrollbar } from '../components/ui/CustomScrollbar.js';
 import { CustomSelect } from '../components/ui/CustomSelect.js';
 import { createFourSegmentBar } from '../components/ui/FourSegmentBar.js';
-import { createConsumptionBreakdownContent } from '../components/ui/ConsumptionTooltipContent.js';
+
 import { SegmentedControl } from '../components/ui/SegmentedControl.js';
-import {
-  createBreakdownItemRow,
-  createConsumptionBreakdownRowBuilders,
-  partitionModelSegments,
-  updateBreakdownItemRow,
-} from '../components/widgets/ConsumptionBreakdownRows.js';
+import { partitionModelSegments } from '../components/widgets/ConsumptionBreakdownRows.js';
 import { SafetyMonitorCard } from '../components/widgets/SafetyMonitorCard.js';
 import { CoverageForecastCalendar } from '../components/widgets/CoverageForecastCalendar.js';
 
@@ -145,102 +119,6 @@ function getHeatmapModeOptions() {
   ];
 }
 
-function floorToStartOfMinuteMs(ms) {
-  const n = Number(ms);
-  if (!(n > 0)) return 0;
-  const d = new Date(n);
-  d.setSeconds(0, 0);
-  return d.getTime();
-}
-
-function ceilToEndOfMinuteMs(ms) {
-  const n = Number(ms);
-  if (!(n > 0)) return 0;
-  const d = new Date(n);
-  d.setSeconds(59, 999);
-  return d.getTime();
-}
-
-function formatCyclePoolShortLabel(poolKey, poolLabel) {
-  if (poolKey === 'Argon') return 'Argon';
-  if (poolKey === 'Carbon') return 'Carbon';
-  if (poolKey === 'Claude & GPT') return 'Claude/GPT';
-  return poolLabel || poolKey;
-}
-
-function buildCyclePoolSelectOptions(pools, isCustomWeeklyMode = false) {
-  const list = Array.isArray(pools) ? pools : [];
-  let sumCycleCost = 0;
-  let hasAnyCycleCost = false;
-  for (let i = 0; i < list.length; i++) {
-    const c = Number(list[i]?.cycleWeekly?.costUsd);
-    if (Number.isFinite(c) && c >= 0 && list[i]?.cycleWeekly) {
-      sumCycleCost += c;
-      hasAnyCycleCost = true;
-    }
-  }
-  const allLabel = t('cons.cyclePoolAll');
-  const opts = [
-    {
-      value: 'all',
-      label: allLabel,
-      shortLabel: t('cons.cyclePoolAllShort'),
-      meta: !isCustomWeeklyMode && hasAnyCycleCost ? formatUsd(sumCycleCost) : '',
-      title: allLabel,
-    },
-  ];
-  for (let i = 0; i < list.length; i++) {
-    const p = list[i];
-    const key = String(p?.poolKey || p?.family || '').trim();
-    if (!key || key === 'Unknown') continue;
-    const label = String(p?.poolLabel || key).trim();
-    const shortLabel = formatCyclePoolShortLabel(key, label);
-    const metaParts = [];
-    if (
-      !isCustomWeeklyMode &&
-      p?.weeklyRemainingPct != null &&
-      Number.isFinite(Number(p.weeklyRemainingPct))
-    ) {
-      metaParts.push(
-        t('cons.cyclePoolRemMeta', {
-          pct: formatPctNumber(p.weeklyRemainingPct, { withSymbol: true }),
-        })
-      );
-    }
-    if (!isCustomWeeklyMode && p?.cycleWeekly && Number.isFinite(Number(p.cycleWeekly.costUsd))) {
-      metaParts.push(formatUsd(p.cycleWeekly.costUsd));
-    }
-    const meta = metaParts.join(' · ');
-    opts.push({
-      value: key,
-      label,
-      shortLabel,
-      meta,
-      title: meta ? `${label} (${meta})` : label,
-    });
-  }
-  return opts;
-}
-
-function formatCycleMinuteSpanTip(startMs, endMs, isFallbackWeek = false) {
-  const s = Number(startMs);
-  const e = Number(endMs);
-  if (!(s > 0 && e > 0 && Number.isFinite(s) && Number.isFinite(e))) return null;
-  const sd = new Date(s);
-  const ed = new Date(e);
-  const pad2 = (n) => String(n).padStart(2, '0');
-  const sTime = `${pad2(sd.getHours())}:${pad2(sd.getMinutes())}`;
-  const eTime = `${pad2(ed.getHours())}:${pad2(ed.getMinutes())}`;
-  const sameDay =
-    sd.getFullYear() === ed.getFullYear() &&
-    sd.getMonth() === ed.getMonth() &&
-    sd.getDate() === ed.getDate();
-  const sDate = `${sd.getMonth() + 1}/${pad2(sd.getDate())}`;
-  const eDate = `${ed.getMonth() + 1}/${pad2(ed.getDate())}`;
-  const base = sameDay ? `${sDate} ${sTime} ~ ${eTime}` : `${sDate} ${sTime} ~ ${eDate} ${eTime}`;
-  return isFallbackWeek ? `${base} · ${t('cons.cycleFallbackWeekTip')}` : base;
-}
-
 export const ConsumptionView = defineComponent({
   name: 'ConsumptionView',
   setup({ onCleanup }) {
@@ -305,8 +183,7 @@ export const ConsumptionView = defineComponent({
       'button',
       {
         type: 'button',
-        className: 'btn-primary',
-        style: 'height: 26px; padding: 0 10px;',
+        className: 'btn-primary cons-apply-range',
         onClick: () => {
           const sMs = Number(draftStartMs || 0);
           const eMs = Number(draftEndMs || 0);
@@ -365,28 +242,27 @@ export const ConsumptionView = defineComponent({
       },
     });
     patchAttr(cyclePoolSelect.el, 'hidden', true);
-    patchAttr(cyclePoolSelect.refs.triggerBtn, 'aria-label', t('cons.cyclePoolAria'));
+    cyclePoolSelect.setProps({ ariaLabel: t('cons.cyclePoolAria') });
     const heroTotalTokens = h('strong', { className: 'cons-hero-num text-mono', text: '0' });
-    const heroTotalCalls = h('span', { className: 'text-muted text-mono', style: 'font-size: var(--fs-md);', text: t('cons.callsCount', { calls: 0 }) });
+    const heroTotalCalls = h('span', { className: 'text-muted text-mono cons-matrix-text', text: t('cons.callsCount', { calls: 0 }) });
     const initialSecondaryCost = formatSecondaryCostApprox(0);
     const heroCostUsd = h('strong', { className: 'cons-hero-cost text-mono', text: '$0.00' });
     const heroCostCny = h('span', {
-      className: 'text-muted text-mono',
-      style: 'font-size: var(--fs-md);',
+      className: 'text-muted text-mono cons-matrix-text',
       text: initialSecondaryCost,
       hidden: !initialSecondaryCost,
     });
 
     const cacheHitPctEl = h('strong', { className: 'cons-hero-cache text-mono', text: '0%' });
-    const cacheTokensEl = h('span', { className: 'text-muted text-mono', style: 'font-size: var(--fs-md);', text: t('cons.cacheHitTokens', { tokens: 0 }) });
+    const cacheTokensEl = h('span', { className: 'text-muted text-mono cons-matrix-text', text: t('cons.cacheHitTokens', { tokens: 0 }) });
 
-    const inputSharePct = h('span', { className: 'text-muted text-mono', style: 'font-size: var(--fs-md);', text: '0%' });
+    const inputSharePct = h('span', { className: 'text-muted text-mono cons-matrix-text', text: '0%' });
     const inputMainTokens = h('strong', { className: 'cons-hero-num text-mono', text: '0' });
 
-    const cacheSharePct = h('span', { className: 'text-muted text-mono', style: 'font-size: var(--fs-md);', text: '0%' });
+    const cacheSharePct = h('span', { className: 'text-muted text-mono cons-matrix-text', text: '0%' });
     const cacheMainTokens = h('strong', { className: 'cons-hero-num text-mono', text: '0' });
 
-    const outputSharePct = h('span', { className: 'text-muted text-mono', style: 'font-size: var(--fs-md);', text: '0%' });
+    const outputSharePct = h('span', { className: 'text-muted text-mono cons-matrix-text', text: '0%' });
     const outputMainTokens = h('strong', { className: 'cons-hero-num text-mono', text: '0' });
 
     const overviewSegBar = createFourSegmentBar();
@@ -440,8 +316,8 @@ export const ConsumptionView = defineComponent({
       ],
     });
     consExportMenu.refs.setHidden(true);
-    const totalTokensLabel = h('span', { className: 'text-muted', style: 'font-size: var(--fs-md);', text: t('cons.totalTokens') });
-    const estCostLabel = h('span', { className: 'text-muted', style: 'font-size: var(--fs-md);', text: t('cons.estCost') });
+    const totalTokensLabel = h('span', { className: 'text-muted cons-matrix-text', text: t('cons.totalTokens') });
+    const estCostLabel = h('span', { className: 'text-muted cons-matrix-text', text: t('cons.estCost') });
     const cacheHitRateLabel = h('span', { text: t('cons.cacheHitRate') });
     const newInputLabel = h('span', { text: t('cons.newInput') });
     const cacheReadLabel = h('span', { text: t('cons.cacheRead') });
@@ -458,7 +334,7 @@ export const ConsumptionView = defineComponent({
           h('div', { className: 'cons-baseline' }, [heroCostUsd, heroCostCny]),
         ]),
         h('div', { className: 'cons-col is-bordered-col' }, [
-          h('span', { className: 'legend-left', style: 'font-size: var(--fs-md);' }, [
+          h('span', { className: 'legend-left cons-matrix-text' }, [
             h('span', { className: 'dot-swatch seg-cached' }),
             cacheHitRateLabel,
           ]),
@@ -467,21 +343,21 @@ export const ConsumptionView = defineComponent({
       ]),
       h('div', { className: 'cons-split-3 cons-matrix-bottom' }, [
         h('div', { className: 'cons-col' }, [
-          h('span', { className: 'legend-left text-muted', style: 'font-size: var(--fs-md);' }, [
+          h('span', { className: 'legend-left text-muted cons-matrix-text' }, [
             h('span', { className: 'dot-swatch seg-input' }),
             newInputLabel,
           ]),
           h('div', { className: 'cons-baseline' }, [inputMainTokens, inputSharePct]),
         ]),
         h('div', { className: 'cons-col is-bordered-col' }, [
-          h('span', { className: 'legend-left text-muted', style: 'font-size: var(--fs-md);' }, [
+          h('span', { className: 'legend-left text-muted cons-matrix-text' }, [
             h('span', { className: 'dot-swatch seg-cached' }),
             cacheReadLabel,
           ]),
           h('div', { className: 'cons-baseline' }, [cacheMainTokens, cacheSharePct]),
         ]),
         h('div', { className: 'cons-col is-bordered-col' }, [
-          h('span', { className: 'legend-left text-muted', style: 'font-size: var(--fs-md);' }, [
+          h('span', { className: 'legend-left text-muted cons-matrix-text' }, [
             h('span', { className: 'dot-swatch seg-output' }),
             outputUsageLabel,
           ]),
@@ -529,8 +405,7 @@ export const ConsumptionView = defineComponent({
     const trendTitleSpan = h('span', { text: t('cons.trendTitle') });
     const trendRangeBadge = h('span', { className: 'cons-badge', text: t('cons.allTime') });
     const trendGranularityHint = h('span', {
-      className: 'cons-trend-hint text-muted text-mono',
-      style: 'font-size: var(--fs-sm);',
+      className: 'cons-trend-hint text-muted text-mono cons-hover-hint',
       text: t('cons.trendPointsHintHourly', { points: 0 }),
     });
     const heatmapModeSwitch = SegmentedControl({
@@ -570,444 +445,30 @@ export const ConsumptionView = defineComponent({
     ]);
 
     // --- Section 3: 统一排行卡片（分段切换「模型排行 | 项目排行 | 会话排行」，右侧联动对应排序切换） ---
-    let activeRankingTab = 'models';
-    let modelsSortBy = 'tokens';
-    let topConvsSortBy = 'cost';
-    let lastModelsCount = 0;
-    let lastWorkspacesCount = 0;
-    let lastConvsCount = 0;
-    let hasCompletedInitialDraw = false;
-    let lastAnimatedRangeSig = '';
-    let lastAnimatedRankingKey = '';
-    let lastAnimatedSortSig = '';
-    const consAnimTimers = new Map();
-    const TRANSIENT_CONS_CLASSES = ['is-bars-revealing'];
-
-    function cleanupConsAnim(el) {
-      const rec = consAnimTimers.get(el);
-      if (!rec) return;
-      clearTimeout(rec.tid);
-      el?.removeEventListener?.('animationend', rec.onEnd);
-      el?.classList?.remove(...TRANSIENT_CONS_CLASSES);
-      consAnimTimers.delete(el);
-    }
-
-    function triggerConsAnim(el, cls, fallbackMs = 650) {
-      if (
-        !el ||
-        !el.classList ||
-        typeof window === 'undefined' ||
-        typeof window.getComputedStyle !== 'function' ||
-        window.matchMedia?.('(prefers-reduced-motion: reduce)')?.matches
-      ) {
-        return;
-      }
-      cleanupConsAnim(el);
-      el.classList.remove(...TRANSIENT_CONS_CLASSES);
-      void el.offsetWidth;
-      const onEnd = (ev) => {
-        if (ev && ev.target && ev.target !== el) return;
-        cleanupConsAnim(el);
-      };
-      const tid = setTimeout(() => cleanupConsAnim(el), fallbackMs);
-      consAnimTimers.set(el, { cls, tid, onEnd });
-      el.addEventListener?.('animationend', onEnd);
-      el.classList.add(cls);
-    }
-
-    function clearConsAnimTimers() {
-      for (const el of Array.from(consAnimTimers.keys())) {
-        cleanupConsAnim(el);
-      }
-    }
-
-    function getRankingTabOptions(
-      modelsCount = lastModelsCount,
-      convsCount = lastConvsCount,
-      workspacesCount = lastWorkspacesCount
-    ) {
-      const opts = [
-        {
-          value: 'models',
-          label:
-            modelsCount > 0
-              ? t('cons.rankTabModelsCount', { count: modelsCount })
-              : t('cons.topModels'),
-        },
-      ];
-      if (workspacesCount > 0) {
-        opts.push({
-          value: 'workspaces',
-          label: t('cons.rankTabWorkspacesCount', { count: workspacesCount }),
-        });
-      }
-      opts.push({
-        value: 'sessions',
-        label:
-          convsCount > 0
-            ? t('cons.rankTabSessionsCount', { count: convsCount })
-            : t('cons.rankTabSessions'),
-      });
-      return opts;
-    }
-
-    function getModelsSortOptions() {
-      return [
-        { value: 'tokens', label: t('cons.modelsSortTokens') },
-        { value: 'cost', label: t('cons.modelsSortCost') },
-        { value: 'speed', label: t('cons.modelsSortSpeed') },
-        { value: 'calls', label: t('cons.modelsSortCalls') },
-      ];
-    }
-
-    function getTopConvsSortOptions() {
-      return [
-        { value: 'cost', label: t('cons.topConvsSortCost') },
-        { value: 'tokens', label: t('cons.topConvsSortTokens') },
-      ];
-    }
-
-    const rankingTabSwitch = SegmentedControl({
-      ariaLabel: t('cons.rankTabAria'),
-      modelValue: activeRankingTab,
-      options: getRankingTabOptions(0, 0, 0),
-      onUpdateModelValue: (nextTab) => {
-        if (nextTab !== 'models' && nextTab !== 'sessions' && nextTab !== 'workspaces') return;
-        activeRankingTab = nextTab;
-        rankingTabSwitch.setValue(nextTab);
-        if (latestSlice) {
-          renderConsumptionData(latestSlice);
-        }
+    let readyRafId = 0;
+    const breakdown = createConsumptionBreakdownPanel({
+      getRootEl: () => rootEl, onDrillDown: drillDownToTimeRange,
+      onSelectConversation: (cascadeId) => {
+        selectConversation(cascadeId);
+        uiStore.setState({ activeView: 'steps', stepsSubTab: 'steps', selectedAgentScope: 'all', ctxInspectorAgentId: getDefaultCtxInspectorAgentId(telemetryStore.getState().telemetry?.settings) });
       },
     });
-
-    const modelsSortSwitch = SegmentedControl({
-      ariaLabel: t('cons.modelsSortAria'),
-      modelValue: modelsSortBy,
-      options: getModelsSortOptions(),
-      onUpdateModelValue: (nextSort) => {
-        if (!['tokens', 'cost', 'speed', 'calls'].includes(nextSort)) return;
-        modelsSortBy = nextSort;
-        modelsSortSwitch.setValue(nextSort);
-        if (latestSlice) {
-          renderConsumptionData(latestSlice);
-        }
-      },
-    });
-
-    const topConvsSortSwitch = SegmentedControl({
-      ariaLabel: t('cons.topConvsSortAria'),
-      modelValue: topConvsSortBy,
-      options: getTopConvsSortOptions(),
-      onUpdateModelValue: (nextSort) => {
-        if (nextSort !== 'cost' && nextSort !== 'tokens') return;
-        topConvsSortBy = nextSort;
-        topConvsSortSwitch.setValue(nextSort);
-        if (latestSlice) {
-          renderConsumptionData(latestSlice);
-        }
-      },
-    });
-    patchAttr(topConvsSortSwitch.el, 'hidden', true);
-
-    const rankingSortWrap = h('div', { className: 'cons-ranking-sort-wrap' }, [
-      modelsSortSwitch.el,
-      topConvsSortSwitch.el,
-    ]);
-    const modelsListEl = h('div', { className: 'cons-item-list' });
-    const topConvsListEl = h('div', { className: 'cons-item-list', hidden: true });
-    const workspacesListEl = h('div', { className: 'cons-item-list', hidden: true });
-    const topConvsEmptyEl = h('div', {
-      className: 'cons-ranking-empty text-muted',
-      hidden: true,
-      text: t('cons.topConvsEmpty'),
-    });
-    const rankingPanel = h('section', { className: 'panel cons-ranking-panel' }, [
-      h('div', { className: 'panel-header cons-ranking-head' }, [
-        rankingTabSwitch.el,
-        rankingSortWrap,
-      ]),
-      modelsListEl,
-      topConvsListEl,
-      workspacesListEl,
-      topConvsEmptyEl,
-    ]);
-
-    // --- Section 4: 客户端来源列表 ---
-    const sourcesTitleSpan = h('span', { className: 'panel-title', text: t('cons.clientSources') });
-    const sourcesHoverHint = h('span', {
-      className: 'text-muted text-mono',
-      style: 'font-size: var(--fs-sm);',
-      text: t('cons.hoverModelsHint'),
-    });
-    const sourcesListEl = h('div', { className: 'cons-item-list' });
-    const sourcesPanel = h('section', { className: 'panel' }, [
-      h('div', { className: 'panel-header' }, [
-        sourcesTitleSpan,
-        sourcesHoverHint,
-      ]),
-      sourcesListEl,
-    ]);
-
-    // --- Section 5: 按月细分 (12 个月垂直按模型配色堆叠柱状图 + 悬停明细浮层) ---
-    const monthlyTitleSpan = h('span', { text: t('cons.monthlyTitle') });
-    const monthlyYearBadge = h('span', { className: 'cons-badge text-mono', text: '2026' });
-    const monthlyHoverHint = h('span', {
-      className: 'text-muted text-mono',
-      style: 'font-size: var(--fs-sm);',
-      text: t('cons.hoverModelsHint'),
-    });
-
-    let activeHoverTargetEl = null;
-    let activeHoverPayload = null;
-    let cachedBreakdownRootRect = null;
-    let cachedBreakdownAnchorRect = null;
-
-    const popoverContent = createConsumptionBreakdownContent({
-      showModelDot: true,
-      monoTitle: false,
-    });
-    const breakdownPopoverEl = h(
-      'div',
-      { className: 'cons-breakdown-popover is-rich-breakdown', hidden: true },
-      popoverContent.children
-    );
-
-    function hideBreakdownPopover() {
-      cachedBreakdownRootRect = null;
-      cachedBreakdownAnchorRect = null;
-      activeHoverPayload = null;
-      if (activeHoverTargetEl) {
-        patchClasses(activeHoverTargetEl, { 'is-hovered': false });
-        activeHoverTargetEl = null;
-      }
-      patchAttr(breakdownPopoverEl, 'hidden', true);
-      patchClasses(breakdownPopoverEl, { 'is-tracking': false });
-    }
-
-    function positionBreakdownPopover(anchorEl, pointerClientX = null, pointerClientY = null) {
-      if (!cachedBreakdownRootRect) {
-        cachedBreakdownRootRect = rootEl.getBoundingClientRect?.() || {
-          left: 0,
-          top: 0,
-          width: 360,
-          height: 600,
-        };
-      }
-      const rootRect = cachedBreakdownRootRect;
-      if (!cachedBreakdownAnchorRect) {
-        cachedBreakdownAnchorRect = anchorEl?.getBoundingClientRect?.() || {
-          left: 0,
-          top: 0,
-          bottom: 0,
-          width: 0,
-          height: 0,
-        };
-      }
-      const anchorRect = cachedBreakdownAnchorRect;
-      const tipW = Number(breakdownPopoverEl.offsetWidth || 0) || 216;
-      const tipH = Number(breakdownPopoverEl.offsetHeight || 0) || 108;
-      const rootW = rootRect.width > 0 ? rootRect.width : 360;
-      const rootH = rootRect.height > 0 ? rootRect.height : 600;
-
-      const hasPointerX = Number.isFinite(pointerClientX) && pointerClientX > 0 && rootRect.width > 0;
-      const hasPointerY = Number.isFinite(pointerClientY) && pointerClientY > 0 && rootRect.height > 0;
-
-      const centerX = hasPointerX
-        ? pointerClientX - rootRect.left
-        : anchorRect.left - rootRect.left + anchorRect.width / 2;
-      const anchorY = hasPointerY
-        ? pointerClientY - rootRect.top
-        : anchorRect.top - rootRect.top;
-
-      const maxLeft = Math.max(8, rootW - tipW - 8);
-      let leftPx = Math.max(8, Math.min(maxLeft, centerX - tipW / 2));
-
-      const aboveTop = anchorY - tipH - (hasPointerY ? 14 : 8);
-      const belowTop = hasPointerY ? anchorY + 18 : anchorRect.bottom - rootRect.top + 8;
-      let topPx;
-      if (aboveTop >= 6) {
-        topPx = Math.min(Math.max(6, rootH - tipH - 6), aboveTop);
-      } else if (hasPointerX && centerX + 16 + tipW <= rootW - 8) {
-        leftPx = centerX + 16;
-        topPx = Math.max(6, Math.min(Math.max(6, rootH - tipH - 6), anchorY - tipH / 2));
-      } else if (hasPointerX && centerX - 16 - tipW >= 8) {
-        leftPx = centerX - 16 - tipW;
-        topPx = Math.max(6, Math.min(Math.max(6, rootH - tipH - 6), anchorY - tipH / 2));
-      } else {
-        topPx = Math.min(Math.max(6, rootH - tipH - 6), Math.max(6, belowTop));
-      }
-
-      patchStyleVar(breakdownPopoverEl, '--pop-x', `${Math.round(leftPx)}px`);
-      patchStyleVar(breakdownPopoverEl, '--pop-y', `${Math.round(topPx)}px`);
-    }
-
-    function showBreakdownPopover(
-      anchorEl,
-      payload,
-      pointerClientX = null,
-      pointerClientY = null
-    ) {
-      if (!payload || !(payload.totalTokens > 0 || payload.calls > 0)) {
-        hideBreakdownPopover();
-        return;
-      }
-      const wasHidden = breakdownPopoverEl.hasAttribute('hidden');
-      const sameTargetAndPayload =
-        !wasHidden && activeHoverTargetEl === anchorEl && activeHoverPayload === payload;
-      if (activeHoverTargetEl && activeHoverTargetEl !== anchorEl) {
-        patchClasses(activeHoverTargetEl, { 'is-hovered': false });
-        cachedBreakdownAnchorRect = null;
-      } else if (!activeHoverTargetEl) {
-        cachedBreakdownRootRect = null;
-        cachedBreakdownAnchorRect = null;
-      }
-      activeHoverTargetEl = anchorEl;
-      activeHoverPayload = payload;
-      patchClasses(anchorEl, { 'is-hovered': true });
-
-      if (!sameTargetAndPayload) {
-        popoverContent.update({
-          title: payload.title || '—',
-          calls: payload.calls || 0,
-          totalTokens: payload.totalTokens || 0,
-          costText: payload.costText || '$0.00',
-          inputTokens: payload.inputTokens,
-          cacheReadTokens: payload.cacheReadTokens,
-          thinkingTokens: payload.thinkingTokens,
-          responseTokens: payload.responseTokens,
-          outputTokens: payload.outputTokens,
-          segments: Array.isArray(payload.segments) ? payload.segments : [],
-        });
-      }
-
-      patchAttr(breakdownPopoverEl, 'hidden', false);
-      positionBreakdownPopover(anchorEl, pointerClientX, pointerClientY);
-      if (wasHidden) {
-        patchClasses(breakdownPopoverEl, { 'is-tracking': false });
-        void breakdownPopoverEl.offsetWidth;
+    const { sourcesPanel, monthlyPanel, breakdownPopoverEl, hideBreakdownPopover } = breakdown;
+    const ranking = createConsumptionRankingPanel({
+      onChange: () => { if (latestSlice) renderConsumptionData(latestSlice); },
+      onInitialDraw: () => {
         if (typeof window !== 'undefined' && typeof window.requestAnimationFrame === 'function') {
-          window.requestAnimationFrame(() => {
-            if (!breakdownPopoverEl.hasAttribute('hidden')) {
-              patchClasses(breakdownPopoverEl, { 'is-tracking': true });
-            }
+          readyRafId = window.requestAnimationFrame(() => {
+            readyRafId = 0;
+            rootEl.classList?.add('is-ready');
           });
-        } else {
-          patchClasses(breakdownPopoverEl, { 'is-tracking': true });
         }
-      }
-    }
-
-    function createMonthModelSegment() {
-      const segEl = h('div', { className: 'month-seg cons-model-seg' });
-      return { el: segEl, refs: { segEl } };
-    }
-
-    let monthlyGridEl = null;
-    const monthlyColByEl = new Map();
-
-    function findMonthlyColForNode(node) {
-      let cur = node;
-      while (cur && cur !== monthlyGridEl) {
-        const hit = monthlyColByEl.get(cur);
-        if (hit) return hit;
-        cur = cur.parentNode || null;
-      }
-      return null;
-    }
-
-    const monthlyCols = Array.from({ length: 12 }, (_, idx) => {
-      const costText = h('span', { className: 'month-cost text-mono', text: '' });
-      const stackWrap = h('div', { className: 'month-stack' });
-      const zeroDot = h('span', { className: 'month-zero-dot' });
-      const monthLabel = h('span', { className: 'month-label', text: t('cons.monthLabel', { m: idx + 1 }) });
-      const tokText = h('span', { className: 'month-tok text-mono', text: '' });
-
-      const colState = { hoverPayload: null, monthRange: null };
-      const colEl = h(
-        'div',
-        {
-          className: 'month-col',
-          onClick: () => {
-            if (colState.monthRange) {
-              drillDownToTimeRange(colState.monthRange.startMs, colState.monthRange.endMs);
-            }
-          },
-          onMouseEnter: (e) => {
-            if (colState.hoverPayload) {
-              showBreakdownPopover(
-                colEl,
-                colState.hoverPayload,
-                e?.clientX ?? null,
-                e?.clientY ?? null
-              );
-            } else {
-              if (activeHoverTargetEl && monthlyColByEl.has(activeHoverTargetEl)) {
-                hideBreakdownPopover();
-              }
-              e?.stopPropagation?.();
-            }
-          },
-          onMouseMove: (e) => {
-            if (colState.hoverPayload && activeHoverTargetEl === colEl) {
-              positionBreakdownPopover(colEl, e?.clientX ?? null, e?.clientY ?? null);
-            }
-          },
-          onMouseLeave: (e) => {
-            if (activeHoverTargetEl !== colEl) return;
-            const nextEl = e?.relatedTarget || null;
-            if (nextEl) {
-              const nextCol = findMonthlyColForNode(nextEl);
-              if ((nextCol && nextCol.colState.hoverPayload) || nextEl === monthlyGridEl) {
-                return;
-              }
-            }
-            hideBreakdownPopover();
-          },
-        },
-        [
-          costText,
-          h('div', { className: 'month-bar-well' }, [stackWrap, zeroDot]),
-          monthLabel,
-          tokText,
-        ]
-      );
-      const colRec = {
-        el: colEl,
-        costText,
-        stackWrap,
-        zeroDot,
-        monthLabel,
-        tokText,
-        colState,
-      };
-      monthlyColByEl.set(colEl, colRec);
-      return colRec;
-    });
-
-    monthlyGridEl = h(
-      'div',
-      {
-        className: 'monthly-grid',
-        onMouseLeave: () => {
-          if (activeHoverTargetEl && monthlyColByEl.has(activeHoverTargetEl)) {
-            hideBreakdownPopover();
-          }
-        },
+        else rootEl.classList?.add('is-ready');
       },
-      monthlyCols.map((c) => c.el)
-    );
-
-    const monthlyPanel = h('section', { className: 'panel' }, [
-      h('div', { className: 'panel-header' }, [
-        h('span', { className: 'panel-title' }, [
-          monthlyTitleSpan,
-          monthlyYearBadge,
-        ]),
-        monthlyHoverHint,
-      ]),
-      monthlyGridEl,
-    ]);
+      conversationRows: breakdown.conversationRows,
+    });
+    const rankingPanel = ranking.el;
+    const consumptionViewModel = createConsumptionViewModel();
 
     const coverageForecastCard = CoverageForecastCalendar();
     const safetyMonitorCard = SafetyMonitorCard();
@@ -1015,7 +476,7 @@ export const ConsumptionView = defineComponent({
     const scrollInner = h(
       'div',
       {
-        style: 'display: flex; flex-direction: column; gap: var(--space-3); padding-bottom: var(--space-3);',
+        className: 'cons-content-stack',
       },
       [
         overviewPanel,
@@ -1039,39 +500,11 @@ export const ConsumptionView = defineComponent({
       breakdownPopoverEl,
     ]);
 
-    const {
-      createSourceBreakdownRow,
-      updateSourceBreakdownRow,
-      createTopConversationRow,
-      updateTopConversationRow,
-    } = createConsumptionBreakdownRowBuilders({
-      showPopover: showBreakdownPopover,
-      movePopover: positionBreakdownPopover,
-      hidePopover: hideBreakdownPopover,
-      isHoveredTarget: (targetEl) => activeHoverTargetEl === targetEl,
-      onSelectConversation: (cascadeId) => {
-        selectConversation(cascadeId);
-        uiStore.setState({
-          activeView: 'steps',
-          stepsSubTab: 'steps',
-          selectedAgentScope: 'all',
-          ctxInspectorAgentId: getDefaultCtxInspectorAgentId(
-            telemetryStore.getState().telemetry?.settings
-          ),
-        });
-      },
-    });
-
     let latestSlice = null;
     let isDirty = false;
     let prefetchedOnCurrentVisit = false;
 
     let lastRenderedTuple = null;
-    let cachedMonthlySeriesRef = null;
-    let cachedMonthlyDisplayKey = '';
-    let cachedMonthsMergedModels = null;
-    let cachedAllMonthMergedModels = null;
-
     function isSameRenderTuple(prev, next) {
       if (!prev || prev.length !== next.length) return false;
       for (let i = 0; i < prev.length; i++) {
@@ -1187,6 +620,7 @@ export const ConsumptionView = defineComponent({
       const fxStatusSig = fxStatus
         ? `${fxStatus.source || 'builtin'}|${fxStatus.date || ''}|${Number(fxStatus.fetchedAtMs || 0)}`
         : 'builtin||0';
+      const selection = ranking.getSelection();
       const renderTuple = [
         locale,
         slice.accountFilter,
@@ -1205,10 +639,10 @@ export const ConsumptionView = defineComponent({
         acct,
         cons.trendSeries,
         slice.modelBreakdown,
-        activeRankingTab,
-        modelsSortBy,
+        selection.activeRankingTab,
+        selection.modelsSortBy,
         cons.topConversations,
-        topConvsSortBy,
+        selection.topConvsSortBy,
         cons.sourcesBreakdown,
         monthlyYear,
         currentMonthIdx,
@@ -1310,135 +744,8 @@ export const ConsumptionView = defineComponent({
       });
 
       // 2-5. 统一解析展示模式与全局确定性模型配色映射（确保趋势浮层、模型排行圆点、客户端来源条、月度堆叠柱四处完全同色）
-      const localeSig = i18nStore.getState().locale;
-      const displaySettings = {
-        modelDisplayMode: normalizeModelDisplayMode(
-          slice.modelDisplayMode,
-          slice.showUpstreamModel
-        ),
-        showUpstreamModel: Boolean(slice.showUpstreamModel),
-      };
-      const mergeAndSortBucketModels = (rawList) =>
-        mergeModelsByDisplayName(rawList || [], displaySettings, {
-          preferLabelInShort: true,
-        })
-          .filter((m) => Number(m.totalTokens || 0) > 0 || Number(m.calls || 0) > 0)
-          .sort(
-            (a, b) =>
-              (b.totalTokens || 0) - (a.totalTokens || 0) || (b.calls || 0) - (a.calls || 0)
-          );
-
-      const models = mergeModelsByDisplayName(slice.modelBreakdown || [], displaySettings, {
-        preferLabelInShort: true,
-      }).sort((a, b) => {
-        if (modelsSortBy === 'cost') {
-          return (b.costUsd || 0) - (a.costUsd || 0) || (b.totalTokens || 0) - (a.totalTokens || 0);
-        }
-        if (modelsSortBy === 'speed') {
-          const sa = Number(a.avgTokPerSec) > 0 ? Number(a.avgTokPerSec) : -1;
-          const sb = Number(b.avgTokPerSec) > 0 ? Number(b.avgTokPerSec) : -1;
-          return sb - sa || (b.totalTokens || 0) - (a.totalTokens || 0);
-        }
-        if (modelsSortBy === 'calls') {
-          return (b.calls || 0) - (a.calls || 0) || (b.totalTokens || 0) - (a.totalTokens || 0);
-        }
-        return (b.totalTokens || 0) - (a.totalTokens || 0) || (b.calls || 0) - (a.calls || 0);
-      });
-      const modelsTotalTok = models.reduce((s, m) => s + Number(m.totalTokens || 0), 0);
-      const modelsTotalCost = models.reduce((s, m) => s + Math.max(0, Number(m.costUsd || 0)), 0);
-      const modelsTotalCalls = models.reduce((s, m) => s + Math.max(0, Number(m.calls || 0)), 0);
-      const modelsMaxAvgTps = models.reduce((mx, m) => {
-        const v = Number(m.avgTokPerSec || 0);
-        return Number.isFinite(v) && v > mx ? v : mx;
-      }, 0);
-      const modelsTotalsCtx = {
-        totalTokens: modelsTotalTok,
-        totalCost: modelsTotalCost,
-        totalCalls: modelsTotalCalls,
-        maxAvgTps: modelsMaxAvgTps,
-        displayCurrency: normalizeDisplayCurrency(slice.displayCurrency),
-        locale: localeSig,
-        fxStatus: slice.fxStatus || null,
-      };
-      const modelsCurrencySig = `${modelsTotalsCtx.displayCurrency}|${slice.fxStatus?.source || 'builtin'}|${Number(slice.fxStatus?.fetchedAtMs || 0)}`;
-
-      const rawTopConvs = Array.isArray(cons.topConversations) ? cons.topConversations : [];
-      const allTopConvMergedModels = [];
-      const topConvsWithModels = rawTopConvs.map((c) => {
-        const mergedModels = mergeAndSortBucketModels(c.models);
-        for (const m of mergedModels) {
-          allTopConvMergedModels.push(m);
-        }
-        return { ...c, mergedModels };
-      });
-
-      const rawTopWorkspaces = Array.isArray(cons.topWorkspaces) ? cons.topWorkspaces : [];
-      const allWorkspaceMergedModels = [];
-      const topWorkspacesWithModels = rawTopWorkspaces.map((w) => {
-        const mergedModels = mergeAndSortBucketModels(w.models);
-        for (const m of mergedModels) {
-          allWorkspaceMergedModels.push(m);
-        }
-        return { ...w, isWorkspaceRow: true, mergedModels };
-      });
-
-      const rawSources = cons.sourcesBreakdown || [];
-      const sourcesTotalTok = rawSources.reduce((s, x) => s + Number(x.totalTokens || 0), 0);
-      const allSourceMergedModels = [];
-      const sourcesWithModels = rawSources.map((s) => {
-        const mergedModels = mergeAndSortBucketModels(s.models);
-        for (const m of mergedModels) {
-          allSourceMergedModels.push(m);
-        }
-        return { ...s, mergedModels };
-      });
-
-      const monthlySeries = cons.monthlySeries || [];
-      const monthlyDisplayKey = `${displaySettings.modelDisplayMode}|${displaySettings.showUpstreamModel ? 1 : 0}`;
-      let monthsMergedModels;
-      let allMonthMergedModels;
-      if (
-        cachedMonthlySeriesRef === monthlySeries &&
-        cachedMonthlyDisplayKey === monthlyDisplayKey &&
-        cachedMonthsMergedModels &&
-        cachedAllMonthMergedModels
-      ) {
-        monthsMergedModels = cachedMonthsMergedModels;
-        allMonthMergedModels = cachedAllMonthMergedModels;
-      } else {
-        allMonthMergedModels = [];
-        monthsMergedModels = Array.from({ length: 12 }, (_, idx) => {
-          const merged = mergeAndSortBucketModels(monthlySeries[idx]?.models);
-          for (const m of merged) {
-            allMonthMergedModels.push(m);
-          }
-          return merged;
-        });
-        cachedMonthlySeriesRef = monthlySeries;
-        cachedMonthlyDisplayKey = monthlyDisplayKey;
-        cachedMonthsMergedModels = monthsMergedModels;
-        cachedAllMonthMergedModels = allMonthMergedModels;
-      }
-
-      const rawTrendSeries = cons.trendSeries || [];
-      const allTrendMergedModels = [];
-      const trendMergedByIdx = rawTrendSeries.map((slot) => {
-        if (!Array.isArray(slot?.models) || slot.models.length === 0) return null;
-        const merged = mergeAndSortBucketModels(slot.models);
-        for (const m of merged) {
-          allTrendMergedModels.push(m);
-        }
-        return merged;
-      });
-
-      const modelColorMap = buildDeterministicModelColorMap([
-        ...models,
-        ...allSourceMergedModels,
-        ...allTopConvMergedModels,
-        ...allWorkspaceMergedModels,
-        ...allMonthMergedModels,
-        ...allTrendMergedModels,
-      ]);
+      const model = consumptionViewModel.prepare(slice, cons, ranking.getSelection().modelsSortBy, i18nStore.getState().locale);
+      const { rawTrendSeries, trendMergedByIdx, modelColorMap } = model;
 
       // 2. 同步历史趋势交互式 SVG 面积图 / 类 GitHub 每日热力图（>90天）及悬停分模型浮层
       const rangeBadgeText =
@@ -1497,259 +804,9 @@ export const ConsumptionView = defineComponent({
         buildModelSegments: buildTrendModelSegments,
       });
 
-      // 3. 同步统一排行卡片（分段切换「模型排行 | 项目排行 | 会话排行」及对应排序控制）
-      const sortedTopConvs = [...topConvsWithModels].sort((a, b) =>
-        topConvsSortBy === 'tokens'
-          ? (b.totalTokens || 0) - (a.totalTokens || 0) || (b.costUsd || 0) - (a.costUsd || 0)
-          : (b.costUsd || 0) - (a.costUsd || 0) || (b.totalTokens || 0) - (a.totalTokens || 0)
-      );
-      const sortedTopWorkspaces = [...topWorkspacesWithModels].sort((a, b) =>
-        topConvsSortBy === 'tokens'
-          ? (b.totalTokens || 0) - (a.totalTokens || 0) || (b.costUsd || 0) - (a.costUsd || 0)
-          : (b.costUsd || 0) - (a.costUsd || 0) || (b.totalTokens || 0) - (a.totalTokens || 0)
-      );
-      if (activeRankingTab === 'workspaces' && sortedTopWorkspaces.length === 0) {
-        activeRankingTab = 'models';
-      }
-      lastModelsCount = models.length;
-      lastWorkspacesCount = sortedTopWorkspaces.length;
-      lastConvsCount = sortedTopConvs.length;
-      rankingTabSwitch.setProps({
-        ariaLabel: t('cons.rankTabAria'),
-        modelValue: activeRankingTab,
-        options: getRankingTabOptions(
-          models.length,
-          sortedTopConvs.length,
-          sortedTopWorkspaces.length
-        ),
-      });
-      const showSessionsTab = activeRankingTab === 'sessions';
-      const showWorkspacesTab = activeRankingTab === 'workspaces' && sortedTopWorkspaces.length > 0;
-      const showModelsTab = !showSessionsTab && !showWorkspacesTab;
-      patchAttr(modelsSortSwitch.el, 'hidden', !showModelsTab);
-      patchAttr(
-        topConvsSortSwitch.el,
-        'hidden',
-        showModelsTab ||
-          (showSessionsTab && sortedTopConvs.length === 0) ||
-          (showWorkspacesTab && sortedTopWorkspaces.length === 0)
-      );
-      patchAttr(modelsListEl, 'hidden', !showModelsTab);
-      patchAttr(topConvsListEl, 'hidden', !showSessionsTab || sortedTopConvs.length === 0);
-      patchAttr(workspacesListEl, 'hidden', !showWorkspacesTab);
-      patchAttr(topConvsEmptyEl, 'hidden', !showSessionsTab || sortedTopConvs.length > 0);
-      patchText(topConvsEmptyEl, t('cons.topConvsEmpty'));
+      ranking.render(model, { slice, activePoolFilter, totalTokens, costUsd });
 
-      const nextRangeSig = `${slice.range || ''}:${activePoolFilter || 'all'}:${slice.customStartMs || 0}:${slice.customEndMs || 0}`;
-      const nextRankingKey = showWorkspacesTab
-        ? 'workspaces'
-        : showSessionsTab
-          ? 'sessions'
-          : 'models';
-      const nextSortSig = showModelsTab ? `m:${modelsSortBy}` : `c:${topConvsSortBy}`;
-      const activeRankingEl = showWorkspacesTab
-        ? workspacesListEl
-        : showSessionsTab
-          ? sortedTopConvs.length > 0
-            ? topConvsListEl
-            : topConvsEmptyEl
-          : modelsListEl;
-
-      const rangeSwitched = hasCompletedInitialDraw && nextRangeSig !== lastAnimatedRangeSig;
-      const tabSwitched =
-        hasCompletedInitialDraw && !rangeSwitched && nextRankingKey !== lastAnimatedRankingKey;
-      const sortSwitched =
-        hasCompletedInitialDraw &&
-        !rangeSwitched &&
-        !tabSwitched &&
-        nextSortSig !== lastAnimatedSortSig;
-
-      patchKeyedList(modelsListEl, models, {
-        keyFn: (m) => m.displayText || m.label || m.shortName,
-        sigFn: (m) =>
-          `${localeSig}:${modelsCurrencySig}:${modelsSortBy}:${m.displayText}:${m.displayTitle}:${m.totalTokens}:${m.inputTokens}:${m.cacheReadTokens}:${m.responseTokens}:${m.thinkingTokens}:${m.costUsd}:${m.unpricedCalls}:${m.calls}:${m.avgTokPerSec ?? ''}:${m.avgTtftSec ?? ''}:${m.cacheHitPct ?? ''}:${modelsTotalTok}:${modelsTotalCost.toFixed(4)}:${modelsTotalCalls}:${modelsMaxAvgTps}`,
-        createRow: createBreakdownItemRow,
-        updateRow: (refs, m) => {
-          updateBreakdownItemRow(
-            refs,
-            { ...m, label: m.displayText, title: m.displayTitle },
-            modelsTotalsCtx,
-            modelsSortBy
-          );
-        },
-      });
-
-      const topConvsBaseTokens =
-        totalTokens > 0
-          ? totalTokens
-          : sortedTopConvs.reduce((s, c) => s + Number(c.totalTokens || 0), 0);
-      const topConvsBaseCost =
-        costUsd > 0
-          ? costUsd
-          : sortedTopConvs.reduce((s, c) => s + Math.max(0, Number(c.costUsd || 0)), 0);
-      const topConvsBases = { tokens: topConvsBaseTokens, cost: topConvsBaseCost };
-      patchKeyedList(topConvsListEl, sortedTopConvs, {
-        keyFn: (c) => c.cascadeId,
-        sigFn: (c) => {
-          const modelsSig = c.mergedModels
-            .map((m) => {
-              const seed = getCanonicalModelColorSeed(m);
-              return `${m.displayText}:${m.totalTokens}:${m.inputTokens || 0}:${m.cacheReadTokens || 0}:${m.thinkingTokens || 0}:${m.responseTokens || 0}:${m.calls}:${modelColorMap.get(seed) || ''}`;
-            })
-            .join('|');
-          return `${localeSig}:${topConvsSortBy}:${c.cascadeId}:${c.title}:${c.totalTokens}:${c.inputTokens || 0}:${c.cacheReadTokens || 0}:${c.thinkingTokens || 0}:${c.responseTokens || 0}:${c.costUsd}:${c.unpricedCalls}:${c.calls}:${c.cacheHitPct}:${c.sourceName}:${c.canJump ? 1 : 0}:${topConvsBaseTokens}:${topConvsBaseCost.toFixed(4)}:${modelsSig}`;
-        },
-        createRow: createTopConversationRow,
-        updateRow: (refs, c) =>
-          updateTopConversationRow(refs, c, topConvsBases, modelColorMap, topConvsSortBy),
-      });
-
-      const topWsBaseTokens =
-        totalTokens > 0
-          ? totalTokens
-          : sortedTopWorkspaces.reduce((s, w) => s + Number(w.totalTokens || 0), 0);
-      const topWsBaseCost =
-        costUsd > 0
-          ? costUsd
-          : sortedTopWorkspaces.reduce((s, w) => s + Math.max(0, Number(w.costUsd || 0)), 0);
-      const topWsBases = { tokens: topWsBaseTokens, cost: topWsBaseCost };
-      patchKeyedList(workspacesListEl, sortedTopWorkspaces, {
-        keyFn: (w) => w.workspaceKey,
-        sigFn: (w) => {
-          const modelsSig = w.mergedModels
-            .map((m) => {
-              const seed = getCanonicalModelColorSeed(m);
-              return `${m.displayText}:${m.totalTokens}:${m.inputTokens || 0}:${m.cacheReadTokens || 0}:${m.thinkingTokens || 0}:${m.responseTokens || 0}:${m.calls}:${modelColorMap.get(seed) || ''}`;
-            })
-            .join('|');
-          return `${localeSig}:${topConvsSortBy}:${w.workspaceKey}:${w.label}:${w.sessionCount}:${w.totalTokens}:${w.inputTokens || 0}:${w.cacheReadTokens || 0}:${w.thinkingTokens || 0}:${w.responseTokens || 0}:${w.costUsd}:${w.unpricedCalls}:${w.calls}:${w.cacheHitPct}:${w.latestCascadeId}:${w.canJump ? 1 : 0}:${topWsBaseTokens}:${topWsBaseCost.toFixed(4)}:${modelsSig}`;
-        },
-        createRow: createTopConversationRow,
-        updateRow: (refs, w) =>
-          updateTopConversationRow(refs, w, topWsBases, modelColorMap, topConvsSortBy),
-      });
-
-      // 4. 同步客户端来源列表（长尾合并分段配色 + 右侧总调用数 + 悬停进度条弹出明细浮层）
-      patchKeyedList(sourcesListEl, sourcesWithModels, {
-        keyFn: (s) => s.name,
-        sigFn: (s) => {
-          const modelsSig = s.mergedModels
-            .map((m) => {
-              const seed = getCanonicalModelColorSeed(m);
-              return `${m.displayText}:${m.totalTokens}:${m.inputTokens || 0}:${m.cacheReadTokens || 0}:${m.thinkingTokens || 0}:${m.responseTokens || 0}:${m.calls}:${modelColorMap.get(seed) || ''}`;
-            })
-            .join('|');
-          return `${localeSig}:${s.name}:${s.totalTokens}:${s.inputTokens || 0}:${s.cacheReadTokens || 0}:${s.thinkingTokens || 0}:${s.responseTokens || 0}:${s.costUsd}:${s.unpricedCalls}:${s.calls}:${sourcesTotalTok}:${modelsSig}`;
-        },
-        createRow: createSourceBreakdownRow,
-        updateRow: (refs, s) => updateSourceBreakdownRow(refs, s, sourcesTotalTok, modelColorMap),
-      });
-
-      if (tabSwitched || sortSwitched) {
-        triggerConsAnim(activeRankingEl, 'is-bars-revealing');
-      }
-      if (!hasCompletedInitialDraw) {
-        hasCompletedInitialDraw = true;
-        if (typeof window !== 'undefined' && typeof window.requestAnimationFrame === 'function') {
-          window.requestAnimationFrame(() => {
-            rootEl.classList?.add('is-ready');
-          });
-        } else {
-          rootEl.classList?.add('is-ready');
-        }
-      }
-      lastAnimatedRangeSig = nextRangeSig;
-      lastAnimatedRankingKey = nextRankingKey;
-      lastAnimatedSortSig = nextSortSig;
-
-      // 5. 同步 12 个月垂直堆叠柱状图（按模型配色堆叠 + 长尾合并 + 悬停弹出明细浮层）
-      patchText(monthlyYearBadge, String(monthlyYear));
-      const maxMonthTokens = Math.max(
-        1,
-        ...monthlySeries.map((m) => Number(m.totalTokens || 0))
-      );
-
-      for (let i = 0; i < 12; i++) {
-        const col = monthlyCols[i];
-        const m = monthlySeries[i] || { totalTokens: 0, costUsd: 0, calls: 0 };
-        const mTot = Number(m.totalTokens || 0);
-        const mCalls = Number(m.calls || 0);
-        const hasData = mTot > 0;
-
-        patchClasses(col.el, { 'is-interactive': hasData || mCalls > 0 });
-        patchClasses(col.monthLabel, { 'is-current': i === currentMonthIdx });
-        patchAttr(col.stackWrap, 'hidden', !hasData);
-        patchAttr(col.zeroDot, 'hidden', hasData);
-
-        if (!hasData) {
-          patchText(col.costText, '');
-          patchText(col.tokText, '');
-          col.colState.hoverPayload = null;
-          col.colState.monthRange = null;
-          patchKeyedList(col.stackWrap, [], {
-            keyFn: (x) => x.key,
-            sigFn: (x) => x.key,
-            createRow: createMonthModelSegment,
-            updateRow: () => {},
-          });
-        } else {
-          const cVal = Number(m.costUsd || 0);
-          const isMonthUnpriced =
-            mCalls > 0 && Number(m.unpricedCalls || 0) >= mCalls && !(cVal > 0);
-          patchText(
-            col.costText,
-            isMonthUnpriced ? '—' : cVal >= 10 ? `$${Math.round(cVal)}` : `$${cVal.toFixed(2)}`
-          );
-          patchText(col.tokText, formatTokensPrecise(mTot));
-
-          const totalHeightPct = Math.max(8, Math.min(100, (mTot / maxMonthTokens) * 100));
-          patchStyleVar(col.stackWrap, '--bar-h', `${totalHeightPct.toFixed(1)}%`);
-
-          const monthModels = monthsMergedModels[i] || [];
-          const barPartitioned = partitionModelSegments(monthModels, modelColorMap, {
-            maxMain: 5,
-            minSharePct: 1.5,
-          });
-          // 垂直柱状图底端放主力模型、顶端叠放小占比及「其他」，视觉重心稳定
-          const verticalSegments =
-            barPartitioned.length > 0
-              ? [...barPartitioned].reverse()
-              : [{ key: '__month_fallback__', pct: 100, color: 'var(--accent-primary)' }];
-
-          patchKeyedList(col.stackWrap, verticalSegments, {
-            keyFn: (seg) => seg.key,
-            sigFn: (seg) => `${seg.key}:${seg.pct.toFixed(2)}:${seg.color}`,
-            createRow: createMonthModelSegment,
-            updateRow: (segRefs, seg) => {
-              patchStyleVar(segRefs.segEl, '--seg-h', `${seg.pct.toFixed(2)}%`);
-              patchStyleVar(segRefs.segEl, '--seg-color', seg.color);
-            },
-          });
-
-          col.colState.monthRange = {
-            startMs: new Date(monthlyYear, i, 1, 0, 0, 0, 0).getTime(),
-            endMs: new Date(monthlyYear, i + 1, 0, 23, 59, 59, 999).getTime(),
-          };
-          col.colState.hoverPayload = {
-            title: t('cons.monthFullLabel', { year: monthlyYear, m: i + 1 }),
-            calls: mCalls,
-            totalTokens: mTot,
-            costText: formatUsd(isMonthUnpriced ? null : cVal, {
-              precise: cVal > 0 && cVal < 0.1,
-            }),
-            inputTokens: m.inputTokens,
-            cacheReadTokens: m.cacheReadTokens,
-            thinkingTokens: m.thinkingTokens,
-            responseTokens: m.responseTokens,
-            outputTokens: m.outputTokens,
-            segments: barPartitioned,
-          };
-        }
-      }
-
-      if (activeHoverTargetEl && activeHoverTargetEl.isConnected === false) {
-        hideBreakdownPopover();
-      }
+      breakdown.render(model, { monthlyYear, currentMonthIdx });
 
       viewScrollbar.refresh();
     }
@@ -1819,7 +876,7 @@ export const ConsumptionView = defineComponent({
         ariaLabel: t('cons.rangeAria'),
         options: getConsumptionTimeRangeOptions(),
       });
-      patchAttr(cyclePoolSelect.refs.triggerBtn, 'aria-label', t('cons.cyclePoolAria'));
+      cyclePoolSelect.setProps({ ariaLabel: t('cons.cyclePoolAria') });
       patchText(applyCustomBtnLabel, t('cons.applyFilter'));
       patchText(rangeToSpan, t('cons.rangeTo'));
       patchText(totalTokensLabel, t('cons.totalTokens'));
@@ -1839,27 +896,8 @@ export const ConsumptionView = defineComponent({
         modelValue: heatmapViewMode,
         options: getHeatmapModeOptions(),
       });
-      rankingTabSwitch.setProps({
-        ariaLabel: t('cons.rankTabAria'),
-        modelValue: activeRankingTab,
-        options: getRankingTabOptions(),
-      });
-      modelsSortSwitch.setProps({
-        ariaLabel: t('cons.modelsSortAria'),
-        options: getModelsSortOptions(),
-      });
-      topConvsSortSwitch.setProps({
-        ariaLabel: t('cons.topConvsSortAria'),
-        options: getTopConvsSortOptions(),
-      });
-      patchText(topConvsEmptyEl, t('cons.topConvsEmpty'));
-      patchText(sourcesTitleSpan, t('cons.clientSources'));
-      patchText(sourcesHoverHint, t('cons.hoverModelsHint'));
-      patchText(monthlyTitleSpan, t('cons.monthlyTitle'));
-      patchText(monthlyHoverHint, t('cons.hoverModelsHint'));
-      for (let i = 0; i < 12; i++) {
-        patchText(monthlyCols[i].monthLabel, t('cons.monthLabel', { m: i + 1 }));
-      }
+      ranking.refreshLocale();
+      breakdown.refreshLocale();
       safetyMonitorCard.refs.refreshLabels();
       coverageForecastCard.refs.refreshLabels();
     }
@@ -1878,8 +916,14 @@ export const ConsumptionView = defineComponent({
     );
 
     onCleanup(() => {
-      clearConsAnimTimers();
-      hideBreakdownPopover();
+      if (readyRafId) {
+        if (typeof window !== 'undefined' && typeof window.cancelAnimationFrame === 'function') {
+          window.cancelAnimationFrame(readyRafId);
+        }
+        readyRafId = 0;
+      }
+      breakdown.destroy();
+      ranking.destroy();
       unsub();
       unsubView();
       unsubI18n();
@@ -1887,9 +931,6 @@ export const ConsumptionView = defineComponent({
       cyclePoolSelect.destroy();
       heatmapModeSwitch.destroy();
       trendChart.destroy?.();
-      rankingTabSwitch.destroy();
-      modelsSortSwitch.destroy();
-      topConvsSortSwitch.destroy();
       timeFilterSwitch.destroy();
       accountFilterSelect.destroy();
       startPicker.destroy();

@@ -32,6 +32,7 @@ test('pack-release-zip ships only runtime-essential files, excludes dev bloat, a
     'sidecars/panel/cli-statusline.mjs',
     'sidecars/panel/trajectory-metrics.mjs',
     'sidecars/panel/backend/api-actions.mjs',
+    'sidecars/panel/backend/host-paths.mjs',
     'sidecars/panel/backend/devtools-port-probe.mjs',
     'sidecars/panel/backend/ide-remote-ssh.mjs',
     'sidecars/panel/backend/vscode-host-support.mjs',

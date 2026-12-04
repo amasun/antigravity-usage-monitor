@@ -4,10 +4,12 @@
  * reactive subscriptions, and lifecycle cleanup.
  */
 
+import { createDisposableScope } from './disposableScope.js';
+
 export function defineComponent({ name, setup }) {
   return function createInstance(initialProps = {}) {
     const props = { ...initialProps };
-    const cleanups = [];
+    const scope = createDisposableScope(name);
 
     function emit(event, payload) {
       // Support Vue-style onUpdateModelValue / onChange prop callbacks
@@ -23,7 +25,7 @@ export function defineComponent({ name, setup }) {
 
     function onCleanup(fn) {
       if (typeof fn === 'function') {
-        cleanups.push(fn);
+        scope.add(fn);
       }
     }
 
@@ -40,22 +42,21 @@ export function defineComponent({ name, setup }) {
       setProps({ modelValue: nextValue });
     }
 
-    setupResult = setup({
-      props,
-      getProps: () => props,
-      setProps,
-      emit,
-      onCleanup,
-    });
+    try {
+      setupResult = setup({
+        props,
+        getProps: () => props,
+        setProps,
+        emit,
+        onCleanup,
+      });
+    } catch (error) {
+      scope.dispose();
+      throw error;
+    }
 
     function destroy() {
-      for (const fn of cleanups.splice(0)) {
-        try {
-          fn();
-        } catch (err) {
-          console.error(`[${name}] cleanup error:`, err);
-        }
-      }
+      scope.dispose();
       if (setupResult.el?.parentNode) {
         setupResult.el.parentNode.removeChild(setupResult.el);
       }

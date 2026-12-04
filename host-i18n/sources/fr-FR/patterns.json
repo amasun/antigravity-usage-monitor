@@ -5129,6 +5129,606 @@
       "flags": "",
       "replace": "$1 agent(s) en cours d'exécution discrète en arrière-plan. Tout élément nécessitant votre intervention s'affichera ici.",
       "hint": "working quietly in the backgroun"
+    },
+    {
+      "source": "^Couldn't import cookies for (.+?)\\. Try again\\.$",
+      "flags": "",
+      "replace": "Impossible d'importer les cookies pour $1. Réessayez.",
+      "hint": "Couldn't import cookies for"
+    },
+    {
+      "source": "^and (\\d+) others?$",
+      "flags": "",
+      "replace": "et $1 autre(s)",
+      "hint": "and"
+    },
+    {
+      "source": "^, expires (.+?)$",
+      "flags": "",
+      "replace": ", expire le $1",
+      "hint": ", expires"
+    },
+    {
+      "source": "^Add & apply (.+?)$",
+      "flags": "",
+      "replace": "Ajouter et appliquer $1",
+      "hint": "Add & apply"
+    },
+    {
+      "source": "^Allow stays disabled until (.+?) verifies this app\\. You can wait, retry, or deny\\.$",
+      "flags": "",
+      "replace": "« Autoriser » reste désactivé tant que $1 n'a pas vérifié cette application. Vous pouvez patienter, réessayer ou refuser.",
+      "hint": "verifies this app. You can wait,"
+    },
+    {
+      "source": "^Already saved in (.+?)$",
+      "flags": "",
+      "replace": "Déjà enregistré dans $1",
+      "hint": "Already saved in"
+    },
+    {
+      "source": "^Always allow (.+?) \\(still asks before deleting or sending\\)$",
+      "flags": "",
+      "replace": "Toujours autoriser $1 (demande confirmation avant de supprimer ou d'envoyer)",
+      "hint": "(still asks before deleting or s"
+    },
+    {
+      "source": "^Bad message length (.+?)$",
+      "flags": "",
+      "replace": "Longueur de message invalide : $1",
+      "hint": "Bad message length"
+    },
+    {
+      "source": "^Changes take effect after restarting (.+?)\\.$",
+      "flags": "",
+      "replace": "Les modifications prennent effet après le redémarrage de $1.",
+      "hint": "Changes take effect after restar"
+    },
+    {
+      "source": "^Chrome: (.+?)$",
+      "flags": "",
+      "replace": "Chrome : $1",
+      "hint": "Chrome:"
+    },
+    {
+      "source": "^Click again in (.+?)\\.$",
+      "flags": "",
+      "replace": "Cliquez à nouveau dans $1.",
+      "hint": "Click again in"
+    },
+    {
+      "source": "^Clone from (.+?)$",
+      "flags": "",
+      "replace": "Cloner depuis $1",
+      "hint": "Clone from"
+    },
+    {
+      "source": "^Configure global network secrets and environment variables for your (.+?) environments\\.$",
+      "flags": "",
+      "replace": "Configurez les secrets réseau globaux et les variables d'environnement pour vos environnements $1.",
+      "hint": "Configure global network secrets"
+    },
+    {
+      "source": "^Configure global network secrets for your (.+?) environments\\.$",
+      "flags": "",
+      "replace": "Configurez les secrets réseau globaux pour vos environnements $1.",
+      "hint": "Configure global network secrets"
+    },
+    {
+      "source": "^Configure what the agent can do in local and (.+?) conversations\\.$",
+      "flags": "",
+      "replace": "Configurez ce que l'agent peut faire dans les conversations locales et $1.",
+      "hint": "Configure what the agent can do"
+    },
+    {
+      "source": "^Connect an account for (.+?) so the agent can run automations while you're offline\\.$",
+      "flags": "",
+      "replace": "Connectez un compte pour $1 afin que l'agent puisse exécuter des automatisations pendant que vous êtes hors ligne.",
+      "hint": "so the agent can run automations"
+    },
+    {
+      "source": "^Controls permissions for (.+?) conversations\\.$",
+      "flags": "",
+      "replace": "Contrôle les autorisations des conversations $1.",
+      "hint": "Controls permissions for"
+    },
+    {
+      "source": "^Could not import cookies for (.+?)\\.$",
+      "flags": "",
+      "replace": "Impossible d'importer les cookies pour $1.",
+      "hint": "Could not import cookies for"
+    },
+    {
+      "source": "^Couldn't fetch the (.+?)'s title\\.$",
+      "flags": "",
+      "replace": "Impossible de récupérer le titre pour $1.",
+      "hint": "Couldn't fetch the"
+    },
+    {
+      "source": "^Couldn't load (.+?) title$",
+      "flags": "",
+      "replace": "Impossible de charger le titre ($1)",
+      "hint": "Couldn't load"
+    },
+    {
+      "source": "^Couldn’t verify this app with (.+?)\\. Allow stays disabled — deny this request\\.$",
+      "flags": "",
+      "replace": "Impossible de vérifier cette application avec $1. « Autoriser » reste désactivé — refusez cette demande.",
+      "hint": ". Allow stays disabled — deny th"
+    },
+    {
+      "source": "^Couldn’t verify this app with (.+?)\\. Allow stays disabled — retry or deny\\.$",
+      "flags": "",
+      "replace": "Impossible de vérifier cette application avec $1. « Autoriser » reste désactivé — réessayez ou refusez.",
+      "hint": ". Allow stays disabled — retry o"
+    },
+    {
+      "source": "^Delete All (.+?) Data\\?$",
+      "flags": "",
+      "replace": "Supprimer toutes les données $1 ?",
+      "hint": "Delete All"
+    },
+    {
+      "source": "^Delete all (.+?) data$",
+      "flags": "",
+      "replace": "Supprimer toutes les données $1",
+      "hint": "Delete all"
+    },
+    {
+      "source": "^Edit (.+?) in chat$",
+      "flags": "",
+      "replace": "Modifier $1 dans le chat",
+      "hint": "in chat"
+    },
+    {
+      "source": "^Enable & apply (.+?)$",
+      "flags": "",
+      "replace": "Activer et appliquer $1",
+      "hint": "Enable & apply"
+    },
+    {
+      "source": "^Enabling (.+?)$",
+      "flags": "",
+      "replace": "Activation de $1",
+      "hint": "Enabling"
+    },
+    {
+      "source": "^Enter your (.+?) to connect an account\\.$",
+      "flags": "",
+      "replace": "Saisissez votre $1 pour connecter un compte.",
+      "hint": "to connect an account."
+    },
+    {
+      "source": "^Enter your (.+?) to continue to OAuth sign-in\\.$",
+      "flags": "",
+      "replace": "Saisissez votre $1 pour continuer vers la connexion OAuth.",
+      "hint": "to continue to OAuth sign-in."
+    },
+    {
+      "source": "^Failed to create (.+?) project$",
+      "flags": "",
+      "replace": "Échec de la création du projet $1",
+      "hint": "Failed to create"
+    },
+    {
+      "source": "^Failed to upload (.+?)\\.$",
+      "flags": "",
+      "replace": "Échec de l'envoi de $1.",
+      "hint": "Failed to upload"
+    },
+    {
+      "source": "^Help me update my remote automation (.+?):$",
+      "flags": "",
+      "replace": "Aidez-moi à mettre à jour mon automatisation distante $1 :",
+      "hint": "Help me update my remote automat"
+    },
+    {
+      "source": "^Imported (.+?) for (.+?); couldn't import (.+?)\\.$",
+      "flags": "",
+      "replace": "$1 importé(s) pour $2 ; impossible d'importer $3.",
+      "hint": "; couldn't import"
+    },
+    {
+      "source": "^Its (.+?) appear when it reconnects\\.$",
+      "flags": "",
+      "replace": "Ses $1 apparaîtront à sa reconnexion.",
+      "hint": "appear when it reconnects."
+    },
+    {
+      "source": "^Keyboard input for (.+?)$",
+      "flags": "",
+      "replace": "Saisie clavier pour $1",
+      "hint": "Keyboard input for"
+    },
+    {
+      "source": "^Last used (.+?)$",
+      "flags": "",
+      "replace": "Dernière utilisation : $1",
+      "hint": "Last used"
+    },
+    {
+      "source": "^Live tab of (.+?)$",
+      "flags": "",
+      "replace": "Onglet en direct de $1",
+      "hint": "Live tab of"
+    },
+    {
+      "source": "^Location: (.+?)$",
+      "flags": "",
+      "replace": "Emplacement : $1",
+      "hint": "Location:"
+    },
+    {
+      "source": "^Manage (.+?) (.+?)\\.$",
+      "flags": "",
+      "replace": "Gérer $1 $2.",
+      "hint": "Manage"
+    },
+    {
+      "source": "^Managed by (.+?)$",
+      "flags": "",
+      "replace": "Géré par $1",
+      "hint": "Managed by"
+    },
+    {
+      "source": "^Never allow (.+?)$",
+      "flags": "",
+      "replace": "Ne jamais autoriser $1",
+      "hint": "Never allow"
+    },
+    {
+      "source": "^No cookies found for (.+?) in Chrome\\.$",
+      "flags": "",
+      "replace": "Aucun cookie trouvé dans Chrome pour $1.",
+      "hint": "No cookies found for"
+    },
+    {
+      "source": "^No server is listening on port (.+?) inside the (.+?) workspace\\. Start it, or ask the agent to, then retry\\.$",
+      "flags": "",
+      "replace": "Aucun serveur n'écoute sur le port $1 dans l'espace de travail $2. Démarrez-le ou demandez à l'agent de le faire, puis réessayez.",
+      "hint": "workspace. Start it, or ask the"
+    },
+    {
+      "source": "^No sites match “(.+?)”\\.$",
+      "flags": "",
+      "replace": "Aucun site ne correspond à « $1 ».",
+      "hint": "No sites match “"
+    },
+    {
+      "source": "^Organization: (.+?)$",
+      "flags": "",
+      "replace": "Organisation : $1",
+      "hint": "Organization:"
+    },
+    {
+      "source": "^Permission for (.+?)$",
+      "flags": "",
+      "replace": "Autorisation pour $1",
+      "hint": "Permission for"
+    },
+    {
+      "source": "^Project ID: (.+?)$",
+      "flags": "",
+      "replace": "ID du projet : $1",
+      "hint": "Project ID:"
+    },
+    {
+      "source": "^React with (.+?)$",
+      "flags": "",
+      "replace": "Réagir avec $1",
+      "hint": "React with"
+    },
+    {
+      "source": "^Redeemed (.+?)! (.+?) (.+?) back to 100%\\.$",
+      "flags": "",
+      "replace": "$1 utilisé(e) ! $2 $3 de retour à 100 %.",
+      "hint": "back to 100%."
+    },
+    {
+      "source": "^Relaunch (.+?) for (.+?)$",
+      "flags": "",
+      "replace": "Relancer $1 pour $2",
+      "hint": "Relaunch"
+    },
+    {
+      "source": "^Retry loading sign-in for (.+?)$",
+      "flags": "",
+      "replace": "Réessayer de charger la connexion pour $1",
+      "hint": "Retry loading sign-in for"
+    },
+    {
+      "source": "^Saved Gemini API key ending in (.+?)$",
+      "flags": "",
+      "replace": "Clé API Gemini enregistrée se terminant par $1",
+      "hint": "Saved Gemini API key ending in"
+    },
+    {
+      "source": "^Screenshot of (.+?) in (.+?)$",
+      "flags": "",
+      "replace": "Capture d'écran de $1 dans $2",
+      "hint": "Screenshot of"
+    },
+    {
+      "source": "^Search (.+?)…$",
+      "flags": "",
+      "replace": "Rechercher $1…",
+      "hint": "Search"
+    },
+    {
+      "source": "^Show (.+?) more$",
+      "flags": "",
+      "replace": "Afficher $1 de plus",
+      "hint": "Show"
+    },
+    {
+      "source": "^Show (.+?) more \\((.+?) remaining\\)$",
+      "flags": "",
+      "replace": "Afficher $1 de plus ($2 restant(s))",
+      "hint": "remaining)"
+    },
+    {
+      "source": "^Sign in to (.+?) \\((.+?)\\)$",
+      "flags": "",
+      "replace": "Se connecter à $1 ($2)",
+      "hint": "Sign in to"
+    },
+    {
+      "source": "^Stopped (.+?) (.+?) · Always-allowed apps unchanged$",
+      "flags": "",
+      "replace": "$1 $2 arrêté · Applications toujours autorisées inchangées",
+      "hint": "· Always-allowed apps unchanged"
+    },
+    {
+      "source": "^The (.+?) workspace is not running$",
+      "flags": "",
+      "replace": "L'espace de travail $1 n'est pas en cours d'exécution",
+      "hint": "workspace is not running"
+    },
+    {
+      "source": "^Thinking for (.+?)s…$",
+      "flags": "",
+      "replace": "Réflexion pendant $1 s…",
+      "hint": "Thinking for"
+    },
+    {
+      "source": "^Timed out fetching the (.+?)'s title\\.$",
+      "flags": "",
+      "replace": "Délai dépassé lors de la récupération du titre pour $1.",
+      "hint": "Timed out fetching the"
+    },
+    {
+      "source": "^Trust folders in (.+?)\\?$",
+      "flags": "",
+      "replace": "Faire confiance aux dossiers dans $1 ?",
+      "hint": "Trust folders in"
+    },
+    {
+      "source": "^Trust (.+?)$",
+      "flags": "",
+      "replace": "Faire confiance à $1",
+      "hint": "Trust"
+    },
+    {
+      "source": "^Trusted through (.+?)$",
+      "flags": "",
+      "replace": "De confiance via $1",
+      "hint": "Trusted through"
+    },
+    {
+      "source": "^Unsupported remote control command: (.+?)$",
+      "flags": "",
+      "replace": "Commande de contrôle à distance non prise en charge : $1",
+      "hint": "Unsupported remote control comma"
+    },
+    {
+      "source": "^Untrust (.+?)$",
+      "flags": "",
+      "replace": "Retirer la confiance à $1",
+      "hint": "Untrust"
+    },
+    {
+      "source": "^Upload all local \\((\\d+(?:\\.\\d+)?)\\)$",
+      "flags": "",
+      "replace": "Tout envoyer depuis le local ($1)",
+      "hint": "Upload all local ("
+    },
+    {
+      "source": "^Upload (.+?) to Remote$",
+      "flags": "",
+      "replace": "Envoyer $1 à distance",
+      "hint": "to Remote"
+    },
+    {
+      "source": "^Use banked reset \\((.+?) left\\)$",
+      "flags": "",
+      "replace": "Utiliser une réinitialisation en réserve ($1 restante(s))",
+      "hint": "Use banked reset ("
+    },
+    {
+      "source": "^Verified by (.+?)$",
+      "flags": "",
+      "replace": "Vérifié par $1",
+      "hint": "Verified by"
+    },
+    {
+      "source": "^You don't have access to this (.+?), so its title couldn't be added\\.$",
+      "flags": "",
+      "replace": "Vous n'avez pas accès à cet élément ($1) ; son titre n'a donc pas pu être ajouté.",
+      "hint": ", so its title couldn't be added"
+    },
+    {
+      "source": "^Your connection expired\\. Enter your (.+?) to reconnect\\.$",
+      "flags": "",
+      "replace": "Votre connexion a expiré. Saisissez votre $1 pour vous reconnecter.",
+      "hint": "Your connection expired. Enter y"
+    },
+    {
+      "source": "^Your (.+?) setting$",
+      "flags": "",
+      "replace": "Votre réglage $1",
+      "hint": "setting"
+    },
+    {
+      "source": "^(.+?) Agents$",
+      "flags": "",
+      "replace": "Agents $1",
+      "hint": "Agents"
+    },
+    {
+      "source": "^(.+?) Conversations$",
+      "flags": "",
+      "replace": "Conversations $1",
+      "hint": "Conversations"
+    },
+    {
+      "source": "^(.+?) Data$",
+      "flags": "",
+      "replace": "Données $1",
+      "hint": "Data"
+    },
+    {
+      "source": "^(.+?) Permissions$",
+      "flags": "",
+      "replace": "Autorisations $1",
+      "hint": "Permissions"
+    },
+    {
+      "source": "^(.+?) Project$",
+      "flags": "",
+      "replace": "Projet $1",
+      "hint": "Project"
+    },
+    {
+      "source": "^(.+?) agents$",
+      "flags": "",
+      "replace": "agents $1",
+      "hint": "agents"
+    },
+    {
+      "source": "^(.+?) agents are busy$",
+      "flags": "",
+      "replace": "Les agents $1 sont occupés",
+      "hint": "agents are busy"
+    },
+    {
+      "source": "^(.+?) available$",
+      "flags": "",
+      "replace": "$1 disponible(s)",
+      "hint": "available"
+    },
+    {
+      "source": "^(.+?) banked resets$",
+      "flags": "",
+      "replace": "$1 réinitialisations en réserve",
+      "hint": "banked resets"
+    },
+    {
+      "source": "^(.+?) cookies for (.+?)$",
+      "flags": "",
+      "replace": "$1 cookies pour $2",
+      "hint": "cookies for"
+    },
+    {
+      "source": "^(.+?) couldn't save this change\\. Try again\\.$",
+      "flags": "",
+      "replace": "$1 n'a pas pu enregistrer cette modification. Réessayez.",
+      "hint": "couldn't save this change. Try a"
+    },
+    {
+      "source": "^(.+?) couldn't save this choice\\. Choose an option below instead\\.$",
+      "flags": "",
+      "replace": "$1 n'a pas pu enregistrer ce choix. Sélectionnez plutôt une option ci-dessous.",
+      "hint": "couldn't save this choice. Choos"
+    },
+    {
+      "source": "^(.+?) file uploads are not currently supported in remote mode$",
+      "flags": "",
+      "replace": "L'envoi de fichiers $1 n'est pas encore pris en charge en mode distant",
+      "hint": "file uploads are not currently s"
+    },
+    {
+      "source": "^(.+?) has stopped; other agents keep working\\. The tab is yours until you select Done\\.$",
+      "flags": "",
+      "replace": "$1 s'est arrêté ; les autres agents continuent de travailler. L'onglet est à vous jusqu'à ce que vous sélectionniez « Terminé ».",
+      "hint": "has stopped; other agents keep w"
+    },
+    {
+      "source": "^(.+?) is offline$",
+      "flags": "",
+      "replace": "$1 est hors ligne",
+      "hint": "is offline"
+    },
+    {
+      "source": "^(.+?) link$",
+      "flags": "",
+      "replace": "Lien $1",
+      "hint": "link"
+    },
+    {
+      "source": "^(.+?) only$",
+      "flags": "",
+      "replace": "$1 uniquement",
+      "hint": "only"
+    },
+    {
+      "source": "^(.+?) others$",
+      "flags": "",
+      "replace": "$1 autres",
+      "hint": "others"
+    },
+    {
+      "source": "^(\\d+(?:\\.\\d+)?) people$",
+      "flags": "",
+      "replace": "$1 personnes",
+      "hint": "people"
+    },
+    {
+      "source": "^(\\d+(?:\\.\\d+)?) sites$",
+      "flags": "",
+      "replace": "$1 sites",
+      "hint": "sites"
+    },
+    {
+      "source": "^(.+?) uploaded$",
+      "flags": "",
+      "replace": "$1 envoyé",
+      "hint": "uploaded"
+    },
+    {
+      "source": "^(.+?) uploaded to Remote$",
+      "flags": "",
+      "replace": "$1 envoyé à distance",
+      "hint": "uploaded to Remote"
+    },
+    {
+      "source": "^(.+?) users$",
+      "flags": "",
+      "replace": "$1 utilisateurs",
+      "hint": "users"
+    },
+    {
+      "source": "^(.+?) waits while you use its tab; other agents keep working\\. Select Done to hand the tab back\\.$",
+      "flags": "",
+      "replace": "$1 patiente pendant que vous utilisez son onglet ; les autres agents continuent de travailler. Sélectionnez « Terminé » pour rendre l'onglet.",
+      "hint": "waits while you use its tab; oth"
+    },
+    {
+      "source": "^(.+?), Offline$",
+      "flags": "",
+      "replace": "$1, hors ligne",
+      "hint": ", Offline"
+    },
+    {
+      "source": "^· Expires (.+?) \\((.+?)d left\\)$",
+      "flags": "",
+      "replace": "· Expire le $1 ($2 j restant(s))",
+      "hint": "· Expires"
+    },
+    {
+      "source": "^· verified by (.+?)$",
+      "flags": "",
+      "replace": "· vérifié par $1",
+      "hint": "· verified by"
     }
   ],
   "light": [
@@ -5697,6 +6297,54 @@
       "flags": "",
       "replace": "$1. Géré par votre organisation. La désactivation du lot désactive ses plugins.",
       "hint": ". Managed by your organization."
+    },
+    {
+      "source": "^Context window about (.+?)% full, compacted since the last response$",
+      "flags": "",
+      "replace": "Fenêtre de Context remplie à environ $1 %, compactée depuis la dernière réponse",
+      "hint": "% full, compacted since the last"
+    },
+    {
+      "source": "^Context window (.+?)% full$",
+      "flags": "",
+      "replace": "Fenêtre de Context remplie à $1 %",
+      "hint": "Context window"
+    },
+    {
+      "source": "^Invalid skill folder name \"(.+?)\"\\.$",
+      "flags": "",
+      "replace": "Nom de dossier Skill invalide : « $1 ».",
+      "hint": "Invalid skill folder name \""
+    },
+    {
+      "source": "^Live browser view unavailable: (.+?)$",
+      "flags": "",
+      "replace": "Vue Browser en direct indisponible : $1",
+      "hint": "Live browser view unavailable:"
+    },
+    {
+      "source": "^Messaging subagents isn't supported in (.+?) conversations yet\\.$",
+      "flags": "",
+      "replace": "L'envoi de messages aux Subagents n'est pas encore pris en charge dans les conversations $1.",
+      "hint": "Messaging subagents isn't suppor"
+    },
+    {
+      "source": "^Permanently delete your (.+?) conversations, projects, scheduled tasks, connected plugins and settings\\. Data in the desktop app and your Google account are not affected\\.$",
+      "flags": "",
+      "replace": "Supprime définitivement vos conversations $1, projets, tâches planifiées, Plugins connectés et paramètres. Les données de l'application de bureau et de votre compte Google ne sont pas affectées.",
+      "hint": "conversations, projects, schedul"
+    },
+    {
+      "source": "^(\\d+(?:\\.\\d+)?) skills uploaded to Remote$",
+      "flags": "",
+      "replace": "$1 Skills envoyées à distance",
+      "hint": "skills uploaded to Remote"
+    },
+    {
+      "source": "^(.+?)% of the context window used$",
+      "flags": "",
+      "replace": "$1 % de la fenêtre de Context utilisé",
+      "hint": "% of the context window used"
     }
   ],
   "deep": [
@@ -6265,6 +6913,54 @@
       "flags": "",
       "replace": "$1. Géré par votre organisation. La désactivation du lot désactive ses extensions.",
       "hint": ". Managed by your organization."
+    },
+    {
+      "source": "^Context window about (.+?)% full, compacted since the last response$",
+      "flags": "",
+      "replace": "Fenêtre contextuelle remplie à environ $1 %, compactée depuis la dernière réponse",
+      "hint": "% full, compacted since the last"
+    },
+    {
+      "source": "^Context window (.+?)% full$",
+      "flags": "",
+      "replace": "Fenêtre contextuelle remplie à $1 %",
+      "hint": "Context window"
+    },
+    {
+      "source": "^Invalid skill folder name \"(.+?)\"\\.$",
+      "flags": "",
+      "replace": "Nom de dossier de compétence invalide : « $1 ».",
+      "hint": "Invalid skill folder name \""
+    },
+    {
+      "source": "^Live browser view unavailable: (.+?)$",
+      "flags": "",
+      "replace": "Vue du navigateur en direct indisponible : $1",
+      "hint": "Live browser view unavailable:"
+    },
+    {
+      "source": "^Messaging subagents isn't supported in (.+?) conversations yet\\.$",
+      "flags": "",
+      "replace": "L'envoi de messages aux sous-agents n'est pas encore pris en charge dans les conversations $1.",
+      "hint": "Messaging subagents isn't suppor"
+    },
+    {
+      "source": "^Permanently delete your (.+?) conversations, projects, scheduled tasks, connected plugins and settings\\. Data in the desktop app and your Google account are not affected\\.$",
+      "flags": "",
+      "replace": "Supprime définitivement vos conversations $1, projets, tâches planifiées, extensions connectées et paramètres. Les données de l'application de bureau et de votre compte Google ne sont pas affectées.",
+      "hint": "conversations, projects, schedul"
+    },
+    {
+      "source": "^(\\d+(?:\\.\\d+)?) skills uploaded to Remote$",
+      "flags": "",
+      "replace": "$1 compétences envoyées à distance",
+      "hint": "skills uploaded to Remote"
+    },
+    {
+      "source": "^(.+?)% of the context window used$",
+      "flags": "",
+      "replace": "$1 % de la fenêtre contextuelle utilisé",
+      "hint": "% of the context window used"
     }
   ]
 }

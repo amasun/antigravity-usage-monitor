@@ -17,7 +17,7 @@ import {
 } from '../../core/domPatch.js';
 import { formatTokensPrecise } from '../../core/formatters.js';
 import { t } from '../../i18n/index.js';
-import { createFourSegmentBar } from './FourSegmentBar.js';
+import { createFourSegmentBar } from '../ui/FourSegmentBar.js';
 
 function safeNonNeg(val) {
   const n = Number(val);

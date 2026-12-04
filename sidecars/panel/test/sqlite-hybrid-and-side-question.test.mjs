@@ -21,11 +21,8 @@ import { resolveCliLocalSessionMetrics } from '../cli-statusline.mjs';
 import { extractModelSteps } from '../trajectory-metrics.mjs';
 import { backendHarness } from './backend-harness.mjs';
 import { i18nStore } from '../src/i18n/index.js';
-import {
-  formatAgentBadgeText,
-  formatAgentLabel,
-  resolveScopedConversation,
-} from '../src/store/telemetryStore.js';
+import { formatAgentBadgeText, formatAgentLabel } from '../src/domain/agentPresentation.js';
+import { resolveScopedConversation } from '../src/domain/telemetrySelectors.js';
 
 function encodeVarint(val) {
   let v = BigInt(val);

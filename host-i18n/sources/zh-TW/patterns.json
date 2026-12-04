@@ -5639,6 +5639,558 @@
       "flags": "",
       "replace": "您已使用部分每日額度，將於 $1 後完全重設。",
       "hint": "your daily limit, it will fully"
+    },
+    {
+      "source": "^Couldn't import cookies for (.+?)\\. Try again\\.$",
+      "flags": "",
+      "replace": "無法為 $1 匯入 Cookie，請再試一次。",
+      "hint": "Couldn't import cookies for"
+    },
+    {
+      "source": "^and (\\d+) others?$",
+      "flags": "",
+      "replace": "以及其他 $1 項",
+      "hint": "and"
+    },
+    {
+      "source": "^, expires (.+?)$",
+      "flags": "",
+      "replace": "，有效期至 $1",
+      "hint": ", expires"
+    },
+    {
+      "source": "^Add & apply (.+?)$",
+      "flags": "",
+      "replace": "新增並套用 $1",
+      "hint": "Add & apply"
+    },
+    {
+      "source": "^Allow stays disabled until (.+?) verifies this app\\. You can wait, retry, or deny\\.$",
+      "flags": "",
+      "replace": "在 $1 驗證此應用程式之前，「允許」將維持停用。您可以等待、重試或拒絕。",
+      "hint": "verifies this app. You can wait,"
+    },
+    {
+      "source": "^Already saved in (.+?)$",
+      "flags": "",
+      "replace": "已儲存至 $1",
+      "hint": "Already saved in"
+    },
+    {
+      "source": "^Always allow (.+?) \\(still asks before deleting or sending\\)$",
+      "flags": "",
+      "replace": "一律允許 $1（刪除或傳送前仍會詢問）",
+      "hint": "(still asks before deleting or s"
+    },
+    {
+      "source": "^Bad message length (.+?)$",
+      "flags": "",
+      "replace": "無效的訊息長度：$1",
+      "hint": "Bad message length"
+    },
+    {
+      "source": "^Changes take effect after restarting (.+?)\\.$",
+      "flags": "",
+      "replace": "變更將於重新啟動 $1 後生效。",
+      "hint": "Changes take effect after restar"
+    },
+    {
+      "source": "^Chrome: (.+?)$",
+      "flags": "",
+      "replace": "Chrome：$1",
+      "hint": "Chrome:"
+    },
+    {
+      "source": "^Click again in (.+?)\\.$",
+      "flags": "",
+      "replace": "請於 $1 後再次點擊。",
+      "hint": "Click again in"
+    },
+    {
+      "source": "^Clone from (.+?)$",
+      "flags": "",
+      "replace": "從 $1 複製",
+      "hint": "Clone from"
+    },
+    {
+      "source": "^Configure global network secrets and environment variables for your (.+?) environments\\.$",
+      "flags": "",
+      "replace": "為您的 $1 環境設定全域網路金鑰與環境變數。",
+      "hint": "Configure global network secrets"
+    },
+    {
+      "source": "^Configure global network secrets for your (.+?) environments\\.$",
+      "flags": "",
+      "replace": "為您的 $1 環境設定全域網路金鑰。",
+      "hint": "Configure global network secrets"
+    },
+    {
+      "source": "^Controls permissions for (.+?) conversations\\.$",
+      "flags": "",
+      "replace": "控制 $1 對話的權限設定。",
+      "hint": "Controls permissions for"
+    },
+    {
+      "source": "^Could not import cookies for (.+?)\\.$",
+      "flags": "",
+      "replace": "無法匯入 $1 的 Cookie。",
+      "hint": "Could not import cookies for"
+    },
+    {
+      "source": "^Couldn't fetch the (.+?)'s title\\.$",
+      "flags": "",
+      "replace": "無法擷取該 $1 的標題。",
+      "hint": "Couldn't fetch the"
+    },
+    {
+      "source": "^Couldn't load (.+?) title$",
+      "flags": "",
+      "replace": "無法載入 $1 標題",
+      "hint": "Couldn't load"
+    },
+    {
+      "source": "^Couldn’t verify this app with (.+?)\\. Allow stays disabled — deny this request\\.$",
+      "flags": "",
+      "replace": "無法透過 $1 驗證此應用程式。「允許」維持停用 — 請拒絕此請求。",
+      "hint": ". Allow stays disabled — deny th"
+    },
+    {
+      "source": "^Couldn’t verify this app with (.+?)\\. Allow stays disabled — retry or deny\\.$",
+      "flags": "",
+      "replace": "無法透過 $1 驗證此應用程式。「允許」維持停用 — 請重試或拒絕。",
+      "hint": ". Allow stays disabled — retry o"
+    },
+    {
+      "source": "^Delete All (.+?) Data\\?$",
+      "flags": "",
+      "replace": "刪除全部 $1 資料？",
+      "hint": "Delete All"
+    },
+    {
+      "source": "^Delete all (.+?) data$",
+      "flags": "",
+      "replace": "刪除全部 $1 資料",
+      "hint": "Delete all"
+    },
+    {
+      "source": "^Edit (.+?) in chat$",
+      "flags": "",
+      "replace": "在對話中編輯 $1",
+      "hint": "in chat"
+    },
+    {
+      "source": "^Enable & apply (.+?)$",
+      "flags": "",
+      "replace": "啟用並套用 $1",
+      "hint": "Enable & apply"
+    },
+    {
+      "source": "^Enabling (.+?)$",
+      "flags": "",
+      "replace": "正在啟用 $1",
+      "hint": "Enabling"
+    },
+    {
+      "source": "^Enter your (.+?) to connect an account\\.$",
+      "flags": "",
+      "replace": "輸入您的 $1 以連接帳號。",
+      "hint": "to connect an account."
+    },
+    {
+      "source": "^Enter your (.+?) to continue to OAuth sign-in\\.$",
+      "flags": "",
+      "replace": "輸入您的 $1 以繼續 OAuth 登入。",
+      "hint": "to continue to OAuth sign-in."
+    },
+    {
+      "source": "^Failed to create (.+?) project$",
+      "flags": "",
+      "replace": "建立 $1 專案失敗",
+      "hint": "Failed to create"
+    },
+    {
+      "source": "^Failed to upload (.+?)\\.$",
+      "flags": "",
+      "replace": "上傳 $1 失敗。",
+      "hint": "Failed to upload"
+    },
+    {
+      "source": "^Help me update my remote automation (.+?):$",
+      "flags": "",
+      "replace": "幫我更新遠端自動化任務 $1：",
+      "hint": "Help me update my remote automat"
+    },
+    {
+      "source": "^Imported (.+?) for (.+?); couldn't import (.+?)\\.$",
+      "flags": "",
+      "replace": "已為 $2 匯入 $1；未能匯入 $3。",
+      "hint": "; couldn't import"
+    },
+    {
+      "source": "^Its (.+?) appear when it reconnects\\.$",
+      "flags": "",
+      "replace": "重新連線後將顯示其 $1。",
+      "hint": "appear when it reconnects."
+    },
+    {
+      "source": "^Keyboard input for (.+?)$",
+      "flags": "",
+      "replace": "$1 的鍵盤輸入",
+      "hint": "Keyboard input for"
+    },
+    {
+      "source": "^Last used (.+?)$",
+      "flags": "",
+      "replace": "上次使用：$1",
+      "hint": "Last used"
+    },
+    {
+      "source": "^Live tab of (.+?)$",
+      "flags": "",
+      "replace": "$1 的即時分頁",
+      "hint": "Live tab of"
+    },
+    {
+      "source": "^Location: (.+?)$",
+      "flags": "",
+      "replace": "位置：$1",
+      "hint": "Location:"
+    },
+    {
+      "source": "^Manage (.+?) (.+?)\\.$",
+      "flags": "",
+      "replace": "管理 $1 $2。",
+      "hint": "Manage"
+    },
+    {
+      "source": "^Managed by (.+?)$",
+      "flags": "",
+      "replace": "由 $1 管理",
+      "hint": "Managed by"
+    },
+    {
+      "source": "^Never allow (.+?)$",
+      "flags": "",
+      "replace": "永不允許 $1",
+      "hint": "Never allow"
+    },
+    {
+      "source": "^No cookies found for (.+?) in Chrome\\.$",
+      "flags": "",
+      "replace": "在 Chrome 中找不到 $1 的 Cookie。",
+      "hint": "No cookies found for"
+    },
+    {
+      "source": "^No sites match “(.+?)”\\.$",
+      "flags": "",
+      "replace": "沒有符合「$1」的網站。",
+      "hint": "No sites match “"
+    },
+    {
+      "source": "^Organization: (.+?)$",
+      "flags": "",
+      "replace": "組織：$1",
+      "hint": "Organization:"
+    },
+    {
+      "source": "^Permission for (.+?)$",
+      "flags": "",
+      "replace": "$1 權限",
+      "hint": "Permission for"
+    },
+    {
+      "source": "^Project ID: (.+?)$",
+      "flags": "",
+      "replace": "專案 ID：$1",
+      "hint": "Project ID:"
+    },
+    {
+      "source": "^React with (.+?)$",
+      "flags": "",
+      "replace": "回應表情 $1",
+      "hint": "React with"
+    },
+    {
+      "source": "^Redeemed (.+?)! (.+?) (.+?) back to 100%\\.$",
+      "flags": "",
+      "replace": "已兌換 $1！$2 $3 已恢復至 100%。",
+      "hint": "back to 100%."
+    },
+    {
+      "source": "^Relaunch (.+?) for (.+?)$",
+      "flags": "",
+      "replace": "為 $2 重新啟動 $1",
+      "hint": "Relaunch"
+    },
+    {
+      "source": "^Retry loading sign-in for (.+?)$",
+      "flags": "",
+      "replace": "重試載入 $1 登入",
+      "hint": "Retry loading sign-in for"
+    },
+    {
+      "source": "^Saved Gemini API key ending in (.+?)$",
+      "flags": "",
+      "replace": "已儲存末碼為 $1 的 Gemini API 金鑰",
+      "hint": "Saved Gemini API key ending in"
+    },
+    {
+      "source": "^Screenshot of (.+?) in (.+?)$",
+      "flags": "",
+      "replace": "$2 中 $1 的螢幕截圖",
+      "hint": "Screenshot of"
+    },
+    {
+      "source": "^Search (.+?)…$",
+      "flags": "",
+      "replace": "搜尋 $1…",
+      "hint": "Search"
+    },
+    {
+      "source": "^Show (.+?) more$",
+      "flags": "",
+      "replace": "再顯示 $1 項",
+      "hint": "Show"
+    },
+    {
+      "source": "^Show (.+?) more \\((.+?) remaining\\)$",
+      "flags": "",
+      "replace": "再顯示 $1 項（剩餘 $2 項）",
+      "hint": "remaining)"
+    },
+    {
+      "source": "^Sign in to (.+?) \\((.+?)\\)$",
+      "flags": "",
+      "replace": "登入 $1（$2）",
+      "hint": "Sign in to"
+    },
+    {
+      "source": "^Stopped (.+?) (.+?) · Always-allowed apps unchanged$",
+      "flags": "",
+      "replace": "已停止 $1 $2 · 「一律允許」應用程式清單維持不變",
+      "hint": "· Always-allowed apps unchanged"
+    },
+    {
+      "source": "^The (.+?) workspace is not running$",
+      "flags": "",
+      "replace": "$1 工作區未執行",
+      "hint": "workspace is not running"
+    },
+    {
+      "source": "^Thinking for (.+?)s…$",
+      "flags": "",
+      "replace": "思考中 $1 秒…",
+      "hint": "Thinking for"
+    },
+    {
+      "source": "^Timed out fetching the (.+?)'s title\\.$",
+      "flags": "",
+      "replace": "擷取該 $1 的標題逾時。",
+      "hint": "Timed out fetching the"
+    },
+    {
+      "source": "^Trust folders in (.+?)\\?$",
+      "flags": "",
+      "replace": "是否信任 $1 中的資料夾？",
+      "hint": "Trust folders in"
+    },
+    {
+      "source": "^Trust (.+?)$",
+      "flags": "",
+      "replace": "信任 $1",
+      "hint": "Trust"
+    },
+    {
+      "source": "^Trusted through (.+?)$",
+      "flags": "",
+      "replace": "透過 $1 繼承信任",
+      "hint": "Trusted through"
+    },
+    {
+      "source": "^Unsupported remote control command: (.+?)$",
+      "flags": "",
+      "replace": "不支援的遠端控制指令：$1",
+      "hint": "Unsupported remote control comma"
+    },
+    {
+      "source": "^Untrust (.+?)$",
+      "flags": "",
+      "replace": "取消信任 $1",
+      "hint": "Untrust"
+    },
+    {
+      "source": "^Upload all local \\((\\d+(?:\\.\\d+)?)\\)$",
+      "flags": "",
+      "replace": "上傳全部本機項目（$1）",
+      "hint": "Upload all local ("
+    },
+    {
+      "source": "^Upload (.+?) to Remote$",
+      "flags": "",
+      "replace": "將 $1 上傳至遠端",
+      "hint": "to Remote"
+    },
+    {
+      "source": "^Use banked reset \\((.+?) left\\)$",
+      "flags": "",
+      "replace": "使用備用重設（剩餘 $1 次）",
+      "hint": "Use banked reset ("
+    },
+    {
+      "source": "^Verified by (.+?)$",
+      "flags": "",
+      "replace": "已由 $1 驗證",
+      "hint": "Verified by"
+    },
+    {
+      "source": "^You don't have access to this (.+?), so its title couldn't be added\\.$",
+      "flags": "",
+      "replace": "您無權存取此 $1，因此未能加入其標題。",
+      "hint": ", so its title couldn't be added"
+    },
+    {
+      "source": "^Your connection expired\\. Enter your (.+?) to reconnect\\.$",
+      "flags": "",
+      "replace": "連線已過期，請輸入您的 $1 以重新連線。",
+      "hint": "Your connection expired. Enter y"
+    },
+    {
+      "source": "^Your (.+?) setting$",
+      "flags": "",
+      "replace": "您的 $1 設定",
+      "hint": "setting"
+    },
+    {
+      "source": "^(.+?) Conversations$",
+      "flags": "",
+      "replace": "$1 對話",
+      "hint": "Conversations"
+    },
+    {
+      "source": "^(.+?) Data$",
+      "flags": "",
+      "replace": "$1 資料",
+      "hint": "Data"
+    },
+    {
+      "source": "^(.+?) Permissions$",
+      "flags": "",
+      "replace": "$1 權限",
+      "hint": "Permissions"
+    },
+    {
+      "source": "^(.+?) Project$",
+      "flags": "",
+      "replace": "$1 專案",
+      "hint": "Project"
+    },
+    {
+      "source": "^(.+?) available$",
+      "flags": "",
+      "replace": "$1 可用",
+      "hint": "available"
+    },
+    {
+      "source": "^(.+?) banked resets$",
+      "flags": "",
+      "replace": "$1 次備用重設",
+      "hint": "banked resets"
+    },
+    {
+      "source": "^(.+?) cookies for (.+?)$",
+      "flags": "",
+      "replace": "$2 的 $1 個 Cookie",
+      "hint": "cookies for"
+    },
+    {
+      "source": "^(.+?) couldn't save this change\\. Try again\\.$",
+      "flags": "",
+      "replace": "$1 無法儲存此變更，請再試一次。",
+      "hint": "couldn't save this change. Try a"
+    },
+    {
+      "source": "^(.+?) couldn't save this choice\\. Choose an option below instead\\.$",
+      "flags": "",
+      "replace": "$1 無法儲存此選擇，請改選下方其他選項。",
+      "hint": "couldn't save this choice. Choos"
+    },
+    {
+      "source": "^(.+?) file uploads are not currently supported in remote mode$",
+      "flags": "",
+      "replace": "遠端模式目前不支援上傳 $1 檔案",
+      "hint": "file uploads are not currently s"
+    },
+    {
+      "source": "^(.+?) is offline$",
+      "flags": "",
+      "replace": "$1 已離線",
+      "hint": "is offline"
+    },
+    {
+      "source": "^(.+?) link$",
+      "flags": "",
+      "replace": "$1 連結",
+      "hint": "link"
+    },
+    {
+      "source": "^(.+?) only$",
+      "flags": "",
+      "replace": "僅限 $1",
+      "hint": "only"
+    },
+    {
+      "source": "^(.+?) others$",
+      "flags": "",
+      "replace": "其他 $1 項",
+      "hint": "others"
+    },
+    {
+      "source": "^(\\d+(?:\\.\\d+)?) people$",
+      "flags": "",
+      "replace": "$1 人",
+      "hint": "people"
+    },
+    {
+      "source": "^(\\d+(?:\\.\\d+)?) sites$",
+      "flags": "",
+      "replace": "$1 個網站",
+      "hint": "sites"
+    },
+    {
+      "source": "^(.+?) uploaded$",
+      "flags": "",
+      "replace": "已上傳 $1",
+      "hint": "uploaded"
+    },
+    {
+      "source": "^(.+?) uploaded to Remote$",
+      "flags": "",
+      "replace": "已將 $1 上傳至遠端",
+      "hint": "uploaded to Remote"
+    },
+    {
+      "source": "^(.+?) users$",
+      "flags": "",
+      "replace": "$1 位使用者",
+      "hint": "users"
+    },
+    {
+      "source": "^(.+?), Offline$",
+      "flags": "",
+      "replace": "$1，離線",
+      "hint": ", Offline"
+    },
+    {
+      "source": "^· Expires (.+?) \\((.+?)d left\\)$",
+      "flags": "",
+      "replace": "· 有效期至 $1（剩餘 $2 天）",
+      "hint": "· Expires"
+    },
+    {
+      "source": "^· verified by (.+?)$",
+      "flags": "",
+      "replace": "· 已由 $1 驗證",
+      "hint": "· verified by"
     }
   ],
   "light": [
@@ -6463,6 +7015,102 @@
       "flags": "",
       "replace": "$1 個 Agent 正在背景靜默執行。需要您輸入的事項將顯示於此。",
       "hint": "working quietly in the backgroun"
+    },
+    {
+      "source": "^Configure what the agent can do in local and (.+?) conversations\\.$",
+      "flags": "",
+      "replace": "設定 Agent 在本機與 $1 對話中可執行的操作。",
+      "hint": "Configure what the agent can do"
+    },
+    {
+      "source": "^Connect an account for (.+?) so the agent can run automations while you're offline\\.$",
+      "flags": "",
+      "replace": "連接 $1 帳號，以便 Agent 在您離線時也能執行自動化任務。",
+      "hint": "so the agent can run automations"
+    },
+    {
+      "source": "^Context window about (.+?)% full, compacted since the last response$",
+      "flags": "",
+      "replace": "Context 視窗已使用約 $1%，自上次回覆後已壓縮",
+      "hint": "% full, compacted since the last"
+    },
+    {
+      "source": "^Context window (.+?)% full$",
+      "flags": "",
+      "replace": "Context 視窗已用 $1%",
+      "hint": "Context window"
+    },
+    {
+      "source": "^Invalid skill folder name \"(.+?)\"\\.$",
+      "flags": "",
+      "replace": "Skill 資料夾名稱「$1」無效。",
+      "hint": "Invalid skill folder name \""
+    },
+    {
+      "source": "^Live browser view unavailable: (.+?)$",
+      "flags": "",
+      "replace": "即時 Browser 檢視無法使用：$1",
+      "hint": "Live browser view unavailable:"
+    },
+    {
+      "source": "^Messaging subagents isn't supported in (.+?) conversations yet\\.$",
+      "flags": "",
+      "replace": "$1 對話暫不支援直接向 Subagent 傳送訊息。",
+      "hint": "Messaging subagents isn't suppor"
+    },
+    {
+      "source": "^No server is listening on port (.+?) inside the (.+?) workspace\\. Start it, or ask the agent to, then retry\\.$",
+      "flags": "",
+      "replace": "$2 工作區內連接埠 $1 上沒有服務在監聽。請先啟動服務或請 Agent 啟動後再試。",
+      "hint": "workspace. Start it, or ask the"
+    },
+    {
+      "source": "^Permanently delete your (.+?) conversations, projects, scheduled tasks, connected plugins and settings\\. Data in the desktop app and your Google account are not affected\\.$",
+      "flags": "",
+      "replace": "永久刪除您的 $1 對話、專案、排程任務、已連接的 Plugin 與設定。桌面應用程式與您的 Google 帳號中的資料不受影響。",
+      "hint": "conversations, projects, schedul"
+    },
+    {
+      "source": "^(.+?) Agents$",
+      "flags": "",
+      "replace": "$1 Agents",
+      "hint": "Agents"
+    },
+    {
+      "source": "^(.+?) agents$",
+      "flags": "",
+      "replace": "$1 個 Agent",
+      "hint": "agents"
+    },
+    {
+      "source": "^(.+?) agents are busy$",
+      "flags": "",
+      "replace": "$1 個 Agent 忙碌中",
+      "hint": "agents are busy"
+    },
+    {
+      "source": "^(.+?) has stopped; other agents keep working\\. The tab is yours until you select Done\\.$",
+      "flags": "",
+      "replace": "$1 已停止，其餘 Agent 仍繼續運作。在點擊「完成」前，此分頁歸您操作。",
+      "hint": "has stopped; other agents keep w"
+    },
+    {
+      "source": "^(\\d+(?:\\.\\d+)?) skills uploaded to Remote$",
+      "flags": "",
+      "replace": "已上傳 $1 個 Skill 至遠端",
+      "hint": "skills uploaded to Remote"
+    },
+    {
+      "source": "^(.+?) waits while you use its tab; other agents keep working\\. Select Done to hand the tab back\\.$",
+      "flags": "",
+      "replace": "您使用此分頁期間 $1 會等待，其餘 Agent 繼續運作。點擊「完成」即可交還分頁。",
+      "hint": "waits while you use its tab; oth"
+    },
+    {
+      "source": "^(.+?)% of the context window used$",
+      "flags": "",
+      "replace": "Context 視窗已使用 $1%",
+      "hint": "% of the context window used"
     }
   ],
   "deep": [
@@ -7287,6 +7935,102 @@
       "flags": "",
       "replace": "$1 個智能體正在背景靜默執行。需要您輸入的事項將顯示於此。",
       "hint": "working quietly in the backgroun"
+    },
+    {
+      "source": "^Configure what the agent can do in local and (.+?) conversations\\.$",
+      "flags": "",
+      "replace": "設定智能體在本機與 $1 對話中可執行的操作。",
+      "hint": "Configure what the agent can do"
+    },
+    {
+      "source": "^Connect an account for (.+?) so the agent can run automations while you're offline\\.$",
+      "flags": "",
+      "replace": "連接 $1 帳號，以便智能體在您離線時也能執行自動化任務。",
+      "hint": "so the agent can run automations"
+    },
+    {
+      "source": "^Context window about (.+?)% full, compacted since the last response$",
+      "flags": "",
+      "replace": "上下文視窗已使用約 $1%，自上次回覆後已壓縮",
+      "hint": "% full, compacted since the last"
+    },
+    {
+      "source": "^Context window (.+?)% full$",
+      "flags": "",
+      "replace": "上下文視窗已用 $1%",
+      "hint": "Context window"
+    },
+    {
+      "source": "^Invalid skill folder name \"(.+?)\"\\.$",
+      "flags": "",
+      "replace": "技能資料夾名稱「$1」無效。",
+      "hint": "Invalid skill folder name \""
+    },
+    {
+      "source": "^Live browser view unavailable: (.+?)$",
+      "flags": "",
+      "replace": "即時瀏覽器檢視無法使用：$1",
+      "hint": "Live browser view unavailable:"
+    },
+    {
+      "source": "^Messaging subagents isn't supported in (.+?) conversations yet\\.$",
+      "flags": "",
+      "replace": "$1 對話暫不支援直接向子代理傳送訊息。",
+      "hint": "Messaging subagents isn't suppor"
+    },
+    {
+      "source": "^No server is listening on port (.+?) inside the (.+?) workspace\\. Start it, or ask the agent to, then retry\\.$",
+      "flags": "",
+      "replace": "$2 工作區內連接埠 $1 上沒有服務在監聽。請先啟動服務或請智能體啟動後再試。",
+      "hint": "workspace. Start it, or ask the"
+    },
+    {
+      "source": "^Permanently delete your (.+?) conversations, projects, scheduled tasks, connected plugins and settings\\. Data in the desktop app and your Google account are not affected\\.$",
+      "flags": "",
+      "replace": "永久刪除您的 $1 對話、專案、排程任務、已連接的外掛與設定。桌面應用程式與您的 Google 帳號中的資料不受影響。",
+      "hint": "conversations, projects, schedul"
+    },
+    {
+      "source": "^(.+?) Agents$",
+      "flags": "",
+      "replace": "$1 智能體",
+      "hint": "Agents"
+    },
+    {
+      "source": "^(.+?) agents$",
+      "flags": "",
+      "replace": "$1 個智能體",
+      "hint": "agents"
+    },
+    {
+      "source": "^(.+?) agents are busy$",
+      "flags": "",
+      "replace": "$1 個智能體忙碌中",
+      "hint": "agents are busy"
+    },
+    {
+      "source": "^(.+?) has stopped; other agents keep working\\. The tab is yours until you select Done\\.$",
+      "flags": "",
+      "replace": "$1 已停止，其餘智能體仍繼續運作。在點擊「完成」前，此分頁歸您操作。",
+      "hint": "has stopped; other agents keep w"
+    },
+    {
+      "source": "^(\\d+(?:\\.\\d+)?) skills uploaded to Remote$",
+      "flags": "",
+      "replace": "已上傳 $1 個技能至遠端",
+      "hint": "skills uploaded to Remote"
+    },
+    {
+      "source": "^(.+?) waits while you use its tab; other agents keep working\\. Select Done to hand the tab back\\.$",
+      "flags": "",
+      "replace": "您使用此分頁期間 $1 會等待，其餘智能體繼續運作。點擊「完成」即可交還分頁。",
+      "hint": "waits while you use its tab; oth"
+    },
+    {
+      "source": "^(.+?)% of the context window used$",
+      "flags": "",
+      "replace": "上下文視窗已使用 $1%",
+      "hint": "% of the context window used"
     }
   ]
 }

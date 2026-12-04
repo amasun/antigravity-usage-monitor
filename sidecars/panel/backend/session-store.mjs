@@ -29,6 +29,7 @@ import {
 } from '../shared/workspace-uri.mjs';
 import { parseIsoMs } from '../trajectory-metrics.mjs';
 import { DATA_DIR } from './config.mjs';
+import { getAntigravityDesktopAppDataDir } from './host-paths.mjs';
 import { parseSummaryProtoIndexIds, readProtoVarint, splitProtoRawFields } from './proto-wire.mjs';
 import {
   getNodeSqliteDatabaseSync,
@@ -215,16 +216,12 @@ export function resolveElectronAppDataDir({
   if (String(explicitGeminiDir || '').trim()) {
     return '';
   }
-  if (platform === 'win32') {
-    const base = String(appDataEnv || '').trim() || join(homeDir, 'AppData', 'Roaming');
-    return resolve(join(base, 'Antigravity'));
-  }
-  if (platform === 'darwin') {
-    return resolve(join(homeDir, 'Library', 'Application Support', 'Antigravity'));
-  }
-  const xdg = String(xdgConfigHome || '').trim();
-  const base = xdg || join(homeDir, '.config');
-  return resolve(join(base, 'Antigravity'));
+  const dir = getAntigravityDesktopAppDataDir({
+    platform,
+    homeDir,
+    env: { APPDATA: appDataEnv, XDG_CONFIG_HOME: xdgConfigHome },
+  });
+  return dir ? resolve(dir) : '';
 }
 
 // ---------------------------------------------------------------------------

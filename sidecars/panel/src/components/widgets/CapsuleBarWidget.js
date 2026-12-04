@@ -10,25 +10,23 @@ import {
   areSlotListsEqual,
   createClickSuppressor,
   createDropSettleAnimator,
-  h,
-  patchAttr,
-  patchClasses,
-  patchStyleVar,
-  patchText,
   setTranslate3d,
   startLinearDragReorder,
-} from '../../core/domPatch.js';
+} from '../../core/drag.js';
+import { h, patchAttr, patchClasses, patchStyleVar, patchText } from '../../core/domPatch.js';
 import { t } from '../../i18n/index.js';
 import { createSvgIcon, SVG_NS } from '../../icons/SvgIcon.js';
 import { resolveCapsuleMetricPresentation } from '../../registries/metricRegistry.js';
 import {
-  isClientTopbarMultiSessionVisible,
-  normalizeClientTopbarMultiSessionMode,
-  normalizeClientTopbarSlots,
-  normalizeClientWindowMountMode,
+  isTopbarMultiSessionVisible as isClientTopbarMultiSessionVisible,
+  normalizeTopbarMultiSessionMode as normalizeClientTopbarMultiSessionMode,
+  normalizeTopbarCapsuleSlots as normalizeClientTopbarSlots,
+  normalizeWindowMountMode as normalizeClientWindowMountMode,
+} from '../../../shared/settings-normalization.mjs';
+import {
   resolveOverlayCtxInspectorAgentId,
   resolveScopedConversation,
-} from '../../store/telemetryStore.js';
+} from '../../domain/telemetrySelectors.js';
 import { buildFallbackRunningConversations } from './LiveActivityWidget.js';
 
 export const RING_RADIUS = 5.2;
@@ -275,6 +273,11 @@ export function buildCapsuleSlotContext(
     dashOffset,
     isRunning,
     tps: scopedConv?.latestTokPerSec ?? aggregated?.latestTokPerSec ?? activeConv.latestTokPerSec ?? null,
+    streamTps:
+      scopedConv?.latestStreamTokPerSec ??
+      aggregated?.latestStreamTokPerSec ??
+      activeConv.latestStreamTokPerSec ??
+      null,
     avgTps: scopedConv?.avgTokPerSec ?? aggregated?.avgTokPerSec ?? activeConv.avgTokPerSec ?? null,
     ttft: resolvedTtft,
     stepCost:

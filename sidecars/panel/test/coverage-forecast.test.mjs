@@ -23,7 +23,7 @@ function makeRecentUsage(nowMs, dailyTokens = 10_000_000) {
 }
 
 test('buildMultiAccountCoverageForecast covers 14 days cleanly when staggered accounts replenish before exhaustion', () => {
-  const nowMs = new Date('2026-12-03T15:00:00+08:00').getTime();
+  const nowMs = new Date(2026, 11, 3, 15, 0, 0).getTime();
   const recentDailyTokens = makeRecentUsage(nowMs, 10_000_000);
 
   const accountSnapshots = [
@@ -75,7 +75,7 @@ test('buildMultiAccountCoverageForecast covers 14 days cleanly when staggered ac
 });
 
 test('buildMultiAccountCoverageForecast flags risk days when combined accounts exhaust before next reset and recovers after reset', () => {
-  const nowMs = new Date('2026-12-03T10:00:00+08:00').getTime();
+  const nowMs = new Date(2026, 11, 3, 10, 0, 0).getTime();
   const recentDailyTokens = makeRecentUsage(nowMs, 10_000_000);
 
   // Two accounts with only 12M combined left, next reset in 4 days -> day 0 covered (10M), day 1 risk (only 2M left, 8M shortfall), day 2-3 risk, day 4 reset recovers!
@@ -131,7 +131,7 @@ test('buildMultiAccountCoverageForecast flags risk days when combined accounts e
 });
 
 test('buildMultiAccountCoverageForecast handles mixed 30-day monthly and 7-day weekly cycles plus stale past-reset snapshots', () => {
-  const nowMs = new Date('2026-12-03T12:00:00+08:00').getTime();
+  const nowMs = new Date(2026, 11, 3, 12, 0, 0).getTime();
   const recentDailyTokens = makeRecentUsage(nowMs, 5_000_000);
 
   const accountSnapshots = [
@@ -192,7 +192,7 @@ test('CoverageForecastCalendar renders 14 day cells, highlights risk days, and u
     const { CoverageForecastCalendar } = await import(
       '../src/components/widgets/CoverageForecastCalendar.js'
     );
-    const nowMs = new Date('2026-12-03T10:00:00+08:00').getTime();
+    const nowMs = new Date(2026, 11, 3, 10, 0, 0).getTime();
     const forecast = buildMultiAccountCoverageForecast({
       nowMs,
       horizonDays: 14,
@@ -243,7 +243,7 @@ test('CoverageForecastCalendar renders 14 day cells, highlights risk days, and u
 });
 
 test('buildMultiAccountCoverageForecast simulates today 5h intraday blocks with past marking and 5h risk detection', () => {
-  const nowMs = new Date('2026-12-03T11:00:00+08:00').getTime();
+  const nowMs = new Date(2026, 11, 3, 11, 0, 0).getTime();
   const recentDailyTokens = makeRecentUsage(nowMs, 30_000_000); // ~10M per 5h block
 
   const forecast = buildMultiAccountCoverageForecast({
@@ -281,7 +281,7 @@ test('buildMultiAccountCoverageForecast simulates today 5h intraday blocks with 
 });
 
 test('buildMultiAccountCoverageForecast excludes Claude & GPT pool when non-Claude pool exists so reset and capacity stay accurate', () => {
-  const nowMs = new Date('2026-12-03T16:00:00+08:00').getTime();
+  const nowMs = new Date(2026, 11, 3, 16, 0, 0).getTime();
   const geminiResetIso = new Date(nowMs + 6 * DAY_MS).toISOString();
   const claudeResetIso = new Date(nowMs + 2 * DAY_MS).toISOString();
 

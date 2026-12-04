@@ -3,9 +3,8 @@
  * 包含：
  * 1. 顶部偏好设置切换导航条 (.settings-view-root, .settings-subnav-bar)
  * 2. 主题强调色色卡选择器 (.theme-color-picker, .theme-host-chip, .theme-swatch-btn)
- * 3. 结构页手风琴折叠面板 (.collapsible-section, .collapsible-trigger, .collapsible-body)
- * 4. 通用纯面板直接编辑 (.canvas-add-slot, .canvas-slot-menu, .preview-module-menu-btn)
- * 5. 其他页维护操作行与二次确认危险态按钮 (.settings-action-row, .btn-danger-confirm)
+ * 3. 通用纯面板直接编辑 (.canvas-add-slot, .canvas-slot-menu, .preview-module-menu-btn)
+ * 4. 其他页维护操作行 (.settings-action-row)
  */
 
 .settings-view-root {
@@ -190,7 +189,7 @@
   border-radius: var(--radius-pill);
   border: 1.5px solid color-mix(in srgb, var(--text-primary) 18%, transparent);
   background: var(--swatch-color, var(--accent-primary));
-  color: #ffffff;
+  color: var(--text-swatch-mark);
   cursor: pointer;
   transition:
     transform var(--dur-instant) var(--ease-fast),
@@ -209,53 +208,6 @@
 
 .theme-swatch-btn .svg-icon {
   stroke-width: 2.5;
-}
-
-/* --- 手风琴折叠面板 (CollapsibleSection) --- */
-.collapsible-section {
-  gap: 0;
-  padding: 0;
-  overflow: visible;
-}
-
-.collapsible-header-row {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: var(--space-2);
-  padding: var(--space-3) var(--space-4);
-  min-height: 36px;
-}
-
-.collapsible-trigger {
-  display: inline-flex;
-  align-items: center;
-  gap: 6px;
-  flex: 1;
-  min-width: 0;
-  padding: 0;
-  border: none;
-  background: transparent;
-  color: var(--text-primary);
-  font-size: var(--fs-base);
-  font-weight: 600;
-  text-align: left;
-  cursor: pointer;
-}
-
-.collapsible-trigger:hover {
-  color: var(--accent-primary);
-}
-
-.collapsible-title-static {
-  display: inline-flex;
-  align-items: center;
-  gap: 6px;
-  flex: 1;
-  min-width: 0;
-  color: var(--text-primary);
-  font-size: var(--fs-base);
-  font-weight: 600;
 }
 
 /* --- 结构页真实 UI 实时预览画布（1:1 零缩放、零套娃外框，直接呈现真实组件） --- */
@@ -621,56 +573,6 @@
   .step-table-preview-host.is-col-reorderable .steps-data-table .is-col-settling {
     transition: none !important;
   }
-}
-
-.collapsible-chevron {
-  color: var(--text-secondary);
-  transition: transform var(--dur-fast) var(--ease-fast);
-}
-
-.collapsible-section.is-expanded .collapsible-chevron {
-  transform: rotate(90deg);
-}
-
-.collapsible-title-text {
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
-
-.collapsible-right {
-  display: inline-flex;
-  align-items: center;
-  gap: 6px;
-  flex-shrink: 0;
-}
-
-.collapsible-badge {
-  display: inline-flex;
-  align-items: center;
-  min-height: calc(18px * var(--ui-font-scale, 1));
-  padding: 1px 6px;
-  font-size: var(--fs-sm);
-  font-weight: 500;
-  color: var(--text-secondary);
-  background: var(--surface-subtle);
-  border: 1px solid var(--border-hairline);
-  border-radius: var(--radius-xs);
-  white-space: nowrap;
-}
-
-.collapsible-status {
-  font-size: var(--fs-sm);
-  color: var(--text-secondary);
-  white-space: nowrap;
-}
-
-.collapsible-body {
-  display: flex;
-  flex-direction: column;
-  gap: var(--space-3);
-  padding: var(--space-3) var(--space-4) var(--space-4);
-  border-top: 1px solid var(--border-hairline);
 }
 
 .settings-divider {
@@ -1262,13 +1164,6 @@
   white-space: normal;
 }
 
-.btn-danger-confirm {
-  color: var(--metric-danger) !important;
-  border-color: color-mix(in srgb, var(--metric-danger) 55%, var(--border-hairline)) !important;
-  background: color-mix(in srgb, var(--metric-danger) 11%, var(--surface-panel)) !important;
-  font-weight: 600;
-}
-
 .settings-inline-controls {
   display: inline-flex;
   align-items: center;
@@ -1296,6 +1191,7 @@
 }
 
 .settings-number-wrap {
+  --number-input-bg: var(--surface-subtle);
   display: inline-flex;
   align-items: center;
   gap: 4px;
@@ -1307,7 +1203,6 @@
 
 .settings-number-wrap .number-input {
   min-height: calc(24px * var(--ui-font-scale, 1));
-  background: var(--surface-subtle);
 }
 
 .settings-number-wrap .num-step-btn {
@@ -1416,20 +1311,6 @@
 }
 
 /* 设置页卡片头部右侧状态提示（长路径自动单行省略，防止把左侧标题挤成 0px 造成文字重叠） */
-.settings-panel-header > .panel-title {
-  flex: 0 0 auto;
-}
-
-.settings-panel-status {
-  flex: 1 1 auto;
-  min-width: 0;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-  text-align: right;
-  font-size: var(--fs-md);
-}
-
 /* --- CDP / 双栖桥接端口诊断与一键重拉卡片 (.settings-bridge-notice) --- */
 .app-bridge-banner-slot {
   padding: 0 var(--space-4) var(--space-2);
@@ -1897,8 +1778,6 @@
   font-size: var(--fs-xs);
 }
 
-/* --- Antigravity CLI 底部状态胶囊独立配置卡片（仅检测到 CLI 时展示） --- */
-.collapsible-section[hidden],
 .cli-statusline-group[hidden],
 .cli-statusline-detail[hidden] {
   display: none !important;
@@ -2222,39 +2101,6 @@
 
 .sessions-migrate-wrap[hidden],
 .smgr-panel[hidden] {
-  display: none !important;
-}
-
-.btn-danger-sm {
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  gap: 5px;
-  min-height: calc(24px * var(--ui-font-scale, 1));
-  padding: 2px 9px;
-  border-radius: var(--radius-xs);
-  border: 1px solid color-mix(in srgb, var(--metric-danger) 42%, transparent);
-  background: var(--metric-danger-soft);
-  color: var(--metric-danger);
-  font-size: var(--fs-xs);
-  font-weight: 600;
-  cursor: pointer;
-  white-space: nowrap;
-  transition:
-    background-color var(--dur-instant) var(--ease-fast),
-    opacity var(--dur-instant) var(--ease-fast);
-}
-
-.btn-danger-sm:hover:not(:disabled) {
-  background: color-mix(in srgb, var(--metric-danger) 22%, transparent);
-}
-
-.btn-danger-sm:disabled {
-  opacity: 0.45;
-  cursor: not-allowed;
-}
-
-.btn-danger-sm[hidden] {
   display: none !important;
 }
 

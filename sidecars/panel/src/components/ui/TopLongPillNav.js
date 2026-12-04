@@ -107,6 +107,11 @@ export const TopLongPillNav = defineComponent({
         patchAttr(entry.btn, 'tabindex', isActive ? '0' : '-1');
       });
 
+      items.forEach((item, index) => {
+        const target = tabButtons.get(item.value).btn;
+        const current = navEl.children[index + 1] || null;
+        if (current !== target) navEl.insertBefore(target, current);
+      });
       patchStyleVar(navEl, '--active-index', activeIdx);
     }
 
@@ -116,7 +121,6 @@ export const TopLongPillNav = defineComponent({
       el: navEl,
       refs: { glider, tabButtons },
       onPropsChange: syncTabs,
-      getValue: () => getProps().modelValue,
     };
   },
 });

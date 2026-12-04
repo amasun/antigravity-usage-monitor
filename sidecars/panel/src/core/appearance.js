@@ -397,14 +397,8 @@ function resolveColorLuminanceWithProbe(rawColor, doc, win) {
     doc.documentElement.appendChild(probe);
     const computed = String(win.getComputedStyle(probe)?.color || '').trim();
     return computed && computed !== clean ? parseCssColorLuminance(computed) : null;
-  } catch {
-    return null;
   } finally {
-    try {
-      probe?.remove?.();
-    } catch {
-      // ignore probe cleanup errors
-    }
+    probe?.remove?.();
   }
 }
 
@@ -443,19 +437,15 @@ export function hasNativeHostTheme(doc = typeof document !== 'undefined' ? docum
     }
     if (hasExplicitThemeMarker(el)) return true;
   }
-  try {
-    const headStyles = doc.head?.querySelectorAll?.('style');
-    if (headStyles && headStyles.length > 0) {
-      for (const stEl of headStyles) {
-        if (!stEl || stEl.id === HOST_THEME_FALLBACK_STYLE_ID) continue;
-        const cssText = String(stEl.textContent || '');
-        if (/--(?:background|vscode-sideBar-background|vscode-editor-background)\s*:/i.test(cssText)) {
-          return true;
-        }
+  const headStyles = doc.head?.querySelectorAll?.('style');
+  if (headStyles && headStyles.length > 0) {
+    for (const stEl of headStyles) {
+      if (!stEl || stEl.id === HOST_THEME_FALLBACK_STYLE_ID) continue;
+      const cssText = String(stEl.textContent || '');
+      if (/--(?:background|vscode-sideBar-background|vscode-editor-background)\s*:/i.test(cssText)) {
+        return true;
       }
     }
-  } catch {
-    // ignore head traversal errors in constrained DOM mocks
   }
   return false;
 }
@@ -476,13 +466,8 @@ export function captureNativeHostThemeSnapshot(
   const body = doc.body;
   let rootCs = null;
   let bodyCs = null;
-  try {
-    rootCs = root && typeof win?.getComputedStyle === 'function' ? win.getComputedStyle(root) : null;
-    bodyCs = body && typeof win?.getComputedStyle === 'function' ? win.getComputedStyle(body) : null;
-  } catch {
-    rootCs = null;
-    bodyCs = null;
-  }
+  rootCs = root && typeof win?.getComputedStyle === 'function' ? win.getComputedStyle(root) : null;
+  bodyCs = body && typeof win?.getComputedStyle === 'function' ? win.getComputedStyle(body) : null;
   const vars = {};
   for (const key of HOST_THEME_CSS_VARS) {
     const inlineVal = readInlineStyleVar(root, key) || readInlineStyleVar(body, key);
@@ -518,12 +503,8 @@ export function detectHostColorScheme(targetEl = null, { fallbackHostTheme = nul
   const doc = typeof document !== 'undefined' ? document : null;
   const win = typeof window !== 'undefined' ? window : null;
   let workbenchEl = null;
-  try {
-    workbenchEl =
-      typeof doc?.querySelector === 'function' ? doc.querySelector('.monaco-workbench') : null;
-  } catch {
-    workbenchEl = null;
-  }
+  workbenchEl =
+    typeof doc?.querySelector === 'function' ? doc.querySelector('.monaco-workbench') : null;
 
   const candidates = [];
   for (const el of [doc?.body, doc?.documentElement, workbenchEl, targetEl]) {
@@ -571,11 +552,7 @@ export function detectHostColorScheme(targetEl = null, { fallbackHostTheme = nul
     if (!el) return null;
     if (computedByEl.has(el)) return computedByEl.get(el);
     let cs = null;
-    try {
-      cs = typeof win?.getComputedStyle === 'function' ? win.getComputedStyle(el) : null;
-    } catch {
-      cs = null;
-    }
+    cs = typeof win?.getComputedStyle === 'function' ? win.getComputedStyle(el) : null;
     computedByEl.set(el, cs);
     return cs;
   };
@@ -656,12 +633,8 @@ export function detectHostColorScheme(targetEl = null, { fallbackHostTheme = nul
   }
 
   // 4. OS media query fallback
-  try {
-    if (win?.matchMedia?.('(prefers-color-scheme: dark)')?.matches) {
-      return 'dark';
-    }
-  } catch {
-    // ignore matchMedia errors
+  if (win?.matchMedia?.('(prefers-color-scheme: dark)')?.matches) {
+    return 'dark';
   }
 
   return 'light';
@@ -733,11 +706,7 @@ export function syncHostThemeFallback(
 
   const readSsrBridgedFontVar = (hostVar) => {
     if (!existingStyle || !root || typeof win?.getComputedStyle !== 'function') return '';
-    try {
-      return String(win.getComputedStyle(root)?.getPropertyValue?.(hostVar) || '').trim();
-    } catch {
-      return '';
-    }
+    return String(win.getComputedStyle(root)?.getPropertyValue?.(hostVar) || '').trim();
   };
   const ssrFallbackFonts =
     !telemetryLoaded && existingStyle

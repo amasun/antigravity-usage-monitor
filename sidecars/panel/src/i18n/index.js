@@ -34,12 +34,8 @@ export function normalizeI18nLanguage(raw) {
 }
 
 export function detectHostSystemLocale() {
-  try {
-    if (typeof navigator !== 'undefined' && navigator.language) {
-      return resolveLocaleFromLanguageTag(navigator.language, 'en-US');
-    }
-  } catch {
-    // Ignore environment navigator read errors
+  if (typeof navigator !== 'undefined' && navigator.language) {
+    return resolveLocaleFromLanguageTag(navigator.language, 'en-US');
   }
   return 'zh-CN';
 }
@@ -77,16 +73,12 @@ export function isEnglishLocale() {
 export function syncDocumentLocale(doc = typeof document !== 'undefined' ? document : null) {
   const locale = getEffectiveLocale();
   if (!doc) return locale;
-  try {
-    if (doc.documentElement && doc.documentElement.lang !== locale) {
-      doc.documentElement.lang = locale;
-    }
-    const nextTitle = t('app.title');
-    if (nextTitle && doc.title !== nextTitle) {
-      doc.title = nextTitle;
-    }
-  } catch {
-    // Ignore read-only document environments in constrained webviews/tests
+  if (doc.documentElement && doc.documentElement.lang !== locale) {
+    doc.documentElement.lang = locale;
+  }
+  const nextTitle = t('app.title');
+  if (nextTitle && doc.title !== nextTitle) {
+    doc.title = nextTitle;
   }
   return locale;
 }

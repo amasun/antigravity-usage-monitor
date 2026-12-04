@@ -20,11 +20,8 @@ import { getEffectiveLocale, t } from '../../i18n/index.js';
 import { CustomDateTimePicker } from '../ui/CustomDateTimePicker.js';
 import { CustomSelect } from '../ui/CustomSelect.js';
 import { SegmentedControl } from '../ui/SegmentedControl.js';
-import {
-  createFloatingChartTooltipController,
-  createMultiSeriesCurveMorphController,
-  pointsToNormalizedCubicSegs,
-} from '../charts/chartMotion.js';
+import { createFloatingChartTooltipController } from '../charts/chartTooltip.js';
+import { createMultiSeriesCurveMorphController, pointsToNormalizedCubicSegs } from '../charts/chartMotion.js';
 
 const POOL_COLORS = Object.freeze({
   Gemini: 'var(--accent-primary)',

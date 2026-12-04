@@ -36,6 +36,10 @@ function Ensure-VaultDirectory($path) {
     [void][IO.Directory]::CreateDirectory($dir)
     if ([IO.Path]::GetFileName($dir) -ieq 'AntigravityUsageMonitor') {
         try {
+            $secMod = [IO.Path]::Combine($PSHOME, 'Modules\Microsoft.PowerShell.Security\Microsoft.PowerShell.Security.psd1')
+            if (Test-Path -LiteralPath $secMod) {
+                Import-Module $secMod -ErrorAction SilentlyContinue
+            }
             $acl = Get-Acl -LiteralPath $dir
             if (-not $acl.AreAccessRulesProtected) {
                 $userSid = [Security.Principal.WindowsIdentity]::GetCurrent().User

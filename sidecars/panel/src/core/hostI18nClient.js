@@ -1,6 +1,6 @@
 /**
  * @fileoverview Decoupled HTTP/CDP client for `/api/host-i18n`.
- * Completely independent from `telemetryStore.js`.
+ * Host language-pack protocol adapter, independent from telemetry state.
  */
 
 import {
@@ -10,71 +10,80 @@ import {
 } from '../../shared/host-i18n-protocol.mjs';
 import { callSidecarApi } from './httpClient.js';
 
-export async function fetchHostI18nStatus() {
+export async function fetchHostI18nStatus(context) {
   return callSidecarApi(HOST_I18N_API_PATH, {
     method: 'GET',
     abortKey: 'host-i18n-get',
     cdpTimeoutMs: 12000,
+    context,
   });
 }
 
-export async function refreshHostI18nManifest() {
-  return callSidecarApi(HOST_I18N_API_PATH, {
-    method: 'POST',
-    body: { action: 'refresh_manifest' },
-    cdpTimeoutMs: 18000,
-  });
+async function postHostI18nAction(body, cdpTimeoutMs, context) {
+  try {
+    return await callSidecarApi(HOST_I18N_API_PATH, {
+      method: 'POST',
+      body,
+      cdpTimeoutMs,
+      context,
+    });
+  } catch (error) {
+    if (error?.data && typeof error.data === 'object' && error.data.ok === false) {
+      return error.data;
+    }
+    throw error;
+  }
 }
 
-export async function selectHostI18nLanguage(locale, depth) {
-  return callSidecarApi(HOST_I18N_API_PATH, {
-    method: 'POST',
-    body: {
+export async function refreshHostI18nManifest(context) {
+  return postHostI18nAction({ action: 'refresh_manifest' }, 18000, context);
+}
+
+export async function selectHostI18nLanguage(locale, depth, context) {
+  return postHostI18nAction(
+    {
       action: 'select',
       locale: normalizeHostI18nLocale(locale),
       ...(depth !== undefined ? { depth: normalizeHostI18nDepth(depth) } : {}),
     },
-    cdpTimeoutMs: 22000,
-  });
+    22000,
+    context
+  );
 }
 
-export async function updateHostI18nDepth(depth) {
-  return callSidecarApi(HOST_I18N_API_PATH, {
-    method: 'POST',
-    body: {
+export async function updateHostI18nDepth(depth, context) {
+  return postHostI18nAction(
+    {
       action: 'set_depth',
       depth: normalizeHostI18nDepth(depth),
     },
-    cdpTimeoutMs: 10000,
-  });
+    10000,
+    context
+  );
 }
 
-export async function installOrUpdateHostI18nPack(locale) {
-  return callSidecarApi(HOST_I18N_API_PATH, {
-    method: 'POST',
-    body: {
+export async function installOrUpdateHostI18nPack(locale, context) {
+  return postHostI18nAction(
+    {
       action: 'update',
       locale: normalizeHostI18nLocale(locale),
     },
-    cdpTimeoutMs: 22000,
-  });
+    22000,
+    context
+  );
 }
 
-export async function removeHostI18nPack(locale) {
-  return callSidecarApi(HOST_I18N_API_PATH, {
-    method: 'POST',
-    body: {
+export async function removeHostI18nPack(locale, context) {
+  return postHostI18nAction(
+    {
       action: 'remove',
       locale: normalizeHostI18nLocale(locale),
     },
-    cdpTimeoutMs: 10000,
-  });
+    10000,
+    context
+  );
 }
 
-export async function collectHostI18nUntranslated() {
-  return callSidecarApi(HOST_I18N_API_PATH, {
-    method: 'POST',
-    body: { action: 'collect_untranslated' },
-    cdpTimeoutMs: 15000,
-  });
+export async function collectHostI18nUntranslated(context) {
+  return postHostI18nAction({ action: 'collect_untranslated' }, 15000, context);
 }

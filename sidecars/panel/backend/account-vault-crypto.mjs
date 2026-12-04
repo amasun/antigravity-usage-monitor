@@ -56,16 +56,19 @@ function isPowerOfTwo(n) {
 }
 
 function deriveVaultKey(password, saltBuf, params = {}) {
-  const N = isPowerOfTwo(params.N) ? params.N : VAULT_SCRYPT_N;
-  const r = Number.isInteger(params.r) && params.r >= 1 && params.r <= 16 ? params.r : VAULT_SCRYPT_R;
-  const p = Number.isInteger(params.p) && params.p >= 1 && params.p <= 8 ? params.p : VAULT_SCRYPT_P;
+  const { N = VAULT_SCRYPT_N, r = VAULT_SCRYPT_R, p = VAULT_SCRYPT_P } = params;
+  if (!isPowerOfTwo(N) || !Number.isInteger(r) || r < 1 || r > 16 || !Number.isInteger(p) || p < 1 || p > 8) {
+    throw new TypeError('Invalid vault scrypt parameters');
+  }
+  const passwordBuf = Buffer.from(password, 'utf8');
   return new Promise((resolve, reject) => {
     scrypt(
-      Buffer.from(password, 'utf8'),
+      passwordBuf,
       saltBuf,
       VAULT_KEY_LEN,
       { N, r, p, maxmem: VAULT_SCRYPT_MAXMEM },
       (err, derivedKey) => {
+        passwordBuf.fill(0);
         if (err) reject(err);
         else resolve(derivedKey);
       }
@@ -82,18 +85,42 @@ function aeadSeal(plaintextUtf8, keyBuf, aadUtf8) {
   return Buffer.concat([iv, tag, enc]).toString('base64');
 }
 
-function aeadOpen(b64Payload, keyBuf, aadUtf8) {
-  const raw = Buffer.from(String(b64Payload || ''), 'base64');
-  if (raw.length < 28) {
-    throw new Error('vaultDecryptFailed');
+function decodeVaultBase64(value, minLength) {
+  if (typeof value !== 'string') throw new TypeError('Invalid vault Base64 value');
+  const raw = Buffer.from(value, 'base64');
+  if (raw.length < minLength || raw.toString('base64') !== value) {
+    throw new Error('vaultDecryptFailed', { cause: new TypeError('Invalid vault Base64 encoding or length') });
   }
+  return raw;
+}
+
+function aeadOpen(b64Payload, keyBuf, aadUtf8) {
+  const raw = decodeVaultBase64(b64Payload, 28);
   const iv = raw.subarray(0, 12);
   const tag = raw.subarray(12, 28);
   const enc = raw.subarray(28);
   const decipher = createDecipheriv('aes-256-gcm', keyBuf, iv, { authTagLength: 16 });
   decipher.setAAD(Buffer.from(aadUtf8, 'utf8'));
   decipher.setAuthTag(tag);
-  return Buffer.concat([decipher.update(enc), decipher.final()]).toString('utf8');
+  const opened = decipher.update(enc);
+  let tail;
+  try {
+    tail = decipher.final();
+  } catch (error) {
+    opened.fill(0);
+    if (error.message === 'Unsupported state or unable to authenticate data') {
+      throw Object.assign(new Error('vaultDecryptFailed', { cause: error }), { code: 'ERR_VAULT_AUTHENTICATION' });
+    }
+    throw error;
+  }
+  const plaintext = Buffer.concat([opened, tail]);
+  try {
+    return new TextDecoder('utf-8', { fatal: true }).decode(plaintext);
+  } finally {
+    opened.fill(0);
+    tail.fill(0);
+    plaintext.fill(0);
+  }
 }
 
 export async function createVaultSecurityMetadata(password) {
@@ -121,28 +148,35 @@ export async function createVaultSecurityMetadata(password) {
 }
 
 export async function verifyVaultPassword(password, security) {
-  if (!security?.enabled || typeof security.salt !== 'string' || typeof security.verifier !== 'string') {
+  if (security?.enabled !== true || typeof security.salt !== 'string' || typeof security.verifier !== 'string') {
+    throw new Error('storeFailed');
+  }
+  if ((security.version !== undefined && security.version !== 1) || (security.kdf !== undefined && security.kdf !== 'scrypt')) {
+    throw new Error('storeFailed');
+  }
+  let saltBuf;
+  try {
+    saltBuf = decodeVaultBase64(security.salt, 16);
+    decodeVaultBase64(security.verifier, 28);
+  } catch {
     throw new Error('storeFailed');
   }
   const validPassword = normalizeVaultPassword(password);
   if (!validPassword) {
     throw new Error('wrongPassword');
   }
-  const saltBuf = Buffer.from(security.salt, 'base64');
-  if (saltBuf.length < 16) {
-    throw new Error('storeFailed');
-  }
   const keyBuf = await deriveVaultKey(validPassword, saltBuf, security);
   try {
     const opened = aeadOpen(security.verifier, keyBuf, VAULT_VERIFIER_AAD);
     if (opened !== VAULT_VERIFIER_CHALLENGE) {
       keyBuf.fill(0);
-      throw new Error('wrongPassword');
+      throw new Error('vaultDecryptFailed');
     }
     return keyBuf;
-  } catch {
+  } catch (error) {
     keyBuf.fill(0);
-    throw new Error('wrongPassword');
+    if (error?.code === 'ERR_VAULT_AUTHENTICATION') throw new Error('wrongPassword', { cause: error });
+    throw error;
   }
 }
 

@@ -203,6 +203,7 @@ export function buildOfficialQuotaPools(officialQuota, clientConfigs = []) {
         poolKey,
         poolLabel,
         poolName,
+        seenInOfficialSummary: false,
         bucket5h: null,
         bucketWeekly: null,
         fallback5h: null,
@@ -224,14 +225,16 @@ export function buildOfficialQuotaPools(officialQuota, clientConfigs = []) {
   for (const grp of rawGroups) {
     const grpBuckets = Array.isArray(grp?.buckets) ? grp.buckets : [];
     for (const b of grpBuckets) {
-      const norm = normalizeQuotaFraction(b, nowForQuotaMs);
-      if (!norm) continue;
       const ident = classifyQuotaPoolIdentity({
         groupName: grp?.displayName,
         groupDesc: grp?.description,
         bucketId: b?.bucketId,
         bucketName: b?.displayName,
       });
+      const builder = ensurePoolBuilder(ident);
+      builder.seenInOfficialSummary = true;
+      const norm = normalizeQuotaFraction(b, nowForQuotaMs);
+      if (!norm) continue;
       const win = classifyOfficialBucketWindow(b, grpBuckets.length, nowForQuotaMs);
       const entry = {
         ...norm,
@@ -239,7 +242,6 @@ export function buildOfficialQuotaPools(officialQuota, clientConfigs = []) {
         groupName: grp?.displayName || ident.poolLabel,
         window: win,
       };
-      const builder = ensurePoolBuilder(ident);
       if (win === '5h') {
         if (!builder.bucket5h) {
           builder.bucket5h = entry;
@@ -369,7 +371,8 @@ export function buildOfficialQuotaPools(officialQuota, clientConfigs = []) {
       builder.models.push(cfg.label);
     }
 
-    const cfgQuota = normalizeQuotaFraction(cfg?.quotaInfo, nowForQuotaMs);
+    const isModelDisabled = cfg?.disabled === true || cfg?.isDisabled === true;
+    const cfgQuota = isModelDisabled ? null : normalizeQuotaFraction(cfg?.quotaInfo, nowForQuotaMs);
     const cfgResetMs = parseIsoMs(cfgQuota?.resetTime);
     const isCfgWeekly =
       targetIdent.poolKey === 'Argon' ||
@@ -391,7 +394,7 @@ export function buildOfficialQuotaPools(officialQuota, clientConfigs = []) {
       modelId: cfg.modelId || info.modelId,
       rawKey,
       family: targetIdent.poolKey,
-      isAvailable: Boolean(eff5h || effWk || cfgQuota),
+      isAvailable: !isModelDisabled && Boolean(eff5h || effWk || cfgQuota),
       remainingPct: hasValid5h ? eff5h.remainingPct : null,
       remainingIntPct: hasValid5h ? eff5h.remainingIntPct : null,
       usedPct: hasValid5h ? eff5h.usedPct : null,
@@ -403,7 +406,7 @@ export function buildOfficialQuotaPools(officialQuota, clientConfigs = []) {
     });
   }
 
-  // 确保基础的 Gemini 与 Claude & GPT 模型池始终存在
+  // 确保基础的 Gemini 与 Claude & GPT 模型池始终存在于内部映射中（供全量失败兜底及按池查询使用）
   ensurePoolBuilder({ poolKey: 'Gemini', poolLabel: 'Gemini', poolName: 'Gemini 模型池' });
   ensurePoolBuilder({
     poolKey: 'Claude & GPT',
@@ -415,7 +418,7 @@ export function buildOfficialQuotaPools(officialQuota, clientConfigs = []) {
   for (const [poolKey, builder] of poolBuilders.entries()) {
     const b5h = builder.bucket5h || builder.fallback5h || null;
     const bWk = builder.bucketWeekly || null;
-    quotaPoolsMap.set(poolKey, {
+    const poolObj = {
       poolKey,
       poolLabel: builder.poolLabel,
       poolName: builder.poolName,
@@ -434,7 +437,15 @@ export function buildOfficialQuotaPools(officialQuota, clientConfigs = []) {
       weeklyUsedPct: bWk?.usedPct ?? null,
       weeklyResetTime: bWk?.resetTime || null,
       models: builder.models,
-    });
+    };
+    if (builder.seenInOfficialSummary) {
+      Object.defineProperty(poolObj, '_seenInOfficialSummary', {
+        value: true,
+        enumerable: false,
+        configurable: true,
+      });
+    }
+    quotaPoolsMap.set(poolKey, poolObj);
   }
 
   return {
@@ -442,4 +453,26 @@ export function buildOfficialQuotaPools(officialQuota, clientConfigs = []) {
     quotaPoolsMap,
     modelQuotas,
   };
+}
+
+/**
+ * 从配额池映射中筛选当前账号实际应展示与追踪的配额池：
+ * - 只要至少有一个配额池返回了真实官方配额（`isAvailable === true`）或被官方配额摘要显式列出，
+ *   就自动隐藏未返回任何配额且不在官方摘要中的硬编码兜底空池（例如不含 Claude 权限的账号不再展示 `Claude & GPT 获取失败 (--%)`）；
+ * - 仅当所有配额池均无可用数据且官方摘要未返回任何池时（如配额 RPC 整体失败或尚未就绪），才保留占位池用于错误态展示。
+ *
+ * @param {Map<string, object> | object[]} quotaPoolsMap
+ * @returns {object[]}
+ */
+export function selectVisibleQuotaPools(quotaPoolsMap) {
+  const allPools =
+    quotaPoolsMap instanceof Map
+      ? Array.from(quotaPoolsMap.values())
+      : Array.isArray(quotaPoolsMap)
+        ? quotaPoolsMap
+        : [];
+  const activePools = allPools.filter((pool) =>
+    Boolean(pool?.isAvailable || pool?._seenInOfficialSummary)
+  );
+  return activePools.length > 0 ? activePools : allPools;
 }

@@ -110,9 +110,9 @@ export const CustomNumberInput = defineComponent({
         textField.value = String(normalized);
       }
       patchAttr(textField, 'aria-valuenow', normalized);
-      if (ariaLabel) patchAttr(textField, 'aria-label', ariaLabel);
-      if (Number.isFinite(min)) patchAttr(textField, 'aria-valuemin', min);
-      if (Number.isFinite(max)) patchAttr(textField, 'aria-valuemax', max);
+      patchAttr(textField, 'aria-label', ariaLabel || null);
+      patchAttr(textField, 'aria-valuemin', Number.isFinite(min) ? min : null);
+      patchAttr(textField, 'aria-valuemax', Number.isFinite(max) ? max : null);
     }
 
     const rootEl = h('div', { className: 'number-input' }, [decBtn, textField, incBtn]);

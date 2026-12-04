@@ -16,8 +16,8 @@ import {
   patchClasses,
   patchKeyedList,
   patchText,
-  positionFloatingPopup,
 } from '../../core/domPatch.js';
+import { positionFloatingPopup } from '../../core/geometry.js';
 import { t } from '../../i18n/index.js';
 import { createSvgIcon } from '../../icons/SvgIcon.js';
 

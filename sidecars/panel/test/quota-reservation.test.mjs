@@ -1138,13 +1138,23 @@ test('QuotaPoolsWidget & SettingsOtherTab render experimental reservation bar/te
     assert.ok(legendEl.querySelector('.quota-legend-line.is-reserved'));
     assert.match(legendEl.textContent, /实占/);
     assert.match(legendEl.textContent, /预占/);
+    const hoverPopOn = widget.refs.hoverPopoverEl;
+    const hoverTextOn = (el) => {
+      el.dispatchEvent({ type: 'mouseenter', target: el, clientX: 120 });
+      const text = hoverPopOn.hidden ? '' : hoverPopOn.textContent;
+      el.dispatchEvent({ type: 'mouseleave', target: el });
+      return text;
+    };
     const metasOn = widget.el.querySelectorAll('.quota-win-meta');
+    const rsvBarsCheck = widget.el.querySelectorAll('.progress-fill-reserved');
     assert.match(metasOn[0].textContent, /· 已用 4\.1%$/);
     assert.doesNotMatch(metasOn[0].textContent, /[()（）]|预占|余/);
-    assert.match(metasOn[0].getAttribute('title') || '', /1\.0%/);
+    assert.equal(metasOn[0].getAttribute('title'), null);
+    assert.match(hoverTextOn(rsvBarsCheck[0]), /预占.*1\.0%/);
     assert.match(metasOn[1].textContent, /· 已用 16\.2%$/);
     assert.doesNotMatch(metasOn[1].textContent, /[()（）]|预占|余/);
-    assert.match(metasOn[1].getAttribute('title') || '', /0\.5%/);
+    assert.equal(metasOn[1].getAttribute('title'), null);
+    assert.match(hoverTextOn(rsvBarsCheck[1]), /预占.*0\.5%/);
 
     const fillBarsOn = widget.el.querySelectorAll('.progress-fill');
     const rsvBarsOn = widget.el.querySelectorAll('.progress-fill-reserved');
@@ -2336,7 +2346,10 @@ test('QuotaPoolsWidget ? popover renders preliminary labels and full-pool token 
     assert.match(fallbackRow.textContent, /周限≈ \$48· 9\.9M/);
 
     const wkRowLeft = widget.refs.poolsListEl.querySelectorAll('.quota-win-left')[1];
-    assert.match(wkRowLeft.getAttribute('title') || '', /满池约 \$48 \(9\.9M\)/);
+    assert.equal(wkRowLeft.getAttribute('title'), null);
+    wkRowLeft.dispatchEvent({ type: 'mouseenter', target: wkRowLeft });
+    assert.match(widget.refs.hoverPopoverEl.textContent, /满池约 \$48 \(9\.9M\)/);
+    wkRowLeft.dispatchEvent({ type: 'mouseleave', target: wkRowLeft });
 
     // 3. All pools calibrated & ready: renders per-pool model & fallback cards cleanly
     const allReadyData = {
@@ -2422,10 +2435,11 @@ test('QuotaPoolsWidget ? popover renders preliminary labels and full-pool token 
     assert.doesNotMatch(popover.textContent, /Est\. Weekly Quota/);
     assert.doesNotMatch(popover.textContent, /lowest in pool/);
     assert.match(popover.textContent, /5h≈ \$50· 10\.3M.*Weekly≈ \$50· 10\.3M/);
-    assert.match(
-      widget.refs.poolsListEl.querySelectorAll('.quota-win-left')[1].getAttribute('title') || '',
-      /Full ~\$50 \(10\.3M\)/
-    );
+    const wkRowLeftEn = widget.refs.poolsListEl.querySelectorAll('.quota-win-left')[1];
+    assert.equal(wkRowLeftEn.getAttribute('title'), null);
+    wkRowLeftEn.dispatchEvent({ type: 'mouseenter', target: wkRowLeftEn });
+    assert.match(widget.refs.hoverPopoverEl.textContent, /Full ~\$50 \(10\.3M\)/);
+    wkRowLeftEn.dispatchEvent({ type: 'mouseleave', target: wkRowLeftEn });
 
     // 5. Pool with 5h-only model card + pool-level preliminary weekly estimate renders supplementary weekly fallback row
     setI18nLanguage('zh-CN');

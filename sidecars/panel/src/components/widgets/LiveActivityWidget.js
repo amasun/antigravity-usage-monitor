@@ -14,24 +14,13 @@ import {
   patchKeyedList,
   patchText,
 } from '../../core/domPatch.js';
-import {
-  formatAgentBadgeText,
-  formatElapsedSec,
-  formatLiveActivityDetail,
-  formatLiveActivityLabel,
-  formatLiveTaskStepsProgress,
-  getAgentBadgeClass,
-  getTaskStepsSignature,
-} from '../../core/formatters.js';
+import { formatAgentBadgeText, formatLiveActivityDetail, formatLiveActivityLabel, formatLiveTaskStepsProgress, getAgentBadgeClass, getTaskStepsSignature } from '../../domain/agentPresentation.js';
+import { formatElapsedSec } from '../../core/formatters.js';
 import { createSvgIcon } from '../../icons/SvgIcon.js';
 import { getEffectiveLocale, t } from '../../i18n/index.js';
-import {
-  extractHostRouteCascadeId,
-  resolveScopedConversation,
-  selectConversation,
-  telemetryStore,
-} from '../../store/telemetryStore.js';
-import { uiStore } from '../../store/uiStore.js';
+import { extractHostRouteCascadeId } from '../../core/hostRoute.js';
+import { resolveScopedConversation } from '../../domain/telemetrySelectors.js';
+
 import { CustomScrollbar } from '../ui/CustomScrollbar.js';
 
 export function buildFallbackRunningConversations(
@@ -121,12 +110,14 @@ export const LiveActivityWidget = defineComponent({
     const showSessionExtras = Boolean(props.showSessionExtras);
     const onSelectSession =
       typeof props.onSelectSession === 'function' ? props.onSelectSession : null;
+    const onSwitchSession =
+      typeof props.onSwitchSession === 'function' ? props.onSwitchSession : null;
     const onLayoutChange =
       typeof props.onLayoutChange === 'function' ? props.onLayoutChange : null;
     const getCtxAgentId =
       typeof props.getCtxAgentId === 'function'
         ? props.getCtxAgentId
-        : () => uiStore.getState().ctxInspectorAgentId;
+        : () => 'main';
     const isVisibleFn =
       typeof props.isVisibleFn === 'function' ? props.isVisibleFn : () => true;
 
@@ -208,12 +199,8 @@ export const LiveActivityWidget = defineComponent({
       if (!el || typeof window === 'undefined' || typeof window.getComputedStyle !== 'function') {
         return fallback;
       }
-      try {
-        const val = parseFloat(window.getComputedStyle(el)?.[prop]);
-        return Number.isFinite(val) ? val : fallback;
-      } catch {
-        return fallback;
-      }
+      const val = parseFloat(window.getComputedStyle(el)?.[prop]);
+      return Number.isFinite(val) ? val : fallback;
     }
 
     function clearSubExpandAnim(refs) {
@@ -563,8 +550,7 @@ export const LiveActivityWidget = defineComponent({
               if (onSelectSession) {
                 onSelectSession(item.cascadeId);
               } else if (item.cascadeId && item.cascadeId !== 'current') {
-                uiStore.setState({ selectedAgentScope: 'all', ctxInspectorAgentId: 'auto' });
-                void selectConversation(item.cascadeId);
+                onSwitchSession?.(item.cascadeId);
               }
             };
           }

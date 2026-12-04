@@ -138,7 +138,7 @@ export function createTrajectoryCacheStore({
   shouldBypassThrottleFn = () => false,
   registerExitHook = false,
 }) {
-  const maxHotSessions = Math.max(1, Math.floor(Number(hotSessionLimit) || DEFAULT_HOT_SESSION_LRU_LIMIT));
+  let maxHotSessions = Math.max(1, Math.floor(Number(hotSessionLimit) || DEFAULT_HOT_SESSION_LRU_LIMIT));
   const useSqlite =
     enableSqlite === true
       ? Boolean(sqliteFilePath && hasBuiltinNodeSqlite())
@@ -580,6 +580,16 @@ export function createTrajectoryCacheStore({
     syncExternalChangesNow,
     getHotSessionCount() {
       return hotLru.size;
+    },
+    getHotSessionLimit() {
+      return maxHotSessions;
+    },
+    ensureHotSessionCapacity(minLimit) {
+      const target = Math.min(256, Math.max(maxHotSessions, Math.floor(Number(minLimit) || 0)));
+      if (target > maxHotSessions) {
+        maxHotSessions = target;
+      }
+      return maxHotSessions;
     },
     getDirtySessionCount() {
       return dirtyUpserts.size;

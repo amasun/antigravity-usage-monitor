@@ -4,16 +4,16 @@
  * macOS user-space `.app` launcher creation when running without an active `DevToolsActivePort`.
  */
 
+import { createCopiedFeedbackController } from '../ui/InlineFeedback.js';
 import { defineComponent } from '../../core/component.js';
 import { h, patchAttr, patchClasses, patchText } from '../../core/domPatch.js';
 import { isWindowOverlayMode } from '../../core/httpClient.js';
 import {
   copyPlainTextToClipboard,
-  createCopiedFeedbackController,
-} from '../../core/stepInspector.js';
+} from '../../core/browserIO.js';
 import { createSvgIcon, patchSvgIcon } from '../../icons/SvgIcon.js';
 import { t } from '../../i18n/index.js';
-import { triggerBridgeHostRelaunch } from '../../store/telemetryStore.js';
+import { triggerBridgeHostRelaunch } from '../../store/maintenanceActions.js';
 
 const LAUNCH_FLAG_TEXT = '--remote-debugging-port=0';
 
@@ -117,7 +117,8 @@ export const BridgeStatusNotice = defineComponent({
               syncActionButtons();
             }, 9000);
             relaunchResetTimer?.unref?.();
-          } catch {
+          } catch (error) {
+            console.error('Bridge host relaunch failed', error);
             if (destroyed) return;
             relaunchState = 'failed';
             syncActionButtons();
@@ -181,7 +182,8 @@ export const BridgeStatusNotice = defineComponent({
             } else {
               macWrapperFeedback = 'failed';
             }
-          } catch {
+          } catch (error) {
+            console.error('macOS bridge wrapper update failed', error);
             if (destroyed) return;
             macWrapperFeedback = 'failed';
           } finally {
@@ -213,9 +215,12 @@ export const BridgeStatusNotice = defineComponent({
         type: 'button',
         className: 'btn-ghost-sm settings-bridge-copy-btn',
         onClick: async () => {
-          await copyPlainTextToClipboard(LAUNCH_FLAG_TEXT);
-          if (destroyed) return;
-          copyFeedback.trigger(true);
+          try {
+            const copied = await copyPlainTextToClipboard(LAUNCH_FLAG_TEXT);
+            if (!destroyed && copied) copyFeedback.trigger(true);
+          } catch (error) {
+            console.error('Bridge launch flag copy failed', error);
+          }
         },
       },
       [copyBtnIconEl, copyBtnTextEl]

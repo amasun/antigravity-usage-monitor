@@ -3012,6 +3012,7 @@ export function createQuotaReservationTracker({ loadState = null, saveState = nu
     try {
       for (const [poolKey, poolObj] of quotaPoolsMap.entries()) {
         if (!poolObj || typeof poolObj !== 'object') continue;
+        if (!poolObj.has5h && !poolObj.hasWeekly) continue;
         const pStats = poolCycleStats instanceof Map ? poolCycleStats.get(poolKey) : null;
         const recent10m = pStats?.recent10m || null;
         const poolLastActivityMs = Number(recent10m?.lastActivityMs) || 0;

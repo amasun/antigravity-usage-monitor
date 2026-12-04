@@ -22,6 +22,8 @@
 - [ ] **改动聚焦、体量可控**：仅聚焦单一目标，未夹带无关重构或未经沟通的巨量代码倾倒（大型改动已先开 Issue 讨论并拆分为可审阅的小 PR） / Single focused goal with a reviewable diff (no unaligned mega-PRs or unrelated refactors)
 - [ ] **已自审代码并跟进评审**：已理解全部改动，并愿意响应后续 Review 调整，非“丢完即不管” / Reviewed and understood all changes and ready to follow up on review feedback
 - [ ] 修改 `sidecars/panel/src/` 后，已运行 `npm --prefix sidecars/panel run build` 同步产物 / Rebuilt bundle if `sidecars/panel/src/` changed
+- [ ] 前端改动已通过 `check:frontend`、`check:bundle` 和相关行为回归；依赖、样式与资源所有权遵循 `sidecars/panel/FRONTEND.md` / Frontend ownership, read-only bundle check, and relevant behavior tests pass
+- [ ] 错误保留原始堆栈；兼容分支有精确条件；例外注明符号、原因与退出条件 / Original errors are preserved; compatibility and scoped exceptions are justified
 - [ ] 已运行 `npm --prefix sidecars/panel test` 确认测试通过 / Verified tests pass via `npm --prefix sidecars/panel test`
-- [ ] 保持零外部 npm 运行时依赖 / Preserved zero external npm runtime dependencies
+- [ ] 保持零外部 npm 依赖（含开发依赖） / Preserved zero external npm dependencies, including development dependencies
 - [ ] 涉及界面或样式改动时，已附前后对比截图 / Attached before & after screenshots for UI changes

@@ -13,22 +13,12 @@ import {
   patchStyleVar,
   patchText,
 } from '../../core/domPatch.js';
-import {
-  formatDateSpanBadge,
-  formatShortMonthName,
-  formatTokensPrecise,
-  formatTrendSlotFullLabel,
-  formatUsd,
-} from '../../core/formatters.js';
+import { formatDateSpanBadge, formatShortMonthName, formatTokensPrecise, formatTrendSlotFullLabel, formatUsd } from '../../core/formatters.js';
 import { SVG_NS } from '../../icons/SvgIcon.js';
 import { getEffectiveLocale, t } from '../../i18n/index.js';
-import { createConsumptionBreakdownContent } from '../ui/ConsumptionTooltipContent.js';
-import {
-  createCubicCurveMorphController,
-  createFloatingChartTooltipController,
-  createReadyClassArmer,
-  pointsToNormalizedCubicSegs,
-} from './chartMotion.js';
+import { createConsumptionBreakdownContent } from '../widgets/ConsumptionTooltipContent.js';
+import { createCubicCurveMorphController, createReadyClassArmer, pointsToNormalizedCubicSegs } from './chartMotion.js';
+import { createFloatingChartTooltipController } from './chartTooltip.js';
 
 /** 超过该自然日天数（> 90 天）时，趋势图切换为类 GitHub 每日小格子热力图 */
 export const HEATMAP_DAYS_THRESHOLD = 90;

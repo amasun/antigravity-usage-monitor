@@ -15,6 +15,14 @@ import {
   resolveWindowsPowerShellExecutable,
   triggerDesktopHostRelaunch,
 } from '../backend/desktop-launcher-config.mjs';
+import {
+  DARWIN_SECURITY_STDIN_MAX_RAW_BYTES,
+  GO_KEYRING_BASE64_PREFIX,
+  decodeDarwinKeychainStdout,
+} from '../backend/account-keyring-store.mjs';
+import { detectUpstreamCloudCodeUrl } from '../backend/cloudcode-proxy.mjs';
+import { discoverSafetyMonitorLogSources } from '../backend/safety-monitor-scanner.mjs';
+import { parsePosixPsSnapshots } from '../backend/session-store.mjs';
 
 function waitMs(ms) {
   return new Promise((resolve) => setTimeout(resolve, ms));
@@ -180,6 +188,151 @@ test(
         helperChild?.kill('SIGKILL');
       } catch {}
       fs.rmSync(tmpHome, { recursive: true, force: true });
+    }
+  }
+);
+
+test(
+  'macOS native smoke: real symlink dedup for ~/Library/Logs/Antigravity, CloudCode log probe, and BSD ps two-pass snapshot parsing',
+  { skip: process.platform !== 'darwin' },
+  async () => {
+    const tmpHome = fs.mkdtempSync(path.join(os.tmpdir(), 'ag-darwin-paths-smoke-'));
+    let helperChild = null;
+    try {
+      // 1. Real macOS filesystem symlink from legacy Application Support/.../logs -> ~/Library/Logs/Antigravity
+      const primaryDir = path.join(tmpHome, 'Library', 'Logs', 'Antigravity');
+      const legacyDir = path.join(tmpHome, 'Library', 'Application Support', 'Antigravity', 'logs');
+      fs.mkdirSync(primaryDir, { recursive: true });
+      fs.mkdirSync(legacyDir, { recursive: true });
+      const primaryLog = path.join(primaryDir, 'language_server.log');
+      const legacyLink = path.join(legacyDir, 'language_server.log');
+      fs.writeFileSync(
+        primaryLog,
+        'I1203 12:00:00.000000 10001 http.go:1] URL: https://daily-cloudcode-pa.googleapis.com/v1internal:fetchAvailableModels\n',
+        'utf8'
+      );
+      fs.symlinkSync(primaryLog, legacyLink);
+
+      const sources = discoverSafetyMonitorLogSources({
+        platform: 'darwin',
+        homeDir: tmpHome,
+        env: { ANTIGRAVITY_GEMINI_DIR: path.join(tmpHome, '.gemini') },
+      });
+      assert.equal(sources.length, 1, 'real macOS symlink must deduplicate to a single Desktop log source');
+      assert.equal(sources[0].path, primaryLog);
+
+      assert.equal(
+        detectUpstreamCloudCodeUrl({
+          platform: 'darwin',
+          homeDir: tmpHome,
+          env: { ANTIGRAVITY_GEMINI_DIR: path.join(tmpHome, '.gemini') },
+        }),
+        'https://daily-cloudcode-pa.googleapis.com'
+      );
+
+      // 2. Real macOS BSD ps two-pass parsing (`-axww -o pid= -o comm=` + `-o args=`) with space-containing executable name
+      const spacedBinDir = path.join(tmpHome, 'Fake App.app', 'Contents', 'MacOS');
+      fs.mkdirSync(spacedBinDir, { recursive: true });
+      const spacedBin = path.join(spacedBinDir, 'Antigravity Helper (Renderer)');
+      fs.symlinkSync(process.execPath, spacedBin);
+      const marker = `--um-darwin-ps-smoke-${process.pid}`;
+      helperChild = spawn(spacedBin, ['-e', 'setTimeout(() => {}, 30000)', '--', marker], {
+        stdio: 'ignore',
+      });
+      await waitMs(150);
+
+      const commRaw = execFileSync('ps', ['-axww', '-o', 'pid=', '-o', 'comm='], {
+        encoding: 'utf8',
+        maxBuffer: 8 * 1024 * 1024,
+      });
+      const argsRaw = execFileSync('ps', ['-axww', '-o', 'pid=', '-o', 'args='], {
+        encoding: 'utf8',
+        maxBuffer: 8 * 1024 * 1024,
+      });
+      const parsed = parsePosixPsSnapshots(commRaw, argsRaw);
+      const matched = parsed.find((row) => row.cmd.includes(marker));
+      assert.ok(matched, `Expected spawned process with marker ${marker} in BSD ps snapshot`);
+      assert.equal(
+        matched.name,
+        'Antigravity Helper (Renderer)',
+        `BSD ps two-pass parser must preserve full macOS executable name with spaces, got: ${JSON.stringify(matched)}`
+      );
+      assert.equal(matched.exe.includes('Fake App.app'), true);
+    } finally {
+      try {
+        helperChild?.kill('SIGKILL');
+      } catch {}
+      fs.rmSync(tmpHome, { recursive: true, force: true });
+    }
+  }
+);
+
+test(
+  'macOS native smoke: isolated Keychain /usr/bin/security -i hex write and decodeDarwinKeychainStdout round-trip',
+  { skip: process.platform !== 'darwin' },
+  () => {
+    const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), 'ag-darwin-kc-smoke-'));
+    const tmpKeychain = path.join(tmpDir, 'um-smoke.keychain-db');
+    const kcPass = 'um-smoke-test-pass';
+    try {
+      execFileSync('/usr/bin/security', ['create-keychain', '-p', kcPass, tmpKeychain], {
+        stdio: 'pipe',
+      });
+      execFileSync('/usr/bin/security', ['unlock-keychain', '-p', kcPass, tmpKeychain], {
+        stdio: 'pipe',
+      });
+
+      const writeAndRead = (service, account, utf8Secret) => {
+        const buf = Buffer.from(utf8Secret, 'utf8');
+        assert.ok(
+          buf.length <= DARWIN_SECURITY_STDIN_MAX_RAW_BYTES,
+          `Test payload ${buf.length}B must stay within DARWIN_SECURITY_STDIN_MAX_RAW_BYTES`
+        );
+        const hex = buf.toString('hex');
+        const stdinCmd = `add-generic-password -U -s ${JSON.stringify(service)} -a ${JSON.stringify(account)} -X ${hex} ${JSON.stringify(tmpKeychain)}\n`;
+        execFileSync('/usr/bin/security', ['-i'], {
+          input: stdinCmd,
+          stdio: ['pipe', 'pipe', 'pipe'],
+        });
+        const rawStdout = execFileSync(
+          '/usr/bin/security',
+          ['find-generic-password', '-s', service, '-a', account, '-w', tmpKeychain],
+          { stdio: ['ignore', 'pipe', 'pipe'] }
+        );
+        return decodeDarwinKeychainStdout(rawStdout);
+      };
+
+      // Case 1: Multiline JSON with non-ASCII + ~1400B padding (forces Apple security -w hex output)
+      const jsonSecret = JSON.stringify(
+        {
+          email: 'smoke@example.com',
+          refresh_token: `1//${'a'.repeat(1200)}`,
+          note: '日本語テスト\nline2',
+        },
+        null,
+        2
+      );
+      assert.equal(
+        writeAndRead('antigravity-usage-monitor-smoke', 'json-acct', jsonSecret),
+        jsonSecret
+      );
+
+      // Case 2: zalando/go-keyring `go-keyring-base64:` wrapper used by Go language_server
+      const innerOauth = JSON.stringify({
+        client_id: 'test-client',
+        refresh_token: '1//0gSmokeTokenPayload1234567890',
+        type: 'authorized_user',
+      });
+      const wrapped = `${GO_KEYRING_BASE64_PREFIX}${Buffer.from(innerOauth, 'utf8').toString('base64')}`;
+      assert.equal(
+        writeAndRead('antigravity-usage-monitor-smoke', 'go-keyring-acct', wrapped),
+        innerOauth
+      );
+    } finally {
+      try {
+        execFileSync('/usr/bin/security', ['delete-keychain', tmpKeychain], { stdio: 'ignore' });
+      } catch {}
+      fs.rmSync(tmpDir, { recursive: true, force: true });
     }
   }
 );

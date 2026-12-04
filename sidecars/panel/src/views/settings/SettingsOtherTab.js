@@ -4,6 +4,10 @@
  * Local Trajectory Cache Rebuild, and Two-Step Factory Preference Reset.
  */
 
+import { Panel } from '../../components/ui/Panel.js';
+import { InlineFeedback } from '../../components/ui/InlineFeedback.js';
+import { SettingRow } from '../../components/settings/SettingRow.js';
+import { captureEndpointContext } from '../../store/telemetryActions.js';
 import { defineComponent } from '../../core/component.js';
 import { h, patchAttr, patchClasses, patchText } from '../../core/domPatch.js';
 import { createSvgIcon } from '../../icons/SvgIcon.js';
@@ -17,18 +21,15 @@ import {
   copyTextWithFeedback,
   exportTextFileWithFeedback,
 } from '../../core/fileExportClient.js';
+import { fetchQuotaReservationLog } from '../../store/sessionActions.js';
 import {
-  fetchQuotaReservationLog,
-  normalizeClientAutoConfigureLaunch,
-  normalizeClientEnableRemoteSshTelemetry,
-  normalizeClientExperimentalQuotaReservation,
-  normalizeClientModelDisplayMode,
-  rebuildTrajectoryCache,
-  resetAllSettings,
-  saveModelContextWindow,
-  saveSettingsPatch,
-  triggerBridgeHostRelaunch,
-} from '../../store/telemetryStore.js';
+  normalizeAutoConfigureLaunch as normalizeClientAutoConfigureLaunch,
+  normalizeEnableRemoteSshTelemetry as normalizeClientEnableRemoteSshTelemetry,
+  normalizeExperimentalQuotaReservation as normalizeClientExperimentalQuotaReservation,
+  normalizeModelDisplayMode as normalizeClientModelDisplayMode,
+} from '../../../shared/settings-normalization.mjs';
+import { rebuildTrajectoryCache, triggerBridgeHostRelaunch } from '../../store/maintenanceActions.js';
+import { resetAllSettings, saveModelContextWindow, saveSettingsPatch } from '../../store/settingsActions.js';
 import { CustomSelect } from '../../components/ui/CustomSelect.js';
 import { ToggleSwitch } from '../../components/ui/ToggleSwitch.js';
 import { BridgeStatusNotice } from '../../components/settings/BridgeStatusNotice.js';
@@ -60,6 +61,7 @@ function getStepModelDisplayOptions() {
 export const SettingsOtherTab = defineComponent({
   name: 'SettingsOtherTab',
   setup({ onCleanup, getProps }) {
+    let disposed = false;
     let draftModelDisplayMode = 'short';
     let draftAutoConfigureLaunch = true;
     let draftEnableRemoteSshTelemetry = true;
@@ -82,11 +84,6 @@ export const SettingsOtherTab = defineComponent({
     let contextModelId = '';
     let savingContextWindow = false;
     let contextFeedback = '';
-    let modelTimer = null;
-    let hostTimer = null;
-    let expTimer = null;
-    let devTimer = null;
-    let maintTimer = null;
     let resetConfirmTimer = null;
     let resetConfirmArmed = false;
     let isRebuilding = false;
@@ -95,8 +92,7 @@ export const SettingsOtherTab = defineComponent({
     let isRemovingMacWrapper = false;
 
     const modelStatusText = h('span', {
-      className: 'text-muted',
-      style: 'font-size: var(--fs-md);',
+      className: 'text-muted settings-feedback-text',
       text: '',
     });
     const hostStatusText = h('span', {
@@ -104,8 +100,7 @@ export const SettingsOtherTab = defineComponent({
       text: '',
     });
     const expStatusText = h('span', {
-      className: 'text-muted',
-      style: 'font-size: var(--fs-md);',
+      className: 'text-muted settings-feedback-text',
       text: '',
     });
     const devStatusText = h('span', {
@@ -117,79 +112,44 @@ export const SettingsOtherTab = defineComponent({
       text: '',
     });
 
-    function showDevFeedback(text, autoClearMs = 1500) {
-      if (devTimer) {
-        clearTimeout(devTimer);
-        devTimer = null;
-      }
-      patchText(devStatusText, text);
-      patchAttr(devStatusText, 'title', text || null);
-      if (text && autoClearMs > 0) {
-        devTimer = setTimeout(() => {
-          devTimer = null;
-          patchText(devStatusText, '');
-          patchAttr(devStatusText, 'title', null);
-        }, autoClearMs);
-      }
-    }
+    const showDevFeedback = InlineFeedback({
+      durationMs: 1500, onCleanup,
+      onChange: (text) => { patchText(devStatusText, text); patchAttr(devStatusText, 'title', text || null); },
+    }).show;
+    const showExpFeedback = InlineFeedback({
+      durationMs: 1500, onCleanup,
+      node: expStatusText,
+    }).show;
+    const showModelFeedback = InlineFeedback({
+      durationMs: 1500, onCleanup,
+      node: modelStatusText,
+    }).show;
+    const showMaintFeedback = InlineFeedback({
+      durationMs: 2500, onCleanup,
+      onChange: (text) => { patchText(maintStatusText, text); patchAttr(maintStatusText, 'title', text || null); },
+    }).show;
+    const showHostFeedback = InlineFeedback({
+      durationMs: 1800, onCleanup,
+      onChange: (text) => { patchText(hostStatusText, text); patchAttr(hostStatusText, 'title', text || null); },
+    }).show;
 
-    function showExpFeedback(text, autoClearMs = 1500) {
-      if (expTimer) {
-        clearTimeout(expTimer);
-        expTimer = null;
-      }
-      patchText(expStatusText, text);
-      if (text && autoClearMs > 0) {
-        expTimer = setTimeout(() => {
-          expTimer = null;
-          patchText(expStatusText, '');
-        }, autoClearMs);
-      }
-    }
-
-    function showModelFeedback(text, autoClearMs = 1500) {
-      if (modelTimer) {
-        clearTimeout(modelTimer);
-        modelTimer = null;
-      }
-      patchText(modelStatusText, text);
-      if (text && autoClearMs > 0) {
-        modelTimer = setTimeout(() => {
-          modelTimer = null;
-          patchText(modelStatusText, '');
-        }, autoClearMs);
-      }
-    }
-
-    function showMaintFeedback(text, autoClearMs = 2500) {
-      if (maintTimer) {
-        clearTimeout(maintTimer);
-        maintTimer = null;
-      }
-      patchText(maintStatusText, text);
-      patchAttr(maintStatusText, 'title', text || null);
-      if (text && autoClearMs > 0) {
-        maintTimer = setTimeout(() => {
-          maintTimer = null;
-          patchText(maintStatusText, '');
-          patchAttr(maintStatusText, 'title', null);
-        }, autoClearMs);
-      }
-    }
-
-    function showHostFeedback(text, autoClearMs = 1800) {
-      if (hostTimer) {
-        clearTimeout(hostTimer);
-        hostTimer = null;
-      }
-      patchText(hostStatusText, text);
-      patchAttr(hostStatusText, 'title', text || null);
-      if (text && autoClearMs > 0) {
-        hostTimer = setTimeout(() => {
-          hostTimer = null;
-          patchText(hostStatusText, '');
-          patchAttr(hostStatusText, 'title', null);
-        }, autoClearMs);
+    const preferenceSaveSeqByFeedback = new WeakMap();
+    async function savePreferencePatch(patch, showFeedback) {
+      const saveToken = (preferenceSaveSeqByFeedback.get(showFeedback) || 0) + 1;
+      preferenceSaveSeqByFeedback.set(showFeedback, saveToken);
+      showFeedback(t('settings.saving'), 0);
+      try {
+        await saveSettingsPatch(patch);
+        if (!disposed && preferenceSaveSeqByFeedback.get(showFeedback) === saveToken) {
+          showFeedback(t('settings.saved'), 1500);
+        }
+      } catch (error) {
+        console.error('Preference setting save failed', Object.keys(patch), error);
+        if (disposed) return;
+        if (latestSettings) renderSettings(latestSettings);
+        if (preferenceSaveSeqByFeedback.get(showFeedback) === saveToken) {
+          showFeedback(t('settings.saveFailed'), 2500);
+        }
       }
     }
 
@@ -205,30 +165,20 @@ export const SettingsOtherTab = defineComponent({
         const nextMode = normalizeClientModelDisplayMode(val);
         draftModelDisplayMode = nextMode;
         stepModelSelect.setValue(nextMode);
-        showModelFeedback(t('settings.saving'), 0);
-        try {
-          await saveSettingsPatch({
+        await savePreferencePatch({
             modelDisplayMode: nextMode,
             showUpstreamModel: nextMode !== 'short',
-          });
-          showModelFeedback(t('settings.saved'), 1500);
-        } catch {
-          if (latestSettings) renderSettings(latestSettings);
-          showModelFeedback(t('settings.saveFailed'), 2500);
-        }
+          }, showModelFeedback);
       },
     });
 
-    const modelPanel = h('section', { className: 'panel' }, [
-      h('div', { className: 'panel-header' }, [
-        h('span', { className: 'panel-title' }, [
-          createSvgIcon('sliders', { size: 13 }),
-          modelCardTitleEl,
-        ]),
-        modelStatusText,
-      ]),
-      stepModelSelect.el,
-    ]);
+    const modelPanel = Panel({
+      title: [createSvgIcon('sliders', { size: 13 }), modelCardTitleEl],
+      actions: modelStatusText,
+      content: [
+        stepModelSelect.el,
+      ],
+    }).el;
 
     // --- Card 1.5: 宿主启动自愈与 IDE Remote-SSH ---
     const hostPanelTitleEl = h('span', { text: t('settings.oth.hostTitle') });
@@ -248,14 +198,7 @@ export const SettingsOtherTab = defineComponent({
         const nextEnabled = val === 'on';
         draftAutoConfigureLaunch = nextEnabled;
         autoLaunchToggle.setProps({ modelValue: nextEnabled ? 'on' : 'off' });
-        showHostFeedback(t('settings.saving'), 0);
-        try {
-          await saveSettingsPatch({ autoConfigureLaunch: nextEnabled });
-          showHostFeedback(t('settings.saved'), 1500);
-        } catch {
-          if (latestSettings) renderSettings(latestSettings);
-          showHostFeedback(t('settings.saveFailed'), 2500);
-        }
+        await savePreferencePatch({ autoConfigureLaunch: nextEnabled }, showHostFeedback);
       },
     });
 
@@ -275,14 +218,7 @@ export const SettingsOtherTab = defineComponent({
         const nextEnabled = val === 'on';
         draftEnableRemoteSshTelemetry = nextEnabled;
         remoteSshToggle.setProps({ modelValue: nextEnabled ? 'on' : 'off' });
-        showHostFeedback(t('settings.saving'), 0);
-        try {
-          await saveSettingsPatch({ enableRemoteSshTelemetry: nextEnabled });
-          showHostFeedback(t('settings.saved'), 1500);
-        } catch {
-          if (latestSettings) renderSettings(latestSettings);
-          showHostFeedback(t('settings.saveFailed'), 2500);
-        }
+        await savePreferencePatch({ enableRemoteSshTelemetry: nextEnabled }, showHostFeedback);
       },
     });
 
@@ -302,14 +238,7 @@ export const SettingsOtherTab = defineComponent({
         const nextEnabled = val === 'on';
         draftDetectExternalQuotaUsage = nextEnabled;
         detectExternalQuotaToggle.setProps({ modelValue: nextEnabled ? 'on' : 'off' });
-        showHostFeedback(t('settings.saving'), 0);
-        try {
-          await saveSettingsPatch({ detectExternalQuotaUsage: nextEnabled });
-          showHostFeedback(t('settings.saved'), 1500);
-        } catch {
-          if (latestSettings) renderSettings(latestSettings);
-          showHostFeedback(t('settings.saveFailed'), 2500);
-        }
+        await savePreferencePatch({ detectExternalQuotaUsage: nextEnabled }, showHostFeedback);
       },
     });
 
@@ -339,6 +268,7 @@ export const SettingsOtherTab = defineComponent({
               action: 'remove_macos_wrapper',
               product: 'both',
             });
+            if (disposed) return;
             if (res && res.ok !== false) {
               latestWindowBridge = {
                 ...(latestWindowBridge || {}),
@@ -350,11 +280,15 @@ export const SettingsOtherTab = defineComponent({
             } else {
               showHostFeedback(t('settings.saveFailed'), 2500);
             }
-          } catch {
+          } catch (error) {
+            if (error.name !== 'AbortError') console.error('Other setting operation failed', error);
+            if (disposed || error.name === 'AbortError') return;
             showHostFeedback(t('settings.saveFailed'), 2500);
           } finally {
-            isRemovingMacWrapper = false;
-            patchAttr(macWrapperRemoveBtn, 'disabled', false);
+            if (!disposed) {
+              isRemovingMacWrapper = false;
+              patchAttr(macWrapperRemoveBtn, 'disabled', false);
+            }
           }
         },
       },
@@ -376,31 +310,29 @@ export const SettingsOtherTab = defineComponent({
       patchAttr(macWrapperCleanRow, 'hidden', !showMacClean);
     }
 
-    const hostIntegrationPanel = h('section', { className: 'panel' }, [
-      h('div', { className: 'panel-header settings-panel-header' }, [
-        h('span', { className: 'panel-title' }, [
-          createSvgIcon('bolt', { size: 13 }),
-          hostPanelTitleEl,
+    const hostIntegrationPanel = Panel({
+      headerClass: 'settings-panel-header',
+      title: [createSvgIcon('bolt', { size: 13 }), hostPanelTitleEl],
+      actions: hostStatusText,
+      content: [
+        h('div', { className: 'settings-action-block' }, [
+          h('div', { className: 'settings-action-info' }, [autoLaunchLabelEl, autoLaunchDescEl]),
+          autoLaunchToggle.el,
         ]),
-        hostStatusText,
-      ]),
-      h('div', { className: 'settings-action-block' }, [
-        h('div', { className: 'settings-action-info' }, [autoLaunchLabelEl, autoLaunchDescEl]),
-        autoLaunchToggle.el,
-      ]),
-      h('div', { className: 'settings-action-block' }, [
-        h('div', { className: 'settings-action-info' }, [remoteSshLabelEl, remoteSshDescEl]),
-        remoteSshToggle.el,
-      ]),
-      h('div', { className: 'settings-action-block' }, [
-        h('div', { className: 'settings-action-info' }, [
-          detectExternalQuotaLabelEl,
-          detectExternalQuotaDescEl,
+        h('div', { className: 'settings-action-block' }, [
+          h('div', { className: 'settings-action-info' }, [remoteSshLabelEl, remoteSshDescEl]),
+          remoteSshToggle.el,
         ]),
-        detectExternalQuotaToggle.el,
-      ]),
-      macWrapperCleanRow,
-    ]);
+        h('div', { className: 'settings-action-block' }, [
+          h('div', { className: 'settings-action-info' }, [
+            detectExternalQuotaLabelEl,
+            detectExternalQuotaDescEl,
+          ]),
+          detectExternalQuotaToggle.el,
+        ]),
+        macWrapperCleanRow,
+      ],
+    }).el;
 
     // --- Card 2: 试验性功能 ---
     const expTitleEl = h('span', { text: t('settings.oth.expTitle') });
@@ -440,6 +372,7 @@ export const SettingsOtherTab = defineComponent({
           patchAttr(exportReserveLogBtn, 'disabled', true);
           try {
             const snapshot = await fetchQuotaReservationLog();
+            if (disposed) return;
             const text = formatQuotaReservationLogForClipboard(snapshot);
             const count = Array.isArray(snapshot?.events) ? snapshot.events.length : 0;
             const successMsg =
@@ -447,12 +380,17 @@ export const SettingsOtherTab = defineComponent({
                 ? t('settings.oth.exportReserveLogCopied', { count })
                 : t('settings.oth.exportReserveLogEmpty');
             const ok = await copyTextWithFeedback(text, successMsg);
+            if (disposed) return;
             showExpFeedback(ok ? successMsg : t('settings.oth.exportReserveLogFailed'), 2800);
-          } catch {
+          } catch (error) {
+            if (error.name !== 'AbortError') console.error('Other setting operation failed', error);
+            if (disposed || error.name === 'AbortError') return;
             showExpFeedback(t('settings.oth.exportReserveLogFailed'), 2800);
           } finally {
-            isExportingReserveLog = false;
-            patchAttr(exportReserveLogBtn, 'disabled', false);
+            if (!disposed) {
+              isExportingReserveLog = false;
+              patchAttr(exportReserveLogBtn, 'disabled', false);
+            }
           }
         },
       },
@@ -469,43 +407,34 @@ export const SettingsOtherTab = defineComponent({
         quotaReserveToggle.setProps({
           modelValue: nextEnabled ? 'on' : 'off',
         });
-        showExpFeedback(t('settings.saving'), 0);
-        try {
-          await saveSettingsPatch({ experimentalQuotaReservation: nextEnabled });
-          showExpFeedback(t('settings.saved'), 1500);
-        } catch {
-          if (latestSettings) renderSettings(latestSettings);
-          showExpFeedback(t('settings.saveFailed'), 2500);
-        }
+        await savePreferencePatch({ experimentalQuotaReservation: nextEnabled }, showExpFeedback);
       },
     });
 
-    const experimentalPanel = h('section', { className: 'panel', hidden: true }, [
-      h('div', { className: 'panel-header' }, [
-        h('span', { className: 'panel-title' }, [
-          createSvgIcon('pulse', { size: 13 }),
-          expTitleEl,
-        ]),
-        expStatusText,
-      ]),
-      h('div', { className: 'settings-action-block' }, [
-        h('div', { className: 'settings-action-info' }, [
-          h('div', { className: 'settings-experimental-label-group' }, [
-            quotaReserveLabelEl,
-            quotaReserveBadgeEl,
+    const experimentalPanel = Panel({
+      hidden: true,
+      title: [createSvgIcon('pulse', { size: 13 }), expTitleEl],
+      actions: expStatusText,
+      content: [
+        h('div', { className: 'settings-action-block' }, [
+          h('div', { className: 'settings-action-info' }, [
+            h('div', { className: 'settings-experimental-label-group' }, [
+              quotaReserveLabelEl,
+              quotaReserveBadgeEl,
+            ]),
+            quotaReserveDescEl,
           ]),
-          quotaReserveDescEl,
+          quotaReserveToggle.el,
         ]),
-        quotaReserveToggle.el,
-      ]),
-      h('div', { className: 'settings-action-block' }, [
-        h('div', { className: 'settings-action-info' }, [
-          quotaReserveLogLabelEl,
-          quotaReserveLogDescEl,
+        h('div', { className: 'settings-action-block' }, [
+          h('div', { className: 'settings-action-info' }, [
+            quotaReserveLogLabelEl,
+            quotaReserveLogDescEl,
+          ]),
+          exportReserveLogBtn,
         ]),
-        exportReserveLogBtn,
-      ]),
-    ]);
+      ],
+    }).el;
 
     // --- Card 2.5: 开发者选项与高风险功能双层开关 ---
     const devTitleEl = h('span', { text: t('settings.oth.devTitle') });
@@ -556,8 +485,11 @@ export const SettingsOtherTab = defineComponent({
         showDevFeedback(t('settings.saving'), 0);
         try {
           await saveSettingsPatch({ developerModeEnabled: nextDev });
+          if (disposed) return;
           showDevFeedback(t('settings.saved'), 1500);
-        } catch {
+        } catch (error) {
+          console.error('Developer mode save failed', error);
+          if (disposed) return;
           draftDeveloperModeEnabled = prevDev;
           draftRiskyFeaturesEnabled = prevRisky;
           draftContextRiskAccepted = prevCtxRisk;
@@ -565,9 +497,11 @@ export const SettingsOtherTab = defineComponent({
           latestSettings = prevSettings;
           showDevFeedback(t('settings.saveFailed'), 2500);
         } finally {
-          savingDeveloperGate = false;
-          renderDeveloperOptions();
-          renderContextWindows();
+          if (!disposed) {
+            savingDeveloperGate = false;
+            renderDeveloperOptions();
+            renderContextWindows();
+          }
         }
       },
     });
@@ -603,17 +537,22 @@ export const SettingsOtherTab = defineComponent({
         showDevFeedback(t('settings.saving'), 0);
         try {
           await saveSettingsPatch({ riskyFeaturesEnabled: nextRisky });
+          if (disposed) return;
           showDevFeedback(t('settings.saved'), 1500);
-        } catch {
+        } catch (error) {
+          console.error('Risky features save failed', error);
+          if (disposed) return;
           draftRiskyFeaturesEnabled = prevRisky;
           draftContextRiskAccepted = prevCtxRisk;
           draftContextSwarmEnabled = prevSwarm;
           latestSettings = prevSettings;
           showDevFeedback(t('settings.saveFailed'), 2500);
         } finally {
-          savingDeveloperGate = false;
-          renderDeveloperOptions();
-          renderContextWindows();
+          if (!disposed) {
+            savingDeveloperGate = false;
+            renderDeveloperOptions();
+            renderContextWindows();
+          }
         }
       },
     });
@@ -643,17 +582,16 @@ export const SettingsOtherTab = defineComponent({
       getProps().onLayoutChange?.();
     }
 
-    const developerPanel = h('section', { className: 'panel settings-developer-panel' }, [
-      h('div', { className: 'panel-header settings-panel-header' }, [
-        h('span', { className: 'panel-title' }, [
-          createSvgIcon('terminal', { size: 13 }),
-          devTitleEl,
-        ]),
-        devStatusText,
-      ]),
-      devModeRow,
-      riskyFeaturesRow,
-    ]);
+    const developerPanel = Panel({
+      className: 'settings-developer-panel',
+      headerClass: 'settings-panel-header',
+      title: [createSvgIcon('terminal', { size: 13 }), devTitleEl],
+      actions: devStatusText,
+      content: [
+        devModeRow,
+        riskyFeaturesRow,
+      ],
+    }).el;
 
     // --- Card 2: 按模型设置上下文窗口 ---
     const baselineTitleEl = h('span', { text: t('settings.oth.baselineTitle') });
@@ -680,18 +618,25 @@ export const SettingsOtherTab = defineComponent({
       options: [],
       onUpdateModelValue: async (value) => {
         if (!draftContextRiskAccepted || savingContextWindow || !contextModelId) return;
+        const context = captureEndpointContext(() => !disposed);
         savingContextWindow = true;
         contextFeedback = 'settings.saving';
         renderContextWindows();
         try {
           const modelContextWindows = await saveModelContextWindow(contextModelId, value || null);
+          if (!context.isValid()) return;
           latestSettings = { ...latestSettings, modelContextWindows };
           contextFeedback = 'settings.saved';
-        } catch {
-          contextFeedback = 'settings.saveFailed';
+        } catch (error) {
+          if (error?.name !== 'AbortError') console.error('Model context window save failed', error);
+          if (disposed) return;
+          contextFeedback = error?.name === 'AbortError' ? '' : 'settings.saveFailed';
         } finally {
-          savingContextWindow = false;
-          renderContextWindows();
+          if (!disposed) {
+            savingContextWindow = false;
+            if (!context.isValid()) contextFeedback = '';
+            renderContextWindows();
+          }
         }
       },
     });
@@ -715,14 +660,19 @@ export const SettingsOtherTab = defineComponent({
         renderContextWindows();
         try {
           await saveSettingsPatch({ contextWindowMainEnabled: nextEnabled });
+          if (disposed) return;
           contextFeedback = 'settings.saved';
-        } catch {
+        } catch (error) {
+          console.error('Main context window scope save failed', error);
+          if (disposed) return;
           draftContextMainEnabled = prevEnabled;
           latestSettings = { ...(latestSettings || {}), contextWindowMainEnabled: prevEnabled };
           contextFeedback = 'settings.saveFailed';
         } finally {
-          savingContextScope = false;
-          renderContextWindows();
+          if (!disposed) {
+            savingContextScope = false;
+            renderContextWindows();
+          }
         }
       },
     });
@@ -745,25 +695,30 @@ export const SettingsOtherTab = defineComponent({
         renderContextWindows();
         try {
           await saveSettingsPatch({ contextWindowSwarmEnabled: nextEnabled });
+          if (disposed) return;
           contextFeedback = 'settings.saved';
-        } catch {
+        } catch (error) {
+          console.error('Swarm context window scope save failed', error);
+          if (disposed) return;
           draftContextSwarmEnabled = prevEnabled;
           latestSettings = { ...(latestSettings || {}), contextWindowSwarmEnabled: prevEnabled };
           contextFeedback = 'settings.saveFailed';
         } finally {
-          savingContextScope = false;
-          renderContextWindows();
+          if (!disposed) {
+            savingContextScope = false;
+            renderContextWindows();
+          }
         }
       },
     });
-    const ctxMainRow = h('div', { className: 'form-row' }, [ctxMainLabelEl, ctxMainToggle.el]);
-    const ctxSwarmRow = h('div', { className: 'form-row' }, [ctxSwarmLabelEl, ctxSwarmToggle.el]);
+    const ctxMainRow = SettingRow({ label: ctxMainLabelEl, control: ctxMainToggle.el }).el;
+    const ctxSwarmRow = SettingRow({ label: ctxSwarmLabelEl, control: ctxSwarmToggle.el }).el;
     const ctxSyncStatusEl = h('span', {
       className: 'settings-hint-text ctx-sync-status is-error',
       hidden: true,
     });
-    const ctxModelRow = h('div', { className: 'form-row' }, [ctxModelLabel, ctxModelSelect.el]);
-    const ctxWindowRow = h('div', { className: 'form-row' }, [ctxWindowLabel, ctxWindowSelect.el]);
+    const ctxModelRow = SettingRow({ label: ctxModelLabel, control: ctxModelSelect.el }).el;
+    const ctxWindowRow = SettingRow({ label: ctxWindowLabel, control: ctxWindowSelect.el }).el;
     const ctxControlsBody = h('div', { className: 'ctx-controls-body is-locked' }, [
       ctxBridgeNotice.el,
       ctxMainRow,
@@ -806,14 +761,19 @@ export const SettingsOtherTab = defineComponent({
           renderContextWindows();
           try {
             await saveSettingsPatch({ contextWindowRiskAccepted: true });
+            if (disposed) return;
             contextFeedback = 'settings.saved';
-          } catch {
+          } catch (error) {
+            console.error('Context window risk acceptance save failed', error);
+            if (disposed) return;
             draftContextRiskAccepted = false;
             latestSettings = { ...(latestSettings || {}), contextWindowRiskAccepted: false };
             contextFeedback = 'settings.saveFailed';
           } finally {
-            acceptingContextRisk = false;
-            renderContextWindows();
+            if (!disposed) {
+              acceptingContextRisk = false;
+              renderContextWindows();
+            }
           }
         },
       },
@@ -919,6 +879,8 @@ export const SettingsOtherTab = defineComponent({
         choices.push({ value: selected, label, disabled: true });
       }
       ctxModelSelect.setProps({
+        disabled: !unlocked || savingContextWindow,
+        ariaLabel: t('settings.oth.ctxModel'),
         modelValue: contextModelId,
         options: [
           { value: '', label: t('settings.oth.ctxChooseModel') },
@@ -948,11 +910,11 @@ export const SettingsOtherTab = defineComponent({
           }),
         ],
       });
-      ctxWindowSelect.setProps({ modelValue: selected, options: choices });
-      patchAttr(ctxModelSelect.refs.triggerBtn, 'disabled', !unlocked || savingContextWindow);
-      patchAttr(ctxWindowSelect.refs.triggerBtn, 'disabled', !unlocked || savingContextWindow || (!options.length && !selected));
-      patchAttr(ctxModelSelect.refs.triggerBtn, 'aria-label', t('settings.oth.ctxModel'));
-      patchAttr(ctxWindowSelect.refs.triggerBtn, 'aria-label', t('settings.oth.ctxBaselineLabel'));
+      ctxWindowSelect.setProps({
+        modelValue: selected, options: choices,
+        disabled: !unlocked || savingContextWindow || (!options.length && !selected),
+        ariaLabel: t('settings.oth.ctxBaselineLabel'),
+      });
       patchAttr(ctxModelRow, 'hidden', !models.size);
       patchAttr(ctxWindowRow, 'hidden', !contextModelId);
       patchText(ctxModelLabel, t('settings.oth.ctxModel'));
@@ -966,16 +928,11 @@ export const SettingsOtherTab = defineComponent({
       getProps().onLayoutChange?.();
     }
 
-    const baselinePanel = h('section', { className: 'panel settings-context-panel', hidden: true }, [
-      h('div', { className: 'panel-header settings-panel-header' }, [
-        h('span', { className: 'panel-title' }, [
-          createSvgIcon('layers', { size: 13 }),
-          baselineTitleEl,
-        ]),
-        ctxStatus,
-      ]),
-      ctxRiskStage,
-    ]);
+    const baselinePanel = Panel({
+      className: 'settings-context-panel', headerClass: 'settings-panel-header', hidden: true,
+      title: [createSvgIcon('layers', { size: 13 }), baselineTitleEl], actions: ctxStatus,
+      content: [ctxRiskStage],
+    }).el;
     renderDeveloperOptions();
     renderContextWindows();
 
@@ -1012,6 +969,7 @@ export const SettingsOtherTab = defineComponent({
           showMaintFeedback(t('settings.oth.rebuildingBtn'), 0);
           try {
             const res = await rebuildTrajectoryCache();
+            if (disposed) return;
             if (res?.ok !== false) {
               if (res?.cacheRebuild) {
                 latestCacheRebuild = res.cacheRebuild;
@@ -1027,12 +985,16 @@ export const SettingsOtherTab = defineComponent({
               wasBackgroundRebuilding = false;
               showMaintFeedback(t('settings.oth.rebuildFailed'), 3000);
             }
-          } catch {
+          } catch (error) {
+            if (error?.name !== 'AbortError') console.error('Trajectory cache rebuild failed', error);
+            if (disposed || error?.name === 'AbortError') return;
             wasBackgroundRebuilding = false;
             showMaintFeedback(t('settings.oth.rebuildFailed'), 3000);
           } finally {
-            isRebuilding = false;
-            syncRebuildButtonState();
+            if (!disposed) {
+              isRebuilding = false;
+              syncRebuildButtonState();
+            }
           }
         },
       },
@@ -1108,14 +1070,19 @@ export const SettingsOtherTab = defineComponent({
           showMaintFeedback(t('settings.oth.resettingBtn'), 0);
           try {
             const res = await resetAllSettings();
+            if (disposed) return;
             setI18nLanguage(res?.settings?.language || 'auto');
             showMaintFeedback(t('settings.oth.resetAllDone'), 2800);
-          } catch {
+          } catch (error) {
+            console.error('Settings reset failed', error);
+            if (disposed) return;
             showMaintFeedback(t('settings.saveFailed'), 2800);
           } finally {
-            isResetting = false;
-            patchAttr(resetAllBtn, 'disabled', false);
-            patchText(resetBtnText, t('settings.oth.resetAllBtn'));
+            if (!disposed) {
+              isResetting = false;
+              patchAttr(resetAllBtn, 'disabled', false);
+              patchText(resetBtnText, t('settings.oth.resetAllBtn'));
+            }
           }
         },
       },
@@ -1145,6 +1112,7 @@ export const SettingsOtherTab = defineComponent({
       showMaintFeedback(t('settings.saving'), 0);
       try {
         await saveSettingsPatch(parsed.patch);
+        if (disposed) return true;
         if (parsed.patch.language) {
           setI18nLanguage(parsed.patch.language);
         }
@@ -1153,12 +1121,15 @@ export const SettingsOtherTab = defineComponent({
           2800
         );
         return true;
-      } catch {
-        showMaintFeedback(t('settings.saveFailed'), 2800);
+      } catch (error) {
+        console.error('Settings import save failed', error);
+        if (!disposed) showMaintFeedback(t('settings.saveFailed'), 2800);
         return false;
       } finally {
-        isImportingSettings = false;
-        patchAttr(importJsonBtn, 'disabled', false);
+        if (!disposed) {
+          isImportingSettings = false;
+          patchAttr(importJsonBtn, 'disabled', false);
+        }
       }
     }
 
@@ -1175,8 +1146,11 @@ export const SettingsOtherTab = defineComponent({
       try {
         const text =
           typeof file.text === 'function' ? await file.text() : String(file.content || '');
+        if (disposed) return;
         await applyImportedSettingsText(text);
-      } catch {
+      } catch (error) {
+        console.error('Settings import file read failed', error);
+        if (disposed) return;
         showMaintFeedback(t('settings.oth.importInvalid'), 3200);
       }
     });
@@ -1193,6 +1167,7 @@ export const SettingsOtherTab = defineComponent({
             json,
             'application/json;charset=utf-8'
           );
+          if (disposed) return;
           if (res?.ok) {
             showMaintFeedback(
               res.filePath ? `${t('settings.oth.exportDone')} · ${res.filePath}` : t('settings.oth.exportDone'),
@@ -1223,27 +1198,25 @@ export const SettingsOtherTab = defineComponent({
       importFileInput,
     ]);
 
-    const maintPanel = h('section', { className: 'panel' }, [
-      h('div', { className: 'panel-header settings-panel-header' }, [
-        h('span', { className: 'panel-title' }, [
-          createSvgIcon('refresh', { size: 13 }),
-          maintTitleEl,
+    const maintPanel = Panel({
+      headerClass: 'settings-panel-header',
+      title: [createSvgIcon('refresh', { size: 13 }), maintTitleEl],
+      actions: maintStatusText,
+      content: [
+        h('div', { className: 'settings-action-block' }, [
+          h('div', { className: 'settings-action-info' }, [cacheLabelEl, cacheDescEl]),
+          rebuildCacheBtn,
         ]),
-        maintStatusText,
-      ]),
-      h('div', { className: 'settings-action-block' }, [
-        h('div', { className: 'settings-action-info' }, [cacheLabelEl, cacheDescEl]),
-        rebuildCacheBtn,
-      ]),
-      h('div', { className: 'settings-action-block' }, [
-        h('div', { className: 'settings-action-info' }, [resetLabelEl, resetDescEl]),
-        resetAllBtn,
-      ]),
-      h('div', { className: 'settings-action-block' }, [
-        h('div', { className: 'settings-action-info' }, [backupLabelEl, backupDescEl]),
-        backupActionsWrap,
-      ]),
-    ]);
+        h('div', { className: 'settings-action-block' }, [
+          h('div', { className: 'settings-action-info' }, [resetLabelEl, resetDescEl]),
+          resetAllBtn,
+        ]),
+        h('div', { className: 'settings-action-block' }, [
+          h('div', { className: 'settings-action-info' }, [backupLabelEl, backupDescEl]),
+          backupActionsWrap,
+        ]),
+      ],
+    }).el;
 
     const rootEl = h('div', { className: 'settings-tab-stack' }, [
       modelPanel,
@@ -1387,11 +1360,7 @@ export const SettingsOtherTab = defineComponent({
     }
 
     onCleanup(() => {
-      if (modelTimer) clearTimeout(modelTimer);
-      if (hostTimer) clearTimeout(hostTimer);
-      if (expTimer) clearTimeout(expTimer);
-      if (devTimer) clearTimeout(devTimer);
-      if (maintTimer) clearTimeout(maintTimer);
+      disposed = true;
       if (resetConfirmTimer) clearTimeout(resetConfirmTimer);
       stepModelSelect.destroy();
       autoLaunchToggle.destroy();

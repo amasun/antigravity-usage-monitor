@@ -4,6 +4,9 @@
  * and static 3rd-level pane card mode (`collapsible: false`).
  */
 
+import { Panel } from '../ui/Panel.js';
+import { Button } from '../ui/Button.js';
+import { InlineFeedback } from '../ui/InlineFeedback.js';
 import { defineComponent } from '../../core/component.js';
 import { h, patchAttr, patchClasses, patchText } from '../../core/domPatch.js';
 import { createSvgIcon } from '../../icons/SvgIcon.js';
@@ -14,7 +17,6 @@ export const CollapsibleSection = defineComponent({
   setup({ props, onCleanup }) {
     const isCollapsible = props.collapsible !== false;
     let expanded = isCollapsible ? Boolean(props.defaultExpanded) : true;
-    let statusTimer = null;
 
     const chevronIcon = isCollapsible
       ? createSvgIcon('chevron-right', {
@@ -59,22 +61,12 @@ export const CollapsibleSection = defineComponent({
     });
 
     const resetBtnText = h('span', { text: props.resetLabel || t('settings.resetBtn') });
-    const resetBtn =
-      typeof props.onReset === 'function'
-        ? h(
-            'button',
-            {
-              type: 'button',
-              className: 'btn-ghost-sm',
-              disabled: props.resetDisabled !== false,
-              onClick: (e) => {
-                e.stopPropagation();
-                props.onReset();
-              },
-            },
-            [resetBtnText]
-          )
-        : null;
+    const resetButton = typeof props.onReset === 'function' ? Button({
+      variant: 'ghost', disabled: props.resetDisabled !== false, content: [resetBtnText],
+      onClick: (event) => { event.stopPropagation(); props.onReset(); },
+    }) : null;
+    const resetBtn = resetButton?.el || null;
+    onCleanup(() => resetButton?.destroy());
 
     const rightChildren = [statusTextEl, badgeEl];
     if (resetBtn) rightChildren.push(resetBtn);
@@ -93,13 +85,10 @@ export const CollapsibleSection = defineComponent({
       Array.isArray(props.children) ? props.children : []
     );
 
-    const sectionEl = h(
-      'section',
-      {
-        className: `panel collapsible-section${expanded ? ' is-expanded' : ''}${isCollapsible ? '' : ' is-static-pane'}`,
-      },
-      [headerRow, bodyEl]
-    );
+    const sectionEl = Panel({
+      className: `collapsible-section${expanded ? ' is-expanded' : ''}${isCollapsible ? '' : ' is-static-pane'}`,
+      header: headerRow, content: [bodyEl],
+    }).el;
 
     function setExpanded(next) {
       if (!isCollapsible) return;
@@ -126,30 +115,11 @@ export const CollapsibleSection = defineComponent({
 
     function setResetDisabled(disabled) {
       if (resetBtn) {
-        patchAttr(resetBtn, 'disabled', Boolean(disabled));
+        resetButton.setProps({ disabled: Boolean(disabled) });
       }
     }
 
-    function showStatus(text, autoClearMs = 1500) {
-      if (statusTimer) {
-        clearTimeout(statusTimer);
-        statusTimer = null;
-      }
-      patchText(statusTextEl, text || '');
-      if (text && autoClearMs > 0) {
-        statusTimer = setTimeout(() => {
-          statusTimer = null;
-          patchText(statusTextEl, '');
-        }, autoClearMs);
-      }
-    }
-
-    onCleanup(() => {
-      if (statusTimer) {
-        clearTimeout(statusTimer);
-        statusTimer = null;
-      }
-    });
+    const showStatus = InlineFeedback({ node: statusTextEl, onCleanup }).show;
 
     return {
       el: sectionEl,

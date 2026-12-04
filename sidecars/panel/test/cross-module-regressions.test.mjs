@@ -11,11 +11,8 @@ import {
   extractModelSteps,
   normalizeCachedStep,
 } from '../trajectory-metrics.mjs';
-import {
-  formatCountdown,
-  formatUsd,
-  speedReasonText,
-} from '../src/core/formatters.js';
+import { formatCountdown, formatUsd } from '../src/core/formatters.js';
+import { speedReasonText } from '../src/domain/stepDiagnostics.js';
 import { createReactiveStore } from '../src/core/reactive.js';
 import { i18nStore, setI18nLanguage } from '../src/i18n/index.js';
 import { buildBundle, stripModuleSyntax } from '../scripts/build-bundle.mjs';
@@ -808,6 +805,12 @@ test('Compaction liveActivity: detects in-progress & completed CHECKPOINT over p
 test('panel typography scales all view/table/chart CSS rules via --fs-* tokens without hardcoded px sizes', () => {
   const stylesDir = fileURLToPath(new URL('../src/styles', import.meta.url));
   const viewCssFiles = [
+    'ui/panel.css',
+    'ui/button.css',
+    'ui/fields.css',
+    'ui/navigation.css',
+    'ui/feedback.css',
+    'popovers.css',
     'controls.css',
     'views-overview.css',
     'views-tables.css',
@@ -1131,7 +1134,7 @@ test('P0 audit fixes: main/bridge-daemon import isolation, standalone lsAddr, du
   setI18nLanguage('zh-CN');
 
   const structureTabSrc = fs.readFileSync(
-    new URL('../src/views/settings/SettingsStructureTab.js', import.meta.url),
+    new URL('../src/features/settings/StepColumnsSection.js', import.meta.url),
     'utf8'
   );
   assert.match(structureTabSrc, /draftStepColumns\.length\s*<\s*14\b/);
@@ -1155,9 +1158,8 @@ test('P0 audit fixes: main/bridge-daemon import isolation, standalone lsAddr, du
 test('P1 audit fixes: shared third-party pool & route single-source, pure frozen resolveScopedConversation, mock schema alignment, and account preferences inclusion', async () => {
   const { normalizeI18nLanguage } = await import('../src/i18n/index.js');
   const { resolveSpecificQuotaSlotSummary } = await import('../src/registries/metricRegistry.js');
-  const { resolveScopedConversation, isEquivalentTelemetry } = await import(
-    '../src/store/telemetryStore.js'
-  );
+  const { resolveScopedConversation } = await import('../src/domain/telemetrySelectors.js');
+  const { isEquivalentTelemetry } = await import('../src/store/telemetryReconcile.js');
   const { buildStructurePreviewTelemetry } = await import(
     '../src/components/settings/structurePreviewMock.js'
   );
@@ -1298,18 +1300,12 @@ test('P2 audit fixes: standalone sqlite/proto-wire primitives, structured liveAc
 
   try {
     const { setI18nLanguage } = await import('../src/i18n/index.js');
-    const {
-      formatAgentBadgeText,
-      formatAgentLabel,
-      formatLiveActivityDetail,
-      formatLiveActivityLabel,
-    } = await import('../src/core/formatters.js');
+    const { formatAgentBadgeText, formatAgentLabel, formatLiveActivityDetail, formatLiveActivityLabel } = await import('../src/domain/agentPresentation.js');
     const { formatTurnPromptText } = await import('../src/components/widgets/StepTableWidget.js');
     const { LiveActivityWidget } = await import('../src/components/widgets/LiveActivityWidget.js');
     const { buildCapsuleSlotContext } = await import('../src/components/widgets/CapsuleBarWidget.js');
-    const { createModelFitChart, createSessionLineChart } = await import(
-      '../src/components/charts/SessionStepCharts.js'
-    );
+    const { createModelFitChart } = await import('../src/components/charts/ModelFitChart.js');
+const { createSessionLineChart } = await import('../src/components/charts/SessionLineChart.js');
     const { createTrendAreaChart } = await import('../src/components/charts/TrendAreaChart.js');
 
     const waitCmdAct = extractLiveActivity(
@@ -1743,22 +1739,11 @@ test('i18n static t(...) key completeness guard across all supported locales, ba
   const { LOGIN_CALLBACK_COPY } = await import('../backend/account-login.mjs');
   const { CLI_STATUS_COPY } = await import('../backend/cli-statusline-config.mjs');
   const { STANDALONE_LOCALE_COPY } = await import('../backend/standalone-server.mjs');
-  const {
-    formatAgentBadgeText,
-    formatAgentLabel,
-    formatDateSpanBadge,
-    formatQuotaPoolLabel,
-    formatShortMonthName,
-    formatShortWeekdayName,
-    formatTrendSlotFullLabel,
-  } = await import('../src/core/formatters.js');
+  const { formatAgentBadgeText, formatAgentLabel } = await import('../src/domain/agentPresentation.js');
+const { formatDateSpanBadge, formatQuotaPoolLabel, formatShortMonthName, formatShortWeekdayName, formatTrendSlotFullLabel } = await import('../src/core/formatters.js');
   const { buildStructurePreviewTelemetry } = await import('../src/components/settings/structurePreviewMock.js');
-  const {
-    buildConsumptionCsv,
-    buildStepsCsv,
-    buildStepsMarkdownReport,
-    buildStepsXlsx,
-  } = await import('../src/core/reportExporter.js');
+  const { buildConsumptionCsv } = await import('../src/reports/consumptionReport.js');
+const { buildStepsCsv, buildStepsMarkdownReport, buildStepsXlsx } = await import('../src/reports/stepsReport.js');
   const { TopLongPillNav } = await import('../src/components/ui/TopLongPillNav.js');
   const { createTrendAreaChart } = await import('../src/components/charts/TrendAreaChart.js');
   const { createMockDom } = await import('./mock-dom.mjs');
@@ -2137,7 +2122,7 @@ test('ConsumptionView and TrendAreaChart patch text DOM nodes in-place without o
 
   try {
     const { ConsumptionView } = await import('../src/views/ConsumptionView.js');
-    const { telemetryStore } = await import('../src/store/telemetryStore.js');
+    const { telemetryStore } = await import('../src/store/telemetryState.js');
     const { uiStore } = await import('../src/store/uiStore.js');
     const prevTelState = { ...telemetryStore.getState() };
     const prevUiState = { ...uiStore.getState() };
@@ -2362,7 +2347,7 @@ test('Issue #45: grouped modelBreakdown, trend bucket models, and merged agent u
   const { buildScopedModelBreakdown, aggregateSelectedWindowUsage } = await import(
     '../backend/usage-aggregator.mjs'
   );
-  const { mergeSelectedAgentUnits } = await import('../src/views/StepsDetailView.js');
+  const { mergeSelectedAgentUnits } = await import('../src/features/steps/stepsViewModel.js');
 
   const mkStep = (tier, createdAtMs) => ({
     modelKey: tier,
@@ -2807,7 +2792,7 @@ test('Background task tracking: SQLite not_fully_idle + RUNNING task_details pre
   const { decodeProtoTaskDetails, readLocalSqliteActiveTasks } = await import(
     '../backend/cli-sqlite-reader.mjs'
   );
-  const { formatLiveActivityLabel } = await import('../src/core/formatters.js');
+  const { formatLiveActivityLabel } = await import('../src/domain/agentPresentation.js');
   const { setI18nLanguage } = await import('../src/i18n/index.js');
 
   const encodeVarint = (val) => {
@@ -3148,4 +3133,79 @@ test('buildAccountFilterOptions deduplicates current account and includes email 
   const currentOpt = opts.find((o) => o.value === 'current');
   assert.ok(currentOpt.label.includes('Alice@Example.com'));
   assert.ok(currentOpt.label.includes('当前'));
+});
+
+test('frontend:F03: subscriber failures preserve errors, slices and later notifications', async (t) => {
+  for (const phase of ['selector', 'compare', 'listener']) {
+    await t.test(phase, () => {
+      const store = createReactiveStore({ value: 0 });
+      const failure = new Error(phase + ' failed');
+      let fail = false;
+      const previous = [];
+      const received = [];
+      store.subscribe(
+        (state) => {
+          if (fail && phase === 'selector') throw failure;
+          return state.value;
+        },
+        (value, prev) => {
+          previous.push(prev);
+          if (fail && phase === 'listener') throw failure;
+        },
+        {
+          immediate: false,
+          compare: (prev, next) => {
+            if (fail && phase === 'compare') throw failure;
+            return prev === next;
+          },
+        }
+      );
+      store.subscribe((state) => state.value, (value) => received.push(value), { immediate: false });
+      fail = true;
+      assert.throws(() => store.setState({ value: 1 }, { sync: true }), (error) => error === failure);
+      assert.deepEqual(received, [1]);
+      fail = false;
+      store.setState({ value: 2 }, { sync: true });
+      assert.deepEqual(received, [1, 2]);
+      assert.equal(previous.at(-1), phase === 'listener' ? 1 : 0);
+    });
+  }
+});
+
+test('frontend:F03: async failures finish every store and report original errors once', async (t) => {
+  const first = createReactiveStore({ value: 0 });
+  const second = createReactiveStore({ value: 0 });
+  const failure = new Error('async listener failed');
+  const calls = [];
+  const errors = t.mock.method(console, 'error', () => {});
+  first.subscribe((s) => s.value, () => { throw failure; }, { immediate: false });
+  first.subscribe((s) => s.value, (value) => calls.push(['first', value]), { immediate: false });
+  second.subscribe((s) => s.value, (value) => calls.push(['second', value]), { immediate: false });
+  first.setState({ value: 1 });
+  first.setState({ value: 2 });
+  second.setState({ value: 3 });
+  await Promise.resolve();
+  assert.deepEqual(calls, [['first', 2], ['second', 3]]);
+  assert.equal(errors.mock.callCount(), 1);
+  const records = errors.mock.calls[0].arguments[1];
+  assert.equal(records[0].error, failure);
+  assert.equal(records[0].error.stack, failure.stack);
+  assert.equal(records[0].phase, 'listener');
+});
+
+test('frontend:F03: failed immediate subscriptions are removed and cancellation stays effective', () => {
+  const store = createReactiveStore({ value: 0 });
+  const failure = new Error('immediate listener failed');
+  let failedCalls = 0;
+  assert.throws(() => store.subscribe((s) => s.value, () => {
+    failedCalls++;
+    throw failure;
+  }), (error) => error === failure);
+  let laterCalls = 0;
+  let unsubscribeLater;
+  store.subscribe((s) => s.value, () => unsubscribeLater(), { immediate: false });
+  unsubscribeLater = store.subscribe((s) => s.value, () => laterCalls++, { immediate: false });
+  store.setState({ value: 1 }, { sync: true });
+  assert.equal(failedCalls, 1);
+  assert.equal(laterCalls, 0);
 });

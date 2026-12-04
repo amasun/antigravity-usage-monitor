@@ -16,13 +16,17 @@ import {
   classifyWindowTargetEndpoint,
   createWindowBridgeController,
   extractRemoteHostMetadata,
+  readDesktopSshWindowsMetadata,
+  resolveDesktopSshHostFromWindows,
 } from '../backend/window-bridge.mjs';
 import {
   LOCAL_ENDPOINT_ID,
   WINDOW_BRIDGE_ENDPOINT_HEADER,
   WINDOW_BRIDGE_ENDPOINT_KEY,
   WINDOW_BRIDGE_KEY,
+  WINDOW_OVERLAY_KEY,
 } from '../shared/window-bridge-protocol.mjs';
+import { extractModelSteps } from '../trajectory-metrics.mjs';
 import { backendHarness } from './backend-harness.mjs';
 
 test('Window classification strictly distinguishes local Desktop/IDE windows from SSH remote windows (including 2.33.0+ without csrfToken)', () => {
@@ -1388,13 +1392,8 @@ test('SSH remote endpoints isolate v1.5.2 fast paths (scope=consumption, consump
 });
 
 test('Frontend resetTelemetryForEndpointSwitch clears consumption/conversation caches and discards late in-flight fast-scope responses', async () => {
-  const {
-    telemetryStore,
-    resetTelemetryForEndpointSwitch,
-    prefetchConsumptionPresets,
-    selectConsumptionTimeRange,
-    fetchTelemetry,
-  } = await import('../src/store/telemetryStore.js');
+  const { telemetryStore } = await import('../src/store/telemetryState.js');
+  const { resetTelemetryForEndpointSwitch, prefetchConsumptionPresets, selectConsumptionTimeRange, fetchTelemetry } = await import('../src/store/telemetryActions.js');
 
   const prevWindow = globalThis.window;
   const prevFetch = globalThis.fetch;
@@ -2617,6 +2616,1405 @@ test('remote RPC enforces single Tier-1->Tier-2 deadline, clamps per-poll trajec
   await h.executeTelemetryAction({ conversationId: activeSel, range: 'today' }, { endpointId: epSub.id });
   const bgSubFetchedPoll2 = subFetchLog.filter((id) => subIds.includes(id));
   assert.equal(bgSubFetchedPoll2.length, 2, 'subsequent poll drains 2 more historical subagents');
+});
+
+test('in-window GetCascadeTrajectory projection, >1MB chunked CDP transport, and remote incremental stepOffset sync', async (t) => {
+  // 1. Verify buildWindowRemoteRpcExpression strips heavy blobs (executorMetadatas/viewFile/codeAction) and chunks >1MB payloads
+  const bigBlob = 'A'.repeat(200_000);
+  const steps = [];
+  for (let i = 0; i < 40; i += 1) {
+    if (i % 2 === 0) {
+      steps.push({
+        type: 'CORTEX_STEP_TYPE_PLANNER_RESPONSE',
+        status: 'CORTEX_STEP_STATUS_DONE',
+        plannerResponse: {
+          response: bigBlob,
+          thinkingTokens: 10,
+          responseTokens: 40,
+          thinkingDuration: '0.5s',
+        },
+        metadata: {
+          createdAt: `2026-12-01T00:00:${String(i).padStart(2, '0')}Z`,
+          completedAt: `2026-12-01T00:00:${String(i + 1).padStart(2, '0')}Z`,
+          sourceTrajectoryStepInfo: { stepIndex: i },
+          modelUsage: { model: 'gemini-4-carbon-high', inputTokens: '100', outputTokens: '50' },
+        },
+      });
+    } else {
+      steps.push({
+        type: 'CORTEX_STEP_TYPE_VIEW_FILE',
+        status: 'CORTEX_STEP_STATUS_DONE',
+        viewFile: { absolutePathUri: 'file:///tmp/a.txt', content: bigBlob },
+        codeAction: { diff: bigBlob },
+        metadata: { createdAt: `2026-12-01T00:00:${String(i).padStart(2, '0')}Z` },
+      });
+    }
+  }
+  const fakeWindow = {
+    location: { origin: 'https://127.0.0.1:39913', host: '127.0.0.1:39913', protocol: 'https:' },
+    __APP_CONFIG__: { csrfToken: 'tok-proj' },
+    fetch: async () => ({
+      ok: true,
+      status: 200,
+      json: async () => ({
+        numTotalSteps: steps.length,
+        trajectory: {
+          cascadeId: 'proj-cid',
+          metadata: { createdAt: '2026-12-01T00:00:00Z' },
+          executorMetadatas: [{ huge: bigBlob }],
+          steps,
+          generatorMetadata: [{ stepIndices: [0], chatModel: { model: 'gemini-4-carbon-high', customMetadata: { huge: bigBlob } } }],
+        },
+      }),
+    }),
+  };
+  const projExpr = buildWindowRemoteRpcExpression('GetCascadeTrajectory', { cascadeId: 'proj-cid' }, 5000, '');
+  const projOut = await new Function('window', `return ${projExpr}`)(fakeWindow);
+  assert.equal(projOut.ok, true);
+  assert.equal(projOut.__chunked, undefined, 'projected 8MB payload shrinks well below 1MB');
+  assert.equal(projOut.data.trajectory.executorMetadatas, undefined, 'executorMetadatas stripped');
+  assert.equal(projOut.data.trajectory.steps.length, steps.length, 'step array length preserved');
+  assert.equal(projOut.data.trajectory.steps[1].viewFile, undefined, 'non-tail viewFile stripped');
+  assert.equal(projOut.data.trajectory.steps[0].plannerResponse.response, '1', 'visible text marker preserved without 200KB prose');
+  assert.equal(projOut.data.trajectory.generatorMetadata[0].chatModel.customMetadata, undefined, 'customMetadata stripped');
+
+  // Force >1MB slimmed payload via many steps with kept metadata -> returns __chunked descriptor
+  const hugeSteps = Array.from({ length: 6000 }, (_, i) => ({
+    type: 'CORTEX_STEP_TYPE_PLANNER_RESPONSE',
+    status: 'CORTEX_STEP_STATUS_DONE',
+    metadata: {
+      createdAt: '2026-12-01T00:00:00Z',
+      completedAt: '2026-12-01T00:00:02Z',
+      sourceTrajectoryStepInfo: { stepIndex: i },
+      modelUsage: { model: 'gemini-4-carbon-high', inputTokens: '100', outputTokens: '50' },
+    },
+  }));
+  fakeWindow.fetch = async () => ({
+    ok: true,
+    status: 200,
+    json: async () => ({
+      numTotalSteps: hugeSteps.length,
+      trajectory: { cascadeId: 'huge-cid', steps: hugeSteps, generatorMetadata: [] },
+    }),
+  });
+  const chunkedOut = await new Function('window', `return ${projExpr}`)(fakeWindow);
+  assert.equal(chunkedOut.ok, true);
+  assert.equal(chunkedOut.__chunked, true, '>1MB projected payload uses __chunked buffer');
+  assert.ok(chunkedOut.totalLength > 1_000_000);
+  assert.equal(fakeWindow.__agUmCdpReadBuf[chunkedOut.chunkId].length, chunkedOut.totalLength);
+  delete fakeWindow.__agUmCdpReadBuf[chunkedOut.chunkId];
+
+  // 2. Verify remote incremental sync uses GetCascadeTrajectorySteps(stepOffset) on subsequent polls
+  const h = backendHarness({ userStatus: { email: 'local@example.com' } });
+  const ep = h.registerRemoteEndpoint({
+    origin: 'https://127.0.0.1:43199',
+    csrfToken: '',
+    wsUrl: 'ws://127.0.0.1:9222/devtools/page/ssh-inc',
+    hostLabel: 'inc-ssh-host',
+    stableHostKey: 'inc-ssh-host',
+  });
+  const cid = '55555555-5555-4555-8555-000000000001';
+  const makeRemoteStep = (idx) => ({
+    type: 'CORTEX_STEP_TYPE_PLANNER_RESPONSE',
+    status: 'CORTEX_STEP_STATUS_DONE',
+    metadata: {
+      createdAt: new Date(Date.parse('2026-12-01T00:00:00Z') + idx * 2000).toISOString(),
+      completedAt: new Date(Date.parse('2026-12-01T00:00:00Z') + idx * 2000 + 1000).toISOString(),
+      generatorModel: 'gemini-4-carbon-high',
+      sourceTrajectoryStepInfo: { stepIndex: idx },
+      modelUsage: { model: 'gemini-4-carbon-high', inputTokens: '100', outputTokens: '50' },
+    },
+  });
+  const allSteps = Array.from({ length: 70 }, (_, i) => makeRemoteStep(i));
+  const rpcCalls = [];
+  let summaryStepCount = 70;
+  let summaryLastMod = '2026-12-01T00:05:00Z';
+
+  h.setRemoteWindowRpcInvoker(async (_ep, method, body) => {
+    rpcCalls.push({ method, body });
+    if (method === 'GetUserStatus') return { userStatus: { email: 'remote@example.com' } };
+    if (method === 'RetrieveUserQuotaSummary') return { response: { groups: [] } };
+    if (method === 'GetAllCascadeTrajectories') {
+      return {
+        trajectorySummaries: {
+          [cid]: {
+            stepCount: summaryStepCount,
+            createdTime: '2026-12-01T00:00:00Z',
+            lastModifiedTime: summaryLastMod,
+            status: 'CASCADE_RUN_STATUS_IDLE',
+          },
+        },
+      };
+    }
+    if (method === 'GetCascadeTrajectory') {
+      return {
+        numTotalSteps: allSteps.length,
+        trajectory: { cascadeId: cid, steps: allSteps, generatorMetadata: [] },
+      };
+    }
+    if (method === 'GetCascadeTrajectorySteps') {
+      const off = Number(body?.stepOffset || 0);
+      return { steps: allSteps.slice(off) };
+    }
+    if (method === 'GetCascadeTrajectoryGeneratorMetadata') {
+      return { generatorMetadata: [] };
+    }
+    return {};
+  });
+
+  // Poll 1: full GetCascadeTrajectory populates remoteIncrementalCursorMap
+  const p1Res = await h.executeTelemetryAction({ conversationId: cid, range: 'today' }, { endpointId: ep.id });
+  const p1 = JSON.parse(p1Res.body);
+  assert.equal(p1.activeConversation.recentSteps.length, 70);
+  assert.equal(rpcCalls.filter((c) => c.method === 'GetCascadeTrajectory').length, 1);
+
+  // Poll 2: append 2 new steps -> must use GetCascadeTrajectorySteps(stepOffset) without calling full GetCascadeTrajectory!
+  allSteps.push(makeRemoteStep(70), makeRemoteStep(71));
+  summaryStepCount = 72;
+  summaryLastMod = '2026-12-01T00:06:00Z';
+  rpcCalls.length = 0;
+
+  const p2Res = await h.executeTelemetryAction({ conversationId: cid, range: 'today' }, { endpointId: ep.id });
+  const p2 = JSON.parse(p2Res.body);
+  assert.equal(p2.activeConversation.recentSteps.length, 72);
+  assert.equal(rpcCalls.filter((c) => c.method === 'GetCascadeTrajectory').length, 0, 'incremental poll skips full GetCascadeTrajectory');
+  const incCall = rpcCalls.find((c) => c.method === 'GetCascadeTrajectorySteps');
+  assert.ok(incCall && incCall.body.stepOffset >= 65, 'incremental poll requests only tail via stepOffset');
+});
+
+test('HTTPS Remote SSH starts in CDP mode without blocked HTTP fetch, chunks >1MB injection scripts with CSP fallback, backs off failed targets, and fails fast on WS close', async () => {
+  const { callSidecarApi } = await import('../src/core/httpClient.js');
+
+  // 1. httpClient must skip doomed http://127.0.0.1:<port> fetch on HTTPS Remote SSH windows
+  const prevWindow = globalThis.window;
+  let httpFetchCalls = 0;
+  const sshHttpsBridge = {
+    port: 12742,
+    token: 'tok-ssh-https',
+    [WINDOW_BRIDGE_ENDPOINT_KEY]: 'remote:ssh-gpu4-deadbeef',
+    isRemoteEndpoint: true,
+    // Even if transportMode is unset or 'http', HTTPS + isRemoteEndpoint must go straight to CDP
+    transportMode: 'http',
+    rpcQueue: [],
+    rpcPending: new Map(),
+  };
+  globalThis.window = {
+    location: { protocol: 'https:', origin: 'https://127.0.0.1:39913' },
+    [WINDOW_BRIDGE_KEY]: sshHttpsBridge,
+    fetch: async () => {
+      httpFetchCalls += 1;
+      throw new TypeError('Blocked by SSH sandbox');
+    },
+  };
+  try {
+    const reqPromise = callSidecarApi('/api/telemetry?range=today', {
+      abortKey: 'test-https-ssh-direct-cdp',
+      cdpTimeoutMs: 500,
+    });
+    await new Promise((r) => setTimeout(r, 15));
+    assert.equal(httpFetchCalls, 0, 'Must never send blocked http://127.0.0.1 request from HTTPS Remote SSH window');
+    assert.equal(sshHttpsBridge.transportMode, 'cdp');
+    assert.equal(sshHttpsBridge.rpcQueue.length, 1);
+    const queued = sshHttpsBridge.rpcQueue.shift();
+    sshHttpsBridge.rpcPending.get(queued.id)?.resolve?.({ ok: true, via: 'cdp' });
+    const out = await reqPromise;
+    assert.equal(out.via, 'cdp');
+  } finally {
+    if (prevWindow === undefined) delete globalThis.window;
+    else globalThis.window = prevWindow;
+  }
+
+  // 2. Chunked >1MB injection, CSP eval fallback, per-target backoff, and WS close fail-fast
+  clearRemoteEndpointRegistry();
+  const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), 'ag-ssh-chunk-inject-'));
+  const portFile = path.join(tmpDir, 'DevToolsActivePort');
+
+  const sshWinObj = {
+    location: new URL('https://127.0.0.1:39913/c/bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb'),
+    __APP_CONFIG__: { isRemoteControl: true, sshHost: 'gpu4' },
+    URL,
+    setTimeout,
+    clearTimeout,
+  };
+  sshWinObj.window = sshWinObj;
+  sshWinObj.globalThis = sshWinObj;
+
+  const badWinObj = {
+    location: new URL('https://127.0.0.1:39914/c/cccccccc-cccc-4ccc-8ccc-cccccccccccc'),
+    __APP_CONFIG__: { isRemoteControl: true, sshHost: 'gpu4-broken' },
+    URL,
+    setTimeout,
+    clearTimeout,
+  };
+  badWinObj.window = badWinObj;
+  badWinObj.globalThis = badWinObj;
+
+  const windowContexts = new Map([
+    ['win-ssh-big', vm.createContext(sshWinObj)],
+    ['win-ssh-bad', vm.createContext(badWinObj)],
+  ]);
+
+  let simulateCspBlockEval = false;
+  let forceCloseBadWs = false;
+  const evalHistory = [];
+
+  class MockChunkInjectWebSocket {
+    constructor(url) {
+      this.url = url;
+      this.targetId = url.split('/').pop();
+      this.listeners = new Map();
+      queueMicrotask(() => {
+        if (this.targetId === 'win-ssh-bad' && forceCloseBadWs) {
+          this._emit('close', {});
+          return;
+        }
+        this._emit('open', {});
+      });
+    }
+    addEventListener(type, fn) {
+      if (!this.listeners.has(type)) this.listeners.set(type, []);
+      this.listeners.get(type).push(fn);
+    }
+    send(raw) {
+      const msg = JSON.parse(raw);
+      if (msg.method !== 'Runtime.evaluate') return;
+      const expr = String(msg.params.expression || '');
+      evalHistory.push({ targetId: this.targetId, len: expr.length, isChunkBuf: expr.includes('__agUmInjectBuf') });
+      if (this.targetId === 'win-ssh-big' && simulateCspBlockEval && expr.includes('(0, eval)(code)')) {
+        queueMicrotask(() =>
+          this._emit('message', {
+            data: JSON.stringify({
+              id: msg.id,
+              result: {
+                exceptionDetails: {
+                  text: 'Uncaught EvalError: Refused to evaluate a string as JavaScript because unsafe-eval is not allowed by Content Security Policy',
+                },
+              },
+            }),
+          })
+        );
+        return;
+      }
+      if (this.targetId === 'win-ssh-bad' && (expr.includes('__agUmInjectBuf') || expr.length > 500_000)) {
+        // Simulate failed/blank mount where ensureAlive returns false
+        queueMicrotask(() =>
+          this._emit('message', {
+            data: JSON.stringify({
+              id: msg.id,
+              result: { result: { value: { alive: false, dockKind: '', visible: false } } },
+            }),
+          })
+        );
+        return;
+      }
+      const ctx = windowContexts.get(this.targetId);
+      const value = vm.runInContext(expr, ctx);
+      Promise.resolve(value).then((result) =>
+        this._emit('message', {
+          data: JSON.stringify({ id: msg.id, result: { result: { value: result } } }),
+        })
+      );
+    }
+    close() {}
+    _emit(type, ev) {
+      for (const fn of this.listeners.get(type) || []) fn(ev);
+    }
+  }
+
+  const cdpHttpServer = http.createServer((req, res) => {
+    if (req.url === '/json/version') {
+      res.writeHead(200, { 'Content-Type': 'application/json' });
+      res.end(JSON.stringify({ webSocketDebuggerUrl: 'ws://127.0.0.1/devtools/browser/mock' }));
+      return;
+    }
+    if (req.url === '/json/list') {
+      const cdpPort = cdpHttpServer.address().port;
+      res.writeHead(200, { 'Content-Type': 'application/json' });
+      res.end(
+        JSON.stringify([
+          {
+            id: 'win-ssh-big',
+            type: 'page',
+            url: 'https://127.0.0.1:39913/c/bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb',
+            webSocketDebuggerUrl: `ws://127.0.0.1:${cdpPort}/devtools/page/win-ssh-big`,
+          },
+          {
+            id: 'win-ssh-bad',
+            type: 'page',
+            url: 'https://127.0.0.1:39914/c/cccccccc-cccc-4ccc-8ccc-cccccccccccc',
+            webSocketDebuggerUrl: `ws://127.0.0.1:${cdpPort}/devtools/page/win-ssh-bad`,
+          },
+        ])
+      );
+      return;
+    }
+    res.writeHead(404);
+    res.end();
+  });
+
+  await new Promise((resolve) => cdpHttpServer.listen(0, '127.0.0.1', resolve));
+  fs.writeFileSync(portFile, `${cdpHttpServer.address().port}\n/devtools/browser/mock`, 'utf8');
+
+  // >1.1MB mock bundle to trigger chunked injection path
+  const bigMockAppJs = `(() => {
+    const pad = ${JSON.stringify('x'.repeat(1_150_000))};
+    void pad;
+    const br = window.__AGUsageMonitorBridge;
+    window.__AGUsageMonitorOverlay = {
+      bundleVersion: br.bundleVersion,
+      ensureAlive: () => true,
+      getDockKind: () => 'flow',
+      getMountMode: () => br.mountMode,
+      updateBridge: (next) => Object.assign(window.__AGUsageMonitorBridge, next),
+      dispose: () => {},
+    };
+  })();`;
+
+  const controller = createWindowBridgeController({
+    handleApiRequest: async (_p, _m, _d, ctx) => ({
+      status: 200,
+      contentType: 'application/json',
+      body: JSON.stringify({ endpoint: { id: ctx?.endpointId || LOCAL_ENDPOINT_ID } }),
+    }),
+    readAssetFn: async (rel) => (rel === 'styles.css' ? ':host{}' : bigMockAppJs),
+    getSettingsFn: () => ({ enableWindowOverlay: true, windowMountMode: 'dual' }),
+    getBundleVersionFn: () => 'v-chunk-1',
+    env: { ANTIGRAVITY_DEVTOOLS_PORT_FILE: portFile },
+    cdpTimeoutMs: 5000,
+    WebSocketImpl: MockChunkInjectWebSocket,
+    getLocalHubPortsFn: () => ({
+      allPorts: new Set([61000]),
+      httpPorts: new Set([61000]),
+      httpsPorts: new Set(),
+      csrfTokens: new Set(),
+    }),
+  });
+
+  try {
+    // Pass 1: win-ssh-big injects via chunks and gets transportMode='cdp'; win-ssh-bad fails & enters backoff
+    const sync1 = await controller.syncAllWindows();
+    assert.equal(sync1.ok, true);
+    assert.equal(sync1.injected, 1);
+    assert.equal(sshWinObj[WINDOW_BRIDGE_KEY].transportMode, 'cdp', 'HTTPS Remote SSH initializes directly in cdp mode');
+    assert.equal(sshWinObj.__agUmInjectBuf, undefined, 'Inject chunk buffer cleaned up after eval');
+    assert.ok(
+      evalHistory.some((e) => e.targetId === 'win-ssh-big' && e.isChunkBuf),
+      '>1MB injectionScript uses chunked __agUmInjectBuf transport'
+    );
+
+    // Pass 2 (immediate next tick): win-ssh-bad must be skipped due to backoff (ZERO >1MB re-injections!)
+    const beforeCount = evalHistory.filter((e) => e.targetId === 'win-ssh-bad' && e.isChunkBuf).length;
+    await controller.syncAllWindows();
+    const afterCount = evalHistory.filter((e) => e.targetId === 'win-ssh-bad' && e.isChunkBuf).length;
+    assert.equal(afterCount, beforeCount, 'Failed target stays in backoff cooldown instead of re-injecting every tick');
+
+    // Pass 3: forceReinject with simulated CSP blocking eval -> falls back to direct Runtime.evaluate
+    simulateCspBlockEval = true;
+    evalHistory.length = 0;
+    const syncCsp = await controller.syncAllWindows({ forceReinject: true });
+    assert.equal(syncCsp.ok, true);
+    assert.equal(syncCsp.injected, 1);
+    assert.ok(
+      evalHistory.some((e) => e.targetId === 'win-ssh-big' && !e.isChunkBuf && e.len > 1_000_000),
+      'CSP EvalError triggers transparent fallback to direct Runtime.evaluate'
+    );
+
+    // Pass 4: evaluateOnTarget fails fast on clean WebSocket close (far below 5000ms cdpTimeoutMs)
+    forceCloseBadWs = true;
+    const t0 = Date.now();
+    await controller.syncAllWindows();
+    const elapsed = Date.now() - t0;
+    assert.ok(elapsed < 1500, `Expected fast fail on WS close, took ${elapsed}ms`);
+  } finally {
+    await controller.stop();
+    clearRemoteEndpointRegistry();
+    cdpHttpServer.close();
+    fs.rmSync(tmpDir, { recursive: true, force: true });
+  }
+});
+
+test('WindowOverlayShell keeps CDP transport on HTTPS Remote SSH updateBridge, skips layout reflow on synced ensureAlive, and bridge slows polling when CDP targets are hidden', async () => {
+  // 1. Verify compiled WindowOverlayShell updateBridge preserves 'cdp' on HTTPS Remote SSH
+  //    and ensureAlive() avoids forced layout reflow when dock placement is already synced
+  const { createMockDom } = await import('./mock-dom.mjs');
+  const appJs = fs.readFileSync(new URL('../app.js', import.meta.url), 'utf8');
+  const { document } = createMockDom();
+  const titlebar = document.createElement('div');
+  titlebar.className = 'flex items-center @container/titlebar';
+  const rightSlot = document.createElement('div');
+  rightSlot.className = 'flex items-center gap-1';
+  titlebar.appendChild(rightSlot);
+  document.body.appendChild(titlebar);
+
+  let rectReads = 0;
+  const origGetRect = titlebar.getBoundingClientRect?.bind(titlebar);
+  titlebar.getBoundingClientRect = () => {
+    rectReads += 1;
+    return origGetRect ? origGetRect() : { left: 0, top: 0, right: 1200, bottom: 38, width: 1200, height: 38 };
+  };
+
+  let fetchCalls = 0;
+  const mockWin = {
+    document,
+    location: new URL('https://127.0.0.1:39913/c/dddddddd-dddd-4ddd-8ddd-dddddddddddd'),
+    innerWidth: 1280,
+    innerHeight: 800,
+    navigator: { platform: 'Win32' },
+    matchMedia: () => ({ matches: false, addEventListener() {}, removeEventListener() {} }),
+    getComputedStyle: () => ({
+      display: 'flex',
+      visibility: 'visible',
+      opacity: '1',
+      getPropertyValue: () => '',
+    }),
+    requestAnimationFrame: (cb) => setTimeout(() => cb(Date.now()), 0),
+    cancelAnimationFrame: (id) => clearTimeout(id),
+    addEventListener() {},
+    removeEventListener() {},
+    fetch: async () => {
+      fetchCalls += 1;
+      throw new TypeError('Should never call HTTP fetch on HTTPS Remote SSH');
+    },
+    MutationObserver: class {
+      observe() {}
+      disconnect() {}
+    },
+    ResizeObserver: class {
+      observe() {}
+      disconnect() {}
+    },
+    ShadowRoot: function ShadowRoot() {},
+    HTMLElement: document.body.constructor,
+    Node: { ELEMENT_NODE: 1, TEXT_NODE: 3 },
+    CSS: { supports: () => true },
+    URL,
+    URLSearchParams,
+    setTimeout: (fn, ms) => {
+      const id = setTimeout(fn, ms);
+      id.unref?.();
+      return id;
+    },
+    clearTimeout,
+    setInterval: () => 0,
+    clearInterval() {},
+    queueMicrotask,
+    performance: { now: () => Date.now() },
+    [WINDOW_BRIDGE_KEY]: {
+      port: 12742,
+      token: 'a'.repeat(64),
+      bundleVersion: 'v-shell-cdp',
+      mountMode: 'dual',
+      transportMode: 'cdp',
+      [WINDOW_BRIDGE_ENDPOINT_KEY]: 'remote:ssh-gpu4-1234',
+      isRemoteEndpoint: true,
+      endpointLabel: 'gpu4',
+      stylesCss: '',
+    },
+  };
+  mockWin.window = mockWin;
+  mockWin.globalThis = mockWin;
+  mockWin.self = mockWin;
+  document.defaultView = mockWin;
+
+  const ctx = vm.createContext(mockWin);
+  vm.runInContext(appJs, ctx);
+  const ov = mockWin[WINDOW_OVERLAY_KEY];
+  assert.ok(ov, 'WindowOverlayShell mounted in HTTPS Remote SSH VM');
+  try {
+    // Heartbeat ensureAlive() when already synced skips ensureCapsuleDocked() / updateResponsiveLayout()
+    // (only resolveRuntimeDockTarget checks titlebar visibility once per call, avoiding extra layout reflows)
+    const beforeReads = rectReads;
+    assert.equal(ov.ensureAlive(), true);
+    assert.equal(ov.ensureAlive(), true);
+    assert.ok(
+      rectReads - beforeReads <= 2,
+      `Synced ensureAlive() should skip full updateResponsiveLayout reflows (got ${rectReads - beforeReads} reads for 2 calls)`
+    );
+
+    // updateBridge with new port/token on HTTPS Remote SSH must keep transportMode='cdp' and make 0 HTTP calls
+    ov.updateBridge({
+      port: 14840,
+      token: 'b'.repeat(64),
+      [WINDOW_BRIDGE_ENDPOINT_KEY]: 'remote:ssh-gpu4-1234',
+      isRemoteEndpoint: true,
+      endpointLabel: 'gpu4',
+    });
+    await new Promise((r) => setTimeout(r, 20));
+    assert.equal(mockWin[WINDOW_BRIDGE_KEY].transportMode, 'cdp', 'HTTPS Remote SSH updateBridge preserves cdp mode');
+    assert.equal(fetchCalls, 0, 'No blocked HTTP requests fired after updateBridge');
+  } finally {
+    ov.dispose();
+  }
+
+  // 2. Verify adaptive CDP polling slows down when CDP targets are hidden vs fast burst when active
+  clearRemoteEndpointRegistry();
+  const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), 'ag-ssh-adapt-poll-'));
+  const portFile = path.join(tmpDir, 'DevToolsActivePort');
+  let targetVisible = false;
+  let probeCount = 0;
+
+  class MockHiddenCdpWs {
+    constructor(url) {
+      this.url = url;
+      this.listeners = new Map();
+      queueMicrotask(() => this._emit('open', {}));
+    }
+    addEventListener(type, fn) {
+      if (!this.listeners.has(type)) this.listeners.set(type, []);
+      this.listeners.get(type).push(fn);
+    }
+    send(raw) {
+      const msg = JSON.parse(raw);
+      const expr = String(msg.params?.expression || '');
+      let value = null;
+      if (expr.includes('appConfig')) {
+        value = {
+          origin: 'https://127.0.0.1:39913',
+          title: 'gpu4',
+          csrfToken: '',
+          observedCsrfToken: '',
+          hostTheme: null,
+          appConfig: { isRemoteControl: true, sshHost: 'gpu4' },
+        };
+      } else {
+        probeCount += 1;
+        value = {
+          alive: true,
+          dockKind: 'flow',
+          clientMountMode: 'dual',
+          visible: targetVisible,
+          bundleVersion: 'v-adapt-1',
+          bridgePort: 12742,
+          hasToken: true,
+          transportMode: 'cdp',
+          isVsCodeHost: false,
+          forceTopbarMode: false,
+          endpointId: 'remote:ssh-gpu4-deadbeef',
+          endpointLabel: 'gpu4',
+          hostRouteCascadeId: '',
+          routeCascadeId: '',
+          rpcBatch: [],
+        };
+      }
+      queueMicrotask(() =>
+        this._emit('message', {
+          data: JSON.stringify({ id: msg.id, result: { result: { value } } }),
+        })
+      );
+    }
+    close() {}
+    _emit(type, ev) {
+      for (const fn of this.listeners.get(type) || []) fn(ev);
+    }
+  }
+
+  const cdpHttpServer = http.createServer((req, res) => {
+    if (req.url === '/json/version') {
+      res.writeHead(200, { 'Content-Type': 'application/json' });
+      res.end(JSON.stringify({ webSocketDebuggerUrl: 'ws://127.0.0.1/devtools/browser/mock' }));
+      return;
+    }
+    if (req.url === '/json/list') {
+      const cdpPort = cdpHttpServer.address().port;
+      res.writeHead(200, { 'Content-Type': 'application/json' });
+      res.end(
+        JSON.stringify([
+          {
+            id: 'win-ssh-hidden',
+            type: 'page',
+            url: 'https://127.0.0.1:39913/c/eeeeeeee-eeee-4eee-8eee-eeeeeeeeeeee',
+            webSocketDebuggerUrl: `ws://127.0.0.1:${cdpPort}/devtools/page/win-ssh-hidden`,
+          },
+        ])
+      );
+      return;
+    }
+    res.writeHead(404);
+    res.end();
+  });
+  await new Promise((resolve) => cdpHttpServer.listen(0, '127.0.0.1', resolve));
+  fs.writeFileSync(portFile, `${cdpHttpServer.address().port}\n/devtools/browser/mock`, 'utf8');
+
+  const ctrl = createWindowBridgeController({
+    handleApiRequest: async () => ({ status: 200, contentType: 'application/json', body: '{}' }),
+    readAssetFn: async () => '',
+    getSettingsFn: () => ({ enableWindowOverlay: true, windowMountMode: 'dual' }),
+    getBundleVersionFn: () => 'v-adapt-1',
+    pollIntervalMs: 350,
+    fastPollIntervalMs: 40,
+    env: { ANTIGRAVITY_DEVTOOLS_PORT_FILE: portFile },
+    WebSocketImpl: MockHiddenCdpWs,
+    getLocalHubPortsFn: () => ({
+      allPorts: new Set([61000]),
+      httpPorts: new Set([61000]),
+      httpsPorts: new Set(),
+      csrfTokens: new Set(),
+    }),
+  });
+  try {
+    ctrl.start();
+    // Wait ~420ms: initialTimer (120ms) runs 1 sync; since targetVisible=false, next poll waits 350ms (NOT 40ms!)
+    await new Promise((r) => setTimeout(r, 360));
+    assert.ok(probeCount <= 2, `Hidden CDP target must poll at pollIntervalMs (350ms), not 40ms; got ${probeCount} probes`);
+  } finally {
+    await ctrl.stop();
+    clearRemoteEndpointRegistry();
+    cdpHttpServer.close();
+    fs.rmSync(tmpDir, { recursive: true, force: true });
+  }
+});
+
+test('Desktop Remote-SSH resolves stableHostKey from ssh_windows.json (single & multi-host bounds) for persistent remote_caches, and zero-copy CDP relay delivers valid JSON', async () => {
+  // 1. Single-host ssh_windows.json gives stableHostKey even when __APP_CONFIG__ omits sshHost (Antigravity 2.37+)
+  const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), 'ag-ssh-windows-meta-'));
+  const portFile = path.join(tmpDir, 'DevToolsActivePort');
+  fs.writeFileSync(
+    path.join(tmpDir, 'ssh_windows.json'),
+    JSON.stringify({
+      version: 1,
+      windows: [{ host: 'gpu4', bounds: { x: 187, y: 30, width: 1510, height: 1156 } }],
+    }),
+    'utf8'
+  );
+  try {
+    const loaded = readDesktopSshWindowsMetadata([portFile]);
+    assert.equal(loaded.length, 1);
+    assert.equal(loaded[0].host, 'gpu4');
+
+    const cls = classifyWindowTargetEndpoint({
+      target: { url: 'https://127.0.0.1:39913/c/11111111-1111-4111-8111-111111111111' },
+      probedInfo: { origin: 'https://127.0.0.1:39913', appConfig: null, title: 'Antigravity' },
+      localHubInfo: { allPorts: new Set([2802]), httpsPorts: new Set([2802]), csrfTokens: new Set() },
+      confirmedLocalPorts: new Set([2802]),
+      desktopSshWindows: loaded,
+    });
+    assert.equal(cls.isRemote, true);
+    assert.equal(cls.stableHostKey, 'gpu4');
+    assert.equal(cls.hostLabel, 'gpu4');
+
+    // Multi-host disambiguation via windowBounds
+    const multi = [
+      { host: 'gpu4', bounds: { x: 100, y: 50, width: 1400, height: 1000 } },
+      { host: 'gpu5', bounds: { x: 1600, y: 50, width: 1200, height: 900 } },
+    ];
+    assert.equal(
+      resolveDesktopSshHostFromWindows(multi, { x: 1605, y: 52, width: 1200, height: 900 }),
+      'gpu5'
+    );
+    assert.equal(
+      resolveDesktopSshHostFromWindows(multi, { x: 104, y: 48, width: 1402, height: 1000 }),
+      'gpu4'
+    );
+  } finally {
+    fs.rmSync(tmpDir, { recursive: true, force: true });
+  }
+
+  // 2. Registering with resolved stableHostKey attaches persistent remote_caches store paths
+  clearRemoteEndpointRegistry();
+  try {
+    const ep = registerRemoteEndpoint({
+      origin: 'https://127.0.0.1:39913',
+      baseUrl: 'https://127.0.0.1:39913',
+      wsUrl: 'ws://127.0.0.1:9222/devtools/page/gpu4-persist',
+      label: 'gpu4',
+      stableHostKey: 'gpu4',
+    });
+    assert.equal(ep.hasStableHostKey, true);
+    assert.equal(ep.stableHostKey, 'gpu4');
+    assert.match(ep.id, /^remote:ssh-gpu4-/);
+  } finally {
+    clearRemoteEndpointRegistry();
+  }
+});
+
+test('Remote incremental sync survives cold-start/rehydration and running/completed /compact without falling back to full GetCascadeTrajectory', async () => {
+  const h = backendHarness({ userStatus: { email: 'local@example.com' } });
+  const ep = h.registerRemoteEndpoint({
+    origin: 'https://127.0.0.1:43201',
+    csrfToken: '',
+    wsUrl: 'ws://127.0.0.1:9222/devtools/page/ssh-compact-inc',
+    hostLabel: 'compact-ssh-host',
+    stableHostKey: 'compact-ssh-host',
+  });
+  const cid = '66666666-6666-4666-8666-000000000001';
+  const baseMs = Date.parse('2026-12-03T10:00:00Z');
+  const makeRemoteStep = (idx) => ({
+    type: 'CORTEX_STEP_TYPE_PLANNER_RESPONSE',
+    status: 'CORTEX_STEP_STATUS_DONE',
+    metadata: {
+      createdAt: new Date(baseMs + idx * 2000).toISOString(),
+      completedAt: new Date(baseMs + idx * 2000 + 1000).toISOString(),
+      generatorModel: 'gemini-4-carbon-high',
+      sourceTrajectoryStepInfo: { stepIndex: idx },
+      modelUsage: { model: 'gemini-4-carbon-high', inputTokens: '1200', outputTokens: '120' },
+    },
+  });
+  const makeGenMeta = (stepIdx) => ({
+    stepIndices: [stepIdx],
+    chatModel: {
+      model: 'gemini-4-carbon-high',
+      usage: { inputTokens: '1200', outputTokens: '120' },
+    },
+  });
+
+  const allSteps = [
+    {
+      type: 'CORTEX_STEP_TYPE_USER_INPUT',
+      status: 'CORTEX_STEP_STATUS_DONE',
+      userInput: { userResponse: 'Investigate remote compact crash' },
+      metadata: {
+        createdAt: new Date(baseMs - 1000).toISOString(),
+        sourceTrajectoryStepInfo: { stepIndex: 0 },
+      },
+    },
+    ...Array.from({ length: 69 }, (_, i) => makeRemoteStep(i + 1)),
+  ];
+  const allGenMeta = Array.from({ length: 69 }, (_, i) => makeGenMeta(i + 1));
+  const rpcCalls = [];
+  let summaryStatus = 'CASCADE_RUN_STATUS_IDLE';
+  let summaryLastMod = new Date(baseMs + 70 * 2000).toISOString();
+
+  h.setRemoteWindowRpcInvoker(async (_ep, method, body) => {
+    rpcCalls.push({ method, body });
+    if (method === 'GetUserStatus') return { userStatus: { email: 'remote@example.com' } };
+    if (method === 'RetrieveUserQuotaSummary') return { response: { groups: [] } };
+    if (method === 'GetAllCascadeTrajectories') {
+      return {
+        trajectorySummaries: {
+          [cid]: {
+            stepCount: allSteps.length,
+            createdTime: new Date(baseMs - 1000).toISOString(),
+            lastModifiedTime: summaryLastMod,
+            status: summaryStatus,
+          },
+        },
+      };
+    }
+    if (method === 'GetCascadeTrajectory') {
+      return {
+        numTotalSteps: allSteps.length,
+        trajectory: { cascadeId: cid, steps: allSteps, generatorMetadata: allGenMeta },
+      };
+    }
+    if (method === 'GetCascadeTrajectorySteps') {
+      const off = Number(body?.stepOffset || 0);
+      return { steps: allSteps.slice(off) };
+    }
+    if (method === 'GetCascadeTrajectoryGeneratorMetadata') {
+      const off = Number(body?.generatorMetadataOffset || 0);
+      return { generatorMetadata: allGenMeta.slice(off) };
+    }
+    return {};
+  });
+
+  // Poll 1: initial full fetch builds cache + remoteIncMeta
+  const p1 = JSON.parse(
+    (await h.executeTelemetryAction({ conversationId: cid, range: 'all' }, { endpointId: ep.id })).body
+  );
+  assert.equal(p1.activeConversation.recentSteps.length, 69);
+  assert.equal(rpcCalls.filter((c) => c.method === 'GetCascadeTrajectory').length, 1);
+  const store = h.getEndpointCacheStore(ep.id);
+  const cachedAfterP1 = store.getCachedTrajectory(cid);
+  assert.ok(cachedAfterP1?.remoteIncMeta, 'remoteIncMeta should be persisted on cacheEntry');
+  assert.ok(
+    cachedAfterP1.remoteIncMeta.stableGenMetaOffset >= 55,
+    `expected persisted stableGenMetaOffset >= 55, got ${cachedAfterP1.remoteIncMeta.stableGenMetaOffset}`
+  );
+
+  // Poll 2: running /compact (CHECKPOINT without modelUsage yet) stays incremental (0 full fetches)
+  allSteps.push({
+    type: 'CORTEX_STEP_TYPE_CHECKPOINT',
+    status: 'CORTEX_STEP_STATUS_RUNNING',
+    checkpoint: {},
+    metadata: {
+      createdAt: new Date(baseMs + 70 * 2000).toISOString(),
+      sourceTrajectoryStepInfo: { stepIndex: 70 },
+    },
+  });
+  summaryStatus = 'CASCADE_RUN_STATUS_RUNNING';
+  summaryLastMod = new Date(baseMs + 71 * 2000).toISOString();
+  rpcCalls.length = 0;
+
+  const p2 = JSON.parse(
+    (await h.executeTelemetryAction({ conversationId: cid, range: 'all' }, { endpointId: ep.id })).body
+  );
+  assert.equal(
+    rpcCalls.filter((c) => c.method === 'GetCascadeTrajectory').length,
+    0,
+    'running /compact must not trigger full GetCascadeTrajectory'
+  );
+  assert.equal(rpcCalls.filter((c) => c.method === 'GetCascadeTrajectorySteps').length, 1);
+  assert.equal(p2.activeConversation.recentSteps.length, 69, 'running /compact retains cached model steps');
+
+  // Poll 3 & Poll 4: completed /compact + post-compaction model steps stay incremental and advance past checkpoint
+  allSteps[70] = {
+    type: 'CORTEX_STEP_TYPE_CHECKPOINT',
+    status: 'CORTEX_STEP_STATUS_DONE',
+    checkpoint: {},
+    metadata: {
+      createdAt: new Date(baseMs + 70 * 2000).toISOString(),
+      completedAt: new Date(baseMs + 75 * 2000).toISOString(),
+      generatorModel: 'gemini-4-carbon-high',
+      sourceTrajectoryStepInfo: { stepIndex: 70 },
+      modelUsage: { model: 'gemini-4-carbon-high', inputTokens: '5000', outputTokens: '800' },
+    },
+  };
+  allGenMeta.push(makeGenMeta(70));
+  allSteps.push(makeRemoteStep(71), makeRemoteStep(72), makeRemoteStep(73));
+  allGenMeta.push(makeGenMeta(71), makeGenMeta(72), makeGenMeta(73));
+  summaryStatus = 'CASCADE_RUN_STATUS_IDLE';
+  summaryLastMod = new Date(baseMs + 76 * 2000).toISOString();
+  rpcCalls.length = 0;
+
+  const p3 = JSON.parse(
+    (await h.executeTelemetryAction({ conversationId: cid, range: 'all' }, { endpointId: ep.id })).body
+  );
+  assert.equal(rpcCalls.filter((c) => c.method === 'GetCascadeTrajectory').length, 0);
+  assert.equal(p3.activeConversation.recentSteps.length, 73);
+  const compStep = p3.activeConversation.recentSteps.find((s) => s.stepIndex === 70);
+  assert.equal(compStep?.isCompactionStep, true, 'compaction step should be extracted incrementally');
+  assert.equal(
+    store.getCachedTrajectory(cid)?.remoteIncMeta?.lastCompactionStepIdx,
+    70,
+    'cursor advancing past completed compaction should record lastCompactionStepIdx=70'
+  );
+
+  // Poll 5: simulate restart / LRU re-hydration (clear remoteIncrementalCursorMap + clone steps array) WITH remoteIncMeta
+  const persistedSnapshot = JSON.parse(JSON.stringify(store.getCachedTrajectory(cid)));
+  h.clearRuntimeCaches();
+  store.setCachedTrajectory(cid, persistedSnapshot);
+  allSteps.push(makeRemoteStep(74));
+  allGenMeta.push(makeGenMeta(74));
+  summaryLastMod = new Date(baseMs + 78 * 2000).toISOString();
+  rpcCalls.length = 0;
+
+  const p5 = JSON.parse(
+    (await h.executeTelemetryAction({ conversationId: cid, range: 'all' }, { endpointId: ep.id })).body
+  );
+  assert.equal(
+    rpcCalls.filter((c) => c.method === 'GetCascadeTrajectory').length,
+    0,
+    'cold-start with persisted remoteIncMeta must seed cursor and skip full GetCascadeTrajectory'
+  );
+  const gmCallP5 = rpcCalls.find((c) => c.method === 'GetCascadeTrajectoryGeneratorMetadata');
+  assert.ok(
+    gmCallP5 && Number(gmCallP5.body?.generatorMetadataOffset || 0) >= 60,
+    `expected cold-start generatorMetadataOffset >= 60 from remoteIncMeta, got ${gmCallP5?.body?.generatorMetadataOffset}`
+  );
+  assert.equal(p5.activeConversation.recentSteps.length, 74);
+
+  // Poll 6: simulate cold-start on legacy SQLite cache WITHOUT remoteIncMeta
+  const legacySnapshot = JSON.parse(JSON.stringify(store.getCachedTrajectory(cid)));
+  delete legacySnapshot.remoteIncMeta;
+  h.clearRuntimeCaches();
+  store.setCachedTrajectory(cid, legacySnapshot);
+  allSteps.push(makeRemoteStep(75));
+  allGenMeta.push(makeGenMeta(75));
+  summaryLastMod = new Date(baseMs + 80 * 2000).toISOString();
+  rpcCalls.length = 0;
+
+  const p6 = JSON.parse(
+    (await h.executeTelemetryAction({ conversationId: cid, range: 'all' }, { endpointId: ep.id })).body
+  );
+  assert.equal(
+    rpcCalls.filter((c) => c.method === 'GetCascadeTrajectory').length,
+    0,
+    'cold-start on legacy cache without remoteIncMeta must still bootstrap incrementally'
+  );
+  const gmCallP6 = rpcCalls.find((c) => c.method === 'GetCascadeTrajectoryGeneratorMetadata');
+  assert.equal(
+    Number(gmCallP6?.body?.generatorMetadataOffset ?? -1),
+    0,
+    'legacy cache bootstrap falls back safely to generatorMetadataOffset=0 once'
+  );
+  assert.equal(p6.activeConversation.recentSteps.length, 75);
+  assert.ok(
+    Number(store.getCachedTrajectory(cid)?.remoteIncMeta?.stableGenMetaOffset || 0) >= 65,
+    'legacy cache bootstrap must persist upgraded remoteIncMeta for future restarts'
+  );
+});
+
+test('Slim overlay telemetry (includeSteps=0) omits recentSteps across root+subagents, expands SQLite LRU for >64-subagent trees, and enables remote incremental sync at 16+ raw steps', async () => {
+  // 1. includeSteps=0 omits recentSteps on root and every subagent while preserving all summary metrics
+  const h = backendHarness({ userStatus: { email: 'local@example.com' } });
+  const ep = h.registerRemoteEndpoint({
+    origin: 'https://127.0.0.1:43202',
+    csrfToken: '',
+    wsUrl: 'ws://127.0.0.1:9222/devtools/page/ssh-slim-inc',
+    hostLabel: 'slim-ssh-host',
+    stableHostKey: 'slim-ssh-host',
+  });
+  const cid = '77777777-7777-4777-8777-000000000001';
+  const baseMs = Date.parse('2026-12-03T11:00:00Z');
+  const makeStep = (idx) => ({
+    type: 'CORTEX_STEP_TYPE_PLANNER_RESPONSE',
+    status: 'CORTEX_STEP_STATUS_DONE',
+    metadata: {
+      createdAt: new Date(baseMs + idx * 1500).toISOString(),
+      completedAt: new Date(baseMs + idx * 1500 + 800).toISOString(),
+      generatorModel: 'gemini-4-carbon-high',
+      sourceTrajectoryStepInfo: { stepIndex: idx },
+      modelUsage: { model: 'gemini-4-carbon-high', inputTokens: '800', outputTokens: '90' },
+    },
+  });
+  // Only 18 raw steps (<64, >=16) to verify lowered remote incremental threshold for subagents
+  const steps18 = Array.from({ length: 18 }, (_, i) => makeStep(i));
+  const rpcCalls = [];
+  let summaryLastMod = new Date(baseMs + 20 * 1500).toISOString();
+
+  h.setRemoteWindowRpcInvoker(async (_ep, method, body) => {
+    rpcCalls.push({ method, body });
+    if (method === 'GetUserStatus') return { userStatus: { email: 'remote@example.com' } };
+    if (method === 'RetrieveUserQuotaSummary') return { response: { groups: [] } };
+    if (method === 'GetAllCascadeTrajectories') {
+      return {
+        trajectorySummaries: {
+          [cid]: {
+            stepCount: steps18.length,
+            createdTime: new Date(baseMs).toISOString(),
+            lastModifiedTime: summaryLastMod,
+            status: 'CASCADE_RUN_STATUS_RUNNING',
+          },
+        },
+      };
+    }
+    if (method === 'GetCascadeTrajectory') {
+      return {
+        numTotalSteps: steps18.length,
+        trajectory: { cascadeId: cid, steps: steps18, generatorMetadata: [] },
+      };
+    }
+    if (method === 'GetCascadeTrajectorySteps') {
+      return { steps: steps18.slice(Number(body?.stepOffset || 0)) };
+    }
+    if (method === 'GetCascadeTrajectoryGeneratorMetadata') {
+      return { generatorMetadata: [] };
+    }
+    return {};
+  });
+
+  // Collapsed overlay poll with includeSteps=0 omits recentSteps yet keeps stepCount/tokens/speed
+  const slimRes = await h.executeTelemetryAction(
+    { conversationId: cid, range: 'all', stepDetails: 'display', includeSteps: '0' },
+    { endpointId: ep.id }
+  );
+  const slimPayload = JSON.parse(slimRes.body);
+  assert.equal(slimPayload.stepsOmitted, true);
+  assert.equal(slimPayload.activeConversation.recentSteps, undefined);
+  assert.ok(Array.isArray(slimPayload.activeConversation.sparklineSteps), 'slim telemetry must retain sparklineSteps for hover preview');
+  assert.equal(slimPayload.activeConversation.sparklineSteps.length, 18);
+  assert.equal(slimPayload.activeConversation.sparklineSteps[0].turnPrompt, undefined);
+  assert.ok(slimPayload.activeConversation.sparklineSteps[0].tokPerSec > 0);
+  assert.equal(slimPayload.activeConversation.stepCount, 18);
+  assert.ok(slimPayload.activeConversation.totalTokens > 0);
+  for (const ag of slimPayload.activeConversation.agents || []) {
+    assert.equal(ag.recentSteps, undefined, 'agent recentSteps must be omitted in slim mode');
+  }
+
+  // Next poll after appending 2 steps (18 -> 20 raw steps) must already use incremental GetCascadeTrajectorySteps!
+  steps18.push(makeStep(18), makeStep(19));
+  summaryLastMod = new Date(baseMs + 25 * 1500).toISOString();
+  rpcCalls.length = 0;
+
+  const fullRes = await h.executeTelemetryAction(
+    { conversationId: cid, range: 'all', stepDetails: 'display', stepRevision: '' },
+    { endpointId: ep.id }
+  );
+  const fullPayload = JSON.parse(fullRes.body);
+  assert.equal(fullPayload.stepsOmitted, undefined);
+  assert.equal(fullPayload.activeConversation.sparklineSteps, undefined, 'full payload should not duplicate sparklineSteps alongside recentSteps');
+  assert.equal(fullPayload.activeConversation.recentSteps.length, 20);
+  assert.equal(
+    rpcCalls.filter((c) => c.method === 'GetCascadeTrajectory').length,
+    0,
+    '18+ raw step remote session should switch to incremental GetCascadeTrajectorySteps without waiting for 64 steps'
+  );
+  assert.equal(rpcCalls.filter((c) => c.method === 'GetCascadeTrajectorySteps').length, 1);
+
+  // 2. Dynamic hot LRU capacity expands cleanly above 64 when active tree exceeds 64 sessions
+  const store = h.getEndpointCacheStore(ep.id);
+  assert.equal(store.getHotSessionLimit(), 64);
+  assert.equal(store.ensureHotSessionCapacity(86), 86);
+  assert.equal(store.getHotSessionLimit(), 86);
+  assert.equal(store.ensureHotSessionCapacity(500), 256, 'dynamic hot LRU stays capped at 256');
+});
+
+test('Remote GetCascadeTrajectory projection preserves v1.5.9 context details, pre-error model identity, and tail tool metadata while slimming blobs', async () => {
+  const hugeSchema = { type: 'object', description: 'X'.repeat(80_000), properties: {} };
+  const skillsContent =
+    '<skills>\n- git-commit-writing (C:\\Users\\demo\\.gemini\\config\\skills\\git-commit-writing\\SKILL.md): Clean commits.\n' +
+    '- host-i18n-sync (f:\\repo\\.agents\\skills\\host-i18n-sync\\SKILL.md): Sync host i18n.\n</skills>';
+  const rulesContent =
+    '<user_rules>\n<RULE[user_global]>\nBe concise and pragmatic.\n</RULE[user_global]>\n</user_rules>';
+  const mcpContent =
+    '<mcp_servers>\n# github\nEager:\nget_pull_request\nLazy:\nlist_issues\n</mcp_servers>';
+  const rawSteps = [
+    {
+      type: 'CORTEX_STEP_TYPE_USER_INPUT',
+      status: 'CORTEX_STEP_STATUS_DONE',
+      userInput: {
+        userResponse: 'Investigate SSH projection compatibility',
+        userConfig: {
+          plannerConfig: {
+            planModel: 'MODEL_PLACEHOLDER_M26',
+            requestedModel: { model: 'MODEL_PLACEHOLDER_M26', alias: 'claude-opus-4-6-thinking' },
+            modelName: 'MODEL_PLACEHOLDER_M26',
+            giantExtra: 'Z'.repeat(50_000),
+          },
+        },
+      },
+      metadata: {
+        createdAt: '2026-12-04T01:00:00Z',
+        executionId: 'exec-ok-1',
+        sourceTrajectoryStepInfo: { stepIndex: 0 },
+      },
+    },
+    {
+      type: 'CORTEX_STEP_TYPE_PLANNER_RESPONSE',
+      status: 'CORTEX_STEP_STATUS_DONE',
+      plannerResponse: { response: 'Done', responseTokens: 40 },
+      metadata: {
+        createdAt: '2026-12-04T01:00:01Z',
+        completedAt: '2026-12-04T01:00:02Z',
+        executionId: 'exec-ok-1',
+        sourceTrajectoryStepInfo: { stepIndex: 1 },
+        modelUsage: { model: 'MODEL_PLACEHOLDER_M26', inputTokens: '5000', outputTokens: '40' },
+      },
+    },
+    {
+      type: 'CORTEX_STEP_TYPE_GREP_SEARCH',
+      status: 'CORTEX_STEP_STATUS_DONE',
+      grepSearch: { query: 'resolvePreErrorModelIdentity', searchPath: 'sidecars/panel', rawOutput: 'Y'.repeat(50_000) },
+      metadata: {
+        createdAt: '2026-12-04T01:00:03Z',
+        sourceTrajectoryStepInfo: { stepIndex: 2 },
+      },
+    },
+    {
+      type: 'CORTEX_STEP_TYPE_RUN_COMMAND',
+      status: 'CORTEX_STEP_STATUS_RUNNING',
+      runCommand: { commandLine: 'npm run dev', cwd: '/srv/app', blocking: false, isDaemon: true, rawLog: 'W'.repeat(50_000) },
+      metadata: {
+        createdAt: '2026-12-04T01:00:04Z',
+        sourceTrajectoryStepInfo: { stepIndex: 3 },
+      },
+    },
+    {
+      type: 'CORTEX_STEP_TYPE_USER_INPUT',
+      status: 'CORTEX_STEP_STATUS_DONE',
+      userInput: {
+        userResponse: 'Trigger pre-error failed attempt',
+        userConfig: {
+          plannerConfig: {
+            requestedModel: { model: 'MODEL_PLACEHOLDER_M37', alias: 'gemini-3.1-pro-high' },
+          },
+        },
+      },
+      metadata: {
+        createdAt: '2026-12-04T01:00:10Z',
+        executionId: 'exec-fail-2',
+        sourceTrajectoryStepInfo: { stepIndex: 4 },
+      },
+    },
+    {
+      type: 'CORTEX_STEP_TYPE_ERROR_MESSAGE',
+      status: 'CORTEX_STEP_STATUS_ERROR',
+      errorMessage: { error: { userErrorMessage: 'Service temporarily unavailable', modelErrorMessage: 'HTTP 503' } },
+      metadata: {
+        createdAt: '2026-12-04T01:00:11Z',
+        executionId: 'exec-fail-2',
+        sourceTrajectoryStepInfo: { stepIndex: 5 },
+      },
+    },
+  ];
+  const rawGenMeta = [
+    {
+      stepIndices: [1],
+      executionId: 'exec-ok-1',
+      chatModel: {
+        model: 'MODEL_PLACEHOLDER_M26',
+        usage: { model: 'MODEL_PLACEHOLDER_M26', inputTokens: '5000', outputTokens: '40' },
+        tools: [
+          { name: 'read_file', parameters: hugeSchema },
+          { name: 'get_pull_request', serverName: 'github', parameters: hugeSchema },
+        ],
+        promptSections: [
+          { title: 'skills', content: skillsContent },
+          { title: 'user_rules', content: rulesContent },
+          { title: 'mcp_servers', content: mcpContent },
+          { title: 'generic_prose', content: 'P'.repeat(10_000) },
+        ],
+        chatStartMetadata: {
+          contextWindowMetadata: {
+            tokenBreakdown: {
+              groups: [
+                {
+                  name: 'system_prompt',
+                  tokenType: 'TOKEN_TYPE_SYSTEM_PROMPT',
+                  tokens: 1800,
+                  children: [
+                    { name: 'skills', tokens: 600 },
+                    { name: 'user_rules', tokens: 400 },
+                    { name: 'mcp_servers', tokens: 300 },
+                    { name: 'identity', tokens: 500 },
+                  ],
+                },
+                {
+                  name: 'tools',
+                  tokenType: 'TOKEN_TYPE_TOOLS',
+                  tokens: 900,
+                  children: [
+                    { name: 'read_file', tokens: 500 },
+                    { name: 'get_pull_request', tokens: 400 },
+                  ],
+                },
+              ],
+            },
+          },
+        },
+      },
+    },
+    {
+      stepIndices: [],
+      executionId: 'exec-fail-2',
+      lastStepIndex: 4,
+      error: { code: 503, message: 'Service temporarily unavailable' },
+      plannerConfig: {
+        requestedModel: { model: 'MODEL_PLACEHOLDER_M37', alias: 'gemini-3.1-pro-high' },
+      },
+      chatModel: {
+        modelDisplayName: 'Gemini 3.1 Pro (High)',
+        customMetadata: { model_enum: 'MODEL_PLACEHOLDER_M37', hugeTrace: 'Q'.repeat(50_000) },
+      },
+    },
+  ];
+  const fakeWindow = {
+    location: { origin: 'https://127.0.0.1:41999', host: '127.0.0.1:41999', protocol: 'https:' },
+    __APP_CONFIG__: { csrfToken: 'tok-v159' },
+    fetch: async () => ({
+      ok: true,
+      status: 200,
+      json: async () => ({
+        numTotalSteps: rawSteps.length,
+        executorMetadatas: [
+          {
+            executionId: 'exec-fail-2',
+            cascadeConfig: { plannerConfig: { planModel: 'MODEL_PLACEHOLDER_M37', giant: 'R'.repeat(40_000) } },
+            hugeBlob: 'S'.repeat(60_000),
+          },
+        ],
+        trajectory: {
+          cascadeId: 'v159-compat-cid',
+          metadata: { createdAt: '2026-12-04T01:00:00Z' },
+          steps: rawSteps,
+          generatorMetadata: rawGenMeta,
+        },
+      }),
+    }),
+  };
+
+  const expr = buildWindowRemoteRpcExpression('GetCascadeTrajectory', { cascadeId: 'v159-compat-cid' }, 5000, '');
+  const out = await new Function('window', `return ${expr}`)(fakeWindow);
+  assert.equal(out.ok, true);
+  assert.equal(out.__chunked, undefined);
+
+  // Heavy schemas/blobs are stripped while tiny v1.5.9 metadata survives
+  const projectedGm0 = out.data.trajectory.generatorMetadata[0];
+  assert.equal(projectedGm0.chatModel.tools.length, 2);
+  assert.equal(projectedGm0.chatModel.tools[0].parameters, undefined, 'tool JSON schemas stripped');
+  assert.equal(projectedGm0.chatModel.tools[1].serverName, 'github', 'MCP serverName preserved');
+  const genericSec = projectedGm0.chatModel.promptSections.find((s) => s.title === 'generic_prose');
+  assert.equal(genericSec.content.length, 120, 'non-detail prompt section truncated to 120 chars');
+  assert.equal(out.data.trajectory.steps[2].grepSearch.query, 'resolvePreErrorModelIdentity');
+  assert.equal(out.data.trajectory.steps[2].grepSearch.rawOutput, undefined);
+  assert.equal(out.data.trajectory.steps[3].runCommand.isDaemon, true);
+  assert.equal(out.data.executorMetadatas[0].hugeBlob, undefined);
+
+  // End-to-end extraction produces both 5-channel details AND pre-error failed attempt model identity
+  const extracted = extractModelSteps(out.data.trajectory.steps, out.data.trajectory.generatorMetadata, {
+    executorMetadatas: out.data.executorMetadatas,
+  });
+  const okStep = extracted.find((s) => !s.isFailedAttemptStep);
+  assert.ok(okStep?.contextBreakdown?.details, 'contextBreakdown.details preserved after remote projection');
+  assert.deepEqual(
+    okStep.contextBreakdown.details.skills.map((x) => x.name),
+    ['git-commit-writing', 'host-i18n-sync']
+  );
+  assert.deepEqual(
+    okStep.contextBreakdown.details.userRules.map((x) => x.name),
+    ['user_global']
+  );
+  assert.equal(okStep.contextBreakdown.details.mcpTools[0]?.name, 'github');
+  assert.equal(okStep.contextBreakdown.details.systemTools[0]?.name, 'read_file');
+
+  const failedStep = extracted.find((s) => s.isFailedAttemptStep);
+  assert.ok(failedStep, 'failed attempt step preserved');
+  assert.equal(failedStep.modelKey, 'MODEL_PLACEHOLDER_M37', 'pre-error model identity resolved through projected metadata');
+  assert.equal(failedStep.modelDisplayName, 'Gemini 3.1 Pro (High)', 'pre-error modelDisplayName preserved');
+});
+
+test('fetchTelemetry does not dedupe an expanded full-steps request against an in-flight collapsed includeSteps=0 poll', async () => {
+  const prevWin = globalThis.window;
+  const prevFetch = globalThis.fetch;
+  const requests = [];
+  const resolvers = [];
+  try {
+    globalThis.window = {
+      location: { protocol: 'http:', origin: 'http://127.0.0.1:41000', pathname: '/' },
+      [WINDOW_BRIDGE_KEY]: {
+        port: 49991,
+        token: 'tok-dedupe',
+        transportMode: 'http',
+        [WINDOW_BRIDGE_ENDPOINT_KEY]: LOCAL_ENDPOINT_ID,
+      },
+    };
+    globalThis.fetch = (url) => {
+      requests.push(String(url));
+      return new Promise((resolve) => {
+        const bodyObj = {
+          endpoint: { id: LOCAL_ENDPOINT_ID, isRemote: false, label: '' },
+          stepsOmitted: String(url).includes('includeSteps=0') ? true : undefined,
+          activeConversation: {
+            cascadeId: 'dedupe-cid',
+            stepCount: 2,
+            recentSteps: String(url).includes('includeSteps=0') ? undefined : [{ stepIndex: 0 }, { stepIndex: 1 }],
+            agents: [],
+          },
+          conversations: [],
+          quotas: { pools: [] },
+        };
+        resolvers.push(() =>
+          resolve({
+            ok: true,
+            status: 200,
+            headers: { get: () => 'application/json' },
+            json: async () => bodyObj,
+            text: async () => JSON.stringify(bodyObj),
+          })
+        );
+      });
+    };
+    const { fetchTelemetry, setOverlayStepsDemand, invalidateTelemetryPoll } = await import(
+      '../src/store/telemetryActions.js'
+    );
+    invalidateTelemetryPoll();
+    setOverlayStepsDemand(false);
+    const pSlim = fetchTelemetry({ force: false });
+    assert.equal(requests.length, 1);
+    assert.match(requests[0], /includeSteps=0/);
+
+    // User opens popover while slim poll is still in flight -> must NOT reuse pSlim
+    setOverlayStepsDemand(true);
+    const pFull = fetchTelemetry({ force: false });
+    assert.equal(requests.length, 2, 'full-steps demand must issue a new request instead of reusing slim in-flight poll');
+    assert.doesNotMatch(requests[1], /includeSteps=0/);
+
+    resolvers.forEach((fn) => fn());
+    await Promise.allSettled([pSlim, pFull]);
+    setOverlayStepsDemand(false);
+    invalidateTelemetryPoll();
+  } finally {
+    if (prevWin === undefined) delete globalThis.window;
+    else globalThis.window = prevWin;
+    globalThis.fetch = prevFetch;
+  }
+});
+
+test('Slim overlay telemetry (includeSteps=0) caps and merges multi-agent sparklineSteps and detects sparkline changes in isEquivalentTelemetry', async () => {
+  const h = backendHarness({ userStatus: { email: 'local@example.com' } });
+  const ep = h.registerRemoteEndpoint({
+    origin: 'https://127.0.0.1:43203',
+    csrfToken: '',
+    wsUrl: 'ws://127.0.0.1:9222/devtools/page/ssh-slim-spark',
+    hostLabel: 'slim-spark-host',
+    stableHostKey: 'slim-spark-host',
+  });
+  const rootCid = '88888888-8888-4888-8888-000000000001';
+  const subCid = '88888888-8888-4888-8888-000000000002';
+  const baseMs = Date.parse('2026-12-03T12:00:00Z');
+  const makeStep = (idx, offsetMs, outTokens) => ({
+    type: 'CORTEX_STEP_TYPE_PLANNER_RESPONSE',
+    status: 'CORTEX_STEP_STATUS_DONE',
+    metadata: {
+      createdAt: new Date(baseMs + offsetMs).toISOString(),
+      completedAt: new Date(baseMs + offsetMs + 1000).toISOString(),
+      generatorModel: 'gemini-4-carbon-high',
+      sourceTrajectoryStepInfo: { stepIndex: idx },
+      modelUsage: { model: 'gemini-4-carbon-high', inputTokens: '900', outputTokens: String(outTokens) },
+    },
+  });
+  const rootSteps = Array.from({ length: 45 }, (_, i) => makeStep(i, i * 2000, 100 + i));
+  const subSteps = Array.from({ length: 45 }, (_, i) => makeStep(i, i * 2000 + 1000, 200 + i));
+
+  h.setRemoteWindowRpcInvoker(async (_ep, method, body) => {
+    if (method === 'GetUserStatus') return { userStatus: { email: 'remote@example.com' } };
+    if (method === 'RetrieveUserQuotaSummary') return { response: { groups: [] } };
+    if (method === 'GetAllCascadeTrajectories') {
+      return {
+        trajectorySummaries: {
+          [rootCid]: {
+            stepCount: rootSteps.length,
+            createdTime: new Date(baseMs).toISOString(),
+            lastModifiedTime: new Date(baseMs + 100000).toISOString(),
+            status: 'CASCADE_RUN_STATUS_IDLE',
+          },
+          [subCid]: {
+            stepCount: subSteps.length,
+            createdTime: new Date(baseMs + 500).toISOString(),
+            lastModifiedTime: new Date(baseMs + 101000).toISOString(),
+            status: 'CASCADE_RUN_STATUS_IDLE',
+            trajectoryMetadata: {
+              rootConversationId: rootCid,
+              parentConversationId: rootCid,
+              subagentSpec: { typeName: 'research', role: 'Researcher' },
+            },
+          },
+        },
+      };
+    }
+    if (method === 'GetCascadeTrajectory') {
+      const targetId = String(body?.cascadeId || '');
+      const list = targetId === subCid ? subSteps : rootSteps;
+      return {
+        numTotalSteps: list.length,
+        trajectory: { cascadeId: targetId, steps: list, generatorMetadata: [] },
+      };
+    }
+    if (method === 'GetCascadeTrajectoryGeneratorMetadata') {
+      return { generatorMetadata: [] };
+    }
+    return {};
+  });
+
+  const slimRes = await h.executeTelemetryAction(
+    { conversationId: rootCid, range: 'all', stepDetails: 'display', includeSteps: '0' },
+    { endpointId: ep.id }
+  );
+  const slimPayload = JSON.parse(slimRes.body);
+  assert.equal(slimPayload.stepsOmitted, true);
+  assert.equal(slimPayload.activeConversation.recentSteps, undefined);
+  assert.equal(slimPayload.activeConversation.hasSubagents, true);
+  const spark = slimPayload.activeConversation.sparklineSteps;
+  assert.ok(Array.isArray(spark));
+  assert.equal(spark.length, 64, 'sparklineSteps must be capped at 64 merged steps across 90 total steps');
+  // Newest step is subStep[44] (outTokens=244, 1s -> 244 tok/s), followed by rootStep[44] (144 tok/s)
+  assert.equal(spark[0].outputTokens, 244);
+  assert.equal(spark[1].outputTokens, 144);
+  for (const ag of slimPayload.activeConversation.agents || []) {
+    assert.equal(ag.recentSteps, undefined);
+  }
+
+  const { resolveScopedConversation } = await import('../src/domain/telemetrySelectors.js');
+  const { scopedConv } = resolveScopedConversation(slimPayload, 'all', 'main', true);
+  assert.equal(scopedConv.recentSteps, undefined, 'scoped aggregated view should not fabricate empty recentSteps when omitted');
+  assert.equal(scopedConv.sparklineSteps?.length, 64, 'scoped aggregated view inherits sparklineSteps for hover trend cards');
+
+  const { isEquivalentTelemetry } = await import('../src/store/telemetryReconcile.js');
+  const clonedSame = structuredClone(slimPayload);
+  assert.equal(isEquivalentTelemetry(slimPayload, clonedSame), true);
+  const clonedDiff = structuredClone(slimPayload);
+  clonedDiff.activeConversation.sparklineSteps[0].streamTokPerSec = 999;
+  assert.equal(isEquivalentTelemetry(slimPayload, clonedDiff), false, 'isEquivalentTelemetry must detect sparklineSteps changes');
 });
 
 

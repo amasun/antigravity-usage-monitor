@@ -290,27 +290,27 @@ export const SafetyMonitorCard = defineComponent({
     const scopeBadgeEl = h('span', { className: 'safety-scope-badge text-mono' });
 
     // 2. Native ConsumptionView 3+3 metric matrix (uniform typography, zero duplication, zero nested boxes)
-    const shareLabelEl = h('span', { className: 'text-muted', style: 'font-size: var(--fs-md);' });
+    const shareLabelEl = h('span', { className: 'text-muted cons-matrix-text' });
     const sharePctEl = h('strong', { className: 'cons-hero-num text-mono', text: '0%' });
-    const shareCallsEl = h('span', { className: 'text-muted text-mono', style: 'font-size: var(--fs-md);' });
+    const shareCallsEl = h('span', { className: 'text-muted text-mono cons-matrix-text' });
 
-    const estLabelEl = h('span', { className: 'text-muted', style: 'font-size: var(--fs-md);' });
+    const estLabelEl = h('span', { className: 'text-muted cons-matrix-text' });
     const estValEl = h('strong', { className: 'cons-hero-num text-mono', text: '--' });
 
-    const blockedLabelEl = h('span', { className: 'text-muted', style: 'font-size: var(--fs-md);' });
+    const blockedLabelEl = h('span', { className: 'text-muted cons-matrix-text' });
     const blockedValEl = h('strong', { className: 'cons-hero-num text-mono', text: '0s' });
 
     const normalLabelEl = h('span');
     const normalValEl = h('strong', { className: 'cons-hero-num text-mono', text: '0' });
-    const normalPctEl = h('span', { className: 'text-muted text-mono', style: 'font-size: var(--fs-md);' });
+    const normalPctEl = h('span', { className: 'text-muted text-mono cons-matrix-text' });
 
     const flashLabelEl = h('span');
     const flashValEl = h('strong', { className: 'cons-hero-num text-mono', text: '0' });
-    const flashPctEl = h('span', { className: 'text-muted text-mono', style: 'font-size: var(--fs-md);' });
+    const flashPctEl = h('span', { className: 'text-muted text-mono cons-matrix-text' });
 
     const heavyLabelEl = h('span');
     const heavyValEl = h('strong', { className: 'cons-hero-num text-mono', text: '0' });
-    const heavyPctEl = h('span', { className: 'text-muted text-mono', style: 'font-size: var(--fs-md);' });
+    const heavyPctEl = h('span', { className: 'text-muted text-mono cons-matrix-text' });
 
     const matrixEl = h('div', { className: 'cons-box cons-unified-matrix' }, [
       h('div', { className: 'cons-split-3' }, [
@@ -329,21 +329,21 @@ export const SafetyMonitorCard = defineComponent({
       ]),
       h('div', { className: 'cons-split-3 cons-matrix-bottom' }, [
         h('div', { className: 'cons-col' }, [
-          h('span', { className: 'legend-left text-muted', style: 'font-size: var(--fs-md);' }, [
+          h('span', { className: 'legend-left text-muted cons-matrix-text' }, [
             h('span', { className: 'dot-swatch safety-dot-normal' }),
             normalLabelEl,
           ]),
           h('div', { className: 'cons-baseline' }, [normalValEl, normalPctEl]),
         ]),
         h('div', { className: 'cons-col is-bordered-col' }, [
-          h('span', { className: 'legend-left text-muted', style: 'font-size: var(--fs-md);' }, [
+          h('span', { className: 'legend-left text-muted cons-matrix-text' }, [
             h('span', { className: 'dot-swatch safety-dot-precheck' }),
             flashLabelEl,
           ]),
           h('div', { className: 'cons-baseline' }, [flashValEl, flashPctEl]),
         ]),
         h('div', { className: 'cons-col is-bordered-col' }, [
-          h('span', { className: 'legend-left text-muted', style: 'font-size: var(--fs-md);' }, [
+          h('span', { className: 'legend-left text-muted cons-matrix-text' }, [
             h('span', { className: 'dot-swatch safety-dot-heavy' }),
             heavyLabelEl,
           ]),

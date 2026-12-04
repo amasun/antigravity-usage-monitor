@@ -610,6 +610,8 @@ export function createStepModelResolver(dynamicModelMap) {
   };
 }
 
+const upstreamAnnotations = new WeakMap();
+
 /**
  * 为不透明的 Orchestrator 路由模型 ID 补充底层实际模型代号标注（如 `gemini-pro-orchestrator (carbon-4)`），
  * 普通透明上游模型 ID（如 `gemini-3.8-flash-n`、`gemini-4-hydrogen`）原样返回。
@@ -623,6 +625,26 @@ export function formatUpstreamModelId(rawUpstream = '', mInfo = null) {
   if (!s || !/(?:orchestrator|-worker-agy\b)/i.test(s) || /\([^)]+\)\s*$/.test(s)) {
     return s;
   }
+  const cached = upstreamAnnotations.get(mInfo);
+  if (
+    cached &&
+    cached.upstream === s &&
+    cached.rawModel === mInfo.rawModel &&
+    cached.modelId === mInfo.modelId &&
+    cached.shortName === mInfo.shortName &&
+    cached.label === mInfo.label
+  ) {
+    return cached.name;
+  }
+  const name = annotateOpaqueUpstream(s, mInfo);
+  if (mInfo && typeof mInfo === 'object') {
+    const { rawModel, modelId, shortName, label } = mInfo;
+    upstreamAnnotations.set(mInfo, { upstream: s, rawModel, modelId, shortName, label, name });
+  }
+  return name;
+}
+
+function annotateOpaqueUpstream(s, mInfo) {
   const metaText = `${mInfo?.rawModel || ''} ${mInfo?.modelId || ''} ${mInfo?.shortName || ''} ${mInfo?.label || ''} ${s}`;
   if (
     /\bhydrogen\b|\bgemini-flash-worker-agy\b|MODEL_PLACEHOLDER_M(?:669|52[5678])\b/i.test(

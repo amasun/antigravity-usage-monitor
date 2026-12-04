@@ -1,17 +1,10 @@
 /**
  * @fileoverview Pure regression math (OLS + IRLS-LOESS), nice axis tick generators,
- * SVG spline/polyline path builders, and step metric formatters extracted from SessionStepCharts.js.
+ * SVG spline/polyline path builders and step metric formatters shared by the step charts.
  */
 
-import {
-  formatAgentBadgeText,
-  formatMetric,
-  formatPctNumber,
-  formatSpeedMetric,
-  formatTokens,
-  formatTokensPrecise,
-  formatUsd,
-} from '../../core/formatters.js';
+import { formatAgentBadgeText } from '../../domain/agentPresentation.js';
+import { formatMetric, formatPctNumber, formatSpeedMetric, formatTokens, formatTokensPrecise, formatUsd } from '../../core/formatters.js';
 import { t } from '../../i18n/index.js';
 
 /** 多模型节点和多曲线对比语义调色板（全部取自 tokens.css 语义变量，兼顾设计一致性和交叉曲线区分度） */

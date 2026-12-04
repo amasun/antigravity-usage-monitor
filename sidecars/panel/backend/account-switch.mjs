@@ -12,6 +12,10 @@ import {
   runPosixCredentialStore,
   unwrapGoKeyringBase64,
 } from './account-keyring-store.mjs';
+import {
+  getUsageMonitorVaultBaseDir,
+  resolveAntigravityGeminiDir,
+} from './host-paths.mjs';
 import { accountLoginController } from './account-login.mjs';
 import {
   isAllowedOAuthClientId,
@@ -202,21 +206,38 @@ export function runWindowsCredentialStore(request) {
     const child = spawn(
       shell,
       ['-NoProfile', '-NonInteractive', '-ExecutionPolicy', 'Bypass', '-File', scriptPath],
-      { windowsHide: true, stdio: ['pipe', 'pipe', 'ignore'] }
+      { windowsHide: true, stdio: ['pipe', 'pipe', 'pipe'] }
     );
     let output = '';
+    let stderr = '';
+    const MAX_STDERR_CHARS = 16384;
     child.stdout.setEncoding('utf8');
     child.stdout.on('data', (chunk) => {
       output += chunk;
     });
+    child.stderr?.setEncoding('utf8');
+    child.stderr?.on('data', (chunk) => {
+      if (stderr.length < MAX_STDERR_CHARS) {
+        stderr += chunk.slice(0, MAX_STDERR_CHARS - stderr.length);
+      }
+    });
     child.on('error', reject);
     child.stdin.on('error', reject);
     child.on('close', (code) => {
-      if (code !== 0) return reject(new Error('storeFailed'));
+      const diag = stderr.trim();
+      if (code !== 0) {
+        if (diag) console.error('[account-switch] Windows credential helper failed:', diag);
+        const err = new Error('storeFailed');
+        if (diag) err.stderr = diag;
+        return reject(err);
+      }
       try {
         resolve(JSON.parse(output.replace(/^\uFEFF/, '')));
-      } catch {
-        reject(new Error('storeFailed'));
+      } catch (parseErr) {
+        if (diag) console.error('[account-switch] Windows credential helper invalid JSON:', diag);
+        const err = new Error('storeFailed', { cause: parseErr });
+        if (diag) err.stderr = diag;
+        reject(err);
       }
     });
     child.stdin.end(JSON.stringify(request), 'utf8');
@@ -365,23 +386,19 @@ export async function handleAccountCredentialAction(
   const email = normalizeAccountEmail(data?.email);
   if (['switch', 'remove', 'quota'].includes(action) && !email) return { error: 'invalidEmail' };
 
-  const gemini = String(process.env.ANTIGRAVITY_GEMINI_DIR || '').trim() || join(homedir(), '.gemini');
+  const gemini = resolveAntigravityGeminiDir({ env: process.env, homeDir: homedir() });
+  const winVaultBaseDir =
+    platform === 'win32'
+      ? getUsageMonitorVaultBaseDir({ platform: 'win32', env: process.env, homeDir: homedir() })
+      : '';
   const posixPaths =
     platform === 'win32' ? null : resolvePosixAccountStoragePaths({ platform });
   const config =
     platform === 'win32'
       ? {
           target: 'gemini:antigravity',
-          vault: join(
-            process.env.LOCALAPPDATA || join(homedir(), 'AppData', 'Local'),
-            'AntigravityUsageMonitor',
-            'accounts.dpapi'
-          ),
-          statusFile: join(
-            process.env.LOCALAPPDATA || join(homedir(), 'AppData', 'Local'),
-            'AntigravityUsageMonitor',
-            'switch-state.json'
-          ),
+          vault: join(winVaultBaseDir, 'accounts.dpapi'),
+          statusFile: join(winVaultBaseDir, 'switch-state.json'),
           scriptPath: join(HERE, 'backend', 'account-credentials.ps1'),
           fallbacks: [
             join(gemini, 'jetski-standalone-oauth-token'),

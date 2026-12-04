@@ -3,8 +3,18 @@ import assert from 'node:assert/strict';
 import { setImmediate } from 'node:timers/promises';
 
 import { createMockDom } from './mock-dom.mjs';
+import { getElementContentWidth, getVisualTransformScale, positionAnchoredPopup, positionFloatingPopup } from '../src/core/geometry.js';
 import { CustomSelect, filterSelectOptionsByQuery } from '../src/components/ui/CustomSelect.js';
 import { App } from '../src/App.js';
+import { Panel } from '../src/components/ui/Panel.js';
+import { Button } from '../src/components/ui/Button.js';
+import { InlineFeedback, createCopiedFeedbackController } from '../src/components/ui/InlineFeedback.js';
+import { AppToast } from '../src/components/ui/AppToast.js';
+import { SettingRow } from '../src/components/settings/SettingRow.js';
+import { SegmentedControl } from '../src/components/ui/SegmentedControl.js';
+import { TopLongPillNav } from '../src/components/ui/TopLongPillNav.js';
+import { triggerBlobDownload, copyPlainTextToClipboard } from '../src/core/browserIO.js';
+import { CustomNumberInput } from '../src/components/ui/CustomNumberInput.js';
 import { sortStepsByColumn } from '../src/registries/stepColumnRegistry.js';
 import {
   buildExportableSettingsJson,
@@ -20,8 +30,8 @@ import {
   selectConversation,
   startAsyncTelemetryLoop,
   stopAsyncTelemetryLoop,
-  telemetryStore,
-} from '../src/store/telemetryStore.js';
+} from '../src/store/telemetryActions.js';
+import { telemetryStore } from '../src/store/telemetryState.js';
 import { uiStore } from '../src/store/uiStore.js';
 
 test('local telemetry slows idle polling and resumes promptly for visible windows, tasks, and rebuilds', async (t) => {
@@ -790,17 +800,14 @@ test('Feature 6: model ranking multi-metric sort with efficiency footer & valida
   consView = ConsumptionView();
   document.body.appendChild(consView.el);
 
-  // Default sorted by Tokens -> model-high-tok first with Token share (66.7%) & full info
+  // Default sorted by Tokens -> model-high-tok first with Token share (66.7%) & clean token breakdown only
   let rows = consView.el.querySelectorAll('.cons-item-row');
   assert.equal(rows.length, 2);
   assert.equal(rows[0].querySelector('.cons-row-title-text').textContent, 'model-high-tok');
   assert.equal(rows[0].querySelector('.cons-share-pill').textContent, '66.7%');
   const perfFoot = rows[0].querySelector('.cons-model-perf-foot');
-  assert.equal(perfFoot.hasAttribute('hidden'), false);
-  assert.match(perfFoot.querySelector('.cons-model-perf-main').textContent, /32\.5 tok\/s/);
-  assert.match(perfFoot.querySelector('.cons-model-perf-main').textContent, /2\.1s/);
-  assert.equal(perfFoot.querySelector('.cons-model-anom-tag'), null);
-  assert.match(perfFoot.querySelector('.cons-model-unit-cost').textContent, /\$0\.75\/1M/);
+  assert.equal(perfFoot.hasAttribute('hidden'), true);
+  assert.equal(rows[0].querySelector('.cons-item-foot').hasAttribute('hidden'), false);
   assert.equal(rows[0].querySelector('.cons-model-focus-foot').hasAttribute('hidden'), true);
 
   // Switch model ranking sort to Speed -> model-fast-costly first, pct becomes relative speed (100%), focuses on speed
@@ -1543,18 +1550,9 @@ test('Feature 10: StepsDetailView live search, dynamic diagnostic chips, and cli
 });
 
 test('Feature 11: native multi-sheet localized XLSX, formula-safe CSV and bilingual Markdown report export', async () => {
-  const {
-    escapeCsvCell,
-    sanitizeExportFilename,
-    buildStepsCsv,
-    buildStepsXlsx,
-    buildStepsMarkdownReport,
-    buildStepsExportBaseName,
-    buildConsumptionCsv,
-    buildConsumptionXlsx,
-    buildConsumptionMarkdownReport,
-    buildConsumptionExportBaseName,
-  } = await import('../src/core/reportExporter.js');
+  const { escapeCsvCell, sanitizeExportFilename } = await import('../src/reports/exportCommon.js');
+const { buildStepsCsv, buildStepsXlsx, buildStepsMarkdownReport, buildStepsExportBaseName } = await import('../src/reports/stepsReport.js');
+const { buildConsumptionCsv, buildConsumptionXlsx, buildConsumptionMarkdownReport, buildConsumptionExportBaseName } = await import('../src/reports/consumptionReport.js');
 
   function parseZipStoreEntries(bytes) {
     assert.equal(bytes instanceof Uint8Array, true);
@@ -2256,24 +2254,19 @@ test('P0 regression: V4 display-projected steps open inspector, preserve waterfa
     computeStepTimingWaterfall,
     filterStepsBySearchAndChip,
   } = await import('../src/core/stepInspector.js');
-  const {
-    buildStepTimingDiagnostic,
-    mergeModelsByDisplayName,
-  } = await import('../src/core/formatters.js');
-  const {
-    buildStepsXlsx,
-    buildStepsCsv,
-    buildStepsMarkdownReport,
-    buildConsumptionXlsx,
-  } = await import('../src/core/reportExporter.js');
-  const { StepsDetailView, mergeSelectedAgentUnits } = await import('../src/views/StepsDetailView.js');
+  const { buildStepTimingDiagnostic } = await import('../src/domain/stepDiagnostics.js');
+const { mergeModelsByDisplayName } = await import('../src/domain/modelPresentation.js');
+  const { buildStepsXlsx, buildStepsCsv, buildStepsMarkdownReport } = await import('../src/reports/stepsReport.js');
+const { buildConsumptionXlsx } = await import('../src/reports/consumptionReport.js');
+  const { StepsDetailView } = await import('../src/views/StepsDetailView.js');
+const { mergeSelectedAgentUnits } = await import('../src/features/steps/stepsViewModel.js');
   const { CustomDateTimePicker } = await import('../src/components/ui/CustomDateTimePicker.js');
   const { CustomNumberInput } = await import('../src/components/ui/CustomNumberInput.js');
   const { SegmentedControl } = await import('../src/components/ui/SegmentedControl.js');
   const { mountWindowOverlay } = await import('../src/components/layout/WindowOverlayShell.js');
   const { WINDOW_OVERLAY_KEY } = await import('../shared/window-bridge-protocol.mjs');
   const { uiStore } = await import('../src/store/uiStore.js');
-  const { telemetryStore } = await import('../src/store/telemetryStore.js');
+  const { telemetryStore } = await import('../src/store/telemetryState.js');
   const { i18nStore, setI18nLanguage } = await import('../src/i18n/index.js');
 
   function parseZipEntries(bytes) {
@@ -2664,13 +2657,16 @@ test('P1 regression: O(1) lowercase cache index, SQLite live-tail/parent helpers
     getCachedTrajectoryEntryByLower,
     removeCachedTrajectory,
     setCachedTrajectory,
-  } = await import('../backend/config.mjs');
+  } = (await import('../backend/trajectory-cache-store.mjs')).createTrajectoryCacheStore({
+    cacheFilePath: '',
+    enableSqlite: false,
+  });
   const { mountWindowOverlay } = await import('../src/components/layout/WindowOverlayShell.js');
   const { WINDOW_BRIDGE_KEY } = await import('../shared/window-bridge-protocol.mjs');
-  const { createSessionLineChart } = await import('../src/components/charts/SessionStepCharts.js');
+  const { createSessionLineChart } = await import('../src/components/charts/SessionLineChart.js');
   const { createTrendAreaChart } = await import('../src/components/charts/TrendAreaChart.js');
   const { uiStore } = await import('../src/store/uiStore.js');
-  const { telemetryStore } = await import('../src/store/telemetryStore.js');
+  const { telemetryStore } = await import('../src/store/telemetryState.js');
 
   // 1. O(1) case-insensitive trajectory cache index replaces mixed-case keys cleanly
   const upperId = 'ABCDEF12-3456-4789-8ABC-DEF123456789';
@@ -2986,17 +2982,21 @@ test('P2 regressions: bundler regex-after-paren lexer, shared URI/prompt/atomic 
     overviewMetricSizes: { tps: 'tall' },
     overviewMetricTextMode: 'sub',
     quotaDisplayMode: 'remaining',
+    quotaResetTimeFormat: 'exact',
+    quotaPaceMarker: 'weekly',
     showStepFilterToolbar: true,
     showStepSafetyReview: true,
     experimentalQuotaReservation: true,
     accountQuotaRefreshMinutes: 180,
   });
   const parsedExport = JSON.parse(exported);
-  assert.equal(Object.keys(parsedExport.settings).length, 48);
+  assert.equal(Object.keys(parsedExport.settings).length, 50);
   assert.equal(parsedExport.settings.detectExternalQuotaUsage, false);
   assert.equal('enableSafetyMonitor' in parsedExport.settings, false);
   assert.equal(parsedExport.settings.displayCurrency, 'MYR');
   assert.equal(parsedExport.settings.quotaDisplayMode, 'remaining');
+  assert.equal(parsedExport.settings.quotaResetTimeFormat, 'exact');
+  assert.equal(parsedExport.settings.quotaPaceMarker, 'weekly');
   assert.equal(parsedExport.settings.vsCodeMountMode, 'dual');
   assert.equal(parsedExport.settings.topbarMultiSessionMode, 'running_only');
   assert.equal(parsedExport.settings.showTopbarMultiSession, true);
@@ -3059,6 +3059,7 @@ test('P2 regressions: bundler regex-after-paren lexer, shared URI/prompt/atomic 
   });
   assert.equal(legacyBentoImport.patch.overviewMetricStyle, 'large');
   assert.equal(reimported.patch.quotaDisplayMode, 'remaining');
+  assert.equal(reimported.patch.quotaResetTimeFormat, 'exact');
   assert.equal(reimported.patch.modernUi, false);
   assert.equal(reimported.patch.experimentalModernUi, false);
   assert.equal(reimported.patch.modelDisplayMode, 'upstream_compact');
@@ -3424,7 +3425,7 @@ test('Issue #60: background safety monitor is always-on without a settings toggl
   const consView = ConsumptionView();
   const otherTab = SettingsOtherTab({});
   try {
-    // 1. QuotaPoolsWidget stays clean (no embedded safety bar) while always surfacing safetyReviewUsedPct tooltip suffix
+    // 1. QuotaPoolsWidget renders inline safety review segment + legend + tooltip without embedding SafetyMonitorCard
     quotaWidget.refs.update({
       data: {
         settings: { experimentalQuotaReservation: true },
@@ -3435,7 +3436,17 @@ test('Issue #60: background safety monitor is always-on without a settings toggl
     });
     assert.equal(quotaWidget.el.querySelector('.safety-monitor-panel'), null);
     const firstTrack = quotaWidget.el.querySelector('.progress-track');
-    assert.match(firstTrack.getAttribute('title') || '', /1\.5%/);
+    const firstFill = firstTrack.querySelector('.progress-fill');
+    const firstSafetyFill = firstTrack.querySelector('.progress-fill-safety');
+    assert.equal(firstFill.style.getPropertyValue('--fill-w'), '22.5%');
+    assert.equal(firstSafetyFill.style.getPropertyValue('--safety-w'), '1.5%');
+    assert.equal(firstSafetyFill.classList.contains('is-active'), true);
+    assert.equal(quotaWidget.el.querySelector('.quota-legend-item.is-safety-item').hidden, false);
+    assert.equal(firstTrack.getAttribute('title'), null);
+    firstSafetyFill.dispatchEvent({ type: 'mouseenter', target: firstSafetyFill, clientX: 120 });
+    assert.equal(quotaWidget.refs.hoverPopoverEl.hidden, false);
+    assert.match(quotaWidget.refs.hoverPopoverEl.textContent, /1\.5%/);
+    firstSafetyFill.dispatchEvent({ type: 'mouseleave', target: firstSafetyFill });
 
     // 2. SafetyMonitorCard hides on remote endpoints (enabled=false) and shows by default on local endpoints
     assert.ok(consView.refs.safetyMonitorCard, 'ConsumptionView mounts SafetyMonitorCard');
@@ -3630,4 +3641,377 @@ test('Step safety review markers: default-off Control Center gate, semantic dots
     table.destroy();
     globalThis.document = prevDoc;
   }
+});
+
+
+test('frontend:F11: Blob downloads release resources and retain original failure diagnostics', async (t) => {
+  for (const phase of ['success', 'create', 'append', 'click', 'cleanup']) {
+    await t.test(phase, (t) => {
+      const previousDocument = globalThis.document;
+      const { document } = createMockDom();
+      globalThis.document = document;
+      t.after(() => { globalThis.document = previousDocument; });
+      t.mock.timers.enable({ apis: ['setTimeout'] });
+      const failure = new Error(phase + ' failed');
+      const cleanupFailure = new Error('cleanup failed');
+      const diagnostics = t.mock.method(console, 'error', () => {});
+      const revoke = t.mock.method(URL, 'revokeObjectURL', () => {});
+      t.mock.method(URL, 'createObjectURL', () => 'blob:frontend-test');
+      const createElement = document.createElement.bind(document);
+      t.mock.method(document, 'createElement', (tag) => {
+        if (phase === 'create') throw failure;
+        const anchor = createElement(tag);
+        anchor.click = () => {
+          if (phase === 'click' || phase === 'cleanup') throw failure;
+        };
+        return anchor;
+      });
+      if (phase === 'append') t.mock.method(document.body, 'appendChild', () => { throw failure; });
+      if (phase === 'cleanup') t.mock.method(document.body, 'removeChild', () => { throw cleanupFailure; });
+      assert.equal(triggerBlobDownload('test.txt', 'test'), phase === 'success');
+      if (phase === 'success') {
+        assert.equal(revoke.mock.callCount(), 0);
+        t.mock.timers.tick(999);
+        assert.equal(revoke.mock.callCount(), 0);
+        t.mock.timers.tick(1);
+        assert.equal(revoke.mock.callCount(), 1);
+        assert.equal(diagnostics.mock.callCount(), 0);
+      } else {
+        assert.equal(revoke.mock.callCount(), 1);
+        assert.equal(diagnostics.mock.calls[0].arguments[1], failure);
+        assert.equal(diagnostics.mock.calls[0].arguments[1].stack, failure.stack);
+        if (phase === 'cleanup') assert.equal(diagnostics.mock.calls[1].arguments[1], cleanupFailure);
+      }
+      if (phase !== 'cleanup') assert.equal(document.body.children.length, 0);
+    });
+  }
+});
+
+
+test('frontend:F12: geometry exposes unexpected style errors instead of inventing fallback measurements', (t) => {
+  const { document } = createMockDom();
+  const previousWindow = globalThis.window;
+  t.after(() => { globalThis.window = previousWindow; });
+  const failure = new Error('style measurement failed');
+  const root = document.createElement('div');
+  const anchor = document.createElement('button');
+  const popup = document.createElement('div');
+  document.body.appendChild(root);
+  root.appendChild(anchor);
+  root.appendChild(popup);
+  root.clientWidth = 300;
+  globalThis.window = { innerWidth: 960, innerHeight: 720, getComputedStyle() { throw failure; } };
+  for (const measure of [
+    () => getElementContentWidth(root),
+    () => getVisualTransformScale(root),
+    () => positionAnchoredPopup(root, anchor, popup),
+    () => positionFloatingPopup(root, anchor, popup),
+  ]) {
+    assert.throws(measure, (error) => error === failure);
+  }
+});
+
+
+test('frontend:F08: select disabled, label deletion and independent title are owned by props', (t) => {
+  const previousDocument = globalThis.document;
+  const { document } = createMockDom();
+  globalThis.document = document;
+  const changes = [];
+  const select = CustomSelect({ modelValue: 'a', disabled: true, ariaLabel: 'Choose', title: 'Independent title', options: [{ value: 'a', label: 'A' }, { value: 'b', label: 'B' }], onUpdateModelValue: (value) => changes.push(value) });
+  t.after(() => { select.destroy(); globalThis.document = previousDocument; });
+  assert.equal(select.refs.triggerBtn.hasAttribute('disabled'), true);
+  assert.equal(select.refs.triggerBtn.getAttribute('aria-label'), 'Choose');
+  select.open();
+  assert.equal(select.refs.menuEl.hasAttribute('hidden'), true);
+  select.refs.triggerBtn.dispatchEvent({ type: 'keydown', key: 'ArrowDown', preventDefault() {} });
+  assert.equal(select.refs.menuEl.hasAttribute('hidden'), true);
+  select.setProps({ disabled: false });
+  select.open();
+  const option = select.refs.optionsListEl.children[1];
+  select.setProps({ disabled: true, ariaLabel: '' });
+  option.dispatchEvent({ type: 'click', stopPropagation() {} });
+  assert.deepEqual(changes, []);
+  assert.equal(select.refs.menuEl.hasAttribute('hidden'), true);
+  assert.equal(select.refs.triggerBtn.hasAttribute('aria-label'), false);
+  assert.equal(select.refs.triggerBtn.getAttribute('title'), 'Independent title');
+  select.setProps({ disabled: false, ariaLabel: 'Choose again' });
+  select.open();
+  option.dispatchEvent({ type: 'click', stopPropagation() {} });
+  assert.deepEqual(changes, ['b']);
+});
+
+test('frontend:F08: disabled segments reject mouse and keyboard changes before mutating modelValue', (t) => {
+  const previousDocument = globalThis.document;
+  const { document } = createMockDom();
+  globalThis.document = document;
+  const changes = [];
+  const segments = SegmentedControl({ modelValue: 'a', disabled: true, options: [{ value: 'a', label: 'A' }, { value: 'b', label: 'B' }], onUpdateModelValue: (value) => changes.push(value) });
+  t.after(() => { segments.destroy(); globalThis.document = previousDocument; });
+  const buttons = [...segments.el.querySelectorAll('.seg-btn')];
+  buttons[1].dispatchEvent({ type: 'click', stopPropagation() {} });
+  buttons[0].dispatchEvent({ type: 'keydown', key: 'ArrowRight', preventDefault() {} });
+  assert.ok(buttons.every((button) => button.hasAttribute('disabled')));
+  assert.deepEqual(changes, []);
+  assert.equal(buttons[0].classList.contains('is-active'), true);
+  assert.equal(segments.getValue, undefined);
+  segments.setProps({ disabled: false });
+  buttons[1].dispatchEvent({ type: 'click', stopPropagation() {} });
+  assert.deepEqual(changes, ['b']);
+  assert.equal(buttons[1].classList.contains('is-active'), true);
+});
+
+test('frontend:F08: navigation reorders existing nodes and keeps active state aligned', (t) => {
+  const previousDocument = globalThis.document;
+  const { document } = createMockDom();
+  globalThis.document = document;
+  const a = { value: 'a', label: 'A' }, b = { value: 'b', label: 'B' }, c = { value: 'c', label: 'C' };
+  const nav = TopLongPillNav({ items: [a, b], modelValue: 'a' });
+  t.after(() => { nav.destroy(); globalThis.document = previousDocument; });
+  const oldA = nav.refs.tabButtons.get('a').btn;
+  const oldB = nav.refs.tabButtons.get('b').btn;
+  nav.setProps({ items: [b, a], modelValue: 'b' });
+  assert.deepEqual([...nav.el.children].slice(1), [oldB, oldA]);
+  assert.equal(oldB.getAttribute('aria-selected'), 'true');
+  assert.equal(nav.el.style.getPropertyValue('--active-index'), '0');
+  nav.setProps({ items: [c, b], modelValue: 'b' });
+  assert.equal(nav.el.children[2], oldB);
+  assert.equal(oldA.parentNode, null);
+  assert.equal(nav.getValue, undefined);
+});
+
+test('frontend:F08: number input clears removed bounds and labels then restores them', (t) => {
+  const previousDocument = globalThis.document;
+  const { document } = createMockDom();
+  globalThis.document = document;
+  const number = CustomNumberInput({ modelValue: 5, min: 1, max: 10, ariaLabel: 'Count' });
+  t.after(() => { number.destroy(); globalThis.document = previousDocument; });
+  const field = number.refs.textField;
+  number.setProps({ min: undefined, max: undefined, ariaLabel: '' });
+  for (const attribute of ['aria-valuemin', 'aria-valuemax', 'aria-label']) assert.equal(field.hasAttribute(attribute), false);
+  assert.equal(field.value, '5');
+  number.setProps({ min: 2, max: 8, ariaLabel: 'New count' });
+  assert.equal(field.getAttribute('aria-valuemin'), '2');
+  assert.equal(field.getAttribute('aria-valuemax'), '8');
+  assert.equal(field.getAttribute('aria-label'), 'New count');
+});
+
+
+test('frontend:F09: panel and setting row preserve existing nodes and their hierarchy', (t) => {
+  const previousDocument = globalThis.document;
+  const { document } = createMockDom();
+  globalThis.document = document;
+  t.after(() => { globalThis.document = previousDocument; });
+  const label = document.createElement('label');
+  const control = document.createElement('input');
+  const description = document.createElement('span');
+  const title = document.createElement('span');
+  const actions = document.createElement('span');
+  const row = SettingRow({ label, control, description });
+  const panel = Panel({ title: [title], actions, content: [row.el], className: 'settings-context-panel' });
+  assert.equal(panel.el.tagName.toLowerCase(), 'section');
+  assert.deepEqual([...panel.el.children], [panel.headerEl, row.el]);
+  assert.deepEqual([...panel.headerEl.children], [panel.titleEl, actions]);
+  assert.equal(panel.titleEl.firstChild, title);
+  assert.deepEqual([...row.el.children], [label, control, description]);
+  assert.equal(panel.el.className, 'panel settings-context-panel');
+});
+
+test('frontend:F09: shared button controls disabled events and preserves content nodes', (t) => {
+  const previousDocument = globalThis.document;
+  const { document } = createMockDom();
+  globalThis.document = document;
+  const content = document.createElement('span');
+  let calls = 0;
+  const button = Button({ variant: 'ghost', disabled: true, content: [content], onClick: () => calls++ });
+  t.after(() => { button.destroy(); globalThis.document = previousDocument; });
+  button.el.dispatchEvent({ type: 'click' });
+  assert.equal(calls, 0);
+  button.setProps({ disabled: false, variant: 'confirm', className: 'extra-btn', ariaLabel: 'Run', title: 'Execute' });
+  assert.equal(button.el.className, 'btn-ghost-sm btn-danger-confirm extra-btn');
+  button.el.dispatchEvent({ type: 'click' });
+  assert.equal(calls, 1);
+  assert.equal(button.el.firstChild, content);
+  assert.equal(button.el.getAttribute('aria-label'), 'Run');
+  assert.equal(button.el.getAttribute('title'), 'Execute');
+});
+
+test('frontend:F09: replacing feedback cancels old timers and disposal stops later callbacks', (t) => {
+  t.mock.timers.enable({ apis: ['setTimeout'] });
+  const changes = [];
+  const feedback = InlineFeedback({ onChange: (value) => changes.push(value) });
+  feedback.show('saved', 1500);
+  t.mock.timers.tick(1000);
+  feedback.show('saving again', 0);
+  t.mock.timers.tick(10000);
+  assert.deepEqual(changes, ['saved', 'saving again']);
+  feedback.show('new success', 2500);
+  t.mock.timers.tick(2500);
+  assert.deepEqual(changes, ['saved', 'saving again', 'new success', null]);
+  feedback.show('pending', 1500);
+  feedback.destroy();
+  t.mock.timers.tick(5000);
+  assert.equal(changes.at(-1), 'pending');
+  const copied = createCopiedFeedbackController({ durationMs: 100, onChange: (value) => changes.push(value) });
+  copied.trigger(0);
+  assert.equal(copied.isCopied(0), true);
+  t.mock.timers.tick(100);
+  assert.equal(copied.getActiveKey(), null);
+  copied.trigger();
+  assert.equal(copied.isCopied(), true);
+  copied.clear();
+  assert.equal(copied.isCopied(), false);
+});
+
+test('frontend:F09: toast hover pauses remaining time and replacement cancels old dismissal', (t) => {
+  const previousDocument = globalThis.document;
+  const { document } = createMockDom();
+  globalThis.document = document;
+  t.mock.timers.enable({ apis: ['setTimeout', 'Date'], now: 1000 });
+  const dismissed = [];
+  let actions = 0;
+  const toast = AppToast({ toast: { id: 1, message: 'Saved', actionLabel: 'Open', durationMs: 2000, onAction: () => actions++ }, onDismiss: (id) => { dismissed.push(id); toast.setProps({ toast: null }); } });
+  t.after(() => { toast.destroy(); globalThis.document = previousDocument; });
+  toast.refs.toastActionBtn.dispatchEvent({ type: 'click' });
+  assert.equal(actions, 1);
+  t.mock.timers.tick(600);
+  toast.el.dispatchEvent({ type: 'mouseenter' });
+  t.mock.timers.tick(5000);
+  assert.deepEqual(dismissed, []);
+  toast.el.dispatchEvent({ type: 'mouseleave' });
+  t.mock.timers.tick(1399);
+  assert.deepEqual(dismissed, []);
+  t.mock.timers.tick(1);
+  assert.deepEqual(dismissed, [1]);
+  toast.setProps({ toast: { id: 2, message: 'Second', durationMs: 1500 } });
+  t.mock.timers.tick(1000);
+  toast.setProps({ toast: { id: 3, message: 'Third', durationMs: 2500 } });
+  t.mock.timers.tick(500);
+  assert.deepEqual(dismissed, [1]);
+  t.mock.timers.tick(2000);
+  assert.deepEqual(dismissed, [1, 3]);
+});
+
+test('frontend:F11: clipboard fallback is limited to capability or permission failures and always releases its textarea', async (t) => {
+  const previousDocument = globalThis.document;
+  const navigatorDescriptor = Object.getOwnPropertyDescriptor(globalThis, 'navigator');
+  const { document } = createMockDom();
+  globalThis.document = document;
+  const errors = [];
+  t.mock.method(console, 'error', (...args) => errors.push(args));
+  t.after(() => {
+    globalThis.document = previousDocument;
+    if (navigatorDescriptor) Object.defineProperty(globalThis, 'navigator', navigatorDescriptor);
+    else delete globalThis.navigator;
+  });
+  const navigator = {};
+  Object.defineProperty(globalThis, 'navigator', { configurable: true, value: navigator });
+  let copies = 0;
+  let selected = '';
+  const createElement = document.createElement.bind(document);
+  t.mock.method(document, 'createElement', tag => {
+    const element = createElement(tag);
+    element.select = () => { selected = element.value; };
+    return element;
+  });
+  document.execCommand = command => { assert.equal(command, 'copy'); copies++; return true; };
+  assert.equal(await copyPlainTextToClipboard('fallback payload'), true);
+  assert.equal(selected, 'fallback payload');
+  assert.equal(document.body.children.length, 0);
+  const denied = new Error('clipboard permission denied'); denied.name = 'NotAllowedError';
+  navigator.clipboard = { writeText: async () => { throw denied; } };
+  assert.equal(await copyPlainTextToClipboard('permission fallback'), true);
+  assert.equal(copies, 2);
+  const unexpected = new TypeError('original clipboard program error');
+  navigator.clipboard.writeText = async () => { throw unexpected; };
+  await assert.rejects(copyPlainTextToClipboard('must not retry'), error => error === unexpected);
+  assert.equal(copies, 2);
+  assert.deepEqual(errors, []);
+  delete navigator.clipboard;
+  document.execCommand = () => { throw unexpected; };
+  await assert.rejects(copyPlainTextToClipboard('DOM failure'), error => error === unexpected);
+  assert.equal(document.body.children.length, 0);
+  const removeChild = document.body.removeChild;
+  const cleanup = new Error('original clipboard cleanup failure');
+  document.body.removeChild = () => { throw cleanup; };
+  await assert.rejects(copyPlainTextToClipboard('primary and cleanup'), error => error === unexpected);
+  assert.equal(errors.length, 1);
+  assert.equal(errors[0][1], cleanup);
+  document.body.removeChild = removeChild;
+  document.body.removeChild(document.body.firstChild);
+  document.execCommand = () => true;
+  document.body.removeChild = () => { throw cleanup; };
+  await assert.rejects(copyPlainTextToClipboard('cleanup only'), error => error === cleanup);
+  document.body.removeChild = removeChild;
+  document.body.removeChild(document.body.firstChild);
+});
+
+test('frontend:F11: bridge copy feedback is shown only after a successful clipboard write', async (t) => {
+  const previousDocument = globalThis.document;
+  const navigatorDescriptor = Object.getOwnPropertyDescriptor(globalThis, 'navigator');
+  const { document } = createMockDom();
+  globalThis.document = document;
+  Object.defineProperty(globalThis, 'navigator', { configurable: true, value: {} });
+  const { BridgeStatusNotice } = await import('../src/components/settings/BridgeStatusNotice.js');
+  const notice = BridgeStatusNotice({});
+  t.after(() => {
+    notice.destroy();
+    globalThis.document = previousDocument;
+    if (navigatorDescriptor) Object.defineProperty(globalThis, 'navigator', navigatorDescriptor);
+    else delete globalThis.navigator;
+  });
+  const button = notice.refs.copyBtnEl;
+  const initial = button.textContent;
+  button.dispatchEvent({ type: 'click' });
+  await setImmediate();
+  assert.equal(button.textContent, initial);
+  globalThis.navigator.clipboard = { writeText: async text => assert.equal(text, '--remote-debugging-port=0') };
+  button.dispatchEvent({ type: 'click' });
+  await setImmediate();
+  assert.notEqual(button.textContent, initial);
+});
+
+test('frontend:F06: a reused step row releases obsolete timing hover handlers', async (t) => {
+  const previousDocument = globalThis.document;
+  globalThis.document = createMockDom().document;
+  const { StepTableWidget } = await import('../src/components/widgets/StepTableWidget.js');
+  const widget = StepTableWidget({});
+  t.after(() => { widget.destroy(); globalThis.document = previousDocument; });
+  const timed = { stepIndex: 1, agentId: 'main', ttftSec: 0.5, totalDurationSec: 2 };
+  const columns = ['step', 'ttft', 'duration'];
+  widget.refs.renderStepTable([timed], 'reuse-timing', columns, 'en-US');
+  const row = widget.refs.stepsTbody.firstChild;
+  const timingCell = row.children[1];
+  assert.equal(typeof timingCell.onmouseenter, 'function');
+  widget.refs.renderStepTable([{ ...timed, ttftSec: null, totalDurationSec: null }], 'reuse-timing', columns, 'en-US');
+  assert.equal(widget.refs.stepsTbody.firstChild, row);
+  assert.equal(timingCell.onmouseenter, null);
+  assert.equal(timingCell.onmouseleave, null);
+});
+
+test('frontend:F13: metric layout exposes unexpected browser measurement errors', async (t) => {
+  const previousWindow = globalThis.window;
+  t.after(() => { globalThis.window = previousWindow; });
+  const { readMatrixGridGaps, prefersReducedMotion } = await import('../src/features/metrics/metricGridLayout.js');
+  const original = new TypeError('original measurement failure');
+  globalThis.window = { getComputedStyle() { throw original; }, matchMedia() { throw original; } };
+  assert.throws(() => readMatrixGridGaps({}, []), error => error === original);
+  assert.throws(() => prefersReducedMotion(), error => error === original);
+});
+
+test('frontend:F04: failed component setup releases every owned resource and preserves its original error', async (t) => {
+  const { defineComponent } = await import('../src/core/component.js');
+  const original = new TypeError('original setup failure');
+  const secondary = new Error('original cleanup failure');
+  const released = [];
+  const errors = [];
+  t.mock.method(console, 'error', (...args) => errors.push(args));
+  const Component = defineComponent({ name: 'FailedSetup', setup({ onCleanup }) {
+    onCleanup(() => { released.push('first'); throw secondary; });
+    onCleanup(() => released.push('second'));
+    throw original;
+  } });
+  assert.throws(() => Component(), error => error === original);
+  assert.deepEqual(released, ['first', 'second']);
+  assert.equal(errors.length, 1);
+  assert.equal(errors[0][1], secondary);
 });

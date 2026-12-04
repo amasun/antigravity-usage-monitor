@@ -12,8 +12,8 @@ import {
   patchClasses,
   patchKeyedList,
   patchText,
-  positionAnchoredPopup,
 } from '../../core/domPatch.js';
+import { positionAnchoredPopup } from '../../core/geometry.js';
 import { t } from '../../i18n/index.js';
 import { createSvgIcon, patchSvgIcon } from '../../icons/SvgIcon.js';
 import { createSearchInput } from './SearchInput.js';
@@ -228,7 +228,7 @@ export const CustomSelect = defineComponent({
     }
 
     function toggleOpen(nextOpen, { focusSearch = false } = {}) {
-      isOpen = Boolean(nextOpen);
+      isOpen = Boolean(nextOpen) && !getProps().disabled;
       if (isOpen) {
         searchQuery = '';
         searchInput.value = '';
@@ -263,7 +263,7 @@ export const CustomSelect = defineComponent({
     }
 
     function chooseOption(option) {
-      if (!option) return;
+      if (getProps().disabled || !option) return;
       if (option.disabled && !getSelectedSet().has(option.value)) return;
       const { multiple, options = [], allValue = '', collapseAll = false } = getProps();
       if (!multiple) {
@@ -310,6 +310,7 @@ export const CustomSelect = defineComponent({
     }
 
     function handleKeydown(e) {
+      if (getProps().disabled) return;
       const fromSearchInput = e?.target === searchInput;
       const visibleOpts = getVisibleOptions();
 
@@ -447,6 +448,9 @@ export const CustomSelect = defineComponent({
         allValue = '',
         multiUnit = t('select.defaultUnit'),
       } = getProps();
+      patchAttr(triggerBtn, 'disabled', Boolean(getProps().disabled));
+      patchAttr(triggerBtn, 'aria-label', getProps().ariaLabel || null);
+      if (getProps().disabled && isOpen) toggleOpen(false);
       patchClasses(rootEl, { 'is-multi': Boolean(multiple) });
       patchAttr(leadIcon, 'hidden', !icon);
       if (icon) {
@@ -485,7 +489,7 @@ export const CustomSelect = defineComponent({
       }
 
       patchText(triggerLabel, labelText);
-      patchAttr(triggerBtn, 'title', titleText);
+      patchAttr(triggerBtn, 'title', getProps().title ?? titleText);
       if (isOpen) {
         renderMenuOptions();
         const nextLayoutSig = buildMenuLayoutSig(options, labelText);

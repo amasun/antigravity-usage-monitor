@@ -49,7 +49,7 @@ export function isLoopbackBindHost(host) {
 
 function isLoopbackRemoteAddress(remoteAddress) {
   const addr = String(remoteAddress || '').trim().toLowerCase();
-  if (!addr) return true;
+  if (!addr) return false;
   if (addr === '::1' || addr === '127.0.0.1') return true;
   if (addr.startsWith('::ffff:')) {
     return isLoopbackBindHost(addr.slice(7));

@@ -16,11 +16,9 @@ import {
   parseCssColorLuminance,
 } from '../src/core/appearance.js';
 import { createTrendAreaChart } from '../src/components/charts/TrendAreaChart.js';
-import {
-  computePublicationFit,
-  createModelFitChart,
-  createSessionLineChart,
-} from '../src/components/charts/SessionStepCharts.js';
+import { computePublicationFit } from '../src/components/charts/stepChartMath.js';
+import { createModelFitChart } from '../src/components/charts/ModelFitChart.js';
+import { createSessionLineChart } from '../src/components/charts/SessionLineChart.js';
 import { CustomSelect } from '../src/components/ui/CustomSelect.js';
 import { SegmentedControl } from '../src/components/ui/SegmentedControl.js';
 import { AccountQuotaTrendCard } from '../src/components/widgets/AccountQuotaTrendCard.js';
@@ -35,13 +33,10 @@ import {
 import { ContextWindowWidget } from '../src/components/widgets/ContextWindowWidget.js';
 import { LiveActivityWidget } from '../src/components/widgets/LiveActivityWidget.js';
 import { StepTableWidget } from '../src/components/widgets/StepTableWidget.js';
-import {
-  fetchTelemetry,
-  isEquivalentTelemetry,
-  saveSettingsPatch,
-  stopAsyncTelemetryLoop,
-  telemetryStore,
-} from '../src/store/telemetryStore.js';
+import { fetchTelemetry, stopAsyncTelemetryLoop } from '../src/store/telemetryActions.js';
+import { isEquivalentTelemetry } from '../src/store/telemetryReconcile.js';
+import { saveSettingsPatch } from '../src/store/settingsActions.js';
+import { telemetryStore } from '../src/store/telemetryState.js';
 import { uiStore } from '../src/store/uiStore.js';
 import { i18nStore, setI18nLanguage } from '../src/i18n/index.js';
 import { ConsumptionView } from '../src/views/ConsumptionView.js';
@@ -4012,4 +4007,117 @@ test('Bento metric grid (Option A): 2-tier height, 4-col sm/wide/tall packing, e
   assert.doesNotMatch(builtStyles, /\.slot-size-pill\s*\{/);
   assert.doesNotMatch(builtStyles, /\.matrix-hybrid-splitter\s*\{/);
   assert.doesNotMatch(builtStyles, /\.is-resizing-hybrid/);
+});
+
+
+test('frontend:F01: consumption cache LRU and conversation step budgets remain bounded', async () => {
+  const { invalidateConsumptionCache, invalidateConversationCache, recordConsumptionSliceToCache, recordConversationViewToCache, getConsumptionRangeCacheEntry, getConversationViewCacheEntry } = await import('../src/store/telemetryCache.js');
+  invalidateConsumptionCache();
+  invalidateConversationCache();
+  try {
+    for (let i = 0; i < 25; i++) {
+      recordConsumptionSliceToCache({ selectedRange: { key: 'range' + i }, revision: 1 }, []);
+    }
+    assert.equal(getConsumptionRangeCacheEntry('range0'), undefined);
+    assert.equal(getConsumptionRangeCacheEntry('range24').revision, 1);
+    const recentSteps = Array.from({ length: 5000 }, (_, stepIndex) => ({ stepIndex }));
+    for (const cascadeId of ['first', 'second', 'third']) {
+      recordConversationViewToCache({ activeConversation: { cascadeId, recentSteps, agents: [] } });
+    }
+    assert.equal(getConversationViewCacheEntry('first'), undefined);
+    assert.equal(getConversationViewCacheEntry('second').stepCount, 5000);
+    assert.equal(getConversationViewCacheEntry('third').activeConversation.recentSteps, recentSteps);
+  } finally {
+    invalidateConsumptionCache();
+    invalidateConversationCache();
+  }
+});
+
+test('Hover MetricMatrixWidget renders SVG sparkline from slim stepsOmitted sparklineSteps in both single-agent and multi-agent payloads', async (t) => {
+  const prevDoc = globalThis.document;
+  const { document } = createMockDom();
+  globalThis.document = document;
+  let hoverMatrix = null;
+  t.after(() => {
+    hoverMatrix?.destroy();
+    globalThis.document = prevDoc;
+  });
+
+  const { MetricMatrixWidget } = await import('../src/components/widgets/MetricMatrixWidget.js');
+  hoverMatrix = MetricMatrixWidget({ mode: 'hover' });
+
+  const slimSparkSteps = [
+    { streamTokPerSec: 144, tokPerSec: 70.5, ttftSec: 9.5, contextTokens: 491500 },
+    { streamTokPerSec: 131, tokPerSec: 68.2, ttftSec: 7.4, contextTokens: 460000 },
+    { streamTokPerSec: 122, tokPerSec: 64.9, ttftSec: 6.1, contextTokens: 420000 },
+    { streamTokPerSec: 138, tokPerSec: 69.0, ttftSec: 8.2, contextTokens: 390000 },
+    { streamTokPerSec: 118, tokPerSec: 61.3, ttftSec: 5.8, contextTokens: 350000 },
+  ];
+
+  // 1) Single-agent slim payload (includeSteps=0 -> recentSteps omitted, sparklineSteps present)
+  hoverMatrix.refs.update({
+    data: {
+      stepsOmitted: true,
+      settings: {
+        hoverSyncOverviewMetrics: false,
+        hoverMetricRows: 1,
+        hoverMetrics: ['stream_tps', 'ttft', 'avg_tps'],
+        hoverMetricSizes: { stream_tps: 'wide', ttft: 'sm', avg_tps: 'sm' },
+      },
+      activeConversation: {
+        cascadeId: 'hover-single-cid',
+        latestStreamTokPerSec: 144,
+        latestTtftSec: 9.5,
+        avgTokPerSec: 70.5,
+        hasSubagents: false,
+        recentSteps: undefined,
+        sparklineSteps: slimSparkSteps,
+        agents: [{ agentId: 'main', isMain: true, recentSteps: undefined }],
+      },
+      quotas: {},
+    },
+  });
+
+  const singleStreamCard = hoverMatrix.el.querySelector('[data-metric-key="stream_tps"]');
+  assert.ok(singleStreamCard?.classList.contains('is-trend-card'), 'wide stream_tps card renders as trend card');
+  assert.equal(singleStreamCard.querySelector('.cell-sparkline-wrap').hasAttribute('hidden'), false);
+  const singleLine = singleStreamCard.querySelector('.cell-sparkline-line');
+  const singleDot = singleStreamCard.querySelector('.cell-sparkline-dot');
+  assert.equal(singleLine.hasAttribute('hidden'), false, 'sparkline polyline must be visible in single-agent hover preview');
+  assert.equal(singleLine.getAttribute('points').split(' ').length, 5);
+  assert.equal(singleDot.hasAttribute('hidden'), false, 'sparkline terminal dot must be visible');
+
+  // 2) Multi-agent slim payload (hasSubagents=true, aggregated.recentSteps omitted, activeConversation.sparklineSteps present)
+  hoverMatrix.refs.update({
+    data: {
+      stepsOmitted: true,
+      settings: {
+        hoverSyncOverviewMetrics: false,
+        hoverMetricRows: 1,
+        hoverMetrics: ['stream_tps', 'ttft', 'avg_tps'],
+        hoverMetricSizes: { stream_tps: 'wide', ttft: 'sm', avg_tps: 'sm' },
+      },
+      activeConversation: {
+        cascadeId: 'hover-multi-cid',
+        hasSubagents: true,
+        recentSteps: undefined,
+        sparklineSteps: slimSparkSteps,
+        aggregated: {
+          latestStreamTokPerSec: 144,
+          latestTtftSec: 9.5,
+          avgTokPerSec: 70.5,
+        },
+        agents: [
+          { agentId: 'main', isMain: true, recentSteps: undefined },
+          { agentId: 'sub-1', isMain: false, recentSteps: undefined },
+        ],
+      },
+      quotas: {},
+    },
+  });
+
+  const multiStreamCard = hoverMatrix.el.querySelector('[data-metric-key="stream_tps"]');
+  const multiLine = multiStreamCard.querySelector('.cell-sparkline-line');
+  assert.equal(multiLine.hasAttribute('hidden'), false, 'sparkline polyline must stay visible in multi-agent hover preview');
+  assert.equal(multiLine.getAttribute('points').split(' ').length, 5);
 });

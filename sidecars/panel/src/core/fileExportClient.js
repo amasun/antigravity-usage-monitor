@@ -2,14 +2,14 @@
  * @fileoverview 统一文本/二进制文件导出及剪贴板复制客户端 (`fileExportClient.js`)。
  * 优先调用本机后端 `/api/export-file` 落盘到用户 Downloads（或插件 `.data/exports`）并返回真实绝对路径，
  * 同时通过全局 Toast 清晰展示保存位置并提供「打开位置」快捷按钮；
- * 当后端不可达或处于远程浏览器访问时，自动平滑降级到 `showSaveFilePicker` 或浏览器 Blob 下载并给出明确提示。
+ * 独立浏览器按已知能力选择文件 picker 或 Blob 下载；未知异常保留原始堆栈。
  */
 
 import { t } from '../i18n/index.js';
 import { showUiToast } from '../store/uiStore.js';
-import { callSidecarApi, isWindowOverlayMode } from './httpClient.js';
-import { triggerBlobDownload } from './settingsBackup.js';
-import { copyPlainTextToClipboard } from './stepInspector.js';
+import { isWindowOverlayMode } from './httpClient.js';
+import { requestLocalFileExport, requestExportReveal } from '../api/exportApi.js';
+import { triggerBlobDownload, copyPlainTextToClipboard } from './browserIO.js';
 import { uint8ArrayToBase64 } from './xlsxBuilder.js';
 
 function isHostEmbeddedWebview() {
@@ -48,65 +48,14 @@ function getPickerTypesForFilename(filename, mimeType) {
 export async function revealExportedFile(filePath) {
   if (!filePath || !isHostEmbeddedWebview()) return false;
   try {
-    const res = await callSidecarApi('/api/reveal-file', {
-      method: 'POST',
-      body: { filePath },
-      cdpTimeoutMs: 4000,
-    });
-    if (res?.ok) return true;
-  } catch (err) {
-    if (err?.httpStatus === 403) return false;
-  }
-  try {
-    const fallbackRes = await callSidecarApi('/api/settings', {
-      method: 'POST',
-      body: { __exportFileAction: 'reveal', payload: { filePath } },
-      cdpTimeoutMs: 4000,
-    });
-    return Boolean(fallbackRes?.ok);
-  } catch {
+    const result = await requestExportReveal(filePath);
+    return Boolean(result?.ok);
+  } catch (error) {
+    if (error.httpStatus === 403 && error.data?.fallbackBrowser === true) return false;
+    console.error('Reveal exported file failed', error);
+    showUiToast({ message: t('export.failed'), detail: error.message, tone: 'warn', durationMs: 5200 });
     return false;
   }
-}
-
-async function requestLocalBackendExport(payload) {
-  let remoteForbidden = false;
-  try {
-    const res = await callSidecarApi('/api/export-file', {
-      method: 'POST',
-      body: payload,
-      cdpTimeoutMs: 6000,
-    });
-    if (res && res.ok && res.filePath) {
-      return { res, remoteForbidden: false };
-    }
-    if (res && res.fallbackBrowser) {
-      return { res: null, remoteForbidden: true };
-    }
-  } catch (err) {
-    if (err?.httpStatus === 403) {
-      remoteForbidden = true;
-    }
-  }
-
-  if (remoteForbidden) {
-    return { res: null, remoteForbidden: true };
-  }
-
-  // 兼容热更新后常驻父进程 main.mjs 尚未重注册 /api/export-file 的场景，回退经 POST /api/settings 穿透至最新 Worker
-  try {
-    const fallbackRes = await callSidecarApi('/api/settings', {
-      method: 'POST',
-      body: { __exportFileAction: 'save', payload },
-      cdpTimeoutMs: 6000,
-    });
-    if (fallbackRes && fallbackRes.ok && fallbackRes.filePath) {
-      return { res: fallbackRes, remoteForbidden: false };
-    }
-  } catch {
-    // 忽略回退异常，交由下方分环境处理
-  }
-  return { res: null, remoteForbidden: false };
 }
 
 /**
@@ -119,7 +68,16 @@ async function runExportPipelineWithFeedback({
   writablePayload,
 }) {
   if (isHostEmbeddedWebview()) {
-    const { res: localRes } = await requestLocalBackendExport(backendPayload);
+    let localRes;
+    try {
+      localRes = await requestLocalFileExport(backendPayload);
+    } catch (error) {
+      if (!(error.httpStatus === 403 && error.data?.fallbackBrowser === true)) {
+        console.error('Local file export failed', error);
+        showUiToast({ message: t('export.failed'), detail: error.message, tone: 'warn', durationMs: 5200 });
+        return { ok: false, mode: 'failed' };
+      }
+    }
     if (localRes && localRes.ok && localRes.filePath) {
       const savedPath = String(localRes.filePath);
       const savedName = String(localRes.fileName || safeName);
@@ -166,6 +124,7 @@ async function runExportPipelineWithFeedback({
       if (err && err.name === 'AbortError') {
         return { ok: false, mode: 'cancelled' };
       }
+      console.error('File picker export failed, falling back to browser download', err);
     }
   }
 
@@ -255,7 +214,13 @@ export async function exportBinaryFileWithFeedback(
  * @returns {Promise<boolean>}
  */
 export async function copyTextWithFeedback(text, successMessage) {
-  const ok = await copyPlainTextToClipboard(text);
+  let ok;
+  try {
+    ok = await copyPlainTextToClipboard(text);
+  } catch (error) {
+    console.error('Clipboard copy failed', error);
+    ok = false;
+  }
   if (ok) {
     showUiToast({
       message: successMessage || t('export.copied'),

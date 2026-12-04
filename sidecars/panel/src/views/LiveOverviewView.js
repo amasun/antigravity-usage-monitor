@@ -10,10 +10,10 @@ import { h } from '../core/domPatch.js';
 import { i18nStore } from '../i18n/index.js';
 import { createDynamicWidgetHost } from '../registries/widgetRegistry.js';
 import {
-  DEFAULT_CLIENT_OVERVIEW_MODULES,
-  normalizeClientOverviewModules,
-  telemetryStore,
-} from '../store/telemetryStore.js';
+  DEFAULT_OVERVIEW_MODULES as DEFAULT_CLIENT_OVERVIEW_MODULES,
+  normalizeOverviewModules as normalizeClientOverviewModules,
+} from '../../shared/settings-normalization.mjs';
+import { telemetryStore } from '../store/telemetryState.js';
 import { getVisibleMonitorView, uiStore } from '../store/uiStore.js';
 import { CustomScrollbar } from '../components/ui/CustomScrollbar.js';
 

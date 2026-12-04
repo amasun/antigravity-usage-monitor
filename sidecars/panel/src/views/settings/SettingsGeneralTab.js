@@ -5,6 +5,9 @@
  * Pricing Sync, and Plugin Updates.
  */
 
+import { Panel } from '../../components/ui/Panel.js';
+import { InlineFeedback } from '../../components/ui/InlineFeedback.js';
+import { SettingRow } from '../../components/settings/SettingRow.js';
 import { defineComponent } from '../../core/component.js';
 import {
   applyAppearanceToRoot,
@@ -26,19 +29,17 @@ import {
   CURRENCY_CATALOG,
   DEFAULT_DISPLAY_CURRENCY,
   SUPPORTED_CURRENCY_CODES,
+  normalizeDisplayCurrency as normalizeClientDisplayCurrency,
   resolveEffectiveCurrency,
 } from '../../../shared/currency-catalog.mjs';
-import { SUPPORTED_LOCALE_ENTRIES } from '../../../shared/settings-normalization.mjs';
 import {
-  DEFAULT_CLIENT_QUOTA_DISPLAY_MODE,
-  normalizeClientDisplayCurrency,
-  normalizeClientQuotaDisplayMode,
-  normalizeClientUpdateMode,
-  saveSettingsPatch,
-  triggerCloudSync,
-  triggerFxSync,
-  triggerPluginUpdate,
-} from '../../store/telemetryStore.js';
+  DEFAULT_QUOTA_DISPLAY_MODE as DEFAULT_CLIENT_QUOTA_DISPLAY_MODE,
+  SUPPORTED_LOCALE_ENTRIES,
+  normalizePluginUpdateMode as normalizeClientUpdateMode,
+  normalizeQuotaDisplayMode as normalizeClientQuotaDisplayMode,
+} from '../../../shared/settings-normalization.mjs';
+import { saveSettingsPatch } from '../../store/settingsActions.js';
+import { triggerCloudSync, triggerFxSync, triggerPluginUpdate } from '../../store/maintenanceActions.js';
 import { ThemeColorPicker } from '../../components/settings/ThemeColorPicker.js';
 import { HostI18nCard } from '../../components/settings/HostI18nCard.js';
 import { CustomSelect } from '../../components/ui/CustomSelect.js';
@@ -61,14 +62,14 @@ function getLocalizedCurrencyName(code, locale) {
   const key = `${locale}:${code}`;
   if (currencyDisplayNameCache.has(key)) return currencyDisplayNameCache.get(key);
   let resolved = '';
-  try {
-    if (typeof Intl !== 'undefined' && typeof Intl.DisplayNames === 'function') {
+  if (typeof Intl !== 'undefined' && typeof Intl.DisplayNames === 'function') {
+    try {
       const dn = new Intl.DisplayNames([locale], { type: 'currency' });
       const name = dn.of(code);
       if (name && name !== code) resolved = name;
+    } catch {
+      resolved = '';
     }
-  } catch {
-    // Ignore unsupported Intl.DisplayNames environments
   }
   currencyDisplayNameCache.set(key, resolved);
   return resolved;
@@ -140,6 +141,7 @@ function formatCloudSyncTimeText(tsMs, updatedAt) {
 export const SettingsGeneralTab = defineComponent({
   name: 'SettingsGeneralTab',
   setup({ props, onCleanup }) {
+    let disposed = false;
     let draftLanguage = 'auto';
     let draftDisplayCurrency = DEFAULT_DISPLAY_CURRENCY;
     let draftThemeAccent = 'host';
@@ -150,48 +152,21 @@ export const SettingsGeneralTab = defineComponent({
     let latestSettings = null;
     let latestCloudStatus = null;
     let latestFxStatus = null;
-    let appearanceTimer = null;
     let appearanceSaveSeq = 0;
-    let cloudTimer = null;
 
     const appearanceStatusText = h('span', {
-      className: 'text-muted',
-      style: 'font-size: var(--fs-md);',
+      className: 'text-muted settings-feedback-text',
       text: '',
     });
     const cloudStatusMsg = h('span', {
-      className: 'text-muted',
-      style: 'font-size: var(--fs-md);',
+      className: 'text-muted settings-feedback-text',
       text: '',
     });
 
-    function showAppearanceFeedback(text, autoClearMs = 1500) {
-      if (appearanceTimer) {
-        clearTimeout(appearanceTimer);
-        appearanceTimer = null;
-      }
-      patchText(appearanceStatusText, text);
-      if (text && autoClearMs > 0) {
-        appearanceTimer = setTimeout(() => {
-          appearanceTimer = null;
-          patchText(appearanceStatusText, '');
-        }, autoClearMs);
-      }
-    }
-
-    function showCloudFeedback(text, autoClearMs = 3500) {
-      if (cloudTimer) {
-        clearTimeout(cloudTimer);
-        cloudTimer = null;
-      }
-      patchText(cloudStatusMsg, text);
-      if (text && autoClearMs > 0) {
-        cloudTimer = setTimeout(() => {
-          cloudTimer = null;
-          patchText(cloudStatusMsg, '');
-        }, autoClearMs);
-      }
-    }
+    const appearanceFeedback = InlineFeedback({ node: appearanceStatusText, onCleanup });
+    const cloudFeedback = InlineFeedback({ node: cloudStatusMsg, durationMs: 3500, onCleanup });
+    const showAppearanceFeedback = appearanceFeedback.show;
+    const showCloudFeedback = cloudFeedback.show;
 
     // --- Card 1: 界面与外观 ---
     const appearanceTitleEl = h('span', { text: t('settings.gen.appearanceTitle') });
@@ -221,6 +196,22 @@ export const SettingsGeneralTab = defineComponent({
       text: t('settings.gen.quotaDisplayLabel'),
     });
 
+    async function saveAppearancePatch(patch, { notifyLayout = false } = {}) {
+      const saveToken = ++appearanceSaveSeq;
+      showAppearanceFeedback(t('settings.saving'), 0);
+      try {
+        await saveSettingsPatch(patch);
+        if (disposed) return;
+        if (saveToken === appearanceSaveSeq) showAppearanceFeedback(t('settings.saved'), 1500);
+        if (notifyLayout) props.onLayoutChange?.();
+      } catch (error) {
+        console.error('Appearance setting save failed', Object.keys(patch), error);
+        if (disposed) return;
+        if (latestSettings) renderSettings(latestSettings);
+        if (saveToken === appearanceSaveSeq) showAppearanceFeedback(t('settings.saveFailed'), 2500);
+      }
+    }
+
     const languageSwitch = CustomSelect({
       ariaLabel: t('settings.gen.language'),
       icon: 'globe',
@@ -232,19 +223,7 @@ export const SettingsGeneralTab = defineComponent({
         setI18nLanguage(nextLang);
         languageSwitch.setValue(nextLang);
         syncCurrencyControls();
-        const saveToken = ++appearanceSaveSeq;
-        showAppearanceFeedback(t('settings.saving'), 0);
-        try {
-          await saveSettingsPatch({ language: nextLang });
-          if (saveToken === appearanceSaveSeq) {
-            showAppearanceFeedback(t('settings.saved'), 1500);
-          }
-        } catch {
-          if (latestSettings) renderSettings(latestSettings);
-          if (saveToken === appearanceSaveSeq) {
-            showAppearanceFeedback(t('settings.saveFailed'), 2500);
-          }
-        }
+        await saveAppearancePatch({ language: nextLang });
       },
     });
 
@@ -256,19 +235,7 @@ export const SettingsGeneralTab = defineComponent({
         const nextCurrency = normalizeClientDisplayCurrency(val);
         draftDisplayCurrency = nextCurrency;
         syncCurrencyControls();
-        const saveToken = ++appearanceSaveSeq;
-        showAppearanceFeedback(t('settings.saving'), 0);
-        try {
-          await saveSettingsPatch({ displayCurrency: nextCurrency });
-          if (saveToken === appearanceSaveSeq) {
-            showAppearanceFeedback(t('settings.saved'), 1500);
-          }
-        } catch {
-          if (latestSettings) renderSettings(latestSettings);
-          if (saveToken === appearanceSaveSeq) {
-            showAppearanceFeedback(t('settings.saveFailed'), 2500);
-          }
-        }
+        await saveAppearancePatch({ displayCurrency: nextCurrency });
       },
     });
 
@@ -285,20 +252,28 @@ export const SettingsGeneralTab = defineComponent({
           showAppearanceFeedback(t('settings.gen.currencySyncingMsg'), 0);
           try {
             const res = await triggerFxSync();
+            if (disposed) return;
             if (res?.fxStatus) {
               latestFxStatus = res.fxStatus;
               syncCurrencyControls();
             }
-            if (res?.ok && res?.fxStatus && res.fxStatus.source !== 'builtin') {
+            if (res?.ok && res?.fxStatus && res.fxStatus.source !== 'builtin' && !res.fxStatus.lastError) {
               showAppearanceFeedback(t('settings.gen.currencySyncedMsg'), 2600);
             } else {
-              showAppearanceFeedback(t('settings.gen.currencySyncFallbackMsg'), 3500);
+              showAppearanceFeedback(
+                res?.fxStatus?.lastError || t('settings.gen.currencySyncFallbackMsg'),
+                3500
+              );
             }
-          } catch {
+          } catch (error) {
+            console.error('FX rate sync failed', error);
+            if (disposed) return;
             showAppearanceFeedback(t('settings.gen.currencySyncFallbackMsg'), 3500);
           } finally {
-            patchAttr(refreshFxBtn, 'disabled', false);
-            patchText(refreshFxBtnText, t('settings.gen.currencyRefreshBtn'));
+            if (!disposed) {
+              patchAttr(refreshFxBtn, 'disabled', false);
+              patchText(refreshFxBtnText, t('settings.gen.currencyRefreshBtn'));
+            }
           }
         },
       },
@@ -334,19 +309,7 @@ export const SettingsGeneralTab = defineComponent({
         const nextAccent = normalizeClientThemeAccent(val);
         draftThemeAccent = nextAccent;
         themeColorPicker.refs.setValue(nextAccent);
-        const saveToken = ++appearanceSaveSeq;
-        showAppearanceFeedback(t('settings.saving'), 0);
-        try {
-          await saveSettingsPatch({ themeAccent: nextAccent });
-          if (saveToken === appearanceSaveSeq) {
-            showAppearanceFeedback(t('settings.saved'), 1500);
-          }
-        } catch {
-          if (latestSettings) renderSettings(latestSettings);
-          if (saveToken === appearanceSaveSeq) {
-            showAppearanceFeedback(t('settings.saveFailed'), 2500);
-          }
-        }
+        await saveAppearancePatch({ themeAccent: nextAccent });
       },
     });
 
@@ -358,20 +321,7 @@ export const SettingsGeneralTab = defineComponent({
         const nextScale = normalizeClientFontScale(val);
         draftFontScale = nextScale;
         fontScaleSwitch.setValue(nextScale);
-        const saveToken = ++appearanceSaveSeq;
-        showAppearanceFeedback(t('settings.saving'), 0);
-        try {
-          await saveSettingsPatch({ fontScale: nextScale });
-          if (saveToken === appearanceSaveSeq) {
-            showAppearanceFeedback(t('settings.saved'), 1500);
-          }
-          props.onLayoutChange?.();
-        } catch {
-          if (latestSettings) renderSettings(latestSettings);
-          if (saveToken === appearanceSaveSeq) {
-            showAppearanceFeedback(t('settings.saveFailed'), 2500);
-          }
-        }
+        await saveAppearancePatch({ fontScale: nextScale }, { notifyLayout: true });
       },
     });
 
@@ -396,20 +346,7 @@ export const SettingsGeneralTab = defineComponent({
             { includeFontScale: true }
           );
         }
-        const saveToken = ++appearanceSaveSeq;
-        showAppearanceFeedback(t('settings.saving'), 0);
-        try {
-          await saveSettingsPatch({ modernUi: nextModernUi });
-          if (saveToken === appearanceSaveSeq) {
-            showAppearanceFeedback(t('settings.saved'), 1500);
-          }
-          props.onLayoutChange?.();
-        } catch {
-          if (latestSettings) renderSettings(latestSettings);
-          if (saveToken === appearanceSaveSeq) {
-            showAppearanceFeedback(t('settings.saveFailed'), 2500);
-          }
-        }
+        await saveAppearancePatch({ modernUi: nextModernUi }, { notifyLayout: true });
       },
     });
 
@@ -438,25 +375,21 @@ export const SettingsGeneralTab = defineComponent({
       },
     });
 
-    const appearancePanel = h('section', { className: 'panel' }, [
-      h('div', { className: 'panel-header' }, [
-        h('span', { className: 'panel-title' }, [
-          createSvgIcon('sliders', { size: 13 }),
-          appearanceTitleEl,
-        ]),
-        appearanceStatusText,
-      ]),
-      h('div', { className: 'form-row' }, [langLabelEl, languageSwitch.el]),
+    const appearancePanel = Panel({
+      title: [createSvgIcon('sliders', { size: 13 }), appearanceTitleEl],
+      actions: appearanceStatusText,
+      content: [
+      SettingRow({ label: langLabelEl, control: languageSwitch.el }).el,
       h('div', { className: 'form-row' }, [
         currencyLabelEl,
         h('div', { className: 'currency-control-row' }, [currencySelect.el, refreshFxBtn]),
         currencyHintEl,
       ]),
-      h('div', { className: 'form-row' }, [accentLabelEl, themeColorPicker.el]),
-      h('div', { className: 'form-row' }, [fontLabelEl, fontScaleSwitch.el]),
-      h('div', { className: 'form-row' }, [modernUiLabelEl, modernUiSwitch.el]),
-      h('div', { className: 'form-row' }, [quotaDisplayLabelEl, quotaDisplaySwitch.el]),
-    ]);
+      SettingRow({ label: accentLabelEl, control: themeColorPicker.el }).el,
+      SettingRow({ label: fontLabelEl, control: fontScaleSwitch.el }).el,
+      SettingRow({ label: modernUiLabelEl, control: modernUiSwitch.el }).el,
+      SettingRow({ label: quotaDisplayLabelEl, control: quotaDisplaySwitch.el }).el,
+    ] }).el;
 
     // --- Card 2: 版本更新 ---
     const updateTitleEl = h('span', { text: t('settings.gen.updateTitle') });
@@ -490,8 +423,11 @@ export const SettingsGeneralTab = defineComponent({
             pluginUpdateMode: nextMode,
             autoUpdatePlugin: nextMode === 'auto',
           });
+          if (disposed) return;
           showCloudFeedback(t('settings.saved'), 1800);
-        } catch {
+        } catch (error) {
+          console.error('General setting operation failed', error);
+          if (disposed) return;
           if (latestSettings) renderSettings(latestSettings);
           if (latestCloudStatus) renderCloudStatus(latestCloudStatus);
           showCloudFeedback(t('settings.saveFailed'), 2500);
@@ -501,7 +437,7 @@ export const SettingsGeneralTab = defineComponent({
 
     const pricingCountVal = h('strong', { className: 'cell-value', text: '—' });
     const pricingSyncSub = h('span', { className: 'cell-sub', text: t('quota.loading') });
-    const versionVal = h('strong', { className: 'cell-value', text: 'v1.4.4' });
+    const versionVal = h('strong', { className: 'cell-value', text: '—' });
     const versionSub = h('span', { className: 'cell-sub', text: t('settings.gen.checkingBtn') });
 
     const syncPricingBtnText = h('span', { text: t('settings.gen.syncBtn') });
@@ -516,6 +452,7 @@ export const SettingsGeneralTab = defineComponent({
           showCloudFeedback(t('settings.gen.syncingMsg'), 0);
           try {
             const res = await triggerCloudSync();
+            if (disposed) return;
             const cs = res?.cloudStatus;
             if (res?.ok && cs) {
               showCloudFeedback(t('settings.gen.syncedMsg', { count: cs.modelCount }), 3500);
@@ -523,10 +460,14 @@ export const SettingsGeneralTab = defineComponent({
               showCloudFeedback(cs?.lastSyncError || t('settings.gen.syncFallbackMsg'), 4500);
             }
           } catch (err) {
+            console.error('General setting operation failed', err);
+            if (disposed) return;
             showCloudFeedback(err?.message || t('settings.gen.syncFallbackMsg'), 4500);
           } finally {
-            patchAttr(syncPricingBtn, 'disabled', false);
-            patchText(syncPricingBtnText, t('settings.gen.syncBtn'));
+            if (!disposed) {
+              patchAttr(syncPricingBtn, 'disabled', false);
+              patchText(syncPricingBtnText, t('settings.gen.syncBtn'));
+            }
           }
         },
       },
@@ -566,6 +507,7 @@ export const SettingsGeneralTab = defineComponent({
               patchText(updatePluginBtnText, t('settings.gen.checkingBtn'));
               showCloudFeedback(t('settings.gen.checkingMsg'), 0);
               const syncRes = await triggerCloudSync();
+              if (disposed) return;
               const cs = syncRes?.cloudStatus || latestCloudStatus;
               if (cs) {
                 latestCloudStatus = cs;
@@ -594,6 +536,7 @@ export const SettingsGeneralTab = defineComponent({
             patchText(updatePluginBtnText, t('capsule.updating'));
             showCloudFeedback(t('settings.gen.downloadingMsg'), 0);
             const res = await triggerPluginUpdate();
+            if (disposed) return;
             if (res?.cloudStatus) {
               latestCloudStatus = res.cloudStatus;
             }
@@ -603,25 +546,25 @@ export const SettingsGeneralTab = defineComponent({
               showCloudFeedback(res?.message || t('settings.gen.updateSkippedMsg'), 5500);
             }
           } catch (err) {
+            console.error('General setting operation failed', err);
+            if (disposed) return;
             showCloudFeedback(err?.message || t('settings.gen.updateFailedMsg'), 5000);
           } finally {
-            patchAttr(updatePluginBtn, 'disabled', false);
-            renderCloudStatus(latestCloudStatus);
+            if (!disposed) {
+              patchAttr(updatePluginBtn, 'disabled', false);
+              renderCloudStatus(latestCloudStatus);
+            }
           }
         },
       },
       [createSvgIcon('arrow-down', { size: 12 }), updatePluginBtnText]
     );
 
-    const cloudPanel = h('section', { className: 'panel' }, [
-      h('div', { className: 'panel-header' }, [
-        h('span', { className: 'panel-title' }, [
-          createSvgIcon('bolt', { size: 13 }),
-          updateTitleEl,
-        ]),
-        cloudStatusMsg,
-      ]),
-      h('div', { className: 'form-row' }, [updateModeLabelEl, autoUpdateSelect.el]),
+    const cloudPanel = Panel({
+      title: [createSvgIcon('bolt', { size: 13 }), updateTitleEl],
+      actions: cloudStatusMsg,
+      content: [
+      SettingRow({ label: updateModeLabelEl, control: autoUpdateSelect.el }).el,
       h('div', { className: 'dual-grid' }, [
         h('div', { className: 'matrix-cell' }, [
           pricingCellLabelEl,
@@ -631,7 +574,7 @@ export const SettingsGeneralTab = defineComponent({
         h('div', { className: 'matrix-cell' }, [versionCellLabelEl, versionVal, versionSub]),
       ]),
       h('div', { className: 'cloud-actions-row' }, [syncPricingBtn, updatePluginBtn]),
-    ]);
+    ] }).el;
 
     const hostI18nCard = HostI18nCard({
       onLayoutChange: () => props.onLayoutChange?.(),
@@ -706,10 +649,10 @@ export const SettingsGeneralTab = defineComponent({
         `${srcLabel} · ${formatCloudSyncTimeText(cs.lastSyncedAtMs, cs.catalogUpdatedAt)}`
       );
 
-      const curVer = cs.currentPluginVersion || '1.4.4';
+      const curVer = cs.currentPluginVersion || '';
       const latVer = cs.latestPluginVersion || curVer;
       const modeTag = cs.installMode === 'git' ? 'Git' : 'ZIP';
-      patchText(versionVal, `v${curVer}`);
+      patchText(versionVal, curVer ? `v${curVer}` : '—');
       if (cs.updateAvailable && draftPluginUpdateMode !== 'off') {
         if (cs.upstreamNotifyOnly) {
           patchText(
@@ -750,7 +693,7 @@ export const SettingsGeneralTab = defineComponent({
       }
 
       if (
-        !cloudTimer &&
+        !cloudFeedback.isPending() &&
         (cs.lastUpdateError || (cs.lastUpdateResult?.ok === false && cs.lastUpdateResult?.message))
       ) {
         showCloudFeedback(cs.lastUpdateError || cs.lastUpdateResult.message, 5500);
@@ -804,8 +747,8 @@ export const SettingsGeneralTab = defineComponent({
     }
 
     onCleanup(() => {
-      if (appearanceTimer) clearTimeout(appearanceTimer);
-      if (cloudTimer) clearTimeout(cloudTimer);
+      disposed = true;
+      appearanceSaveSeq += 1;
       languageSwitch.destroy();
       currencySelect.destroy();
       themeColorPicker.destroy();
@@ -830,6 +773,7 @@ export const SettingsGeneralTab = defineComponent({
         syncPricingBtn,
         updatePluginBtn,
         hostI18nCard,
+        beginHostI18nVisit: () => hostI18nCard.refs.beginVisit(),
         loadHostI18n: (force = false) => hostI18nCard.refs.load(force),
         renderSettings,
         renderFxStatus,

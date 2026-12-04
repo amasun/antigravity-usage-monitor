@@ -493,12 +493,12 @@
   height: 20px;
   padding: 0 6px 0 5px;
   margin: 0;
-  background: color-mix(in srgb, var(--status-warn, #f59e0b) 14%, transparent);
-  color: var(--status-warn, #f59e0b);
-  border: 1px solid color-mix(in srgb, var(--status-warn, #f59e0b) 34%, transparent);
+  background: color-mix(in srgb, var(--metric-warn) 14%, transparent);
+  color: var(--metric-warn);
+  border: 1px solid color-mix(in srgb, var(--metric-warn) 34%, transparent);
   border-radius: var(--radius-pill);
   font-family: inherit;
-  font-size: 11px;
+  font-size: var(--fs-sm);
   font-weight: 500;
   line-height: 18px;
   white-space: nowrap;
@@ -512,15 +512,15 @@
 }
 
 .wm-compact-btn.is-danger {
-  background: color-mix(in srgb, var(--status-danger, #ef4444) 16%, transparent);
-  color: var(--status-danger, #ef4444);
-  border-color: color-mix(in srgb, var(--status-danger, #ef4444) 40%, transparent);
+  background: color-mix(in srgb, var(--metric-danger) 16%, transparent);
+  color: var(--metric-danger);
+  border-color: color-mix(in srgb, var(--metric-danger) 40%, transparent);
 }
 
 .wm-compact-btn.is-sent {
-  background: color-mix(in srgb, var(--status-ok, #22c55e) 15%, transparent);
-  color: var(--status-ok, #22c55e);
-  border-color: color-mix(in srgb, var(--status-ok, #22c55e) 38%, transparent);
+  background: color-mix(in srgb, var(--metric-ok) 15%, transparent);
+  color: var(--metric-ok);
+  border-color: color-mix(in srgb, var(--metric-ok) 38%, transparent);
 }
 
 .wm-compact-btn:hover:not(:disabled) {

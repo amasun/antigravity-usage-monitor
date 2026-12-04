@@ -13,6 +13,7 @@ import {
 
 const inFlightGets = new Map();
 const activeControllers = new Map();
+const scopedInFlightGets = new WeakMap();
 
 export function abortSidecarApiKey(abortKey) {
   if (!abortKey) return;
@@ -75,7 +76,7 @@ export function deliverCdpBridgeResponses(responses) {
   return delivered;
 }
 
-function callViaCdpBridge(bridge, path, { method, body, signal, cdpTimeoutMs }) {
+function callViaCdpBridge(bridge, path, { method, body, signal, cdpTimeoutMs, context }) {
   return new Promise((resolve, reject) => {
     if (signal?.aborted) {
       const abortErr = new Error('Request aborted');
@@ -96,7 +97,10 @@ function callViaCdpBridge(bridge, path, { method, body, signal, cdpTimeoutMs }) 
     const timeoutId = setTimeout(() => {
       bridge.rpcPending.delete(reqId);
       cleanupQueueItem();
-      reject(new Error('CDP bridge timeout'));
+      if (signal) signal.removeEventListener('abort', onAbort);
+      const error = new Error('CDP bridge timeout');
+      error.code = 'CDP_TIMEOUT';
+      reject(error);
     }, cdpTimeoutMs);
 
     const onAbort = () => {
@@ -112,6 +116,8 @@ function callViaCdpBridge(bridge, path, { method, body, signal, cdpTimeoutMs }) 
     }
 
     bridge.rpcPending.set(reqId, {
+      endpointBound: Boolean(context),
+      method,
       resolve: (data) => {
         clearTimeout(timeoutId);
         if (signal) signal.removeEventListener('abort', onAbort);
@@ -129,163 +135,252 @@ function callViaCdpBridge(bridge, path, { method, body, signal, cdpTimeoutMs }) 
       if (dropped?.id) {
         const stale = bridge.rpcPending.get(dropped.id);
         bridge.rpcPending.delete(dropped.id);
-        stale?.reject(new Error('CDP queue superseded'));
+        const error = new Error('CDP queue superseded');
+        error.code = 'CDP_QUEUE_SUPERSEDED';
+        stale?.reject(error);
       }
     }
     bridge.rpcQueue.push({ id: reqId, path, method, body });
   });
 }
 
-export async function callSidecarApi(path, { method = 'GET', body, abortKey = '', cdpTimeoutMs = 3500 } = {}) {
+export function isUnregisteredRouteError(error) {
+  if (Number(error?.httpStatus) !== 404 || error.data?.ok === false) return false;
+  const evidence = error.responseText ?? error.data?.error ?? error.message;
+  return /^(?:not found|unknown route)$/i.test(String(evidence || '').trim());
+}
+
+export function preservePreviousRequestError(error, previous) {
+  if (!previous || error === previous) return;
+  if (error.cause === undefined) error.cause = previous;
+  else error.previousErrors = [...(error.previousErrors || []), previous];
+}
+
+function isFetchNetworkError(error) {
+  if (error?.name === 'SecurityError') return true;
+  if (error?.name !== 'TypeError') return false;
+  const message = String(error.message || '');
+  if (
+    message === 'Failed to fetch' ||
+    message === 'Load failed' ||
+    /^NetworkError when attempting to fetch resource\.?$/i.test(message)
+  ) {
+    return true;
+  }
+  return (
+    message === 'fetch failed' &&
+    /^(?:ECONNREFUSED|ECONNRESET|ENETUNREACH|EHOSTUNREACH|ENOTFOUND|EAI_AGAIN|ETIMEDOUT|UND_ERR_CONNECT_TIMEOUT|UND_ERR_SOCKET)$/.test(
+      error.cause?.code || ''
+    )
+  );
+}
+
+/**
+ * Validate the owner of a request before each dispatch without importing UI state.
+ * @param {{ isValid: () => boolean }|undefined} context
+ */
+export function assertRequestContext(context) {
+  if (context && !context.isValid()) {
+    const error = new Error('Request context expired');
+    error.name = 'AbortError';
+    throw error;
+  }
+}
+
+export async function callSidecarApi(path, {
+  method = 'GET', body, abortKey = '', cdpTimeoutMs = 10000, context,
+} = {}) {
+  assertRequestContext(context);
   const upperMethod = method.toUpperCase();
   const activeEndpointId =
-    String(getWindowBridgeConfig()?.[WINDOW_BRIDGE_ENDPOINT_KEY] || LOCAL_ENDPOINT_ID).trim() ||
-    LOCAL_ENDPOINT_ID;
-  const dedupKey = upperMethod === 'GET' && !abortKey ? `${activeEndpointId}::${path}` : '';
-
-  if (dedupKey && inFlightGets.has(dedupKey)) {
-    return inFlightGets.get(dedupKey);
+    String(getWindowBridgeConfig()?.[WINDOW_BRIDGE_ENDPOINT_KEY] || LOCAL_ENDPOINT_ID).trim() || LOCAL_ENDPOINT_ID;
+  let gets = inFlightGets;
+  if (context) {
+    const scope = context.scope || context;
+    if (!scopedInFlightGets.has(scope)) scopedInFlightGets.set(scope, new Map());
+    gets = scopedInFlightGets.get(scope);
   }
+  const dedupKey = upperMethod === 'GET' && !abortKey
+    ? activeEndpointId + '::' + (context?.epoch ?? '') + '::' + path : '';
+  if (dedupKey && gets.has(dedupKey)) return gets.get(dedupKey);
 
   let signal;
   let requestController = null;
   if (abortKey && typeof AbortController !== 'undefined') {
-    const prev = activeControllers.get(abortKey);
-    if (prev) {
-      prev.abort();
-    }
+    activeControllers.get(abortKey)?.abort();
     requestController = new AbortController();
     activeControllers.set(abortKey, requestController);
     signal = requestController.signal;
   }
-
-  const ensureEndpointUnchanged = (targetBridge) => {
-    if (!targetBridge) return;
-    const currentEndpointId =
-      String(targetBridge[WINDOW_BRIDGE_ENDPOINT_KEY] || LOCAL_ENDPOINT_ID).trim() ||
-      LOCAL_ENDPOINT_ID;
-    if (currentEndpointId !== activeEndpointId) {
-      const switchErr = new Error('Bridge endpoint switched');
-      switchErr.name = 'AbortError';
-      throw switchErr;
+  let networkError = null;
+  const ensureActive = (targetBridge) => {
+    assertRequestContext(context);
+    if (signal?.aborted) {
+      const error = new Error('Request aborted');
+      error.name = 'AbortError';
+      throw error;
+    }
+    if (targetBridge) {
+      const currentEndpointId = String(targetBridge[WINDOW_BRIDGE_ENDPOINT_KEY] || LOCAL_ENDPOINT_ID).trim() || LOCAL_ENDPOINT_ID;
+      if (currentEndpointId !== activeEndpointId) {
+        const error = new Error('Bridge endpoint switched');
+        error.name = 'AbortError';
+        throw error;
+      }
     }
   };
 
   const execHttpOnce = async (activeBridge) => {
-    ensureEndpointUnchanged(activeBridge);
+    ensureActive(activeBridge);
     const sidecar = typeof window !== 'undefined' ? window.sidecar : null;
-    const fetchFn = sidecar?.fetch
-      ? sidecar.fetch.bind(sidecar)
+    const fetchFn = sidecar?.fetch ? sidecar.fetch.bind(sidecar)
       : typeof window !== 'undefined' && typeof window.fetch === 'function'
-        ? window.fetch.bind(window)
-        : globalThis.fetch.bind(globalThis);
-    const requestUrl = activeBridge ? `http://127.0.0.1:${activeBridge.port}${path}` : path;
+        ? window.fetch.bind(window) : globalThis.fetch.bind(globalThis);
+    const requestUrl = activeBridge ? 'http://127.0.0.1:' + activeBridge.port + path : path;
     const headers = {};
-    if (body !== undefined || !activeBridge) {
-      headers['Content-Type'] = 'application/json';
-    }
+    if (body !== undefined || !activeBridge) headers['Content-Type'] = 'application/json';
     if (activeBridge) {
       headers['X-Usage-Monitor-Token'] = activeBridge.token;
-      const epId = String(activeBridge[WINDOW_BRIDGE_ENDPOINT_KEY] || '').trim();
-      if (epId && epId !== LOCAL_ENDPOINT_ID) {
-        headers[WINDOW_BRIDGE_ENDPOINT_HEADER] = epId;
-      }
+      const endpointId = String(activeBridge[WINDOW_BRIDGE_ENDPOINT_KEY] || '').trim();
+      if (endpointId && endpointId !== LOCAL_ENDPOINT_ID) headers[WINDOW_BRIDGE_ENDPOINT_HEADER] = endpointId;
     }
-    const res = await fetchFn(requestUrl, {
-      method: upperMethod,
-      headers,
-      body: body === undefined ? undefined : JSON.stringify(body),
-      signal,
-    });
-    if (signal?.aborted) {
-      const abortErr = new Error('Request aborted');
-      abortErr.name = 'AbortError';
-      throw abortErr;
+    const options = { method: upperMethod, headers, body: body === undefined ? undefined : JSON.stringify(body), signal };
+    let res;
+    try {
+      res = await fetchFn(requestUrl, options);
+    } catch (error) {
+      if (isFetchNetworkError(error)) networkError = error;
+      throw error;
     }
-    const data = await res.json().catch(() => ({}));
-    if (signal?.aborted) {
-      const abortErr = new Error('Request aborted');
-      abortErr.name = 'AbortError';
-      throw abortErr;
+    if (signal?.aborted) ensureActive();
+    const responseText = !res.ok && res.status === 404 && typeof res.text === 'function' ? await res.text() : undefined;
+    let data;
+    try {
+      data = responseText === undefined ? await res.json() : JSON.parse(responseText);
+    } catch (error) {
+      error.httpStatus = res.status;
+      error.requestPath = path;
+      if (res.ok) throw error;
+      const httpError = new Error('HTTP ' + res.status, { cause: error });
+      httpError.httpStatus = res.status;
+      httpError.responseText = responseText;
+      throw httpError;
     }
+    if (signal?.aborted) ensureActive();
     if (!res.ok) {
-      const httpErr = new Error(data.error || `HTTP ${res.status}`);
-      httpErr.httpStatus = res.status;
-      httpErr.retryable = Boolean(data?.retryable);
-      httpErr.data = data;
-      throw httpErr;
+      const error = new Error(data?.error || 'HTTP ' + res.status);
+      error.httpStatus = res.status;
+      error.retryable = Boolean(data?.retryable);
+      error.data = data;
+      throw error;
     }
-    if (activeBridge) {
-      activeBridge.transportMode = 'http';
-    }
+    if (activeBridge) activeBridge.transportMode = 'http';
     return data;
   };
 
-  const fallbackViaCdpWithRecovery = async (initialBridge) => {
+  const viaCdp = async (initialBridge, firstError) => {
+    ensureActive(initialBridge);
     initialBridge.transportMode = 'cdp';
     try {
-      return await callViaCdpBridge(initialBridge, path, {
-        method: upperMethod,
-        body,
-        signal,
-        cdpTimeoutMs,
-      });
-    } catch (cdpErr) {
-      if (signal?.aborted || cdpErr?.name === 'AbortError' || cdpErr?.httpStatus) {
-        throw cdpErr;
+      return await callViaCdpBridge(initialBridge, path, { method: upperMethod, body, signal, cdpTimeoutMs, context });
+    } catch (error) {
+      preservePreviousRequestError(error, firstError);
+      try {
+        ensureActive(initialBridge);
+      } catch (scopeError) {
+        preservePreviousRequestError(scopeError, error);
+        throw scopeError;
       }
-      // 热更新或守护重启期间若 CDP 尚未轮询投递（超时/队列取代，无 httpStatus），自动重置回 HTTP 并用最新桥接端口重试一次；
-      // 但若端点已切换（例如本地 <-> SSH），绝不将旧端点请求重放至新端点
+      if (upperMethod !== 'GET' || !['CDP_TIMEOUT', 'CDP_QUEUE_SUPERSEDED'].includes(error.code)) throw error;
       const latestBridge = getWindowBridgeConfig() || initialBridge;
-      ensureEndpointUnchanged(latestBridge);
+      ensureActive(latestBridge);
+      if (typeof window !== 'undefined' && window.location?.protocol === 'https:') {
+        throw error;
+      }
       latestBridge.transportMode = 'http';
-      return execHttpOnce(latestBridge);
+      try {
+        return await execHttpOnce(latestBridge);
+      } catch (httpError) {
+        preservePreviousRequestError(httpError, error);
+        throw httpError;
+      }
     }
   };
 
   const runRequest = async () => {
     const sidecar = typeof window !== 'undefined' ? window.sidecar : null;
     const bridge = !sidecar?.fetch ? getWindowBridgeConfig() : null;
-    if (bridge && bridge.transportMode === 'cdp') {
-      return fallbackViaCdpWithRecovery(bridge);
-    }
-
+    const mustUseCdp = Boolean(
+      bridge &&
+        (bridge.transportMode === 'cdp' ||
+          (bridge.isRemoteEndpoint &&
+            typeof window !== 'undefined' &&
+            window.location?.protocol === 'https:'))
+    );
+    if (mustUseCdp) return viaCdp(bridge);
     try {
       return await execHttpOnce(bridge);
-    } catch (fetchErr) {
-      if (signal?.aborted || fetchErr?.name === 'AbortError') {
-        throw fetchErr;
-      }
+    } catch (error) {
+      if (error?.name === 'AbortError') throw error;
       if (!bridge) {
-        // 辅助栏 Webview 在 Worker 热替换瞬间若有极短暂波动，延迟 180ms 自动无感重试一次
-        if (upperMethod === 'GET') {
-          await new Promise((r) => setTimeout(r, 180));
-          if (!signal?.aborted) {
-            return execHttpOnce(null);
-          }
+        if (upperMethod !== 'GET' || (error !== networkError && error?.retryable !== true)) throw error;
+        await new Promise((resolve) => setTimeout(resolve, 180));
+        ensureActive();
+        try {
+          return await execHttpOnce(null);
+        } catch (retryError) {
+          preservePreviousRequestError(retryError, error);
+          throw retryError;
         }
-        throw fetchErr;
       }
-      // 仅在网络/CORS 阻断（无 HTTP 状态码）或桥接令牌失配（403）时切换至 CDP 兜底；
-      // 业务/初始化状态码（如 503 Remote endpoint initializing、400、500）保持 HTTP 通道等待正常重试。
-      if (fetchErr?.httpStatus && fetchErr.httpStatus !== 403) {
-        throw fetchErr;
-      }
-      return fallbackViaCdpWithRecovery(bridge);
+      const tokenRejected = error?.httpStatus === 403 && error.data?.error === 'Invalid bridge token';
+      if (!tokenRejected && !(upperMethod === 'GET' && error === networkError)) throw error;
+      return viaCdp(bridge, error);
     }
   };
-
   const promise = runRequest().finally(() => {
-    if (dedupKey) {
-      inFlightGets.delete(dedupKey);
-    }
-    if (abortKey && requestController && activeControllers.get(abortKey) === requestController) {
-      activeControllers.delete(abortKey);
-    }
+    if (dedupKey && gets.get(dedupKey) === promise) gets.delete(dedupKey);
+    if (abortKey && activeControllers.get(abortKey) === requestController) activeControllers.delete(abortKey);
   });
-
-  if (dedupKey) {
-    inFlightGets.set(dedupKey, promise);
-  }
+  if (dedupKey) gets.set(dedupKey, promise);
   return promise;
+}
+
+export async function callSidecarApiWithCompatibility(
+  path,
+  {
+    method = 'POST',
+    body,
+    compatibilityBody = null,
+    context,
+    cdpTimeoutMs,
+    businessResult = false,
+  } = {}
+) {
+  try {
+    return await callSidecarApi(path, { method, body, context, cdpTimeoutMs });
+  } catch (error) {
+    if (!compatibilityBody || !isUnregisteredRouteError(error)) {
+      if (businessResult && error.httpStatus !== 404 && error.data?.ok === false) return error.data;
+      throw error;
+    }
+    try {
+      return await callSidecarApi('/api/settings', {
+        method: 'POST',
+        body: compatibilityBody,
+        context,
+        cdpTimeoutMs,
+      });
+    } catch (compatibilityError) {
+      if (
+        businessResult &&
+        compatibilityError.httpStatus !== 404 &&
+        compatibilityError.data?.ok === false
+      ) {
+        return compatibilityError.data;
+      }
+      preservePreviousRequestError(compatibilityError, error);
+      throw compatibilityError;
+    }
+  }
 }

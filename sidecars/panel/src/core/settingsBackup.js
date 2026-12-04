@@ -4,45 +4,7 @@
  */
 
 import { normalizeDisplayCurrency } from '../../shared/currency-catalog.mjs';
-import {
-  deriveMetricCardStyleFromLayout,
-  normalizeAccountQuotaRefreshMinutes,
-  normalizeAutoConfigureLaunch,
-  normalizeCliStatusLineSlots,
-  normalizeContextAgentMode,
-  normalizeEnableRemoteSshTelemetry,
-  normalizeExperimentalQuotaReservation,
-  normalizeFontScale,
-  normalizeHoverMetricRows,
-  normalizeHoverMetricSizes,
-  normalizeHoverMetricStyle,
-  normalizeHoverMetricTextMode,
-  normalizeHoverMetrics,
-  normalizeHoverModules,
-  normalizeHoverSyncOverviewMetrics,
-  normalizeLanguageSetting,
-  normalizeModelDisplayMode,
-  normalizeModernUi,
-  normalizeOverviewMetricRows,
-  normalizeOverviewMetricSizes,
-  normalizeOverviewMetricStyle,
-  normalizeOverviewMetricTextMode,
-  normalizeOverviewMetrics,
-  normalizeOverviewModules,
-  normalizePluginUpdateMode,
-  normalizePopoverWidth,
-  normalizePopoverWidthMode,
-  normalizeQuotaDisplayMode,
-  normalizeStandalonePort,
-  normalizeStepTableColumns,
-  normalizeStepTokenComboFormat,
-  normalizeThemeAccent,
-  normalizeTopbarCapsuleSlots,
-  normalizeTopbarMultiSessionMode,
-  normalizeVsCodeMountMode,
-  normalizeWeeklyLimitMode,
-  normalizeWindowMountMode,
-} from '../../shared/settings-normalization.mjs';
+import { deriveMetricCardStyleFromLayout, normalizeAccountQuotaRefreshMinutes, normalizeAutoConfigureLaunch, normalizeCliStatusLineSlots, normalizeContextAgentMode, normalizeEnableRemoteSshTelemetry, normalizeExperimentalQuotaReservation, normalizeFontScale, normalizeHoverMetricRows, normalizeHoverMetricSizes, normalizeHoverMetricStyle, normalizeHoverMetricTextMode, normalizeHoverMetrics, normalizeHoverModules, normalizeLanguageSetting, normalizeModelDisplayMode, normalizeModernUi, normalizeOverviewMetricRows, normalizeOverviewMetricSizes, normalizeOverviewMetricStyle, normalizeOverviewMetricTextMode, normalizeOverviewMetrics, normalizeOverviewModules, normalizePluginUpdateMode, normalizePopoverWidth, normalizePopoverWidthMode, normalizeQuotaDisplayMode, normalizeQuotaPaceMarker, normalizeQuotaResetTimeFormat, normalizeStandalonePort, normalizeStepTableColumns, normalizeStepTokenComboFormat, normalizeThemeAccent, normalizeTopbarCapsuleSlots, normalizeTopbarMultiSessionMode, normalizeVsCodeMountMode, normalizeWeeklyLimitMode, normalizeWindowMountMode } from '../../shared/settings-normalization.mjs';
 
 const SETTINGS_BACKUP_SCHEMA = 'antigravity-usage-monitor.settings';
 const MAX_SETTINGS_IMPORT_BYTES = 128 * 1024;
@@ -50,68 +12,6 @@ const MAX_SETTINGS_IMPORT_BYTES = 128 * 1024;
 function sanitizePositiveBudgetNum(val) {
   const num = Number(val);
   return Number.isFinite(num) && num > 0 ? num : null;
-}
-
-/**
- * 在浏览器端通过内存 Blob 触发文件下载（统一承载文本与二进制载荷）。
- *
- * @param {string} filename
- * @param {BlobPart} blobPart
- * @param {string} [mimeType]
- * @returns {boolean}
- */
-export function triggerBlobDownload(
-  filename,
-  blobPart,
-  mimeType = 'application/octet-stream'
-) {
-  try {
-    if (
-      typeof Blob === 'undefined' ||
-      typeof URL === 'undefined' ||
-      typeof URL.createObjectURL !== 'function' ||
-      typeof document === 'undefined'
-    ) {
-      return false;
-    }
-    const blob = new Blob([blobPart], { type: mimeType });
-    const url = URL.createObjectURL(blob);
-    const a = document.createElement('a');
-    a.setAttribute('href', url);
-    a.setAttribute('download', String(filename || 'export.dat'));
-    a.style.display = 'none';
-    document.body?.appendChild?.(a);
-    a.click?.();
-    a.remove?.();
-    setTimeout(() => {
-      try {
-        URL.revokeObjectURL(url);
-      } catch {}
-    }, 1000);
-    return true;
-  } catch {
-    return false;
-  }
-}
-
-/**
- * 在浏览器端通过内存 Blob 触发文本文件下载。
- *
- * @param {string} filename
- * @param {string} content
- * @param {string} [mimeType]
- * @returns {boolean}
- */
-export function triggerTextFileDownload(
-  filename,
-  content,
-  mimeType = 'application/json;charset=utf-8'
-) {
-  return triggerBlobDownload(
-    String(filename || 'export.json'),
-    String(content ?? ''),
-    mimeType
-  );
 }
 
 const normField = (key, normalizeFn) => ({
@@ -366,6 +266,8 @@ const PORTABLE_SETTING_DESCRIPTORS = Object.freeze([
     },
   },
   normField('quotaDisplayMode', normalizeQuotaDisplayMode),
+  normField('quotaResetTimeFormat', normalizeQuotaResetTimeFormat),
+  normField('quotaPaceMarker', normalizeQuotaPaceMarker),
   boolField('showStepTurnRail', false),
   boolField('showStepAgentBadge', true),
   boolField('showStepSpeedColor', false),

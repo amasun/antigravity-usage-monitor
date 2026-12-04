@@ -115,6 +115,50 @@ function isArgonPoolObject(pool) {
   return /\bargon\b/i.test(String(pool.poolKey || pool.poolLabel || pool.family || ''));
 }
 
+function isClaudePoolObject(pool) {
+  if (!pool || typeof pool !== 'object') return false;
+  if (pool.poolKey === 'Claude & GPT' || pool.family === 'Claude & GPT') return true;
+  return isThirdPartyPoolText(pool.poolKey || pool.poolLabel || pool.family || '');
+}
+
+function hasPoolQuotaNumbers(pool) {
+  if (!pool || typeof pool !== 'object' || pool.isAvailable === false) return false;
+  return readPool5hRemainingPct(pool) != null || readPoolWeeklyRemainingPct(pool) != null;
+}
+
+/**
+ * 判断当前配额摘要中是否至少存在一个返回了真实数值配额的可用配额池。
+ *
+ * @param {object|null|undefined} quotas
+ * @returns {boolean}
+ */
+export function hasAnyAvailableQuotaPool(quotas) {
+  if (!quotas || typeof quotas !== 'object') return false;
+  const pools = Array.isArray(quotas.pools) ? quotas.pools : [];
+  if (pools.some(hasPoolQuotaNumbers)) return true;
+  if (hasPoolQuotaNumbers(quotas.activePool)) return true;
+  if (readPool5hRemainingPct(quotas.weekly) != null) return true;
+  return false;
+}
+
+/**
+ * 判断当前配额摘要中是否存在可用的 Claude & GPT 配额池。
+ *
+ * @param {object|null|undefined} quotas
+ * @returns {boolean}
+ */
+export function hasClaudeQuotaPool(quotas) {
+  if (!quotas || typeof quotas !== 'object') return false;
+  const pools = Array.isArray(quotas.pools) ? quotas.pools : [];
+  if (pools.some((p) => isClaudePoolObject(p) && hasPoolQuotaNumbers(p))) {
+    return true;
+  }
+  if (isClaudePoolObject(quotas.activePool) && hasPoolQuotaNumbers(quotas.activePool)) {
+    return true;
+  }
+  return false;
+}
+
 /**
  * 判断当前配额摘要中是否存在独立的 Argon 周限配额池（如 Google AI Pro 账号）。
  *

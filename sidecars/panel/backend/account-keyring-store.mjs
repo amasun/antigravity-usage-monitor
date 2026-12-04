@@ -33,6 +33,11 @@ import {
 } from './account-vault-crypto.mjs';
 import { HERE } from './config.mjs';
 import { writeTextFileAtomicSync } from './fs-atomic.mjs';
+import {
+  getAntigravityAppStoragePaths,
+  getUsageMonitorVaultBaseDir,
+  resolveAntigravityGeminiDir,
+} from './host-paths.mjs';
 
 export const HOST_CREDENTIAL_SERVICE = 'gemini';
 export const HOST_CREDENTIAL_ACCOUNT = 'antigravity';
@@ -45,7 +50,7 @@ const KEYRING_EMAIL_RE = /^[^\s@"\\'`$;|<>]{1,120}@[^\s@"\\'`$;|<>]{1,120}\.[^\s
 const MASTER_KEY_LEN = 32;
 // Apple `/usr/bin/security -i` reads stdin lines into a 4096-byte buffer (max 4095 chars).
 // Hex-encoding (`-X <hex>`) doubles payload length; 1980 raw bytes -> <= 4055 total line chars.
-const DARWIN_SECURITY_STDIN_MAX_RAW_BYTES = 1980;
+export const DARWIN_SECURITY_STDIN_MAX_RAW_BYTES = 1980;
 const UNSUPPORTED_PROBE_TTL_MS = 15_000;
 const MAX_CACHED_POSIX_ENTRIES = 16;
 
@@ -93,7 +98,7 @@ export function unwrapGoKeyringBase64(rawText) {
   }
 }
 
-function decodeDarwinKeychainStdout(rawStdout) {
+export function decodeDarwinKeychainStdout(rawStdout) {
   const raw = Buffer.from(rawStdout).toString('utf8').replace(/[\r\n]+$/, '');
   let candidate = raw;
   if (raw.length >= 4 && raw.length % 2 === 0 && /^[0-9a-fA-F]+$/.test(raw)) {
@@ -330,16 +335,8 @@ export function resolvePosixAccountStoragePaths({
   env = process.env,
   homeDir = homedir(),
 } = {}) {
-  const customDir = String(env?.USAGE_MONITOR_VAULT_DIR || '').trim();
-  const baseDir = customDir
-    ? customDir
-    : platform === 'darwin'
-      ? join(homeDir, 'Library', 'Application Support', 'AntigravityUsageMonitor')
-      : join(
-          String(env?.XDG_DATA_HOME || '').trim() || join(homeDir, '.local', 'share'),
-          'AntigravityUsageMonitor'
-        );
-  const geminiBase = String(env?.ANTIGRAVITY_GEMINI_DIR || '').trim() || join(homeDir, '.gemini');
+  const baseDir = getUsageMonitorVaultBaseDir({ platform, env, homeDir });
+  const geminiBase = resolveAntigravityGeminiDir({ env, homeDir });
   return {
     baseDir,
     vault: join(baseDir, 'accounts.vault.json'),
@@ -360,36 +357,13 @@ export function resolveAntigravityAppStorageCandidates({
   wslMode = isWslEnvironment({ platform, env }),
   wslWindowsAppDataPosix = '',
 } = {}) {
-  const out = [];
-  const pushUnique = (p) => {
-    const clean = String(p || '').trim();
-    if (clean && !out.includes(clean)) out.push(clean);
-  };
-  if (env?.ANTIGRAVITY_USER_DATA_DIR) {
-    pushUnique(join(env.ANTIGRAVITY_USER_DATA_DIR, 'app_storage.json'));
-  }
-  if (platform === 'win32') {
-    const appData = String(env?.APPDATA || '').trim() || join(homeDir, 'AppData', 'Roaming');
-    pushUnique(join(appData, 'Antigravity', 'app_storage.json'));
-    pushUnique(join(appData, 'Antigravity IDE', 'app_storage.json'));
-    return out;
-  }
-  if (platform === 'darwin') {
-    pushUnique(join(homeDir, 'Library', 'Application Support', 'Antigravity', 'app_storage.json'));
-    pushUnique(
-      join(homeDir, 'Library', 'Application Support', 'Antigravity IDE', 'app_storage.json')
-    );
-    return out;
-  }
-  if (wslMode && wslWindowsAppDataPosix) {
-    pushUnique(`${wslWindowsAppDataPosix.replace(/\/+$/, '')}/Antigravity/app_storage.json`);
-    pushUnique(`${wslWindowsAppDataPosix.replace(/\/+$/, '')}/Antigravity IDE/app_storage.json`);
-  }
-  const configHome = String(env?.XDG_CONFIG_HOME || '').trim() || join(homeDir, '.config');
-  pushUnique(join(configHome, 'Antigravity', 'app_storage.json'));
-  pushUnique(join(configHome, 'antigravity', 'app_storage.json'));
-  pushUnique(join(configHome, 'Antigravity IDE', 'app_storage.json'));
-  return out;
+  return getAntigravityAppStoragePaths({
+    platform,
+    env,
+    homeDir,
+    wslMode,
+    wslWindowsAppDataPosix,
+  });
 }
 
 /**

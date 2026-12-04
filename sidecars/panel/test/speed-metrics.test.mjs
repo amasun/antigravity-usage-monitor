@@ -8,6 +8,7 @@ import {
   isDaemonBackgroundTaskStep,
   normalizeCachedStep,
   speedMetric,
+  streamSpeedMetric,
   summarizeSpeed,
   summarizeTtft,
 } from '../trajectory-metrics.mjs';
@@ -252,6 +253,30 @@ test('extractLiveActivity covers thinking, partial streaming tool args, multi-to
   assert.equal(actPostTools.phase, 'thinking');
   assert.equal(actPostTools.label, '修改文件');
   assert.equal(actPostTools.detail, 'main.mjs');
+
+  // Preserve underscores and leading digits in literal tool args and merged batch summaries
+  const searchBatch = {
+    ...completedPlannerWith3Tools,
+    plannerResponse: {
+      toolCalls: ['file_name', '2_part'].map((query) => ({ name: 'grep_search', args: { query } })),
+    },
+  };
+  const searchesDone = extractLiveActivity([searchBatch, toolResult1Done, toolResult2Done], true);
+  assert.equal(searchesDone.detail, 'file_name, 2_part');
+
+  // INTERRUPTED / INVALID terminal statuses are recognized as completed steps (not stuck active)
+  const interruptedTool = {
+    type: 'CORTEX_STEP_TYPE_RUN_COMMAND',
+    status: 'CORTEX_STEP_STATUS_INTERRUPTED',
+    metadata: {
+      createdAt: '2026-01-01T00:00:18Z',
+      toolCall: { name: 'run_command', argumentsJson: JSON.stringify({ CommandLine: '1_run_check --flag' }) },
+    },
+  };
+  const actInterrupted = extractLiveActivity([interruptedTool], true);
+  assert.equal(actInterrupted.phase, 'thinking');
+  const actInterruptedCmd = extractLiveActivity([{ ...interruptedTool, status: 'CORTEX_STEP_STATUS_RUNNING' }], true);
+  assert.equal(actInterruptedCmd.detail, '1_run_check --flag');
 
   // 5. Waiting for user confirmation on command step
   const waitingStep = {
@@ -690,4 +715,192 @@ test('extractLiveActivity preserves background task tracking and update_steps ch
     content: 'Tool is running as a background task',
   };
   assert.deepEqual(extractActiveBackgroundTasks([staleTranscriptRunning]), []);
+});
+
+test('Issue #98: streamSpeedMetric computes outputTokens / nativeStreamSec while preserving full-request TPS and rejecting <0.5s buffered bursts', () => {
+  // 1. Exact Issue #98 example: gemini-4-carbon-medium (750 out, 65 thinking, 16.612s TTFT, 8.115s stream, 24.727s total)
+  const carbon = parse({
+    total: 24.727,
+    ttft: '16.612s',
+    stream: '8.115s',
+    output: 750,
+    thinking: 65,
+    response: 685,
+    thinkingDuration: '1.2s',
+  });
+  assert.ok(Math.abs(speedMetric(carbon).value - 750 / 24.727) < 1e-9);
+  assert.ok(Math.abs(summarizeSpeed([carbon]).avgTokPerSec - 750 / 24.727) < 1e-9);
+
+  const sm = streamSpeedMetric(carbon);
+  assert.ok(Math.abs(sm.value - 750 / 8.115) < 1e-9);
+  assert.equal(sm.tokens, 750);
+  assert.equal(sm.thinkingTokens, 65);
+  assert.equal(sm.seconds, 8.115);
+  assert.equal(sm.bufferedHint, false);
+  assert.equal(sm.reason, null);
+
+  // 2. Buffered tool calls & short visible-text bursts (<0.5s nativeStreamSec) return null while full-request TPS stays intact
+  for (const stream of ['0.001s', '0.0045919s', '0.01s', '0.118s', '0.499s']) {
+    const burst = parse({
+      total: 10,
+      ttft: '9.5s',
+      stream,
+      output: 300,
+      thinking: 120,
+      response: 180,
+      tools: true,
+      text: false,
+    });
+    assert.equal(speedMetric(burst).value, 30);
+    const burstSm = streamSpeedMetric(burst);
+    assert.equal(burstSm.value, null, `stream=${stream} must be withheld`);
+    assert.equal(burstSm.reason, 'short_stream_timing');
+  }
+
+  // Exact 0.5s boundary is accepted
+  const boundary = parse({ total: 2, ttft: '1.5s', stream: '0.5s', output: 100, thinking: 0, response: 100 });
+  assert.equal(streamSpeedMetric(boundary).value, 200);
+
+  // 3. Missing streamingDuration -> stream_timing_unavailable
+  const { s: noStreamStep, gm: noStreamGm } = sample();
+  delete noStreamGm.chatModel.streamingDuration;
+  const parsedNoStream = extractModelSteps([noStreamStep], [noStreamGm])[0];
+  assert.equal(streamSpeedMetric(parsedNoStream).value, null);
+  assert.equal(streamSpeedMetric(parsedNoStream).reason, 'stream_timing_unavailable');
+
+  // 4. Inconsistent clocks (stream > total + 0.01 or ttft > total + 0.01) -> inconsistent_timing
+  const badStream = parse({ total: 5, ttft: '1s', stream: '6s', output: 300 });
+  assert.equal(streamSpeedMetric(badStream).value, null);
+  assert.equal(streamSpeedMetric(badStream).reason, 'inconsistent_timing');
+
+  const badTtft = parse({ total: 5, ttft: '9s', stream: '2s', output: 300 });
+  assert.equal(streamSpeedMetric(badTtft).value, null);
+  assert.equal(streamSpeedMetric(badTtft).reason, 'inconsistent_timing');
+
+  // 5. Incomplete, canceled, and legacy cached steps cannot produce streaming speed
+  assert.equal(streamSpeedMetric(parse({ status: 'CORTEX_STEP_STATUS_CANCELED' })).value, null);
+  assert.equal(streamSpeedMetric(parse({ status: 'CORTEX_STEP_STATUS_GENERATING' })).value, null);
+  assert.equal(
+    streamSpeedMetric(normalizeCachedStep({ measurementVersion: 3, outputTokens: 500, nativeStreamSec: 5 })).value,
+    null
+  );
+
+  // 6. Tool call whose thinking duration significantly exceeds nativeStreamSec sets bufferedHint
+  const bufferedTool = parse({
+    total: 10,
+    ttft: '8.5s',
+    stream: '1.0s',
+    output: 500,
+    thinking: 400,
+    response: 100,
+    thinkingDuration: '8.0s',
+    tools: true,
+    text: false,
+  });
+  const bufferedSm = streamSpeedMetric(bufferedTool);
+  assert.equal(bufferedSm.value, 500);
+  assert.equal(bufferedSm.bufferedHint, true);
+});
+
+test('Issue #98: stream_tps stays default-off across all 4 surfaces and renders overview card, capsule, CLI statusline, and step column cleanly', async () => {
+  const [
+    normMod,
+    i18nMod,
+    metricRegMod,
+    stepColMod,
+    cliCfgMod,
+  ] = await Promise.all([
+    import('../shared/settings-normalization.mjs'),
+    import('../src/i18n/index.js'),
+    import('../src/registries/metricRegistry.js'),
+    import('../src/registries/stepColumnRegistry.js'),
+    import('../backend/cli-statusline-config.mjs'),
+  ]);
+
+  // Opt-in only: present in candidate lists, absent from defaults
+  assert.equal(normMod.OVERVIEW_METRIC_KEYS.includes('stream_tps'), true);
+  assert.equal(normMod.TOPBAR_SLOT_KEYS.includes('stream_tps'), true);
+  assert.equal(normMod.STEP_TABLE_COLUMN_KEYS.includes('stream_tps'), true);
+  assert.equal(normMod.DEFAULT_OVERVIEW_METRICS.includes('stream_tps'), false);
+  assert.equal(normMod.DEFAULT_TOPBAR_SLOTS.includes('stream_tps'), false);
+  assert.equal(normMod.DEFAULT_STEP_TABLE_COLUMNS.includes('stream_tps'), false);
+
+  i18nMod.setI18nLanguage('zh-CN');
+  const cell = metricRegMod.resolveOverviewMetricCell('stream_tps', {
+    active: {
+      stepCount: 3,
+      isRunning: false,
+      latestStreamTokPerSec: 92.4,
+      latestStreamSec: 8.115,
+      latestOutputTokens: 750,
+      latestThinkingTokens: 65,
+      latestStreamBufferedHint: false,
+      activeModelShort: 'carbon-4-medium',
+    },
+  });
+  assert.equal(cell.valueText, '92.4 tok/s');
+  assert.equal(cell.subText, '750 / 8.12s');
+  assert.match(cell.tooltip, /750 tok.*65.*8\.12s/);
+
+  const missingCell = metricRegMod.resolveOverviewMetricCell('stream_tps', {
+    active: {
+      stepCount: 3,
+      latestStreamTokPerSec: null,
+      latestStreamSpeedReason: 'short_stream_timing',
+      activeModelShort: 'carbon-4-medium',
+    },
+  });
+  assert.equal(missingCell.valueText, '—');
+  assert.match(missingCell.tooltip, /<0\.5s/);
+
+  const series = metricRegMod.extractOverviewMetricSeries('stream_tps', [
+    { streamTokPerSec: 92.4 },
+    { streamTokPerSec: null },
+    { streamTokPerSec: 81.2 },
+  ]);
+  assert.deepEqual(series, [81.2, 92.4]);
+
+  const capPres = metricRegMod.resolveCapsuleMetricPresentation(
+    'stream_tps',
+    { hasTelemetry: true, streamTps: 92.4 },
+    100
+  );
+  assert.equal(capPres.metric, 'stream_tps');
+  assert.equal(capPres.prefix, '流');
+  assert.equal(capPres.text, '92.4 t/s');
+
+  assert.equal(stepColMod.STEP_COLUMN_REGISTRY.stream_tps.sortValue({ streamTokPerSec: 92.4 }), 92.4);
+  assert.equal(stepColMod.STEP_COLUMN_REGISTRY.stream_tps.sortValue({ streamTokPerSec: null }), null);
+
+  // CLI statusLine capsule & JSON output (explicit language + color flags for locale-independent CI)
+  const cliLineZh = cliCfgMod.formatCliStatusLineCapsule(
+    { hasTelemetry: true, tps: 30.3, streamTps: 92.4, ttft: 16.6 },
+    { slots: ['tps', 'stream_tps', 'ttft'], language: 'zh-CN', color: false }
+  );
+  assert.match(cliLineZh, /30\.3 t\/s/);
+  assert.match(cliLineZh, /流 92\.4 t\/s/);
+
+  const cliLineEn = cliCfgMod.formatCliStatusLineCapsule(
+    { hasTelemetry: true, tps: 30.3, streamTps: 92.4, ttft: 16.6 },
+    { slots: ['tps', 'stream_tps', 'ttft'], language: 'en-US', color: false }
+  );
+  assert.match(cliLineEn, /30\.3 t\/s/);
+  assert.match(cliLineEn, /S 92\.4 t\/s/);
+
+  const cliLineSolo = cliCfgMod.formatCliStatusLineCapsule(
+    { hasTelemetry: true, streamTps: 92.4, ttft: 16.6 },
+    { slots: ['stream_tps', 'ttft'], language: 'zh-CN', color: false }
+  );
+  assert.match(cliLineSolo, /92\.4 t\/s/);
+  assert.doesNotMatch(cliLineSolo, /流 92\.4 t\/s/);
+
+  const cliJson = cliCfgMod.buildCliJsonStatusOutput({
+    hasTelemetry: true,
+    tps: 30.3,
+    streamTps: 92.4,
+    avgTps: 45.1,
+    ttft: 16.6,
+  });
+  assert.equal(cliJson.speed.tps, 30.3);
+  assert.equal(cliJson.speed.streamTps, 92.4);
 });

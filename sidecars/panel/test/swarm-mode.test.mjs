@@ -18,15 +18,10 @@ import {
 import { backendHarness } from './backend-harness.mjs';
 import { createMockDom } from './mock-dom.mjs';
 import { i18nStore, setI18nLanguage } from '../src/i18n/index.js';
-import {
-  formatAgentBadgeText,
-  formatAgentLabel,
-  formatConversationMeta,
-  formatLiveActivityLabel,
-  isEquivalentTelemetry,
-  resolveHostRouteMatch,
-  telemetryStore,
-} from '../src/store/telemetryStore.js';
+import { formatAgentBadgeText, formatAgentLabel, formatConversationMeta, formatLiveActivityLabel } from '../src/domain/agentPresentation.js';
+import { isEquivalentTelemetry } from '../src/store/telemetryReconcile.js';
+import { resolveHostRouteMatch } from '../src/domain/telemetrySelectors.js';
+import { telemetryStore } from '../src/store/telemetryState.js';
 import { uiStore } from '../src/store/uiStore.js';
 import { LiveActivityWidget } from '../src/components/widgets/LiveActivityWidget.js';
 import { TopSessionHeader } from '../src/components/layout/TopSessionHeader.js';

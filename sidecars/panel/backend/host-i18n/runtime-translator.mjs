@@ -759,47 +759,68 @@ export function applyHostI18nInPage(
           }
         }
       },
-      walkSubtree(node, budgetRef, ancestorsVerifiedSafe = false) {
-        if (!node || budgetRef.remaining <= 0) return false;
-        if (node.nodeType === 3) {
-          budgetRef.remaining -= 1;
-          state.applyTextNode(node, ancestorsVerifiedSafe);
-          return true;
-        }
-        if (node.nodeType !== 1 && node.nodeType !== 11) return true;
-        if (node.nodeType === 1) {
-          if (ancestorsVerifiedSafe ? isSkippedSelf(node) : isSkippedElement(node)) return true;
-          budgetRef.remaining -= 1;
-          state.applyElementAttrs(node, true);
-          if (node.shadowRoot && node.id !== 'ag-usage-monitor-capsule' && node.id !== 'ag-usage-monitor-portal') {
-            state.walkSubtree(node.shadowRoot, budgetRef, true);
-          }
-        }
-        const children = node.childNodes || [];
-        for (let i = 0; i < children.length; i += 1) {
+      walkSubtree(rootNode, budgetRef, rootAncestorsVerifiedSafe = false) {
+        if (!rootNode || budgetRef.remaining <= 0) return false;
+        const stack = [{ node: rootNode, ancestorsVerifiedSafe: rootAncestorsVerifiedSafe }];
+        while (stack.length > 0) {
           if (budgetRef.remaining <= 0) {
-            state.pendingNodes.add(children[i]);
-            return false;
-          }
-          if (children[i]?.nodeType === 3) {
-            let j = i + 1;
-            while (j < children.length && children[j]?.nodeType === 3) {
-              j += 1;
-            }
-            if (j - i >= 2) {
-              const run = [];
-              for (let k = i; k < j; k += 1) run.push(children[k]);
-              budgetRef.remaining -= run.length;
-              state.applyTextNodeRun(run, true);
-              i = j - 1;
-              continue;
-            }
-          }
-          if (!state.walkSubtree(children[i], budgetRef, true)) {
-            for (let j = i + 1; j < children.length; j += 1) {
-              state.pendingNodes.add(children[j]);
+            for (let s = stack.length - 1; s >= 0; s -= 1) {
+              const pending = stack[s];
+              if (pending?.run?.[0]?.parentNode) {
+                state.pendingNodes.add(pending.run[0].parentNode);
+              } else if (pending?.node) {
+                state.pendingNodes.add(pending.node);
+              }
             }
             return false;
+          }
+          const item = stack.pop();
+          if (item?.run) {
+            budgetRef.remaining -= item.run.length;
+            state.applyTextNodeRun(item.run, true);
+            continue;
+          }
+          const { node, ancestorsVerifiedSafe } = item || {};
+          if (!node) continue;
+          if (node.nodeType === 3) {
+            budgetRef.remaining -= 1;
+            state.applyTextNode(node, ancestorsVerifiedSafe);
+            continue;
+          }
+          if (node.nodeType !== 1 && node.nodeType !== 11) continue;
+          if (node.nodeType === 1) {
+            if (ancestorsVerifiedSafe ? isSkippedSelf(node) : isSkippedElement(node)) continue;
+            budgetRef.remaining -= 1;
+            state.applyElementAttrs(node, true);
+          }
+          const children = node.childNodes || [];
+          const nextItems = [];
+          for (let i = 0; i < children.length; i += 1) {
+            if (children[i]?.nodeType === 3) {
+              let j = i + 1;
+              while (j < children.length && children[j]?.nodeType === 3) {
+                j += 1;
+              }
+              if (j - i >= 2) {
+                const run = [];
+                for (let k = i; k < j; k += 1) run.push(children[k]);
+                nextItems.push({ run });
+                i = j - 1;
+                continue;
+              }
+            }
+            nextItems.push({ node: children[i], ancestorsVerifiedSafe: true });
+          }
+          for (let i = nextItems.length - 1; i >= 0; i -= 1) {
+            stack.push(nextItems[i]);
+          }
+          if (
+            node.nodeType === 1 &&
+            node.shadowRoot &&
+            node.id !== 'ag-usage-monitor-capsule' &&
+            node.id !== 'ag-usage-monitor-portal'
+          ) {
+            stack.push({ node: node.shadowRoot, ancestorsVerifiedSafe: true });
           }
         }
         return true;
@@ -843,6 +864,10 @@ export function applyHostI18nInPage(
         state.scheduleFlush();
       },
       scanAllNow() {
+        cancelFrame(state.frameHandle);
+        state.frameHandle = null;
+        state.pendingNodes.clear();
+        state.fullRescanPending = false;
         const scanRoot = document.body || document.documentElement;
         if (!scanRoot) return;
         const budgetRef = { remaining: INITIAL_SCAN_BUDGET };
@@ -891,6 +916,7 @@ export function applyHostI18nInPage(
           const m = mutations[i];
           if (m.type === 'characterData') {
             const rec = state.textRecords.get(m.target);
+            if (rec && m.target.nodeValue === rec.translated) continue;
             const hasAdjacentText =
               m.target?.previousSibling?.nodeType === 3 || m.target?.nextSibling?.nodeType === 3;
             state.enqueue(

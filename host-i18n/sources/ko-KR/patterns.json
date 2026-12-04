@@ -4998,6 +4998,558 @@
       "flags": "",
       "replace": "일일 한도를 모두 사용했으며, $1 후에 완전히 초기화됩니다.",
       "hint": "your daily limit, it will fully"
+    },
+    {
+      "source": "^Couldn't import cookies for (.+?)\\. Try again\\.$",
+      "flags": "",
+      "replace": "$1의 쿠키를 가져오지 못했습니다. 다시 시도하세요.",
+      "hint": "Couldn't import cookies for"
+    },
+    {
+      "source": "^and (\\d+) others?$",
+      "flags": "",
+      "replace": "외 $1개",
+      "hint": "and"
+    },
+    {
+      "source": "^, expires (.+?)$",
+      "flags": "",
+      "replace": ", 만료: $1",
+      "hint": ", expires"
+    },
+    {
+      "source": "^Add & apply (.+?)$",
+      "flags": "",
+      "replace": "$1 추가 및 적용",
+      "hint": "Add & apply"
+    },
+    {
+      "source": "^Allow stays disabled until (.+?) verifies this app\\. You can wait, retry, or deny\\.$",
+      "flags": "",
+      "replace": "$1에서 이 앱을 확인할 때까지 \"허용\"이 비활성화됩니다. 기다리거나 다시 시도하거나 거부할 수 있습니다.",
+      "hint": "verifies this app. You can wait,"
+    },
+    {
+      "source": "^Already saved in (.+?)$",
+      "flags": "",
+      "replace": "$1에 이미 저장됨",
+      "hint": "Already saved in"
+    },
+    {
+      "source": "^Always allow (.+?) \\(still asks before deleting or sending\\)$",
+      "flags": "",
+      "replace": "$1 항상 허용 (삭제 또는 전송 전에는 계속 확인)",
+      "hint": "(still asks before deleting or s"
+    },
+    {
+      "source": "^Bad message length (.+?)$",
+      "flags": "",
+      "replace": "잘못된 메시지 길이: $1",
+      "hint": "Bad message length"
+    },
+    {
+      "source": "^Changes take effect after restarting (.+?)\\.$",
+      "flags": "",
+      "replace": "변경 사항은 $1을(를) 다시 시작한 후 적용됩니다.",
+      "hint": "Changes take effect after restar"
+    },
+    {
+      "source": "^Chrome: (.+?)$",
+      "flags": "",
+      "replace": "Chrome: $1",
+      "hint": "Chrome:"
+    },
+    {
+      "source": "^Click again in (.+?)\\.$",
+      "flags": "",
+      "replace": "$1 후에 다시 클릭하세요.",
+      "hint": "Click again in"
+    },
+    {
+      "source": "^Clone from (.+?)$",
+      "flags": "",
+      "replace": "$1에서 복제",
+      "hint": "Clone from"
+    },
+    {
+      "source": "^Configure global network secrets and environment variables for your (.+?) environments\\.$",
+      "flags": "",
+      "replace": "$1 환경의 전역 네트워크 시크릿과 환경 변수를 구성합니다.",
+      "hint": "Configure global network secrets"
+    },
+    {
+      "source": "^Configure global network secrets for your (.+?) environments\\.$",
+      "flags": "",
+      "replace": "$1 환경의 전역 네트워크 시크릿을 구성합니다.",
+      "hint": "Configure global network secrets"
+    },
+    {
+      "source": "^Controls permissions for (.+?) conversations\\.$",
+      "flags": "",
+      "replace": "$1 대화의 권한을 제어합니다.",
+      "hint": "Controls permissions for"
+    },
+    {
+      "source": "^Could not import cookies for (.+?)\\.$",
+      "flags": "",
+      "replace": "$1의 쿠키를 가져올 수 없습니다.",
+      "hint": "Could not import cookies for"
+    },
+    {
+      "source": "^Couldn't fetch the (.+?)'s title\\.$",
+      "flags": "",
+      "replace": "$1의 제목을 가져오지 못했습니다.",
+      "hint": "Couldn't fetch the"
+    },
+    {
+      "source": "^Couldn't load (.+?) title$",
+      "flags": "",
+      "replace": "$1 제목을 불러올 수 없음",
+      "hint": "Couldn't load"
+    },
+    {
+      "source": "^Couldn’t verify this app with (.+?)\\. Allow stays disabled — deny this request\\.$",
+      "flags": "",
+      "replace": "$1에서 이 앱을 확인하지 못했습니다. \"허용\"이 비활성화됩니다 — 이 요청을 거부하세요.",
+      "hint": ". Allow stays disabled — deny th"
+    },
+    {
+      "source": "^Couldn’t verify this app with (.+?)\\. Allow stays disabled — retry or deny\\.$",
+      "flags": "",
+      "replace": "$1에서 이 앱을 확인하지 못했습니다. \"허용\"이 비활성화됩니다 — 다시 시도하거나 거부하세요.",
+      "hint": ". Allow stays disabled — retry o"
+    },
+    {
+      "source": "^Delete All (.+?) Data\\?$",
+      "flags": "",
+      "replace": "모든 $1 데이터를 삭제하시겠습니까?",
+      "hint": "Delete All"
+    },
+    {
+      "source": "^Delete all (.+?) data$",
+      "flags": "",
+      "replace": "모든 $1 데이터 삭제",
+      "hint": "Delete all"
+    },
+    {
+      "source": "^Edit (.+?) in chat$",
+      "flags": "",
+      "replace": "채팅에서 $1 편집",
+      "hint": "in chat"
+    },
+    {
+      "source": "^Enable & apply (.+?)$",
+      "flags": "",
+      "replace": "$1 활성화 및 적용",
+      "hint": "Enable & apply"
+    },
+    {
+      "source": "^Enabling (.+?)$",
+      "flags": "",
+      "replace": "$1 활성화 중",
+      "hint": "Enabling"
+    },
+    {
+      "source": "^Enter your (.+?) to connect an account\\.$",
+      "flags": "",
+      "replace": "계정을 연결하려면 $1을(를) 입력하세요.",
+      "hint": "to connect an account."
+    },
+    {
+      "source": "^Enter your (.+?) to continue to OAuth sign-in\\.$",
+      "flags": "",
+      "replace": "OAuth 로그인을 계속하려면 $1을(를) 입력하세요.",
+      "hint": "to continue to OAuth sign-in."
+    },
+    {
+      "source": "^Failed to create (.+?) project$",
+      "flags": "",
+      "replace": "$1 프로젝트 생성 실패",
+      "hint": "Failed to create"
+    },
+    {
+      "source": "^Failed to upload (.+?)\\.$",
+      "flags": "",
+      "replace": "$1 업로드에 실패했습니다.",
+      "hint": "Failed to upload"
+    },
+    {
+      "source": "^Help me update my remote automation (.+?):$",
+      "flags": "",
+      "replace": "원격 자동화 $1을(를) 업데이트해 주세요:",
+      "hint": "Help me update my remote automat"
+    },
+    {
+      "source": "^Imported (.+?) for (.+?); couldn't import (.+?)\\.$",
+      "flags": "",
+      "replace": "$2의 $1을(를) 가져왔습니다. $3은(는) 가져오지 못했습니다.",
+      "hint": "; couldn't import"
+    },
+    {
+      "source": "^Its (.+?) appear when it reconnects\\.$",
+      "flags": "",
+      "replace": "다시 연결되면 $1이(가) 표시됩니다.",
+      "hint": "appear when it reconnects."
+    },
+    {
+      "source": "^Keyboard input for (.+?)$",
+      "flags": "",
+      "replace": "$1용 키보드 입력",
+      "hint": "Keyboard input for"
+    },
+    {
+      "source": "^Last used (.+?)$",
+      "flags": "",
+      "replace": "마지막 사용: $1",
+      "hint": "Last used"
+    },
+    {
+      "source": "^Live tab of (.+?)$",
+      "flags": "",
+      "replace": "$1의 실시간 탭",
+      "hint": "Live tab of"
+    },
+    {
+      "source": "^Location: (.+?)$",
+      "flags": "",
+      "replace": "위치: $1",
+      "hint": "Location:"
+    },
+    {
+      "source": "^Manage (.+?) (.+?)\\.$",
+      "flags": "",
+      "replace": "$1 $2을(를) 관리합니다.",
+      "hint": "Manage"
+    },
+    {
+      "source": "^Managed by (.+?)$",
+      "flags": "",
+      "replace": "$1에서 관리됨",
+      "hint": "Managed by"
+    },
+    {
+      "source": "^Never allow (.+?)$",
+      "flags": "",
+      "replace": "$1 허용 안 함",
+      "hint": "Never allow"
+    },
+    {
+      "source": "^No cookies found for (.+?) in Chrome\\.$",
+      "flags": "",
+      "replace": "Chrome에서 $1의 쿠키를 찾지 못했습니다.",
+      "hint": "No cookies found for"
+    },
+    {
+      "source": "^No sites match “(.+?)”\\.$",
+      "flags": "",
+      "replace": "“$1”과(와) 일치하는 사이트가 없습니다.",
+      "hint": "No sites match “"
+    },
+    {
+      "source": "^Organization: (.+?)$",
+      "flags": "",
+      "replace": "조직: $1",
+      "hint": "Organization:"
+    },
+    {
+      "source": "^Permission for (.+?)$",
+      "flags": "",
+      "replace": "$1 권한",
+      "hint": "Permission for"
+    },
+    {
+      "source": "^Project ID: (.+?)$",
+      "flags": "",
+      "replace": "프로젝트 ID: $1",
+      "hint": "Project ID:"
+    },
+    {
+      "source": "^React with (.+?)$",
+      "flags": "",
+      "replace": "$1(으)로 반응",
+      "hint": "React with"
+    },
+    {
+      "source": "^Redeemed (.+?)! (.+?) (.+?) back to 100%\\.$",
+      "flags": "",
+      "replace": "$1 사용 완료! $2 $3이(가) 100%로 복원되었습니다.",
+      "hint": "back to 100%."
+    },
+    {
+      "source": "^Relaunch (.+?) for (.+?)$",
+      "flags": "",
+      "replace": "$2용 $1 다시 실행",
+      "hint": "Relaunch"
+    },
+    {
+      "source": "^Retry loading sign-in for (.+?)$",
+      "flags": "",
+      "replace": "$1 로그인 다시 불러오기",
+      "hint": "Retry loading sign-in for"
+    },
+    {
+      "source": "^Saved Gemini API key ending in (.+?)$",
+      "flags": "",
+      "replace": "$1(으)로 끝나는 Gemini API 키 저장됨",
+      "hint": "Saved Gemini API key ending in"
+    },
+    {
+      "source": "^Screenshot of (.+?) in (.+?)$",
+      "flags": "",
+      "replace": "$2 내 $1 스크린샷",
+      "hint": "Screenshot of"
+    },
+    {
+      "source": "^Search (.+?)…$",
+      "flags": "",
+      "replace": "$1 검색…",
+      "hint": "Search"
+    },
+    {
+      "source": "^Show (.+?) more$",
+      "flags": "",
+      "replace": "$1개 더 보기",
+      "hint": "Show"
+    },
+    {
+      "source": "^Show (.+?) more \\((.+?) remaining\\)$",
+      "flags": "",
+      "replace": "$1개 더 보기 ($2개 남음)",
+      "hint": "remaining)"
+    },
+    {
+      "source": "^Sign in to (.+?) \\((.+?)\\)$",
+      "flags": "",
+      "replace": "$1 로그인 ($2)",
+      "hint": "Sign in to"
+    },
+    {
+      "source": "^Stopped (.+?) (.+?) · Always-allowed apps unchanged$",
+      "flags": "",
+      "replace": "$1 $2 중지됨 · \"항상 허용\" 앱 목록은 유지됨",
+      "hint": "· Always-allowed apps unchanged"
+    },
+    {
+      "source": "^The (.+?) workspace is not running$",
+      "flags": "",
+      "replace": "$1 워크스페이스가 실행 중이지 않습니다",
+      "hint": "workspace is not running"
+    },
+    {
+      "source": "^Thinking for (.+?)s…$",
+      "flags": "",
+      "replace": "$1초 동안 생각 중…",
+      "hint": "Thinking for"
+    },
+    {
+      "source": "^Timed out fetching the (.+?)'s title\\.$",
+      "flags": "",
+      "replace": "$1의 제목을 가져오는 시간이 초과되었습니다.",
+      "hint": "Timed out fetching the"
+    },
+    {
+      "source": "^Trust folders in (.+?)\\?$",
+      "flags": "",
+      "replace": "$1의 폴더를 신뢰하시겠습니까?",
+      "hint": "Trust folders in"
+    },
+    {
+      "source": "^Trust (.+?)$",
+      "flags": "",
+      "replace": "$1 신뢰",
+      "hint": "Trust"
+    },
+    {
+      "source": "^Trusted through (.+?)$",
+      "flags": "",
+      "replace": "$1을(를) 통해 신뢰됨",
+      "hint": "Trusted through"
+    },
+    {
+      "source": "^Unsupported remote control command: (.+?)$",
+      "flags": "",
+      "replace": "지원되지 않는 원격 제어 명령: $1",
+      "hint": "Unsupported remote control comma"
+    },
+    {
+      "source": "^Untrust (.+?)$",
+      "flags": "",
+      "replace": "$1 신뢰 해제",
+      "hint": "Untrust"
+    },
+    {
+      "source": "^Upload all local \\((\\d+(?:\\.\\d+)?)\\)$",
+      "flags": "",
+      "replace": "로컬 항목 모두 업로드 ($1)",
+      "hint": "Upload all local ("
+    },
+    {
+      "source": "^Upload (.+?) to Remote$",
+      "flags": "",
+      "replace": "$1을(를) 원격으로 업로드",
+      "hint": "to Remote"
+    },
+    {
+      "source": "^Use banked reset \\((.+?) left\\)$",
+      "flags": "",
+      "replace": "보유 재설정 사용 ($1회 남음)",
+      "hint": "Use banked reset ("
+    },
+    {
+      "source": "^Verified by (.+?)$",
+      "flags": "",
+      "replace": "$1에서 인증됨",
+      "hint": "Verified by"
+    },
+    {
+      "source": "^You don't have access to this (.+?), so its title couldn't be added\\.$",
+      "flags": "",
+      "replace": "이 $1에 대한 접근 권한이 없어 제목을 추가할 수 없습니다.",
+      "hint": ", so its title couldn't be added"
+    },
+    {
+      "source": "^Your connection expired\\. Enter your (.+?) to reconnect\\.$",
+      "flags": "",
+      "replace": "연결이 만료되었습니다. 다시 연결하려면 $1을(를) 입력하세요.",
+      "hint": "Your connection expired. Enter y"
+    },
+    {
+      "source": "^Your (.+?) setting$",
+      "flags": "",
+      "replace": "내 $1 설정",
+      "hint": "setting"
+    },
+    {
+      "source": "^(.+?) Conversations$",
+      "flags": "",
+      "replace": "$1 대화",
+      "hint": "Conversations"
+    },
+    {
+      "source": "^(.+?) Data$",
+      "flags": "",
+      "replace": "$1 데이터",
+      "hint": "Data"
+    },
+    {
+      "source": "^(.+?) Permissions$",
+      "flags": "",
+      "replace": "$1 권한",
+      "hint": "Permissions"
+    },
+    {
+      "source": "^(.+?) Project$",
+      "flags": "",
+      "replace": "$1 프로젝트",
+      "hint": "Project"
+    },
+    {
+      "source": "^(.+?) available$",
+      "flags": "",
+      "replace": "$1 사용 가능",
+      "hint": "available"
+    },
+    {
+      "source": "^(.+?) banked resets$",
+      "flags": "",
+      "replace": "보유 재설정 $1회",
+      "hint": "banked resets"
+    },
+    {
+      "source": "^(.+?) cookies for (.+?)$",
+      "flags": "",
+      "replace": "$2의 쿠키 $1개",
+      "hint": "cookies for"
+    },
+    {
+      "source": "^(.+?) couldn't save this change\\. Try again\\.$",
+      "flags": "",
+      "replace": "$1에서 이 변경 사항을 저장하지 못했습니다. 다시 시도하세요.",
+      "hint": "couldn't save this change. Try a"
+    },
+    {
+      "source": "^(.+?) couldn't save this choice\\. Choose an option below instead\\.$",
+      "flags": "",
+      "replace": "$1에서 이 선택 사항을 저장하지 못했습니다. 대신 아래 옵션을 선택해 주세요.",
+      "hint": "couldn't save this choice. Choos"
+    },
+    {
+      "source": "^(.+?) file uploads are not currently supported in remote mode$",
+      "flags": "",
+      "replace": "원격 모드에서는 현재 $1 파일 업로드를 지원하지 않습니다",
+      "hint": "file uploads are not currently s"
+    },
+    {
+      "source": "^(.+?) is offline$",
+      "flags": "",
+      "replace": "$1 오프라인",
+      "hint": "is offline"
+    },
+    {
+      "source": "^(.+?) link$",
+      "flags": "",
+      "replace": "$1 링크",
+      "hint": "link"
+    },
+    {
+      "source": "^(.+?) only$",
+      "flags": "",
+      "replace": "$1 전용",
+      "hint": "only"
+    },
+    {
+      "source": "^(.+?) others$",
+      "flags": "",
+      "replace": "외 $1개",
+      "hint": "others"
+    },
+    {
+      "source": "^(\\d+(?:\\.\\d+)?) people$",
+      "flags": "",
+      "replace": "$1명",
+      "hint": "people"
+    },
+    {
+      "source": "^(\\d+(?:\\.\\d+)?) sites$",
+      "flags": "",
+      "replace": "사이트 $1개",
+      "hint": "sites"
+    },
+    {
+      "source": "^(.+?) uploaded$",
+      "flags": "",
+      "replace": "$1 업로드됨",
+      "hint": "uploaded"
+    },
+    {
+      "source": "^(.+?) uploaded to Remote$",
+      "flags": "",
+      "replace": "$1이(가) 원격으로 업로드됨",
+      "hint": "uploaded to Remote"
+    },
+    {
+      "source": "^(.+?) users$",
+      "flags": "",
+      "replace": "사용자 $1명",
+      "hint": "users"
+    },
+    {
+      "source": "^(.+?), Offline$",
+      "flags": "",
+      "replace": "$1, 오프라인",
+      "hint": ", Offline"
+    },
+    {
+      "source": "^· Expires (.+?) \\((.+?)d left\\)$",
+      "flags": "",
+      "replace": "· 만료: $1 ($2일 남음)",
+      "hint": "· Expires"
+    },
+    {
+      "source": "^· verified by (.+?)$",
+      "flags": "",
+      "replace": "· $1에서 인증됨",
+      "hint": "· verified by"
     }
   ],
   "light": [
@@ -5697,6 +6249,102 @@
       "flags": "",
       "replace": "Agent $1개가 백그라운드에서 조용히 작업 중입니다. 사용자 입력이 필요한 항목이 여기에 표시됩니다.",
       "hint": "working quietly in the backgroun"
+    },
+    {
+      "source": "^Configure what the agent can do in local and (.+?) conversations\\.$",
+      "flags": "",
+      "replace": "로컬 및 $1 대화에서 Agent가 수행할 수 있는 작업을 구성합니다.",
+      "hint": "Configure what the agent can do"
+    },
+    {
+      "source": "^Connect an account for (.+?) so the agent can run automations while you're offline\\.$",
+      "flags": "",
+      "replace": "오프라인 상태에서도 Agent가 자동화를 실행할 수 있도록 $1 계정을 연결하세요.",
+      "hint": "so the agent can run automations"
+    },
+    {
+      "source": "^Context window about (.+?)% full, compacted since the last response$",
+      "flags": "",
+      "replace": "Context 창 약 $1% 사용됨(마지막 응답 이후 압축됨)",
+      "hint": "% full, compacted since the last"
+    },
+    {
+      "source": "^Context window (.+?)% full$",
+      "flags": "",
+      "replace": "Context 창 $1% 사용됨",
+      "hint": "Context window"
+    },
+    {
+      "source": "^Invalid skill folder name \"(.+?)\"\\.$",
+      "flags": "",
+      "replace": "잘못된 Skill 폴더 이름 \"$1\"입니다.",
+      "hint": "Invalid skill folder name \""
+    },
+    {
+      "source": "^Live browser view unavailable: (.+?)$",
+      "flags": "",
+      "replace": "실시간 Browser 보기를 사용할 수 없음: $1",
+      "hint": "Live browser view unavailable:"
+    },
+    {
+      "source": "^Messaging subagents isn't supported in (.+?) conversations yet\\.$",
+      "flags": "",
+      "replace": "$1 대화에서는 아직 Subagent에게 메시지를 보낼 수 없습니다.",
+      "hint": "Messaging subagents isn't suppor"
+    },
+    {
+      "source": "^No server is listening on port (.+?) inside the (.+?) workspace\\. Start it, or ask the agent to, then retry\\.$",
+      "flags": "",
+      "replace": "$2 워크스페이스 내 포트 $1에서 수신 대기 중인 서버가 없습니다. 서버를 시작하거나 Agent에게 요청한 뒤 다시 시도하세요.",
+      "hint": "workspace. Start it, or ask the"
+    },
+    {
+      "source": "^Permanently delete your (.+?) conversations, projects, scheduled tasks, connected plugins and settings\\. Data in the desktop app and your Google account are not affected\\.$",
+      "flags": "",
+      "replace": "$1 대화, 프로젝트, 예약 작업, 연결된 Plugin 및 설정을 영구적으로 삭제합니다. 데스크톱 앱과 Google 계정의 데이터에는 영향을 주지 않습니다.",
+      "hint": "conversations, projects, schedul"
+    },
+    {
+      "source": "^(.+?) Agents$",
+      "flags": "",
+      "replace": "$1 Agents",
+      "hint": "Agents"
+    },
+    {
+      "source": "^(.+?) agents$",
+      "flags": "",
+      "replace": "Agent $1개",
+      "hint": "agents"
+    },
+    {
+      "source": "^(.+?) agents are busy$",
+      "flags": "",
+      "replace": "Agent $1개 작업 중",
+      "hint": "agents are busy"
+    },
+    {
+      "source": "^(.+?) has stopped; other agents keep working\\. The tab is yours until you select Done\\.$",
+      "flags": "",
+      "replace": "$1이(가) 중지되었으며 다른 Agent는 계속 작업 중입니다. \"완료\"를 선택할 때까지 이 탭을 사용할 수 있습니다.",
+      "hint": "has stopped; other agents keep w"
+    },
+    {
+      "source": "^(\\d+(?:\\.\\d+)?) skills uploaded to Remote$",
+      "flags": "",
+      "replace": "Skill $1개가 원격으로 업로드됨",
+      "hint": "skills uploaded to Remote"
+    },
+    {
+      "source": "^(.+?) waits while you use its tab; other agents keep working\\. Select Done to hand the tab back\\.$",
+      "flags": "",
+      "replace": "탭을 사용하는 동안 $1이(가) 대기하며 다른 Agent는 계속 작업합니다. 탭을 반환하려면 \"완료\"를 선택하세요.",
+      "hint": "waits while you use its tab; oth"
+    },
+    {
+      "source": "^(.+?)% of the context window used$",
+      "flags": "",
+      "replace": "Context 창 $1% 사용됨",
+      "hint": "% of the context window used"
     }
   ],
   "deep": [
@@ -6396,6 +7044,102 @@
       "flags": "",
       "replace": "에이전트 $1개가 백그라운드에서 조용히 작업 중입니다. 사용자 입력이 필요한 항목이 여기에 표시됩니다.",
       "hint": "working quietly in the backgroun"
+    },
+    {
+      "source": "^Configure what the agent can do in local and (.+?) conversations\\.$",
+      "flags": "",
+      "replace": "로컬 및 $1 대화에서 에이전트가 수행할 수 있는 작업을 구성합니다.",
+      "hint": "Configure what the agent can do"
+    },
+    {
+      "source": "^Connect an account for (.+?) so the agent can run automations while you're offline\\.$",
+      "flags": "",
+      "replace": "오프라인 상태에서도 에이전트가 자동화를 실행할 수 있도록 $1 계정을 연결하세요.",
+      "hint": "so the agent can run automations"
+    },
+    {
+      "source": "^Context window about (.+?)% full, compacted since the last response$",
+      "flags": "",
+      "replace": "컨텍스트 창 약 $1% 사용됨(마지막 응답 이후 압축됨)",
+      "hint": "% full, compacted since the last"
+    },
+    {
+      "source": "^Context window (.+?)% full$",
+      "flags": "",
+      "replace": "컨텍스트 창 $1% 사용됨",
+      "hint": "Context window"
+    },
+    {
+      "source": "^Invalid skill folder name \"(.+?)\"\\.$",
+      "flags": "",
+      "replace": "잘못된 스킬 폴더 이름 \"$1\"입니다.",
+      "hint": "Invalid skill folder name \""
+    },
+    {
+      "source": "^Live browser view unavailable: (.+?)$",
+      "flags": "",
+      "replace": "실시간 브라우저 보기를 사용할 수 없음: $1",
+      "hint": "Live browser view unavailable:"
+    },
+    {
+      "source": "^Messaging subagents isn't supported in (.+?) conversations yet\\.$",
+      "flags": "",
+      "replace": "$1 대화에서는 아직 서브에이전트에게 메시지를 보낼 수 없습니다.",
+      "hint": "Messaging subagents isn't suppor"
+    },
+    {
+      "source": "^No server is listening on port (.+?) inside the (.+?) workspace\\. Start it, or ask the agent to, then retry\\.$",
+      "flags": "",
+      "replace": "$2 워크스페이스 내 포트 $1에서 수신 대기 중인 서버가 없습니다. 서버를 시작하거나 에이전트에게 요청한 뒤 다시 시도하세요.",
+      "hint": "workspace. Start it, or ask the"
+    },
+    {
+      "source": "^Permanently delete your (.+?) conversations, projects, scheduled tasks, connected plugins and settings\\. Data in the desktop app and your Google account are not affected\\.$",
+      "flags": "",
+      "replace": "$1 대화, 프로젝트, 예약 작업, 연결된 플러그인 및 설정을 영구적으로 삭제합니다. 데스크톱 앱과 Google 계정의 데이터에는 영향을 주지 않습니다.",
+      "hint": "conversations, projects, schedul"
+    },
+    {
+      "source": "^(.+?) Agents$",
+      "flags": "",
+      "replace": "$1 에이전트",
+      "hint": "Agents"
+    },
+    {
+      "source": "^(.+?) agents$",
+      "flags": "",
+      "replace": "에이전트 $1개",
+      "hint": "agents"
+    },
+    {
+      "source": "^(.+?) agents are busy$",
+      "flags": "",
+      "replace": "에이전트 $1개 작업 중",
+      "hint": "agents are busy"
+    },
+    {
+      "source": "^(.+?) has stopped; other agents keep working\\. The tab is yours until you select Done\\.$",
+      "flags": "",
+      "replace": "$1이(가) 중지되었으며 다른 에이전트는 계속 작업 중입니다. \"완료\"를 선택할 때까지 이 탭을 사용할 수 있습니다.",
+      "hint": "has stopped; other agents keep w"
+    },
+    {
+      "source": "^(\\d+(?:\\.\\d+)?) skills uploaded to Remote$",
+      "flags": "",
+      "replace": "스킬 $1개가 원격으로 업로드됨",
+      "hint": "skills uploaded to Remote"
+    },
+    {
+      "source": "^(.+?) waits while you use its tab; other agents keep working\\. Select Done to hand the tab back\\.$",
+      "flags": "",
+      "replace": "탭을 사용하는 동안 $1이(가) 대기하며 다른 에이전트는 계속 작업합니다. 탭을 반환하려면 \"완료\"를 선택하세요.",
+      "hint": "waits while you use its tab; oth"
+    },
+    {
+      "source": "^(.+?)% of the context window used$",
+      "flags": "",
+      "replace": "컨텍스트 창 $1% 사용됨",
+      "hint": "% of the context window used"
     }
   ]
 }
