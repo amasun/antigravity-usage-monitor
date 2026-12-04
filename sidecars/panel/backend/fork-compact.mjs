@@ -13,6 +13,12 @@ export function createTriggerCompactExpression({ cascadeId = '', command = '/com
   const safeCascadeId = JSON.stringify(String(cascadeId || '').trim().toLowerCase());
   const safeCommand = JSON.stringify(String(command || '/compact'));
   return `(async function() {
+    const lockKey = '__agUsageMonitorCompactLockUntil';
+    const nowTs = Date.now();
+    if (Number(globalThis[lockKey] || 0) > nowTs) {
+      return { ok: false, reason: 'in_flight' };
+    }
+    globalThis[lockKey] = nowTs + 2500;
     try {
       const targetCascadeId = ${safeCascadeId};
       const cmd = ${safeCommand};
@@ -99,38 +105,46 @@ export function createTriggerCompactExpression({ cascadeId = '', command = '/com
 
       try { ed.focus?.(); } catch {}
 
-      const tag = String(ed.tagName || '').toUpperCase();
-      if (tag === 'TEXTAREA' || tag === 'INPUT') {
-        const proto = tag === 'TEXTAREA' ? globalThis.HTMLTextAreaElement?.prototype : globalThis.HTMLInputElement?.prototype;
-        const desc = proto ? Object.getOwnPropertyDescriptor(proto, 'value') : null;
-        if (desc?.set) {
-          desc.set.call(ed, cmd);
-        } else {
-          ed.value = cmd;
-        }
-        try {
-          ed.dispatchEvent(new InputEvent('input', { inputType: 'insertText', data: cmd, bubbles: true }));
-        } catch {
-          ed.dispatchEvent(new Event('input', { bubbles: true }));
-        }
-      } else {
-        try {
-          const sel = window.getSelection?.();
-          if (sel && typeof document.createRange === 'function') {
-            const range = document.createRange();
-            range.selectNodeContents(ed);
-            sel.removeAllRanges();
-            sel.addRange(range);
+      if (existing !== cmd) {
+        const tag = String(ed.tagName || '').toUpperCase();
+        if (tag === 'TEXTAREA' || tag === 'INPUT') {
+          const proto = tag === 'TEXTAREA' ? globalThis.HTMLTextAreaElement?.prototype : globalThis.HTMLInputElement?.prototype;
+          const desc = proto ? Object.getOwnPropertyDescriptor(proto, 'value') : null;
+          if (desc?.set) {
+            desc.set.call(ed, cmd);
+          } else {
+            ed.value = cmd;
           }
-          if (typeof document.execCommand === 'function') {
-            document.execCommand('insertText', false, cmd);
-          }
-        } catch {}
-        if (!readText(ed).includes(cmd)) {
-          ed.textContent = cmd;
           try {
             ed.dispatchEvent(new InputEvent('input', { inputType: 'insertText', data: cmd, bubbles: true }));
           } catch {
+            ed.dispatchEvent(new Event('input', { bubbles: true }));
+          }
+        } else {
+          let execOk = false;
+          try {
+            const sel = window.getSelection?.();
+            if (sel && typeof document.createRange === 'function') {
+              const range = document.createRange();
+              range.selectNodeContents(ed);
+              sel.removeAllRanges();
+              sel.addRange(range);
+            }
+            if (typeof document.execCommand === 'function') {
+              execOk = Boolean(document.execCommand('insertText', false, cmd));
+            }
+          } catch {}
+          await new Promise((r) => setTimeout(r, 50));
+
+          if (!execOk && !readText(ed).includes(cmd)) {
+            try {
+              ed.dispatchEvent(new InputEvent('beforeinput', { inputType: 'insertText', data: cmd, bubbles: true, cancelable: true }));
+            } catch {}
+            await new Promise((r) => setTimeout(r, 40));
+          }
+
+          if (!readText(ed)) {
+            ed.textContent = cmd;
             ed.dispatchEvent(new Event('input', { bubbles: true }));
           }
         }
@@ -199,6 +213,8 @@ export function createTriggerCompactExpression({ cascadeId = '', command = '/com
       return { ok: true, method: 'cdp_composer', submitted };
     } catch (err) {
       return { ok: false, reason: 'eval_error', error: String(err?.message || err) };
+    } finally {
+      globalThis[lockKey] = 0;
     }
   })()`;
 }
