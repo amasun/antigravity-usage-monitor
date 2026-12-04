@@ -904,6 +904,7 @@ const CAPSULE_EXCLUDED_CSS_SECTIONS = new Set([
   'src/styles/ui/navigation.css',
   'src/styles/ui/feedback.css',
   'src/styles/popovers.css',
+  'src/styles/fork-extensions.css',
 ]);
 
 let sharedOverlayStyleSheetMemo = { rawCss: '', sheet: null };

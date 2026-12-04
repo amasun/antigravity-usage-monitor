@@ -1,0 +1,469 @@
+/* ==========================================================================
+ * Fork Extensions Stylesheet
+ * All fork-specific CSS rules isolated here to minimize upstream merge conflicts.
+ * ========================================================================== */
+
+/* Fork: Other accounts 2-column snapshot grid & ContextWindow compact button */
+.ctx-compact-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 3px;
+  height: 20px;
+  padding: 0 7px;
+  border-radius: var(--radius-xs);
+  border: 1px solid var(--border-hairline);
+  background: var(--surface-panel);
+  color: var(--text-secondary);
+  font-family: inherit;
+  font-size: var(--fs-xs);
+  font-weight: 500;
+  line-height: 1;
+  cursor: pointer;
+  transition:
+    background-color var(--dur-instant) var(--ease-fast),
+    border-color var(--dur-instant) var(--ease-fast),
+    color var(--dur-instant) var(--ease-fast);
+}
+
+.ctx-compact-btn:hover:not(:disabled) {
+  background: color-mix(in srgb, var(--accent-primary) 12%, var(--surface-panel));
+  border-color: color-mix(in srgb, var(--accent-primary) 38%, transparent);
+  color: var(--text-primary);
+}
+
+.ctx-compact-btn.is-warn:not(:disabled) {
+  background: color-mix(in srgb, var(--metric-warn) 14%, transparent);
+  border-color: color-mix(in srgb, var(--metric-warn) 42%, transparent);
+  color: var(--metric-warn);
+}
+
+.ctx-compact-btn.is-danger:not(:disabled) {
+  background: color-mix(in srgb, var(--metric-danger) 15%, transparent);
+  border-color: color-mix(in srgb, var(--metric-danger) 46%, transparent);
+  color: var(--metric-danger);
+}
+
+.ctx-compact-btn.is-sent {
+  background: color-mix(in srgb, var(--metric-ok) 15%, transparent);
+  border-color: color-mix(in srgb, var(--metric-ok) 42%, transparent);
+  color: var(--metric-ok);
+}
+
+.ctx-compact-btn:disabled {
+  opacity: 0.48;
+  cursor: not-allowed;
+}
+
+.quota-other-accounts-section {
+  margin-top: 8px;
+  padding-top: 8px;
+  border-top: 1px solid var(--border-hairline);
+}
+
+.quota-other-accounts-title {
+  font-size: var(--fs-sm);
+  font-weight: 600;
+  color: var(--text-muted);
+  margin-bottom: 6px;
+}
+
+.quota-other-accounts-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 6px;
+}
+
+.quota-other-account-card {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  min-width: 0;
+  padding: 6px 8px;
+  border-radius: var(--radius-xs);
+  border: 1px solid var(--border-hairline);
+  background: var(--surface-panel);
+}
+
+.quota-other-card-head {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 4px;
+  min-width: 0;
+}
+
+.quota-other-email {
+  font-size: var(--fs-sm);
+  font-weight: 600;
+  color: var(--text-primary);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  min-width: 0;
+}
+
+.quota-other-age {
+  font-size: var(--fs-2xs);
+  color: var(--text-muted);
+  flex-shrink: 0;
+  white-space: nowrap;
+}
+
+.quota-other-pools {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+
+.quota-other-pool-item {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+
+.quota-other-pool-name {
+  font-size: var(--fs-2xs);
+  font-weight: 600;
+  color: var(--text-secondary);
+  line-height: 1.2;
+}
+
+.quota-other-metric {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+
+.quota-other-metric-row {
+  display: flex;
+  align-items: baseline;
+  gap: 4px;
+  font-size: var(--fs-2xs);
+  font-variant-numeric: tabular-nums;
+  line-height: 1.2;
+}
+
+.quota-other-metric-label {
+  color: var(--text-muted);
+}
+
+.quota-other-metric-val {
+  font-weight: 600;
+  color: var(--text-primary);
+}
+
+.quota-other-reset {
+  margin-left: auto;
+  font-size: var(--fs-2xs);
+  color: var(--text-muted);
+  white-space: nowrap;
+}
+
+.quota-other-bar {
+  height: 3px;
+  width: 100%;
+  border-radius: 999px;
+  background: var(--border-hairline);
+  overflow: hidden;
+}
+
+.quota-other-bar-fill {
+  height: 100%;
+  border-radius: 999px;
+  background: var(--accent-primary);
+}
+
+.quota-other-bar-fill.is-warn {
+  background: var(--metric-warn);
+}
+
+.quota-other-bar-fill.is-danger {
+  background: var(--metric-danger);
+}
+
+/* Fork: Consumption account filter & CoverageForecastCalendar */
+.cons-account-row {
+  display: flex;
+  align-items: center;
+  width: 100%;
+  min-width: 0;
+}
+
+.cons-account-row .cons-account-select {
+  width: 100%;
+  min-width: 0;
+}
+
+.cons-account-select .select-trigger {
+  width: 100%;
+  height: 26px;
+  min-height: 26px;
+  padding: 0 9px;
+  font-size: var(--fs-md);
+}
+
+.cons-forecast-card {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.cons-fc-head {
+  flex-wrap: wrap;
+  gap: 6px;
+}
+
+.cons-fc-badge {
+  display: inline-flex;
+  align-items: center;
+  height: 18px;
+  padding: 0 6px;
+  border-radius: var(--radius-xs);
+  font-size: var(--fs-xs);
+  font-weight: 600;
+  white-space: nowrap;
+}
+
+.cons-fc-badge.is-safe {
+  background: color-mix(in srgb, var(--metric-ok) 14%, transparent);
+  color: var(--metric-ok);
+}
+
+.cons-fc-badge.is-tight {
+  background: color-mix(in srgb, var(--metric-warn) 15%, transparent);
+  color: var(--metric-warn);
+}
+
+.cons-fc-badge.is-risk {
+  background: color-mix(in srgb, var(--metric-danger) 16%, transparent);
+  color: var(--metric-danger);
+}
+
+.cons-fc-meta {
+  font-size: var(--fs-xs);
+  color: var(--text-muted);
+}
+
+.cons-fc-body {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.cons-fc-body[hidden],
+.cons-fc-intraday[hidden],
+.cons-fc-detail[hidden],
+.cons-fc-empty[hidden] {
+  display: none;
+}
+
+.cons-fc-intraday {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.cons-fc-intraday-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.cons-fc-intraday-title {
+  font-size: var(--fs-xs);
+  font-weight: 600;
+  color: var(--text-secondary);
+}
+
+.cons-fc-intraday-grid {
+  display: grid;
+  grid-template-columns: repeat(5, minmax(0, 1fr));
+  gap: 4px;
+}
+
+.cons-fc-cell.is-past {
+  opacity: 0.55;
+  cursor: default;
+}
+
+.cons-fc-accounts {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+
+.cons-fc-acct-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  padding: 2px 7px;
+  border-radius: var(--radius-xs);
+  border: 1px solid var(--border-hairline);
+  background: var(--surface-panel);
+  font-size: var(--fs-xs);
+  line-height: 1.4;
+}
+
+.cons-fc-weekdays,
+.cons-fc-grid {
+  display: grid;
+  grid-template-columns: repeat(7, minmax(0, 1fr));
+  gap: 4px;
+}
+
+.cons-fc-weekday {
+  text-align: center;
+  font-size: var(--fs-xs);
+  color: var(--text-muted);
+  padding: 2px 0;
+}
+
+.cons-fc-spacer {
+  min-height: 44px;
+}
+
+.cons-fc-cell {
+  display: flex;
+  flex-direction: column;
+  justify-content: space-between;
+  gap: 3px;
+  min-height: 44px;
+  padding: 5px 4px;
+  border-radius: var(--radius-xs);
+  border: 1px solid var(--border-hairline);
+  background: var(--surface-panel);
+  color: var(--text-primary);
+  font-family: inherit;
+  text-align: left;
+  cursor: pointer;
+  transition:
+    border-color var(--dur-instant) var(--ease-fast),
+    background-color var(--dur-instant) var(--ease-fast);
+}
+
+.cons-fc-cell.is-safe {
+  background: color-mix(in srgb, var(--metric-ok) 9%, var(--surface-panel));
+  border-color: color-mix(in srgb, var(--metric-ok) 26%, transparent);
+}
+
+.cons-fc-cell.is-tight {
+  background: color-mix(in srgb, var(--metric-warn) 11%, var(--surface-panel));
+  border-color: color-mix(in srgb, var(--metric-warn) 34%, transparent);
+}
+
+.cons-fc-cell.is-risk {
+  background: color-mix(in srgb, var(--metric-danger) 14%, var(--surface-panel));
+  border-color: color-mix(in srgb, var(--metric-danger) 44%, transparent);
+}
+
+.cons-fc-cell.is-today {
+  box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--accent-primary) 55%, transparent);
+}
+
+.cons-fc-cell.is-selected {
+  outline: 1.5px solid var(--accent-primary);
+  outline-offset: -1px;
+}
+
+.cons-fc-cell-top {
+  display: flex;
+  align-items: center;
+  gap: 3px;
+  min-width: 0;
+}
+
+.cons-fc-date {
+  font-size: var(--fs-xs);
+  font-weight: 600;
+  color: var(--text-primary);
+}
+
+.cons-fc-today-tag {
+  font-size: var(--fs-xs);
+  padding: 0 3px;
+  border-radius: 3px;
+  background: color-mix(in srgb, var(--accent-primary) 18%, transparent);
+  color: var(--accent-primary);
+}
+
+.cons-fc-reset-tag {
+  margin-left: auto;
+  font-size: var(--fs-xs);
+  color: var(--accent-primary);
+  font-weight: 700;
+}
+
+.cons-fc-bar-track {
+  width: 100%;
+  height: 5px;
+  border-radius: 999px;
+  background: color-mix(in srgb, var(--text-primary) 10%, transparent);
+  overflow: hidden;
+}
+
+.cons-fc-bar-fill {
+  display: block;
+  height: 100%;
+  border-radius: 999px;
+  transition: width var(--dur-normal, 0.2s) var(--ease-fast, ease);
+}
+
+.cons-fc-bar-fill.is-safe {
+  background: var(--metric-ok);
+}
+
+.cons-fc-bar-fill.is-tight {
+  background: var(--metric-warn);
+}
+
+.cons-fc-bar-fill.is-risk {
+  background: var(--metric-danger);
+}
+
+.cons-fc-cell-status {
+  font-size: var(--fs-xs);
+  line-height: 1.2;
+  color: var(--text-secondary);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.cons-fc-cell.is-risk .cons-fc-cell-status {
+  color: var(--metric-danger);
+  font-weight: 600;
+}
+
+.cons-fc-detail {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  padding: 7px 9px;
+  border-radius: var(--radius-xs);
+  border: 1px solid var(--border-hairline);
+  background: var(--surface-inset, var(--surface-panel));
+  font-size: var(--fs-xs);
+}
+
+.cons-fc-detail-top,
+.cons-fc-detail-sub {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+}
+
+.cons-fc-shortfall {
+  color: var(--metric-danger);
+  font-weight: 600;
+}
+
+.cons-fc-detail-resets {
+  color: var(--accent-primary);
+}
+
+.cons-fc-empty {
+  font-size: var(--fs-sm);
+  padding: 4px 0;
+}

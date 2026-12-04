@@ -633,6 +633,8 @@ export const cssOrder = [
   'src/styles/views-settings.css',
   'src/styles/overlay.css',
   'src/styles/modern-ui.css',
+  'src/styles/fork-overlay.css',
+  'src/styles/fork-extensions.css',
 ];
 
 export const jsOrder = [
@@ -714,6 +716,7 @@ export const jsOrder = [
   'src/features/metrics/metricGridEditor.js',
   'src/components/widgets/MetricMatrixWidget.js',
   'src/components/widgets/ContextWindowWidget.js',
+  'src/components/widgets/ForkOtherAccountsGrid.js',
   'src/components/widgets/QuotaPoolsWidget.js',
   'src/components/widgets/AccountQuotaTrendCard.js',
   'src/components/widgets/LiveActivityWidget.js',

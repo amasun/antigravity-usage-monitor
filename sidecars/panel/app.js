@@ -37203,8 +37203,8 @@ ctxSegmentBar,
 return { CTX_CHANNEL_DEFS, ContextWindowWidget };
 })();
 
-// --- src/components/widgets/QuotaPoolsWidget.js ---
-const { QUOTA_5H_WINDOW_MS, QUOTA_WEEKLY_WINDOW_MS, QUOTA_PACE_WINDOW_TOLERANCE_MS, QUOTA_PACE_OVERPACE_THRESHOLD_PCT, computeQuotaPaceInfo, buildQuotaPoolItems, createPoolQuotaRow, formatQuotaSummaryFooter, syncPoolQuotaRow, quotaPoolRowSig, formatAccountTierBadge, maskAccountLabel, QuotaPoolsWidget } = (() => {
+// --- src/components/widgets/ForkOtherAccountsGrid.js ---
+const { createOtherAccountsGrid } = (() => {
 function formatSnapshotAge(fetchedAtMs){
 const ts = Number(fetchedAtMs || 0);
 if(!(ts > 0))return t('quota.snapshotJustNow');
@@ -37222,8 +37222,12 @@ function resolveQuotaPctPair(usedRaw,remainingRaw){
 const hasUsed = Number.isFinite(Number(usedRaw));
 const hasRem = Number.isFinite(Number(remainingRaw));
 if(!hasUsed && !hasRem)return null;
-const used = hasUsed ? Math.max(0,Math.min(100,Number(usedRaw))): Math.max(0,Math.min(100,100 - Number(remainingRaw)));
-const remaining = hasRem ? Math.max(0,Math.min(100,Number(remainingRaw))): Math.max(0,Math.min(100,100 - used));
+const used = hasUsed
+? Math.max(0,Math.min(100,Number(usedRaw)))
+: Math.max(0,Math.min(100,100 - Number(remainingRaw)));
+const remaining = hasRem
+? Math.max(0,Math.min(100,Number(remainingRaw)))
+: Math.max(0,Math.min(100,100 - used));
 return{used,remaining};
 }
 function buildOtherAccountCards(snapshots,activeEmailLower,quotaDisplayMode,minuteTick){
@@ -37326,6 +37330,47 @@ createOtherMetricBlock(weeklyLabel,pool.pWk,pool.weeklyResetTime,item.quotaDispl
 poolsEl.appendChild(h('div',{className: 'quota-other-pool-item'},children));
 }
 }
+function createOtherAccountsGrid(){
+const titleEl = h('div',{
+className: 'quota-other-accounts-title',
+text: t('quota.otherAccountsTitle'),
+});
+const gridEl = h('div',{className: 'quota-other-accounts-grid'});
+const sectionEl = h('div',{className: 'quota-other-accounts-section',hidden: true},[
+titleEl,
+gridEl,
+]);
+function hide(){
+patchAttr(sectionEl,'hidden',true);
+}
+function update({accountSnapshots,activeEmailLower,quotaDisplayMode,minuteTick} ={}){
+patchText(titleEl,t('quota.otherAccountsTitle'));
+const otherCards = buildOtherAccountCards(
+accountSnapshots,
+activeEmailLower,
+quotaDisplayMode,
+minuteTick
+);
+patchAttr(sectionEl,'hidden',otherCards.length === 0);
+patchKeyedList(gridEl,otherCards,{
+keyFn:(item)=> item.key,
+sigFn: otherAccountCardSig,
+createRow: createOtherAccountCard,
+updateRow: syncOtherAccountCard,
+});
+}
+return{
+sectionEl,
+gridEl,
+hide,
+update,
+};
+}
+return { createOtherAccountsGrid };
+})();
+
+// --- src/components/widgets/QuotaPoolsWidget.js ---
+const { QUOTA_5H_WINDOW_MS, QUOTA_WEEKLY_WINDOW_MS, QUOTA_PACE_WINDOW_TOLERANCE_MS, QUOTA_PACE_OVERPACE_THRESHOLD_PCT, computeQuotaPaceInfo, buildQuotaPoolItems, createPoolQuotaRow, formatQuotaSummaryFooter, syncPoolQuotaRow, quotaPoolRowSig, formatAccountTierBadge, maskAccountLabel, QuotaPoolsWidget } = (() => {
 const QUOTA_5H_WINDOW_MS = 5 * 3600_000;
 const QUOTA_WEEKLY_WINDOW_MS = 7 * 86400_000;
 const QUOTA_PACE_WINDOW_TOLERANCE_MS = 5 * 60_000;
@@ -38455,18 +38500,9 @@ setRatePopOpen(false);
 );
 ratePopoverEl.addEventListener?.('mouseenter',openRatePop);
 ratePopoverEl.addEventListener?.('mouseleave',scheduleRatePopClose);
-const otherAccountsTitleEl = showOtherAccounts
-? h('div',{className: 'quota-other-accounts-title',text: t('quota.otherAccountsTitle')})
-: null;
-const otherAccountsGridEl = showOtherAccounts
-? h('div',{className: 'quota-other-accounts-grid'})
-: null;
-const otherAccountsSectionEl = showOtherAccounts
-? h('div',{className: 'quota-other-accounts-section',hidden: true},[
-otherAccountsTitleEl,
-otherAccountsGridEl,
-])
-: null;
+const otherAccountsGrid = showOtherAccounts ? createOtherAccountsGrid(): null;
+const otherAccountsSectionEl = otherAccountsGrid ? otherAccountsGrid.sectionEl : null;
+const otherAccountsGridEl = otherAccountsGrid ? otherAccountsGrid.gridEl : null;
 onCleanup?.(()=>{
 cancelRatePopClose();
 });
@@ -38744,7 +38780,7 @@ patchText(legendExternalTextEl,t('quota.legendExternal'));
 patchText(legendReservedTextEl,t('quota.legendReserved'));
 syncRatePopoverContent(data);
 if(!data){
-if(otherAccountsSectionEl)patchAttr(otherAccountsSectionEl,'hidden',true);
+otherAccountsGrid?.hide();
 hoverPopover?.hide();
 reserveLegendEl.hidden = true;
 patchAttr(reserveLegendEl,'hidden',true);
@@ -38819,24 +38855,16 @@ createRow: createRowBound,
 updateRow: syncPoolQuotaRow,
 }
 );
-if(showOtherAccounts && otherAccountsSectionEl && otherAccountsGridEl){
-patchText(otherAccountsTitleEl,t('quota.otherAccountsTitle'));
+if(otherAccountsGrid){
 const activeEmailLower =
 data.account?.status === 'signedIn'
 ? String(data.account?.email || data.account?.name || '').trim().toLowerCase()
 : '';
-const otherCards = buildOtherAccountCards(
-quotas.accountSnapshots,
+otherAccountsGrid.update({
+accountSnapshots: quotas.accountSnapshots,
 activeEmailLower,
 quotaDisplayMode,
-effTick
-);
-patchAttr(otherAccountsSectionEl,'hidden',otherCards.length === 0);
-patchKeyedList(otherAccountsGridEl,otherCards,{
-keyFn:(item)=> item.key,
-sigFn: otherAccountCardSig,
-createRow: createOtherAccountCard,
-updateRow: syncOtherAccountCard,
+minuteTick: effTick,
 });
 }
 if(hoverPopover?.isOpen()){
@@ -63402,6 +63430,7 @@ const CAPSULE_EXCLUDED_CSS_SECTIONS = new Set([
 'src/styles/ui/navigation.css',
 'src/styles/ui/feedback.css',
 'src/styles/popovers.css',
+'src/styles/fork-extensions.css',
 ]);
 let sharedOverlayStyleSheetMemo ={rawCss: '',sheet: null};
 function buildSlimCapsuleCss(fullCss){
