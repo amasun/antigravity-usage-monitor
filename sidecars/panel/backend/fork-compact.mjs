@@ -150,22 +150,104 @@ export function createTriggerCompactExpression({ cascadeId = '', command = '/com
         }
       }
 
-      await new Promise((r) => setTimeout(r, 160));
-
       let menuClicked = false;
-      try {
-        const items = document.querySelectorAll('[role="listbox"] [role="option"], [role="menu"] [role="menuitem"], [data-slash-command]');
-        for (const item of items) {
-          if (!item || capEl?.contains?.(item) || porEl?.contains?.(item) || isHidden(item)) continue;
-          const label = String(item.getAttribute?.('data-slash-command') || item.textContent || '').trim();
-          if (/^\\/?compact\\b/i.test(label)) {
-            item.click?.();
-            menuClicked = true;
-            await new Promise((r) => setTimeout(r, 100));
-            break;
+      const triggerMenuItem = (item) => {
+        try {
+          if (typeof globalThis.PointerEvent === 'function') {
+            item.dispatchEvent?.(new PointerEvent('pointerdown', { bubbles: true, cancelable: true }));
+          } else if (typeof globalThis.MouseEvent === 'function') {
+            item.dispatchEvent?.(new MouseEvent('pointerdown', { bubbles: true, cancelable: true }));
           }
+        } catch {}
+        try {
+          if (typeof globalThis.MouseEvent === 'function') {
+            item.dispatchEvent?.(new MouseEvent('mousedown', { bubbles: true, cancelable: true }));
+            item.dispatchEvent?.(new MouseEvent('mouseup', { bubbles: true, cancelable: true }));
+          } else {
+            item.dispatchEvent?.(new Event('mousedown', { bubbles: true, cancelable: true }));
+            item.dispatchEvent?.(new Event('mouseup', { bubbles: true, cancelable: true }));
+          }
+        } catch {}
+        try { item.click?.(); } catch {}
+      };
+
+      const findCompactMenuItem = () => {
+        const primarySelectors = [
+          '[role="listbox"] [role="option"]',
+          '[role="menu"] [role="menuitem"]',
+          '[data-slash-command]',
+          '[data-command]',
+          '[role="listbox"] button',
+          '[role="listbox"] li',
+          '[role="menu"] button',
+          '[role="menu"] li',
+          '[aria-selected]',
+        ].join(', ');
+        try {
+          const items = document.querySelectorAll(primarySelectors);
+          for (const item of items) {
+            if (!item || capEl?.contains?.(item) || porEl?.contains?.(item) || ed.contains?.(item) || isHidden(item)) continue;
+            const rawLabel = String(
+              item.getAttribute?.('data-slash-command') ||
+              item.getAttribute?.('data-command') ||
+              item.textContent ||
+              ''
+            ).trim();
+            const firstLine = rawLabel.split(/[\\r\\n]+/)[0].trim();
+            if (/^\\/?compact(?:\\s|$)/i.test(firstLine) || /^\\/?compact(?:\\s|$)/i.test(rawLabel)) {
+              return item;
+            }
+          }
+        } catch {}
+
+        try {
+          const edRect = ed.getBoundingClientRect?.();
+          const fallbackItems = document.querySelectorAll('button, [role="button"], li');
+          for (const item of fallbackItems) {
+            if (!item || capEl?.contains?.(item) || porEl?.contains?.(item) || ed.contains?.(item) || isHidden(item)) continue;
+            const r = item.getBoundingClientRect?.();
+            if (!r || r.height <= 0 || r.height > 120 || r.width < 80 || r.width > 600) continue;
+            if (edRect && r.top > edRect.bottom + 20) continue;
+            const firstLine = String(item.textContent || '').trim().split(/[\\r\\n]+/)[0].trim();
+            if (/^\\/?compact(?:\\s|$)/i.test(firstLine)) {
+              return item;
+            }
+          }
+        } catch {}
+        return null;
+      };
+
+      for (let attempt = 0; attempt < 5; attempt += 1) {
+        const matched = findCompactMenuItem();
+        if (matched) {
+          triggerMenuItem(matched);
+          menuClicked = true;
+          await new Promise((r) => setTimeout(r, 160));
+          break;
         }
-      } catch {}
+        await new Promise((r) => setTimeout(r, 80));
+      }
+
+      if (!menuClicked) {
+        try {
+          const hasMenu = Array.from(document.querySelectorAll('[role="listbox"], [role="menu"]') || []).some(
+            (m) => m && !capEl?.contains?.(m) && !porEl?.contains?.(m) && !isHidden(m)
+          );
+          if (hasMenu) {
+            ed.dispatchEvent(
+              new KeyboardEvent('keydown', {
+                key: 'Tab',
+                code: 'Tab',
+                keyCode: 9,
+                which: 9,
+                bubbles: true,
+                cancelable: true,
+              })
+            );
+            await new Promise((r) => setTimeout(r, 120));
+          }
+        } catch {}
+      }
 
       let submitted = false;
       if (!menuClicked || readText(ed)) {
@@ -210,7 +292,7 @@ export function createTriggerCompactExpression({ cascadeId = '', command = '/com
       }
 
       await new Promise((r) => setTimeout(r, 120));
-      return { ok: true, method: 'cdp_composer', submitted };
+      return { ok: true, method: 'cdp_composer', submitted, menuClicked };
     } catch (err) {
       return { ok: false, reason: 'eval_error', error: String(err?.message || err) };
     } finally {

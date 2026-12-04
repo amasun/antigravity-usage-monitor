@@ -118,6 +118,67 @@ test('createTriggerCompactExpression avoids double /compact insertion on async c
   assert.equal(sendClicks, 2);
 });
 
+test('createTriggerCompactExpression selects async slash-command menu item via mousedown and skips redundant submit when auto-executed', async () => {
+  const { document: doc } = createMockDom();
+  const editor = doc.createElement('div');
+  editor.setAttribute('contenteditable', 'true');
+  editor.setAttribute('role', 'textbox');
+  editor.getBoundingClientRect = () => ({ left: 20, top: 400, right: 520, bottom: 448, width: 500, height: 48 });
+
+  const composerBox = doc.createElement('div');
+  composerBox.getBoundingClientRect = () => ({ left: 10, top: 380, right: 540, bottom: 490, width: 530, height: 110 });
+  const sendBtn = doc.createElement('button');
+  sendBtn.setAttribute('type', 'submit');
+  let sendClicks = 0;
+  sendBtn.click = () => {
+    sendClicks += 1;
+  };
+  composerBox.appendChild(editor);
+  composerBox.appendChild(sendBtn);
+  doc.body.appendChild(composerBox);
+
+  const listbox = doc.createElement('div');
+  listbox.setAttribute('role', 'listbox');
+  const option = doc.createElement('div');
+  option.setAttribute('role', 'option');
+  option.textContent = '/compact\nCompact conversation context';
+  let mousedownCount = 0;
+  option.addEventListener('mousedown', () => {
+    mousedownCount += 1;
+    editor.textContent = '';
+  });
+  listbox.appendChild(option);
+
+  doc.execCommand = (cmdName, _ui, text) => {
+    if (cmdName !== 'insertText') return false;
+    editor.textContent = String(text || '');
+    setTimeout(() => {
+      doc.body.appendChild(listbox);
+    }, 100);
+    return true;
+  };
+
+  const expr = createTriggerCompactExpression({ cascadeId: 'conv-menu', command: '/compact' });
+  const ctx = vm.createContext({
+    document: doc,
+    window: { getSelection: () => null },
+    setTimeout,
+    Event: globalThis.Event || class { constructor(type) { this.type = type; } },
+    MouseEvent: globalThis.MouseEvent || class { constructor(type) { this.type = type; } },
+    PointerEvent: globalThis.PointerEvent || class { constructor(type) { this.type = type; } },
+    InputEvent: globalThis.InputEvent || class { constructor(type) { this.type = type; } },
+    KeyboardEvent: globalThis.KeyboardEvent || class { constructor(type) { this.type = type; } },
+    getComputedStyle: () => ({ display: 'block', visibility: 'visible', opacity: '1' }),
+  });
+
+  const res = await vm.runInContext(expr, ctx);
+  assert.equal(res.ok, true);
+  assert.equal(res.menuClicked, true);
+  assert.equal(res.submitted, true);
+  assert.equal(mousedownCount, 1);
+  assert.equal(sendClicks, 0);
+});
+
 test('dispatchBridgeApiRequest routes /api/compact and /api/settings __compactAction fallback', async () => {
   const calls = [];
   const opts = {
