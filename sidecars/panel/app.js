@@ -46377,6 +46377,8 @@ const sourceText =
 Array.isArray(slot.contributors)&& slot.contributors.length > 0
 ? slot.contributors.map((c)=> `${shortEmail(c.email)} ${formatTokens(c.tokens)}`).join(' · ')
 : '—';
+const hasCycleReset =
+Array.isArray(slot.resets)&& slot.resets.some((r)=> r.kind === 'cycle');
 const resetText =
 Array.isArray(slot.resets)&& slot.resets.length > 0
 ? slot.resets.map((r)=> `${shortEmail(r.email)} (${r.poolLabel})`).join(' · ')
@@ -46403,7 +46405,9 @@ h('span',{text: `${t('cons.forecastDetailSources')}: ${sourceText}`}),
 ...(resetText
 ?[
 h('span',{className: 'cons-fc-detail-resets'},[
-createGeminiLogoIcon({size: 11}),
+hasCycleReset
+? createGeminiLogoIcon({size: 11})
+: h('span',{text: '↻'}),
 h('span',{text: `${t('cons.forecastDetailResets')}: ${resetText}`}),
 ]),
 ]
@@ -46540,7 +46544,9 @@ h('span',{text: `${t('cons.forecastDetailSources')}: ${sourceText}`}),
 ...(resetText
 ?[
 h('span',{className: 'cons-fc-detail-resets'},[
-createGeminiLogoIcon({size: 11}),
+hasCycleReset
+? createGeminiLogoIcon({size: 11})
+: h('span',{text: '↻'}),
 h('span',{text: `${t('cons.forecastDetailResets')}: ${resetText}`}),
 ]),
 ]

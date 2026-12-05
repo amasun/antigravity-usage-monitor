@@ -1883,7 +1883,11 @@ export function aggregateMultiWindowUsage({
     const dayStartMs = recent14dStartMs + idx * 86400_000;
     const d = new Date(dayStartMs);
     const date = `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
-    return { date, dayStartMs, dayOfWeek: d.getDay(), tokens: 0 };
+    const bucket = { date, dayStartMs, dayOfWeek: d.getDay(), tokens: 0 };
+    if (idx === 13) {
+      bucket.hourlyTokens = new Array(24).fill(0);
+    }
+    return bucket;
   });
 
   for (const entry of allEntriesToAggregate) {
@@ -1920,6 +1924,12 @@ export function aggregateMultiWindowUsage({
         const dayIdx = Math.floor((tMs - recent14dStartMs) / 86400_000);
         if (dayIdx >= 0 && dayIdx < 14) {
           recentDailyBuckets[dayIdx].tokens += stepTotalTokens;
+          if (dayIdx === 13 && Array.isArray(recentDailyBuckets[13].hourlyTokens)) {
+            const hr = Math.floor((tMs - recentDailyTodayStart.getTime()) / 3600_000);
+            if (hr >= 0 && hr < 24) {
+              recentDailyBuckets[13].hourlyTokens[hr] += stepTotalTokens;
+            }
+          }
         }
       }
 

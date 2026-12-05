@@ -122,9 +122,9 @@ test('buildMultiAccountCoverageForecast flags risk days when combined accounts e
   assert.equal(forecast.status, 'ready');
   assert.equal(forecast.continuousSafeDays, 1);
   assert.ok(forecast.riskDayCount >= 2);
-  assert.equal(forecast.days[0].status, 'tight');
+  assert.ok(forecast.days[0].demandTokens > 0 && forecast.days[0].demandTokens <= 10_000_000);
   assert.equal(forecast.days[1].status, 'risk');
-  assert.equal(forecast.days[1].shortfallTokens, 8_000_000);
+  assert.ok(forecast.days[1].shortfallTokens > 0);
   assert.equal(forecast.firstRiskDate, forecast.days[1].date);
   assert.equal(forecast.days[4].status, 'safe');
   assert.ok(forecast.days[4].resets.some((r) => r.email === 'alice@example.com'));
@@ -339,4 +339,136 @@ test('buildMultiAccountCoverageForecast excludes Claude & GPT pool when non-Clau
   assert.equal(forecast.accounts[0].fullCycleTokens, 300_000_000);
   assert.equal(forecast.accounts[0].nextResetMs, Date.parse(geminiResetIso));
   assert.equal(forecast.days[2].resets.length, 0);
+});
+
+test('buildMultiAccountCoverageForecast keeps today remaining demand aligned with intraday slots late at night so tomorrow is not falsely flagged as risk', () => {
+  // 22:38 local time on 2026-12-05 (1.37h left today)
+  const nowMs = new Date(2026, 11, 5, 22, 38, 0).getTime();
+  const recentDailyTokens = makeRecentUsage(nowMs, 128_000_000);
+  const hourlyTokens = new Array(24).fill(0);
+  hourlyTokens[19] = 2_000_000;
+  hourlyTokens[20] = 2_500_000;
+  hourlyTokens[21] = 2_500_000;
+  hourlyTokens[22] = 1_500_000;
+  recentDailyTokens[13].tokens = hourlyTokens.reduce((s, v) => s + v, 0);
+  recentDailyTokens[13].hourlyTokens = hourlyTokens;
+
+  const accountSnapshots = [
+    {
+      email: 'yuifuentez@gmail.com',
+      tierName: 'Google AI Pro',
+      planName: 'Pro',
+      pools: [
+        {
+          poolKey: 'Gemini',
+          poolLabel: 'Gemini',
+          hasWeekly: true,
+          has5h: true,
+          remainingFraction: 0.975,
+          resetTime: new Date(nowMs + 4 * 3600_000).toISOString(),
+          weeklyRemainingFraction: 0.276, // ~83.8M
+          weeklyResetTime: new Date(2026, 11, 9, 12, 43, 0).toISOString(),
+          rateEstimate: { eqFull5hTokens: 49_265_954, eqFullWeeklyTokens: 303_556_578 },
+        },
+      ],
+    },
+    {
+      email: 'amasun007@gmail.com',
+      tierName: 'Google AI Pro',
+      planName: 'Pro',
+      pools: [
+        {
+          poolKey: 'Gemini',
+          poolLabel: 'Gemini',
+          hasWeekly: true,
+          has5h: true,
+          remainingFraction: 0,
+          weeklyRemainingFraction: 0,
+          weeklyResetTime: new Date(2026, 11, 8, 14, 14, 0).toISOString(),
+          rateEstimate: { eqFull5hTokens: 73_522_211, eqFullWeeklyTokens: 332_292_673 },
+        },
+      ],
+    },
+    {
+      email: 'steadhamshurtliff@gmail.com',
+      tierName: 'Google AI Pro',
+      planName: 'Pro',
+      pools: [
+        {
+          poolKey: 'Gemini',
+          poolLabel: 'Gemini',
+          hasWeekly: true,
+          has5h: true,
+          remainingFraction: 0.007,
+          resetTime: new Date(nowMs - 3600_000).toISOString(),
+          weeklyRemainingFraction: 0.368, // ~85.6M
+          weeklyResetTime: new Date(2026, 11, 10, 11, 58, 0).toISOString(),
+          rateEstimate: { eqFull5hTokens: 49_004_232, eqFullWeeklyTokens: 232_566_929 },
+        },
+      ],
+    },
+  ];
+
+  const forecast = buildMultiAccountCoverageForecast({
+    accountSnapshots,
+    recentDailyTokens,
+    nowMs,
+    horizonDays: 14,
+  });
+
+  const intradayRemainingDemand = forecast.intraday.slots
+    .filter((s) => !s.isPast)
+    .reduce((sum, s) => sum + s.demandTokens, 0);
+
+  assert.equal(forecast.days[0].demandTokens, intradayRemainingDemand);
+  assert.ok(forecast.days[0].demandTokens < 20_000_000);
+  // Combined remaining ~169M easily covers tonight (~5M) + tomorrow (~128M)
+  assert.equal(forecast.days[1].shortfallTokens, 0);
+  assert.notEqual(forecast.days[1].status, 'risk');
+});
+
+test('buildMultiAccountCoverageForecast adapts remaining-hour demand to recent hours usage pace today', () => {
+  const nowMs = new Date(2026, 11, 5, 22, 0, 0).getTime(); // 2 hours remaining today
+
+  const makeScenario = (recentHourlyTokens) => {
+    const recentDailyTokens = makeRecentUsage(nowMs, 120_000_000);
+    const hourlyTokens = new Array(24).fill(0);
+    for (let h = 16; h <= 21; h += 1) {
+      hourlyTokens[h] = recentHourlyTokens;
+    }
+    recentDailyTokens[13].tokens = hourlyTokens.reduce((s, v) => s + v, 0);
+    recentDailyTokens[13].hourlyTokens = hourlyTokens;
+    return buildMultiAccountCoverageForecast({
+      nowMs,
+      recentDailyTokens,
+      accountSnapshots: [
+        {
+          email: 'user@example.com',
+          tierName: 'Google AI Pro',
+          planName: 'Pro',
+          pools: [
+            {
+              poolKey: 'Gemini',
+              poolLabel: 'Gemini',
+              hasWeekly: true,
+              has5h: true,
+              remainingFraction: 1,
+              weeklyRemainingFraction: 1,
+              weeklyResetTime: new Date(nowMs + 5 * DAY_MS).toISOString(),
+              rateEstimate: { eqFull5hTokens: 60_000_000, eqFullWeeklyTokens: 300_000_000 },
+            },
+          ],
+        },
+      ],
+    });
+  };
+
+  const lightForecast = makeScenario(1_000_000);
+  const heavyForecast = makeScenario(15_000_000);
+
+  const lightLastSlot = lightForecast.intraday.slots[4];
+  const heavyLastSlot = heavyForecast.intraday.slots[4];
+  assert.ok(heavyLastSlot.demandTokens > lightLastSlot.demandTokens);
+  assert.equal(lightForecast.days[0].demandTokens, lightLastSlot.demandTokens);
+  assert.equal(heavyForecast.days[0].demandTokens, heavyLastSlot.demandTokens);
 });

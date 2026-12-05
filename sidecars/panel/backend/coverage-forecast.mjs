@@ -218,11 +218,27 @@ function buildToday5hIntradayForecast({ intradaySeeds = [], habit, nowMs }) {
       }
     }
 
-    const durFrac = (endH - startH) / 5;
-    const remFracInSlot = isCurrent
-      ? Math.max(0.1, (slotEndMs - nowMs) / Math.max(1, slotEndMs - slotStartMs))
-      : 1;
-    const demandTokens = Math.round(full5hDemand * durFrac * remFracInSlot);
+    const baselineHourlyRate = baseDayDemand / 15;
+    const slotRemainingHours = isCurrent
+      ? Math.max(0.1, (slotEndMs - nowMs) / HOUR_MS)
+      : endH - startH;
+    let effectiveHourlyRate = baselineHourlyRate;
+    if (isCurrent) {
+      if (habit.hasRecentHourlySignal) {
+        effectiveHourlyRate = clamp(
+          habit.recentHourlyRate * 0.75 + baselineHourlyRate * 0.25,
+          0,
+          baselineHourlyRate * 2
+        );
+      }
+    } else if (habit.hasRecentHourlySignal && habit.recentHourlyRate > 0) {
+      effectiveHourlyRate = clamp(
+        habit.recentHourlyRate * 0.3 + baselineHourlyRate * 0.7,
+        baselineHourlyRate * 0.5,
+        baselineHourlyRate * 1.5
+      );
+    }
+    const demandTokens = Math.round(effectiveHourlyRate * slotRemainingHours);
 
     let remainingDemand = demandTokens;
     let coveredTokens = 0;
@@ -328,11 +344,36 @@ function estimateUsageHabit(recentDailyTokens = [], nowMs = Date.now()) {
         ? d.dayOfWeek
         : new Date(Number(d.dayStartMs || Date.parse(d.date))).getDay(),
       tokens: Math.max(0, Number(d.tokens || 0)),
+      hourlyTokens:
+        Array.isArray(d.hourlyTokens) && d.hourlyTokens.length >= 24
+          ? d.hourlyTokens.slice(0, 24).map((v) => Math.max(0, Number(v || 0)))
+          : null,
     }))
     .sort((a, b) => a.dayStartMs - b.dayStartMs);
 
   const todayEntry = normalized.find((d) => d.date === todayKey) || null;
   const todayUsedTokens = Math.round(todayEntry?.tokens || 0);
+  const todayHourlyTokens = todayEntry?.hourlyTokens || null;
+  const nowHourFloat = clamp((nowMs - todayStartMs) / 3600_000, 0, 24);
+  let recentHourlyRate = 0;
+  let hasRecentHourlySignal = false;
+  if (todayHourlyTokens) {
+    const curHourIdx = clamp(Math.floor(nowHourFloat), 0, 23);
+    const curHourElapsed = clamp(nowHourFloat - curHourIdx, 0, 1);
+    const startHour = Math.max(0, curHourIdx - 5);
+    let recentWindowTokens = 0;
+    for (let hIdx = startHour; hIdx <= curHourIdx; hIdx += 1) {
+      recentWindowTokens += todayHourlyTokens[hIdx] || 0;
+    }
+    const recentWindowHours = curHourIdx - startHour + curHourElapsed;
+    if (recentWindowHours >= 0.5) {
+      recentHourlyRate = recentWindowTokens / recentWindowHours;
+      hasRecentHourlySignal = true;
+    }
+  } else if (nowHourFloat >= 1 && todayUsedTokens > 0) {
+    recentHourlyRate = todayUsedTokens / Math.min(nowHourFloat, 15);
+    hasRecentHourlySignal = true;
+  }
 
   const pastAll = normalized.filter((d) => d.date !== todayKey);
   const past7 = pastAll.slice(-7);
@@ -373,6 +414,8 @@ function estimateUsageHabit(recentDailyTokens = [], nowMs = Date.now()) {
     weekdayBurnTokens,
     weekendBurnTokens,
     todayUsedTokens,
+    recentHourlyRate: Math.round(recentHourlyRate),
+    hasRecentHourlySignal,
     activeDaysSampled: activePast.length + (todayUsedTokens > 0 ? 1 : 0),
   };
 }
@@ -560,6 +603,9 @@ export function buildMultiAccountCoverageForecast({
     habit,
     nowMs,
   });
+  const todayRemainingDemand = intraday.slots
+    .filter((s) => !s.isPast)
+    .reduce((sum, s) => sum + s.demandTokens, 0);
 
   const todayStartMs = getLocalDayStartMs(nowMs);
   const days = [];
@@ -593,7 +639,7 @@ export function buildMultiAccountCoverageForecast({
 
     const baseDayDemand = isWeekend ? habit.weekendBurnTokens : habit.weekdayBurnTokens;
     const demandTokens =
-      d === 0 ? Math.max(0, Math.round(baseDayDemand - habit.todayUsedTokens)) : baseDayDemand;
+      d === 0 ? Math.min(baseDayDemand, todayRemainingDemand) : baseDayDemand;
 
     let remainingDemand = demandTokens;
     let coveredTokens = 0;
