@@ -46219,6 +46219,44 @@ return { resolveSafetyMonitorAlert, SafetyMonitorCard };
 
 // --- src/components/widgets/CoverageForecastCalendar.js ---
 const { CoverageForecastCalendar } = (() => {
+let geminiGradSeq = 0;
+function createGeminiLogoIcon({size = 12} ={}){
+const gradId = `cons-fc-gemini-grad-${++geminiGradSeq}`;
+const svg = document.createElementNS(SVG_NS,'svg');
+svg.setAttribute('viewBox','0 0 16 16');
+svg.setAttribute('width',String(size));
+svg.setAttribute('height',String(size));
+svg.setAttribute('class','cons-fc-gemini-logo');
+svg.setAttribute('data-icon','gemini-logo');
+svg.setAttribute('aria-hidden','true');
+const defs = document.createElementNS(SVG_NS,'defs');
+const grad = document.createElementNS(SVG_NS,'linearGradient');
+grad.setAttribute('id',gradId);
+grad.setAttribute('x1','0%');
+grad.setAttribute('y1','0%');
+grad.setAttribute('x2','100%');
+grad.setAttribute('y2','100%');
+for(const[offset,color]of[
+['0%','#4285F4'],
+['55%','#9B72CB'],
+['100%','#D96570'],
+]){
+const stop = document.createElementNS(SVG_NS,'stop');
+stop.setAttribute('offset',offset);
+stop.setAttribute('stop-color',color);
+grad.appendChild(stop);
+}
+defs.appendChild(grad);
+svg.appendChild(defs);
+const path = document.createElementNS(SVG_NS,'path');
+path.setAttribute(
+'d',
+'M8 0.5C8 4.642 11.358 8 15.5 8C11.358 8 8 11.358 8 15.5C8 11.358 4.642 8 0.5 8C4.642 8 8 4.642 8 0.5Z'
+);
+path.setAttribute('fill',`url(#${gradId})`);
+svg.appendChild(path);
+return svg;
+}
 function formatMonthDay(dateStr){
 const parts = String(dateStr || '').split('-');
 if(parts.length !== 3)return String(dateStr || '');
@@ -46363,7 +46401,12 @@ text: `${t('cons.forecastDetailShortfall')}: ${formatTokens(slot.shortfallTokens
 h('div',{className: 'cons-fc-detail-sub text-muted'},[
 h('span',{text: `${t('cons.forecastDetailSources')}: ${sourceText}`}),
 ...(resetText
-?[h('span',{className: 'cons-fc-detail-resets',text: `${t('cons.forecastDetailResets')}: ${resetText}`})]
+?[
+h('span',{className: 'cons-fc-detail-resets'},[
+createGeminiLogoIcon({size: 11}),
+h('span',{text: `${t('cons.forecastDetailResets')}: ${resetText}`}),
+]),
+]
 :[]),
 ]),
 ]);
@@ -46398,6 +46441,7 @@ h('div',{className: 'cons-fc-cell-status',text: t('cons.forecastPast')}),
 ]);
 }
 const hasReset = Array.isArray(slot.resets)&& slot.resets.length > 0;
+const hasCycleReset = hasReset && slot.resets.some((r)=> r.kind === 'cycle');
 const pctMissing = Math.max(1,Math.round((1 - Number(slot.coverageRatio || 0))* 100));
 const remPct = Math.min(100,Math.max(0,Number(slot.remainingPct || 0)));
 const barWidth =
@@ -46422,7 +46466,15 @@ h('span',{className: 'cons-fc-date text-mono',text: slot.label}),
 ...(slot.isCurrent
 ?[h('span',{className: 'cons-fc-today-tag',text: t('cons.forecastNow')})]
 :[]),
-...(hasReset
+...(hasCycleReset
+?[
+h(
+'span',
+{className: 'cons-fc-reset-tag is-gemini',title: t('cons.forecastResetTag')},
+[createGeminiLogoIcon({size: 11})]
+),
+]
+: hasReset
 ?[h('span',{className: 'cons-fc-reset-tag',title: t('cons.forecastResetTag'),text: '↻'})]
 :[]),
 ]),
@@ -46487,10 +46539,10 @@ h('div',{className: 'cons-fc-detail-sub text-muted'},[
 h('span',{text: `${t('cons.forecastDetailSources')}: ${sourceText}`}),
 ...(resetText
 ?[
-h('span',{
-className: 'cons-fc-detail-resets',
-text: `${t('cons.forecastDetailResets')}: ${resetText}`,
-}),
+h('span',{className: 'cons-fc-detail-resets'},[
+createGeminiLogoIcon({size: 11}),
+h('span',{text: `${t('cons.forecastDetailResets')}: ${resetText}`}),
+]),
 ]
 :[]),
 ]),
@@ -46514,6 +46566,9 @@ nodes.push(h('div',{className: 'cons-fc-spacer','aria-hidden': 'true'}));
 const totalCap = Math.max(1,Number(forecast?.totalFullCycleTokens || 0));
 for(const day of days){
 const hasReset = Array.isArray(day.resets)&& day.resets.length > 0;
+const resetTitle = hasReset
+? `${t('cons.forecastResetTag')}: ${day.resets.map((r)=> shortEmail(r.email)).join(' · ')}`
+: '';
 const pctMissing = Math.max(1,Math.round((1 - Number(day.coverageRatio || 0))* 100));
 const remPct = Math.min(
 100,
@@ -46548,11 +46603,14 @@ h('span',{className: 'cons-fc-date text-mono',text: formatMonthDay(day.date)}),
 :[]),
 ...(hasReset
 ?[
-h('span',{
-className: 'cons-fc-reset-tag',
-title: t('cons.forecastResetTag'),
-text: '↻',
-}),
+h(
+'span',
+{
+className: 'cons-fc-reset-tag is-gemini',
+title: resetTitle,
+},
+[createGeminiLogoIcon({size: 12})]
+),
 ]
 :[]),
 ]),

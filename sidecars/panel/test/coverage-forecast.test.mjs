@@ -227,6 +227,23 @@ test('CoverageForecastCalendar renders 14 day cells, highlights risk days, and u
     assert.ok(card.el.querySelectorAll('.cons-fc-cell.is-risk').length >= 1);
     assert.ok(cells[4].querySelector('.cons-fc-cell-status').textContent.includes('%'));
 
+    const resetDays = forecast.days.filter((d) => Array.isArray(d.resets) && d.resets.length > 0);
+    assert.ok(resetDays.length >= 1);
+    for (let idx = 0; idx < forecast.days.length; idx += 1) {
+      const day = forecast.days[idx];
+      const cell = cells[idx];
+      const tag = cell.querySelector('.cons-fc-reset-tag');
+      if (Array.isArray(day.resets) && day.resets.length > 0) {
+        assert.ok(tag, `expected reset tag on ${day.date}`);
+        assert.equal(tag.classList.contains('is-gemini'), true);
+        const logo = tag.querySelector('svg.cons-fc-gemini-logo[data-icon="gemini-logo"]');
+        assert.ok(logo, `expected gemini logo SVG on ${day.date}`);
+        assert.ok(logo.querySelector('path'));
+      } else {
+        assert.equal(tag, null, `did not expect reset tag on ${day.date}`);
+      }
+    }
+
     // Click an active 5h intraday slot and verify detail switches to its label
     const activeSlot = card.el.querySelector('button.cons-fc-intraday-cell');
     assert.ok(activeSlot);
