@@ -211,9 +211,7 @@ export const CoverageForecastCalendar = defineComponent({
           ...(resetText
             ? [
                 h('span', { className: 'cons-fc-detail-resets' }, [
-                  hasCycleReset
-                    ? createGeminiLogoIcon({ size: 11 })
-                    : h('span', { text: '↻' }),
+                  createGeminiLogoIcon({ size: 11 }),
                   h('span', { text: `${t('cons.forecastDetailResets')}: ${resetText}` }),
                 ]),
               ]
@@ -359,9 +357,7 @@ export const CoverageForecastCalendar = defineComponent({
           ...(resetText
             ? [
                 h('span', { className: 'cons-fc-detail-resets' }, [
-                  hasCycleReset
-                    ? createGeminiLogoIcon({ size: 11 })
-                    : h('span', { text: '↻' }),
+                  createGeminiLogoIcon({ size: 11 }),
                   h('span', { text: `${t('cons.forecastDetailResets')}: ${resetText}` }),
                 ]),
               ]
@@ -377,7 +373,7 @@ export const CoverageForecastCalendar = defineComponent({
         return;
       }
 
-      if (!selectedDate || !days.some((d) => d.date === selectedDate)) {
+      if (!selectedSlotId && (!selectedDate || !days.some((d) => d.date === selectedDate))) {
         const firstRisk = days.find((d) => d.status === 'risk');
         selectedDate = firstRisk ? firstRisk.date : days[0].date;
       }
@@ -448,7 +444,9 @@ export const CoverageForecastCalendar = defineComponent({
       }
 
       setChildren(gridEl, nodes);
-      renderDetail(forecast, selectedDate);
+      if (!selectedSlotId && selectedDate) {
+        renderDetail(forecast, selectedDate);
+      }
     }
 
     function update({ forecast } = {}) {
@@ -503,6 +501,13 @@ export const CoverageForecastCalendar = defineComponent({
       });
       setChildren(accountsRowEl, acctNodes);
 
+      if (selectedSlotId) {
+        const slots = Array.isArray(forecast?.intraday?.slots) ? forecast.intraday.slots : [];
+        const stillValid = slots.some((s) => s.id === selectedSlotId && !s.isPast);
+        if (!stillValid) {
+          selectedSlotId = '';
+        }
+      }
       renderIntraday(forecast);
       renderGrid(forecast);
       if (selectedSlotId) {

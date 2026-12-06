@@ -253,6 +253,24 @@ test('CoverageForecastCalendar renders 14 day cells, highlights risk days, and u
     // Click day 0 and verify detail switches to day 0 date
     cells[0].dispatchEvent({ type: 'click', target: cells[0] });
     assert.ok(card.el.querySelector('.cons-fc-detail').textContent.includes(forecast.days[0].date));
+
+    // Click a reset day cell (with Gemini logo badge) and verify it activates cleanly without throwing
+    const resetIdx = forecast.days.findIndex((d) => Array.isArray(d.resets) && d.resets.length > 0);
+    assert.ok(resetIdx >= 0);
+    cells[resetIdx].dispatchEvent({ type: 'click', target: cells[resetIdx] });
+    assert.equal(cells[resetIdx].classList.contains('is-selected'), true);
+    assert.equal(cells[0].classList.contains('is-selected'), false);
+    const resetDetailEl = card.el.querySelector('.cons-fc-detail');
+    assert.ok(resetDetailEl.textContent.includes(forecast.days[resetIdx].date));
+    assert.ok(resetDetailEl.querySelector('.cons-fc-detail-resets svg.cons-fc-gemini-logo'));
+
+    // Click an active intraday slot, then re-update and verify intraday selection persists
+    activeSlot.dispatchEvent({ type: 'click', target: activeSlot });
+    card.refs.update({ forecast });
+    const refreshedSlot = card.el.querySelector(`button.cons-fc-intraday-cell[data-slot-id="${activeSlot.getAttribute('data-slot-id')}"]`);
+    assert.equal(refreshedSlot.classList.contains('is-selected'), true);
+    assert.equal(card.el.querySelector('.cons-fc-grid').querySelectorAll('.cons-fc-cell.is-selected').length, 0);
+
     card.destroy();
   } finally {
     globalThis.document = prevDoc;

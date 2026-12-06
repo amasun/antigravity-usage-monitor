@@ -46405,9 +46405,7 @@ h('span',{text: `${t('cons.forecastDetailSources')}: ${sourceText}`}),
 ...(resetText
 ?[
 h('span',{className: 'cons-fc-detail-resets'},[
-hasCycleReset
-? createGeminiLogoIcon({size: 11})
-: h('span',{text: '↻'}),
+createGeminiLogoIcon({size: 11}),
 h('span',{text: `${t('cons.forecastDetailResets')}: ${resetText}`}),
 ]),
 ]
@@ -46544,9 +46542,7 @@ h('span',{text: `${t('cons.forecastDetailSources')}: ${sourceText}`}),
 ...(resetText
 ?[
 h('span',{className: 'cons-fc-detail-resets'},[
-hasCycleReset
-? createGeminiLogoIcon({size: 11})
-: h('span',{text: '↻'}),
+createGeminiLogoIcon({size: 11}),
 h('span',{text: `${t('cons.forecastDetailResets')}: ${resetText}`}),
 ]),
 ]
@@ -46560,7 +46556,7 @@ if(days.length === 0){
 setChildren(gridEl,[]);
 return;
 }
-if(!selectedDate || !days.some((d)=> d.date === selectedDate)){
+if(!selectedSlotId &&(!selectedDate || !days.some((d)=> d.date === selectedDate))){
 const firstRisk = days.find((d)=> d.status === 'risk');
 selectedDate = firstRisk ? firstRisk.date : days[0].date;
 }
@@ -46627,7 +46623,9 @@ h('div',{className: 'cons-fc-cell-status text-mono',text: subText}),
 nodes.push(cellBtn);
 }
 setChildren(gridEl,nodes);
+if(!selectedSlotId && selectedDate){
 renderDetail(forecast,selectedDate);
+}
 }
 function update({forecast} ={}){
 lastForecast = forecast || null;
@@ -46675,6 +46673,13 @@ text: `${tierLabel} · ${cycleLabel} · ${acc.remainingPct}%${resetStr}`,
 ]);
 });
 setChildren(accountsRowEl,acctNodes);
+if(selectedSlotId){
+const slots = Array.isArray(forecast?.intraday?.slots)? forecast.intraday.slots :[];
+const stillValid = slots.some((s)=> s.id === selectedSlotId && !s.isPast);
+if(!stillValid){
+selectedSlotId = '';
+}
+}
 renderIntraday(forecast);
 renderGrid(forecast);
 if(selectedSlotId){
