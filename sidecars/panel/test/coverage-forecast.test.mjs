@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { buildMultiAccountCoverageForecast } from '../backend/coverage-forecast.mjs';
+import { buildMultiAccountCoverageForecast } from '../backend/telemetry/coverage-forecast.mjs';
 import { createMockDom } from './mock-dom.mjs';
 
 const DAY_MS = 24 * 60 * 60 * 1000;

@@ -1,8 +1,8 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import vm from 'node:vm';
-import { dispatchBridgeApiRequest } from '../backend/api-actions.mjs';
-import { createTriggerCompactExpression } from '../backend/window-bridge.mjs';
+import { dispatchBridgeApiRequest } from '../backend/api/router.mjs';
+import { createTriggerCompactExpression } from '../backend/bridge/controller.mjs';
 import { createMockDom } from './mock-dom.mjs';
 
 test('createTriggerCompactExpression injects /compact into empty composer, protects non-empty draft, and handles missing editor', async () => {

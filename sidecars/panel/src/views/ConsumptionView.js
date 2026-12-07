@@ -140,8 +140,7 @@ export const ConsumptionView = defineComponent({
             draftStartMs = floorToStartOfMinuteMs(nowMs - 24 * 3600 * 1000);
             draftEndMs = ceilToEndOfMinuteMs(nowMs);
             hasUncommittedCustomDraft = false;
-            startPicker.setValue(draftStartMs);
-            endPicker.setValue(draftEndMs);
+            syncRangePickers();
             selectConsumptionTimeRange('custom', {
               customStartMs: draftStartMs,
               customEndMs: draftEndMs,
@@ -151,8 +150,7 @@ export const ConsumptionView = defineComponent({
           draftStartMs = st.customStartMs;
           draftEndMs = st.customEndMs;
           hasUncommittedCustomDraft = false;
-          startPicker.setValue(draftStartMs);
-          endPicker.setValue(draftEndMs);
+          syncRangePickers();
         } else {
           hasUncommittedCustomDraft = false;
         }
@@ -162,21 +160,40 @@ export const ConsumptionView = defineComponent({
 
     const startPicker = CustomDateTimePicker({
       modelValue: draftStartMs,
+      rangeStartMs: draftStartMs,
+      rangeEndMs: draftEndMs,
+      rangeRole: 'start',
       onUpdateModelValue: (ms) => {
         draftStartMs = ms;
         hasUncommittedCustomDraft = true;
-        startPicker.setValue(ms);
+        syncRangePickers();
       },
     });
 
     const endPicker = CustomDateTimePicker({
       modelValue: draftEndMs,
+      rangeStartMs: draftStartMs,
+      rangeEndMs: draftEndMs,
+      rangeRole: 'end',
       onUpdateModelValue: (ms) => {
         draftEndMs = ms;
         hasUncommittedCustomDraft = true;
-        endPicker.setValue(ms);
+        syncRangePickers();
       },
     });
+
+    function syncRangePickers() {
+      startPicker.setProps({
+        modelValue: draftStartMs,
+        rangeStartMs: draftStartMs,
+        rangeEndMs: draftEndMs,
+      });
+      endPicker.setProps({
+        modelValue: draftEndMs,
+        rangeStartMs: draftStartMs,
+        rangeEndMs: draftEndMs,
+      });
+    }
 
     const applyCustomBtnLabel = h('span', { text: t('cons.applyFilter') });
     const applyCustomBtn = h(
@@ -195,8 +212,7 @@ export const ConsumptionView = defineComponent({
           draftEndMs = maxMs;
           hasUncommittedCustomDraft = false;
           hasCommittedCustomRange = true;
-          startPicker.setValue(minMs);
-          endPicker.setValue(maxMs);
+          syncRangePickers();
           selectConsumptionTimeRange('custom', {
             customStartMs: minMs,
             customEndMs: maxMs,
@@ -392,8 +408,7 @@ export const ConsumptionView = defineComponent({
       draftEndMs = maxMs;
       hasUncommittedCustomDraft = false;
       hasCommittedCustomRange = true;
-      startPicker.setValue(minMs);
-      endPicker.setValue(maxMs);
+      syncRangePickers();
       selectConsumptionTimeRange('custom', {
         customStartMs: minMs,
         customEndMs: maxMs,
@@ -548,8 +563,7 @@ export const ConsumptionView = defineComponent({
       if (!hasUncommittedCustomDraft) {
         draftStartMs = slice.customStartMs;
         draftEndMs = slice.customEndMs;
-        startPicker.setValue(draftStartMs);
-        endPicker.setValue(draftEndMs);
+        syncRangePickers();
       }
 
       const isCustomWeeklyMode =
