@@ -356,15 +356,17 @@ function cliUsageReadExternalDeepStats(productRoots, entriesMap) {
       Number(rawEntry.lastModifiedMs || 0),
       cliUsageLatestStepMs(steps)
     );
+    // 外部统计缓存可补充归档步骤，归档状态与脱敏标题沿用账本。
+    const archived = entriesMap.get(lower)?.archived === true;
     cliUsageMergeConversationEntry(entriesMap, lower, {
       cascadeId: lower,
-      title: String(rawEntry.title || '').trim(),
+      title: archived ? '' : String(rawEntry.title || '').trim(),
       appSource: normalizeCliUsageAppSourceKey(rawEntry.appSource),
       accountName: String(rawEntry.accountName || '').trim(),
       workspaceUri: String(rawEntry.workspaceUri || '').trim(),
       parentConversationId: String(rawEntry.parentConversationId || '').trim().toLowerCase(),
       rootConversationId: String(rawEntry.rootConversationId || '').trim().toLowerCase(),
-      archived: false,
+      archived,
       lastModifiedMs,
       _ledgerSyncedMs: lastModifiedMs,
       _fromColdLedger: false,
