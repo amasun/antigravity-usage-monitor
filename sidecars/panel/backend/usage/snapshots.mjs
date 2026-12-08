@@ -5,9 +5,11 @@ import {
   finalizeModelBreakdownMap,
   resolveStepQuotaBillingMs,
 } from './calculation.mjs';
-import { decodeWorkspaceFileUriToPath } from '../../shared/workspace-uri.mjs';
+import { normalizeWorkspaceBucket } from '../../shared/workspace-uri.mjs';
 import { getEndpointCacheStore } from '../upstream/endpoints.mjs';
 import { loadExternalDeepStatsCache } from '../sources/external-stats.mjs';
+
+export { normalizeWorkspaceBucket };
 
 export const MAX_USAGE_SNAPSHOT_ENDPOINTS = 8;
 export const lastUsageSnapshotsByEndpoint = new Map();
@@ -129,24 +131,6 @@ export function collectUsageEntriesToAggregate(familySet, endpoint = null) {
 const MAX_TOP_CONVERSATIONS_LIMIT = 10;
 const MAX_TOP_WORKSPACES_LIMIT = 12;
 const UNBOUND_WORKSPACE_KEY = '__unbound__';
-
-/**
- * 将 `file://` URI 或本地文件系统路径归一化为稳定的工作区聚合键、项目短名及可读路径。
- *
- * @param {string} rawUri
- * @returns {{ workspaceKey: string, label: string, workspacePath: string }|null}
- */
-export function normalizeWorkspaceBucket(rawUri) {
-  const decoded = decodeWorkspaceFileUriToPath(rawUri);
-  if (!decoded) return null;
-  const parts = decoded.split('/').filter(Boolean);
-  const label = parts.length > 0 ? parts[parts.length - 1] : decoded;
-  return {
-    workspaceKey: decoded.toLowerCase(),
-    label,
-    workspacePath: decoded,
-  };
-}
 
 export function accumulateStepIntoWorkspaceMap(
   perWorkspaceMap,

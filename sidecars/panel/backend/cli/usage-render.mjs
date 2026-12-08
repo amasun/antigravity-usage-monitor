@@ -1050,8 +1050,8 @@ export function renderCliUsageReport(
       return;
     }
     const ageText = q.ageMs != null ? cliUsageFormatAge(q.ageMs, w) : '';
-    const staleTag = q.isStale ? ` · ${w.quotaStale}` : '';
-    lines.push('', `${bold(w.quotaTitle)}${ageText ? dim(` · ${ageText}${staleTag}`) : ''}`);
+    const freshness = [ageText, q.isStale && w.quotaStale].filter(Boolean).join(' · ');
+    lines.push('', `${bold(w.quotaTitle)}${freshness ? dim(` · ${freshness}`) : ''}`);
     const showUsed = report?.settings?.quotaDisplayMode === 'used';
     for (const p of q.pools) {
       const segs = [];

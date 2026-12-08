@@ -523,6 +523,7 @@ function cliUsageResolveTargetCid(rawTarget, entriesMap, summariesMap, productRo
  *   includeDeleted?: boolean,
  *   nowMs?: number,
  *   maxLiveDbScans?: number,
+ *   snapshotOnly?: boolean,
  * }} [options={}]
  */
 export function loadCliUsageDataset({
@@ -537,6 +538,7 @@ export function loadCliUsageDataset({
   includeDeleted = false,
   nowMs = Date.now(),
   maxLiveDbScans = CLI_USAGE_DEFAULT_MAX_LIVE_DB_SCANS,
+  snapshotOnly = false,
 } = {}) {
   const effectiveGeminiBase =
     String(geminiBase || '').trim() ||
@@ -551,14 +553,16 @@ export function loadCliUsageDataset({
 
   const rawSettings = cliUsageLoadFreshestJson(candidateDataDirs, 'settings.json') || {};
   const settings = normalizeFullSettings(rawSettings);
-  const fxStatus =
-    cliUsageLoadFreshestJson(candidateDataDirs, 'fx_rates_cache.json', (o) => o?.fetchedAtMs) ||
-    null;
   const snapshot = cliUsageLoadFreshestJson(
     candidateDataDirs,
     'cli-status-snapshot.json',
     (o) => o?.updatedAtMs
   );
+  if (snapshotOnly) return { nowMs, settings, snapshot };
+
+  const fxStatus =
+    cliUsageLoadFreshestJson(candidateDataDirs, 'fx_rates_cache.json', (o) => o?.fetchedAtMs) ||
+    null;
 
   const productRoots = CLI_USAGE_PRODUCT_SPECS.map(({ dirName, appSource }) => {
     const root = join(effectiveGeminiBase, dirName);
