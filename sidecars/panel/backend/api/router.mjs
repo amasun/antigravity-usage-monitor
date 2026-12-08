@@ -30,7 +30,6 @@ import {
 import {
   executeNetworkProxyGetAction,
   executeNetworkProxyPostAction,
-  maybeAutoRelaunchNetworkProxy,
 } from './network-proxy.mjs';
 import {
   executeSessionMigrationCatalogAction,
@@ -300,12 +299,6 @@ export function bootWindowBridgeRuntime({
   }, 1500).unref?.();
 
   const bootSettings = loadSettings();
-  if (isInitialBoot && lsRuntimeEndpoint.addr) {
-    void maybeAutoRelaunchNetworkProxy({
-      settings: bootSettings,
-      isInitialBoot: true,
-    }).catch(() => {});
-  }
   ensureCliStatusLineConfigured({ enabled: bootSettings.enableCliStatusLine !== false });
   ensureCliUsageHookConfigured({ enabled: bootSettings.enableCliUsageHook === true });
   if (allowDynamicLs && isAccountSwitchFeatureActive(bootSettings)) {

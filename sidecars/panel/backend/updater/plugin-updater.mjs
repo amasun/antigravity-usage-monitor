@@ -57,14 +57,16 @@ import {
 } from 'node:fs';
 import { inflateRawSync } from 'node:zlib';
 import { loadJson, saveJson } from '../storage/cache/json-files.mjs';
+import {
+  normalizeNetworkProxyMode,
+  normalizeNetworkProxyUrl,
+} from '../../shared/settings-normalization.mjs';
 import { loadSettings } from '../settings/store.mjs';
 import {
-  MANAGED_PROXY_ENV_KEYS,
-  NETWORK_PROXY_MANAGED_ENV_KEY,
+  PLUGIN_PROXY_ENV_KEYS,
   resolveEffectivePluginProxyUrl,
 } from '../proxy/system-proxy.mjs';
 import { fetchHttpsViaExplicitProxy } from '../proxy/tunnel.mjs';
-import { applyOrClearManagedProxyEnv } from '../proxy/host-profile.mjs';
 import {
   DEFERRED_UPDATE_TRIGGER_FILES,
   STALE_UPDATE_STAGING_MAX_AGE_MS,
@@ -97,7 +99,8 @@ async function fetchPluginRemoteViaProxy(url, { headers = {}, timeoutMs = 15000,
   if (activeAddr !== 'test.invalid' && String(url || '').startsWith('https://')) {
     const settings = loadSettings();
     const isExplicitManualProxy =
-      settings?.developerModeEnabled === true && settings?.networkProxyMode === 'manual';
+      normalizeNetworkProxyMode(settings?.networkProxyMode) === 'manual' &&
+      Boolean(normalizeNetworkProxyUrl(settings?.networkProxyUrl));
     let proxyUrl = '';
     try {
       const host = new URL(url).hostname;
@@ -133,22 +136,24 @@ async function resolveGitNetworkExecOpts(remoteUrl = '') {
   if (activeAddr === 'test.invalid') return {};
   try {
     const settings = loadSettings();
+    const mode = normalizeNetworkProxyMode(settings?.networkProxyMode);
     const remoteHost = extractGitRemoteHostname(remoteUrl);
     const proxyUrl = await resolveEffectivePluginProxyUrl(remoteHost, { settings }).catch(() => '');
-    const hadManagedInEnv = Boolean(String(process.env?.[NETWORK_PROXY_MANAGED_ENV_KEY] || '').trim());
     if (!proxyUrl) {
-      if (!hadManagedInEnv) return {};
+      if (mode !== 'off') return {};
       const cleanedEnv = { ...process.env };
-      applyOrClearManagedProxyEnv(
-        cleanedEnv,
-        { active: false, clearManaged: true },
-        { hadManagedInEnv: true }
-      );
-      return { env: cleanedEnv };
+      let stripped = false;
+      for (const key of PLUGIN_PROXY_ENV_KEYS) {
+        if (cleanedEnv[key] !== undefined) {
+          delete cleanedEnv[key];
+          stripped = true;
+        }
+      }
+      return stripped ? { env: cleanedEnv } : {};
     }
     const envCopy = { ...process.env };
     const bypass = settings?.networkProxyBypass || 'localhost,127.0.0.1,::1';
-    for (const key of MANAGED_PROXY_ENV_KEYS) {
+    for (const key of PLUGIN_PROXY_ENV_KEYS) {
       envCopy[key] = key.toLowerCase() === 'no_proxy' ? bypass : proxyUrl;
     }
     return { env: envCopy };

@@ -2,7 +2,7 @@
 'use strict';
 
 // --- shared/settings-normalization.mjs ---
-const { SUPPORTED_LOCALE_ENTRIES, SUPPORTED_LOCALES, SUPPORTED_LANGUAGES, THEME_ACCENT_KEYS, FONT_SCALE_KEYS, TOPBAR_SLOT_KEYS, DEFAULT_TOPBAR_SLOTS, MIN_TOPBAR_SLOTS, MAX_TOPBAR_SLOTS, DEFAULT_CLI_STATUSLINE_SLOTS, MIN_CLI_STATUSLINE_SLOTS, MAX_CLI_STATUSLINE_SLOTS, CLI_STATUSLINE_PRESETS, OVERVIEW_MODULE_KEYS, DEFAULT_OVERVIEW_MODULES, DEFAULT_HOVER_MODULES, METRIC_CARD_STYLES, HOVER_METRIC_STYLES, DEFAULT_OVERVIEW_METRIC_STYLE, DEFAULT_HOVER_METRIC_STYLE, DEFAULT_HOVER_SYNC_OVERVIEW_METRICS, MAX_LARGE_METRIC_SLOTS, METRIC_GRID_COLS, METRIC_GRID_ROWS, DEFAULT_METRIC_ROWS, DEFAULT_OVERVIEW_METRIC_ROWS, DEFAULT_HOVER_METRIC_ROWS, METRIC_CARD_SIZES, DEFAULT_OVERVIEW_METRIC_SIZES, DEFAULT_HOVER_METRIC_SIZES, METRIC_TEXT_MODES, DEFAULT_METRIC_TEXT_MODE, DEFAULT_OVERVIEW_METRIC_TEXT_MODE, DEFAULT_HOVER_METRIC_TEXT_MODE, MAX_OVERVIEW_METRICS, OVERVIEW_METRIC_KEYS, DEFAULT_OVERVIEW_METRICS, DEFAULT_HOVER_METRICS, STEP_TABLE_COLUMN_KEYS, DEFAULT_STEP_TABLE_COLUMNS, DEFAULT_STEP_TOKEN_COMBO_FORMAT, STEP_TOKEN_SEGMENT_ALIASES, POPOVER_WIDTH_MODES, MIN_POPOVER_WIDTH, MAX_POPOVER_WIDTH, DEFAULT_POPOVER_WIDTH, resolveLocaleFromLanguageTag, normalizeLanguageSetting, normalizeThemeAccent, normalizeFontScale, normalizeModelDisplayMode, normalizePopoverWidthMode, normalizePopoverWidth, parseStepTokenComboSegments, normalizeStepTokenComboFormat, normalizePluginUpdateMode, normalizeWindowMountMode, VSCODE_MOUNT_MODES, DEFAULT_VSCODE_MOUNT_MODE, normalizeVsCodeMountMode, normalizeWeeklyLimitMode, normalizeTopbarCapsuleSlots, normalizeCliStatusLineSlots, resolveEffectiveCliStatusLineSlots, normalizeOverviewMetrics, normalizeOverviewModules, normalizeHoverModules, normalizeMetricCardStyle, normalizeOverviewMetricStyle, normalizeHoverMetricStyle, normalizeMetricGridRows, normalizeOverviewMetricRows, normalizeHoverMetricRows, normalizeMetricCardSize, normalizeMetricCardSizes, normalizeOverviewMetricSizes, normalizeHoverMetricSizes, normalizeMetricTextMode, normalizeOverviewMetricTextMode, normalizeHoverMetricTextMode, deriveMetricCardStyleFromLayout, packMetricBentoLayout, normalizeHoverSyncOverviewMetrics, normalizeHoverMetrics, resolveEffectiveMetricMatrixConfig, normalizeStepTableColumns, normalizeStandalonePort, normalizeModernUi, CONTEXT_AGENT_MODES, DEFAULT_CONTEXT_AGENT_MODE, TOPBAR_MULTI_SESSION_MODES, DEFAULT_TOPBAR_MULTI_SESSION_MODE, normalizeTopbarMultiSessionMode, isTopbarMultiSessionVisible, QUOTA_DISPLAY_MODES, DEFAULT_QUOTA_DISPLAY_MODE, normalizeQuotaDisplayMode, QUOTA_RESET_TIME_FORMATS, DEFAULT_QUOTA_RESET_TIME_FORMAT, normalizeQuotaResetTimeFormat, QUOTA_PACE_MARKER_MODES, DEFAULT_QUOTA_PACE_MARKER, normalizeQuotaPaceMarker, ACCOUNT_QUOTA_REFRESH_MINUTES, DEFAULT_ACCOUNT_QUOTA_REFRESH_MINUTES, normalizeAccountQuotaRefreshMinutes, ACCOUNT_AUTO_SWITCH_THRESHOLDS, DEFAULT_ACCOUNT_AUTO_SWITCH_THRESHOLD, normalizeAccountAutoSwitchThreshold, normalizeContextAgentMode, normalizeExperimentalQuotaReservation, normalizeExperimentalModernUi, normalizeAutoConfigureLaunch, normalizeEnableRemoteSshTelemetry, normalizeEnableCliUsageHook, normalizeDeveloperModeEnabled, normalizeRiskyFeaturesEnabled, isRiskyFeaturesGateOpen, isContextWindowFeatureActive, isAccountSwitchFeatureActive, STAGE_COLOR_TOKENS, METRIC_STAGE_FAMILY_KEYS, METRIC_STAGE_FAMILY_DEFS, CONTEXT_UI_CHANNEL_KEYS, QUOTA_LEGEND_ITEM_KEYS, CAPSULE_HOVER_MODES, DEFAULT_CAPSULE_HOVER_MODE, DEFAULT_HOVER_INTERACTIVE, CAPSULE_CLICK_ACTIONS, DEFAULT_CAPSULE_CLICK_ACTION, MULTI_SESSION_CAPSULE_STYLES, DEFAULT_MULTI_SESSION_CAPSULE_STYLE, CAPSULE_PCT_SLOT_KEYS, CAPSULE_GRAPHIC_MODES, CAPSULE_CONTEXT_HOVER_LEGEND_MODES, DEFAULT_CAPSULE_CONTEXT_HOVER_LEGEND_MODE, CLI_GRAPHIC_MODES, SLOT_DENSITY_MODES, STEP_COLORABLE_COLUMN_KEYS, STEP_UNIT_COLUMN_KEYS, MAX_CUSTOM_STRUCTURE_PRESETS, DEFAULT_MODULE_CONFIGS, DEFAULT_HOVER_MODULE_CONFIGS, cloneDefaultHoverModuleConfigs, normalizeStageColorValue, getDefaultMetricStageRule, normalizeSingleMetricStageRule, isDefaultMetricStageRule, normalizeMetricStageRules, resolveMetricStageRule, resolveMetricStageFamilyForKey, normalizeContextChannelColors, normalizeCapsuleHoverMode, normalizeHoverInteractive, normalizeCapsuleClickAction, normalizeMultiSessionCapsuleStyle, normalizeCapsuleContextHoverLegendMode, getDefaultCapsuleSlotConfig, resolveCapsuleSlotConfig, normalizeCapsuleSlotConfigs, getDefaultCliSlotConfig, resolveCliSlotConfig, normalizeCliSlotConfigs, normalizeModuleConfigs, normalizeHoverModuleConfigs, resolveEffectiveModuleConfigs, normalizeStepColumnConfigs, normalizeStructurePresetSnapshot, normalizeStructurePresets, BUILT_IN_STRUCTURE_PRESETS, NETWORK_PROXY_MODES, DEFAULT_NETWORK_PROXY_MODE, DEFAULT_NETWORK_PROXY_BYPASS, normalizeNetworkProxyMode, formatNetworkProxyHost, normalizeNetworkProxyUrl, isValidNetworkProxyUrl, maskNetworkProxyUrl, normalizeNetworkProxyBypass, isValidNetworkProxyBypass, normalizeNetworkProxyForceHttp1, normalizeNetworkProxyAutoRelaunch, isNetworkProxyGateOpen, isNetworkProxyFeatureActive } = (() => {
+const { SUPPORTED_LOCALE_ENTRIES, SUPPORTED_LOCALES, SUPPORTED_LANGUAGES, THEME_ACCENT_KEYS, FONT_SCALE_KEYS, TOPBAR_SLOT_KEYS, DEFAULT_TOPBAR_SLOTS, MIN_TOPBAR_SLOTS, MAX_TOPBAR_SLOTS, DEFAULT_CLI_STATUSLINE_SLOTS, MIN_CLI_STATUSLINE_SLOTS, MAX_CLI_STATUSLINE_SLOTS, CLI_STATUSLINE_PRESETS, OVERVIEW_MODULE_KEYS, DEFAULT_OVERVIEW_MODULES, DEFAULT_HOVER_MODULES, METRIC_CARD_STYLES, HOVER_METRIC_STYLES, DEFAULT_OVERVIEW_METRIC_STYLE, DEFAULT_HOVER_METRIC_STYLE, DEFAULT_HOVER_SYNC_OVERVIEW_METRICS, MAX_LARGE_METRIC_SLOTS, METRIC_GRID_COLS, METRIC_GRID_ROWS, DEFAULT_METRIC_ROWS, DEFAULT_OVERVIEW_METRIC_ROWS, DEFAULT_HOVER_METRIC_ROWS, METRIC_CARD_SIZES, DEFAULT_OVERVIEW_METRIC_SIZES, DEFAULT_HOVER_METRIC_SIZES, METRIC_TEXT_MODES, DEFAULT_METRIC_TEXT_MODE, DEFAULT_OVERVIEW_METRIC_TEXT_MODE, DEFAULT_HOVER_METRIC_TEXT_MODE, MAX_OVERVIEW_METRICS, OVERVIEW_METRIC_KEYS, DEFAULT_OVERVIEW_METRICS, DEFAULT_HOVER_METRICS, STEP_TABLE_COLUMN_KEYS, DEFAULT_STEP_TABLE_COLUMNS, DEFAULT_STEP_TOKEN_COMBO_FORMAT, STEP_TOKEN_SEGMENT_ALIASES, POPOVER_WIDTH_MODES, MIN_POPOVER_WIDTH, MAX_POPOVER_WIDTH, DEFAULT_POPOVER_WIDTH, resolveLocaleFromLanguageTag, normalizeLanguageSetting, normalizeThemeAccent, normalizeFontScale, normalizeModelDisplayMode, normalizePopoverWidthMode, normalizePopoverWidth, parseStepTokenComboSegments, normalizeStepTokenComboFormat, normalizePluginUpdateMode, normalizeWindowMountMode, VSCODE_MOUNT_MODES, DEFAULT_VSCODE_MOUNT_MODE, normalizeVsCodeMountMode, normalizeWeeklyLimitMode, normalizeTopbarCapsuleSlots, normalizeCliStatusLineSlots, resolveEffectiveCliStatusLineSlots, normalizeOverviewMetrics, normalizeOverviewModules, normalizeHoverModules, normalizeMetricCardStyle, normalizeOverviewMetricStyle, normalizeHoverMetricStyle, normalizeMetricGridRows, normalizeOverviewMetricRows, normalizeHoverMetricRows, normalizeMetricCardSize, normalizeMetricCardSizes, normalizeOverviewMetricSizes, normalizeHoverMetricSizes, normalizeMetricTextMode, normalizeOverviewMetricTextMode, normalizeHoverMetricTextMode, deriveMetricCardStyleFromLayout, packMetricBentoLayout, normalizeHoverSyncOverviewMetrics, normalizeHoverMetrics, resolveEffectiveMetricMatrixConfig, normalizeStepTableColumns, normalizeStandalonePort, normalizeModernUi, CONTEXT_AGENT_MODES, DEFAULT_CONTEXT_AGENT_MODE, TOPBAR_MULTI_SESSION_MODES, DEFAULT_TOPBAR_MULTI_SESSION_MODE, normalizeTopbarMultiSessionMode, isTopbarMultiSessionVisible, QUOTA_DISPLAY_MODES, DEFAULT_QUOTA_DISPLAY_MODE, normalizeQuotaDisplayMode, QUOTA_RESET_TIME_FORMATS, DEFAULT_QUOTA_RESET_TIME_FORMAT, normalizeQuotaResetTimeFormat, QUOTA_PACE_MARKER_MODES, DEFAULT_QUOTA_PACE_MARKER, normalizeQuotaPaceMarker, ACCOUNT_QUOTA_REFRESH_MINUTES, DEFAULT_ACCOUNT_QUOTA_REFRESH_MINUTES, normalizeAccountQuotaRefreshMinutes, ACCOUNT_AUTO_SWITCH_THRESHOLDS, DEFAULT_ACCOUNT_AUTO_SWITCH_THRESHOLD, normalizeAccountAutoSwitchThreshold, normalizeContextAgentMode, normalizeExperimentalQuotaReservation, normalizeExperimentalModernUi, normalizeAutoConfigureLaunch, normalizeEnableRemoteSshTelemetry, normalizeEnableCliUsageHook, normalizeDeveloperModeEnabled, normalizeRiskyFeaturesEnabled, isRiskyFeaturesGateOpen, isContextWindowFeatureActive, isAccountSwitchFeatureActive, STAGE_COLOR_TOKENS, METRIC_STAGE_FAMILY_KEYS, METRIC_STAGE_FAMILY_DEFS, CONTEXT_UI_CHANNEL_KEYS, QUOTA_LEGEND_ITEM_KEYS, CAPSULE_HOVER_MODES, DEFAULT_CAPSULE_HOVER_MODE, DEFAULT_HOVER_INTERACTIVE, CAPSULE_CLICK_ACTIONS, DEFAULT_CAPSULE_CLICK_ACTION, MULTI_SESSION_CAPSULE_STYLES, DEFAULT_MULTI_SESSION_CAPSULE_STYLE, CAPSULE_PCT_SLOT_KEYS, CAPSULE_GRAPHIC_MODES, CAPSULE_CONTEXT_HOVER_LEGEND_MODES, DEFAULT_CAPSULE_CONTEXT_HOVER_LEGEND_MODE, CLI_GRAPHIC_MODES, SLOT_DENSITY_MODES, STEP_COLORABLE_COLUMN_KEYS, STEP_UNIT_COLUMN_KEYS, MAX_CUSTOM_STRUCTURE_PRESETS, DEFAULT_MODULE_CONFIGS, DEFAULT_HOVER_MODULE_CONFIGS, cloneDefaultHoverModuleConfigs, normalizeStageColorValue, getDefaultMetricStageRule, normalizeSingleMetricStageRule, isDefaultMetricStageRule, normalizeMetricStageRules, resolveMetricStageRule, resolveMetricStageFamilyForKey, normalizeContextChannelColors, normalizeCapsuleHoverMode, normalizeHoverInteractive, normalizeCapsuleClickAction, normalizeMultiSessionCapsuleStyle, normalizeCapsuleContextHoverLegendMode, getDefaultCapsuleSlotConfig, resolveCapsuleSlotConfig, normalizeCapsuleSlotConfigs, getDefaultCliSlotConfig, resolveCliSlotConfig, normalizeCliSlotConfigs, normalizeModuleConfigs, normalizeHoverModuleConfigs, resolveEffectiveModuleConfigs, normalizeStepColumnConfigs, normalizeStructurePresetSnapshot, normalizeStructurePresets, BUILT_IN_STRUCTURE_PRESETS, NETWORK_PROXY_MODES, DEFAULT_NETWORK_PROXY_MODE, DEFAULT_NETWORK_PROXY_BYPASS, normalizeNetworkProxyMode, formatNetworkProxyHost, normalizeNetworkProxyUrl, isValidNetworkProxyUrl, maskNetworkProxyUrl, normalizeNetworkProxyBypass, isValidNetworkProxyBypass, isNetworkProxyGateOpen, isNetworkProxyFeatureActive } = (() => {
 const SUPPORTED_LOCALE_ENTRIES = Object.freeze([
 Object.freeze({
 locale: 'zh-CN',
@@ -1994,14 +1994,6 @@ if(typeof raw !== 'string')return false;
 return raw.length <= 512 && !NETWORK_PROXY_UNSAFE_BYPASS_RE.test(raw);
 }
 
-function normalizeNetworkProxyForceHttp1(val){
-return val === true;
-}
-
-function normalizeNetworkProxyAutoRelaunch(val){
-return val === true;
-}
-
 function isNetworkProxyGateOpen(){
 return true;
 }
@@ -2013,7 +2005,7 @@ if(mode === 'system')return true;
 if(mode === 'manual')return Boolean(normalizeNetworkProxyUrl(settings.networkProxyUrl));
 return false;
 }
-return { SUPPORTED_LOCALE_ENTRIES, SUPPORTED_LOCALES, SUPPORTED_LANGUAGES, THEME_ACCENT_KEYS, FONT_SCALE_KEYS, TOPBAR_SLOT_KEYS, DEFAULT_TOPBAR_SLOTS, MIN_TOPBAR_SLOTS, MAX_TOPBAR_SLOTS, DEFAULT_CLI_STATUSLINE_SLOTS, MIN_CLI_STATUSLINE_SLOTS, MAX_CLI_STATUSLINE_SLOTS, CLI_STATUSLINE_PRESETS, OVERVIEW_MODULE_KEYS, DEFAULT_OVERVIEW_MODULES, DEFAULT_HOVER_MODULES, METRIC_CARD_STYLES, HOVER_METRIC_STYLES, DEFAULT_OVERVIEW_METRIC_STYLE, DEFAULT_HOVER_METRIC_STYLE, DEFAULT_HOVER_SYNC_OVERVIEW_METRICS, MAX_LARGE_METRIC_SLOTS, METRIC_GRID_COLS, METRIC_GRID_ROWS, DEFAULT_METRIC_ROWS, DEFAULT_OVERVIEW_METRIC_ROWS, DEFAULT_HOVER_METRIC_ROWS, METRIC_CARD_SIZES, DEFAULT_OVERVIEW_METRIC_SIZES, DEFAULT_HOVER_METRIC_SIZES, METRIC_TEXT_MODES, DEFAULT_METRIC_TEXT_MODE, DEFAULT_OVERVIEW_METRIC_TEXT_MODE, DEFAULT_HOVER_METRIC_TEXT_MODE, MAX_OVERVIEW_METRICS, OVERVIEW_METRIC_KEYS, DEFAULT_OVERVIEW_METRICS, DEFAULT_HOVER_METRICS, STEP_TABLE_COLUMN_KEYS, DEFAULT_STEP_TABLE_COLUMNS, DEFAULT_STEP_TOKEN_COMBO_FORMAT, STEP_TOKEN_SEGMENT_ALIASES, POPOVER_WIDTH_MODES, MIN_POPOVER_WIDTH, MAX_POPOVER_WIDTH, DEFAULT_POPOVER_WIDTH, resolveLocaleFromLanguageTag, normalizeLanguageSetting, normalizeThemeAccent, normalizeFontScale, normalizeModelDisplayMode, normalizePopoverWidthMode, normalizePopoverWidth, parseStepTokenComboSegments, normalizeStepTokenComboFormat, normalizePluginUpdateMode, normalizeWindowMountMode, VSCODE_MOUNT_MODES, DEFAULT_VSCODE_MOUNT_MODE, normalizeVsCodeMountMode, normalizeWeeklyLimitMode, normalizeTopbarCapsuleSlots, normalizeCliStatusLineSlots, resolveEffectiveCliStatusLineSlots, normalizeOverviewMetrics, normalizeOverviewModules, normalizeHoverModules, normalizeMetricCardStyle, normalizeOverviewMetricStyle, normalizeHoverMetricStyle, normalizeMetricGridRows, normalizeOverviewMetricRows, normalizeHoverMetricRows, normalizeMetricCardSize, normalizeMetricCardSizes, normalizeOverviewMetricSizes, normalizeHoverMetricSizes, normalizeMetricTextMode, normalizeOverviewMetricTextMode, normalizeHoverMetricTextMode, deriveMetricCardStyleFromLayout, packMetricBentoLayout, normalizeHoverSyncOverviewMetrics, normalizeHoverMetrics, resolveEffectiveMetricMatrixConfig, normalizeStepTableColumns, normalizeStandalonePort, normalizeModernUi, CONTEXT_AGENT_MODES, DEFAULT_CONTEXT_AGENT_MODE, TOPBAR_MULTI_SESSION_MODES, DEFAULT_TOPBAR_MULTI_SESSION_MODE, normalizeTopbarMultiSessionMode, isTopbarMultiSessionVisible, QUOTA_DISPLAY_MODES, DEFAULT_QUOTA_DISPLAY_MODE, normalizeQuotaDisplayMode, QUOTA_RESET_TIME_FORMATS, DEFAULT_QUOTA_RESET_TIME_FORMAT, normalizeQuotaResetTimeFormat, QUOTA_PACE_MARKER_MODES, DEFAULT_QUOTA_PACE_MARKER, normalizeQuotaPaceMarker, ACCOUNT_QUOTA_REFRESH_MINUTES, DEFAULT_ACCOUNT_QUOTA_REFRESH_MINUTES, normalizeAccountQuotaRefreshMinutes, ACCOUNT_AUTO_SWITCH_THRESHOLDS, DEFAULT_ACCOUNT_AUTO_SWITCH_THRESHOLD, normalizeAccountAutoSwitchThreshold, normalizeContextAgentMode, normalizeExperimentalQuotaReservation, normalizeExperimentalModernUi, normalizeAutoConfigureLaunch, normalizeEnableRemoteSshTelemetry, normalizeEnableCliUsageHook, normalizeDeveloperModeEnabled, normalizeRiskyFeaturesEnabled, isRiskyFeaturesGateOpen, isContextWindowFeatureActive, isAccountSwitchFeatureActive, STAGE_COLOR_TOKENS, METRIC_STAGE_FAMILY_KEYS, METRIC_STAGE_FAMILY_DEFS, CONTEXT_UI_CHANNEL_KEYS, QUOTA_LEGEND_ITEM_KEYS, CAPSULE_HOVER_MODES, DEFAULT_CAPSULE_HOVER_MODE, DEFAULT_HOVER_INTERACTIVE, CAPSULE_CLICK_ACTIONS, DEFAULT_CAPSULE_CLICK_ACTION, MULTI_SESSION_CAPSULE_STYLES, DEFAULT_MULTI_SESSION_CAPSULE_STYLE, CAPSULE_PCT_SLOT_KEYS, CAPSULE_GRAPHIC_MODES, CAPSULE_CONTEXT_HOVER_LEGEND_MODES, DEFAULT_CAPSULE_CONTEXT_HOVER_LEGEND_MODE, CLI_GRAPHIC_MODES, SLOT_DENSITY_MODES, STEP_COLORABLE_COLUMN_KEYS, STEP_UNIT_COLUMN_KEYS, MAX_CUSTOM_STRUCTURE_PRESETS, DEFAULT_MODULE_CONFIGS, DEFAULT_HOVER_MODULE_CONFIGS, cloneDefaultHoverModuleConfigs, normalizeStageColorValue, getDefaultMetricStageRule, normalizeSingleMetricStageRule, isDefaultMetricStageRule, normalizeMetricStageRules, resolveMetricStageRule, resolveMetricStageFamilyForKey, normalizeContextChannelColors, normalizeCapsuleHoverMode, normalizeHoverInteractive, normalizeCapsuleClickAction, normalizeMultiSessionCapsuleStyle, normalizeCapsuleContextHoverLegendMode, getDefaultCapsuleSlotConfig, resolveCapsuleSlotConfig, normalizeCapsuleSlotConfigs, getDefaultCliSlotConfig, resolveCliSlotConfig, normalizeCliSlotConfigs, normalizeModuleConfigs, normalizeHoverModuleConfigs, resolveEffectiveModuleConfigs, normalizeStepColumnConfigs, normalizeStructurePresetSnapshot, normalizeStructurePresets, BUILT_IN_STRUCTURE_PRESETS, NETWORK_PROXY_MODES, DEFAULT_NETWORK_PROXY_MODE, DEFAULT_NETWORK_PROXY_BYPASS, normalizeNetworkProxyMode, formatNetworkProxyHost, normalizeNetworkProxyUrl, isValidNetworkProxyUrl, maskNetworkProxyUrl, normalizeNetworkProxyBypass, isValidNetworkProxyBypass, normalizeNetworkProxyForceHttp1, normalizeNetworkProxyAutoRelaunch, isNetworkProxyGateOpen, isNetworkProxyFeatureActive };
+return { SUPPORTED_LOCALE_ENTRIES, SUPPORTED_LOCALES, SUPPORTED_LANGUAGES, THEME_ACCENT_KEYS, FONT_SCALE_KEYS, TOPBAR_SLOT_KEYS, DEFAULT_TOPBAR_SLOTS, MIN_TOPBAR_SLOTS, MAX_TOPBAR_SLOTS, DEFAULT_CLI_STATUSLINE_SLOTS, MIN_CLI_STATUSLINE_SLOTS, MAX_CLI_STATUSLINE_SLOTS, CLI_STATUSLINE_PRESETS, OVERVIEW_MODULE_KEYS, DEFAULT_OVERVIEW_MODULES, DEFAULT_HOVER_MODULES, METRIC_CARD_STYLES, HOVER_METRIC_STYLES, DEFAULT_OVERVIEW_METRIC_STYLE, DEFAULT_HOVER_METRIC_STYLE, DEFAULT_HOVER_SYNC_OVERVIEW_METRICS, MAX_LARGE_METRIC_SLOTS, METRIC_GRID_COLS, METRIC_GRID_ROWS, DEFAULT_METRIC_ROWS, DEFAULT_OVERVIEW_METRIC_ROWS, DEFAULT_HOVER_METRIC_ROWS, METRIC_CARD_SIZES, DEFAULT_OVERVIEW_METRIC_SIZES, DEFAULT_HOVER_METRIC_SIZES, METRIC_TEXT_MODES, DEFAULT_METRIC_TEXT_MODE, DEFAULT_OVERVIEW_METRIC_TEXT_MODE, DEFAULT_HOVER_METRIC_TEXT_MODE, MAX_OVERVIEW_METRICS, OVERVIEW_METRIC_KEYS, DEFAULT_OVERVIEW_METRICS, DEFAULT_HOVER_METRICS, STEP_TABLE_COLUMN_KEYS, DEFAULT_STEP_TABLE_COLUMNS, DEFAULT_STEP_TOKEN_COMBO_FORMAT, STEP_TOKEN_SEGMENT_ALIASES, POPOVER_WIDTH_MODES, MIN_POPOVER_WIDTH, MAX_POPOVER_WIDTH, DEFAULT_POPOVER_WIDTH, resolveLocaleFromLanguageTag, normalizeLanguageSetting, normalizeThemeAccent, normalizeFontScale, normalizeModelDisplayMode, normalizePopoverWidthMode, normalizePopoverWidth, parseStepTokenComboSegments, normalizeStepTokenComboFormat, normalizePluginUpdateMode, normalizeWindowMountMode, VSCODE_MOUNT_MODES, DEFAULT_VSCODE_MOUNT_MODE, normalizeVsCodeMountMode, normalizeWeeklyLimitMode, normalizeTopbarCapsuleSlots, normalizeCliStatusLineSlots, resolveEffectiveCliStatusLineSlots, normalizeOverviewMetrics, normalizeOverviewModules, normalizeHoverModules, normalizeMetricCardStyle, normalizeOverviewMetricStyle, normalizeHoverMetricStyle, normalizeMetricGridRows, normalizeOverviewMetricRows, normalizeHoverMetricRows, normalizeMetricCardSize, normalizeMetricCardSizes, normalizeOverviewMetricSizes, normalizeHoverMetricSizes, normalizeMetricTextMode, normalizeOverviewMetricTextMode, normalizeHoverMetricTextMode, deriveMetricCardStyleFromLayout, packMetricBentoLayout, normalizeHoverSyncOverviewMetrics, normalizeHoverMetrics, resolveEffectiveMetricMatrixConfig, normalizeStepTableColumns, normalizeStandalonePort, normalizeModernUi, CONTEXT_AGENT_MODES, DEFAULT_CONTEXT_AGENT_MODE, TOPBAR_MULTI_SESSION_MODES, DEFAULT_TOPBAR_MULTI_SESSION_MODE, normalizeTopbarMultiSessionMode, isTopbarMultiSessionVisible, QUOTA_DISPLAY_MODES, DEFAULT_QUOTA_DISPLAY_MODE, normalizeQuotaDisplayMode, QUOTA_RESET_TIME_FORMATS, DEFAULT_QUOTA_RESET_TIME_FORMAT, normalizeQuotaResetTimeFormat, QUOTA_PACE_MARKER_MODES, DEFAULT_QUOTA_PACE_MARKER, normalizeQuotaPaceMarker, ACCOUNT_QUOTA_REFRESH_MINUTES, DEFAULT_ACCOUNT_QUOTA_REFRESH_MINUTES, normalizeAccountQuotaRefreshMinutes, ACCOUNT_AUTO_SWITCH_THRESHOLDS, DEFAULT_ACCOUNT_AUTO_SWITCH_THRESHOLD, normalizeAccountAutoSwitchThreshold, normalizeContextAgentMode, normalizeExperimentalQuotaReservation, normalizeExperimentalModernUi, normalizeAutoConfigureLaunch, normalizeEnableRemoteSshTelemetry, normalizeEnableCliUsageHook, normalizeDeveloperModeEnabled, normalizeRiskyFeaturesEnabled, isRiskyFeaturesGateOpen, isContextWindowFeatureActive, isAccountSwitchFeatureActive, STAGE_COLOR_TOKENS, METRIC_STAGE_FAMILY_KEYS, METRIC_STAGE_FAMILY_DEFS, CONTEXT_UI_CHANNEL_KEYS, QUOTA_LEGEND_ITEM_KEYS, CAPSULE_HOVER_MODES, DEFAULT_CAPSULE_HOVER_MODE, DEFAULT_HOVER_INTERACTIVE, CAPSULE_CLICK_ACTIONS, DEFAULT_CAPSULE_CLICK_ACTION, MULTI_SESSION_CAPSULE_STYLES, DEFAULT_MULTI_SESSION_CAPSULE_STYLE, CAPSULE_PCT_SLOT_KEYS, CAPSULE_GRAPHIC_MODES, CAPSULE_CONTEXT_HOVER_LEGEND_MODES, DEFAULT_CAPSULE_CONTEXT_HOVER_LEGEND_MODE, CLI_GRAPHIC_MODES, SLOT_DENSITY_MODES, STEP_COLORABLE_COLUMN_KEYS, STEP_UNIT_COLUMN_KEYS, MAX_CUSTOM_STRUCTURE_PRESETS, DEFAULT_MODULE_CONFIGS, DEFAULT_HOVER_MODULE_CONFIGS, cloneDefaultHoverModuleConfigs, normalizeStageColorValue, getDefaultMetricStageRule, normalizeSingleMetricStageRule, isDefaultMetricStageRule, normalizeMetricStageRules, resolveMetricStageRule, resolveMetricStageFamilyForKey, normalizeContextChannelColors, normalizeCapsuleHoverMode, normalizeHoverInteractive, normalizeCapsuleClickAction, normalizeMultiSessionCapsuleStyle, normalizeCapsuleContextHoverLegendMode, getDefaultCapsuleSlotConfig, resolveCapsuleSlotConfig, normalizeCapsuleSlotConfigs, getDefaultCliSlotConfig, resolveCliSlotConfig, normalizeCliSlotConfigs, normalizeModuleConfigs, normalizeHoverModuleConfigs, resolveEffectiveModuleConfigs, normalizeStepColumnConfigs, normalizeStructurePresetSnapshot, normalizeStructurePresets, BUILT_IN_STRUCTURE_PRESETS, NETWORK_PROXY_MODES, DEFAULT_NETWORK_PROXY_MODE, DEFAULT_NETWORK_PROXY_BYPASS, normalizeNetworkProxyMode, formatNetworkProxyHost, normalizeNetworkProxyUrl, isValidNetworkProxyUrl, maskNetworkProxyUrl, normalizeNetworkProxyBypass, isValidNetworkProxyBypass, isNetworkProxyGateOpen, isNetworkProxyFeatureActive };
 })();
 
 // --- shared/currency-catalog.mjs ---
@@ -4294,7 +4286,7 @@ const I18N_MESSAGES_ZH_CN = Object.freeze({
 'settings.oth.devModeLabel': '开发者模式',
 'settings.oth.riskyFeaturesLabel': '高风险功能',
 'settings.oth.riskyFeaturesDesc': '显示「账号」凭证管理与「模型上下文设置」入口；关闭后立即停用并重锁',
-'settings.oth.proxyTitle': '应用代理',
+'settings.oth.proxyTitle': '插件代理',
 'settings.oth.proxyModeLabel': '代理模式',
 'settings.oth.proxyModeOff': '关闭',
 'settings.oth.proxyModeSystem': '跟随系统',
@@ -4302,32 +4294,15 @@ const I18N_MESSAGES_ZH_CN = Object.freeze({
 'settings.oth.proxyPluginActive': '插件已代理：{url}',
 'settings.oth.proxyPluginDirect': '插件未代理（直连）',
 'settings.oth.proxyPluginSystemMissing': '插件未代理（无系统代理）',
-'settings.oth.proxyHostActive': 'Antigravity 已代理：{url}',
-'settings.oth.proxyHostDirect': 'Antigravity 未代理（直连）',
-'settings.oth.proxyHostPending': 'Antigravity 待重启生效',
-'settings.oth.proxyHostChanged': 'Antigravity 已代理（待重启切换）',
-'settings.oth.proxyHostNeedsRestore': 'Antigravity 仍带代理（待重启直连）',
 'settings.oth.proxySystemMissing': '未检测到已启用的系统代理，请检查代理软件或改用手动模式',
 'settings.oth.proxyServerLabel': '代理服务器',
 'settings.oth.proxyProtocolAria': '代理协议',
 'settings.oth.proxyHostPlaceholder': '127.0.0.1（支持粘贴完整 URL）',
 'settings.oth.proxyPortPlaceholder': '端口',
 'settings.oth.proxyBypassLabel': '直连绕过列表（逗号分隔）',
-'settings.oth.proxyAutoRelaunchLabel': '启动时自动重启生效',
-'settings.oth.proxyAutoRelaunchDesc': '首次打开 Antigravity 且代理端口可达时，自动重启一次并注入代理',
-'settings.oth.proxyForceHttp1Label': '强制 HTTP/1.1 兼容模式',
-'settings.oth.proxyForceHttp1Desc': '缓解部分代理节点上的 HTTP/2 断流或握手异常',
-'settings.oth.proxyStatusNeedsRestore': '代理模式已关闭，但当前宿主进程仍运行在代理环境中',
-'settings.oth.proxyStatusSystemLost': '当前系统代理已关闭，但宿主进程仍残留旧代理环境变量，建议重启恢复直连',
-'settings.oth.proxyStatusRemote': '当前处于 SSH 远程连接，无法从远端重启本地宿主客户端',
 'settings.oth.proxyTestBtn': '测试连通性',
 'settings.oth.proxyTestingBtn': '测试中…',
-'settings.oth.proxySaveBtn': '仅保存',
-'settings.oth.proxyApplyBtn': '保存并重启宿主',
-'settings.oth.proxyRelaunchBtn': '重启宿主生效',
-'settings.oth.proxyRestoreBtn': '重启恢复直连',
-'settings.oth.proxyRelaunchingBtn': '正在重启…',
-'settings.oth.proxyForceBtn': '仍然重启',
+'settings.oth.proxySaveBtn': '保存',
 'settings.oth.proxyTestOk': '代理端口可达（{tcpMs}ms），Google 隧道连通正常（{tunnelMs}ms）',
 'settings.oth.proxyTestPortFail': '无法连接代理端口：{detail}',
 'settings.oth.proxyTestAuth407': '代理服务器需要身份认证（HTTP 407），请粘贴含账号密码的完整 URL',
@@ -4335,12 +4310,7 @@ const I18N_MESSAGES_ZH_CN = Object.freeze({
 'settings.oth.proxyErrInvalidHost': '请输入有效的代理主机名或 IP 地址',
 'settings.oth.proxyErrInvalidPort': '请输入 1–65535 之间的有效端口号',
 'settings.oth.proxyErrInvalidBypass': '绕过列表包含非法引号或特殊控制字符，请使用逗号分隔主机名',
-'settings.oth.proxyErrCooldown': '刚刚已触发过重启，请等待数秒后再试',
 'settings.oth.proxyClearAuthBtn': '清除凭据',
-'settings.oth.proxyWarnRunningTurn': '当前仍有正在运行中的对话，立即重启宿主可能中断执行。确定继续？',
-'settings.oth.proxyWarnPortDown': '未检测到 {host}:{port} 正在监听，强行带代理重启可能导致 Antigravity 断网。仍要继续？',
-'settings.oth.proxyRelaunchSent': '已触发宿主重启，请稍候界面自动重连…',
-'settings.oth.proxyRelaunchFailed': '触发宿主重启失败，请确认本机桌面端或 IDE 路径有效',
 'settings.oth.baselineTitle': '模型上下文设置',
 'settings.oth.ctxRiskTitle': '非官方能力风险提示',
 'settings.oth.ctxRiskBody': 'Google 官方并未授权在 Antigravity App / IDE 中修改模型上下文上限。擅自修改可能导致 Antigravity 或 GCP 服务被禁用，甚至触发账号封禁；启用该功能即默认由你自行承担全部风险。你最好清楚自己在做什么！',
@@ -5844,7 +5814,7 @@ const I18N_MESSAGES_ZH_TW = Object.freeze({
 "settings.oth.devModeLabel": "開發者模式",
 "settings.oth.riskyFeaturesLabel": "高風險功能",
 "settings.oth.riskyFeaturesDesc": "顯示「帳號」憑證管理與「模型上下文設定」入口；關閉後立即停用並重新鎖定",
-"settings.oth.proxyTitle": "應用代理",
+"settings.oth.proxyTitle": "外掛代理",
 "settings.oth.proxyModeLabel": "代理模式",
 "settings.oth.proxyModeOff": "關閉",
 "settings.oth.proxyModeSystem": "跟隨系統",
@@ -5852,32 +5822,15 @@ const I18N_MESSAGES_ZH_TW = Object.freeze({
 "settings.oth.proxyPluginActive": "外掛已代理：{url}",
 "settings.oth.proxyPluginDirect": "外掛未代理（直連）",
 "settings.oth.proxyPluginSystemMissing": "外掛未代理（無系統代理）",
-"settings.oth.proxyHostActive": "Antigravity 已代理：{url}",
-"settings.oth.proxyHostDirect": "Antigravity 未代理（直連）",
-"settings.oth.proxyHostPending": "Antigravity 待重新啟動生效",
-"settings.oth.proxyHostChanged": "Antigravity 已代理（待重新啟動切換）",
-"settings.oth.proxyHostNeedsRestore": "Antigravity 仍帶代理（待重新啟動直連）",
 "settings.oth.proxySystemMissing": "未偵測到已啟用的系統代理，請檢查代理軟體或改用手動模式",
 "settings.oth.proxyServerLabel": "代理伺服器",
 "settings.oth.proxyProtocolAria": "代理協定",
 "settings.oth.proxyHostPlaceholder": "127.0.0.1（支援貼上完整 URL）",
 "settings.oth.proxyPortPlaceholder": "連接埠",
 "settings.oth.proxyBypassLabel": "直連繞過清單（逗號分隔）",
-"settings.oth.proxyAutoRelaunchLabel": "啟動時自動重新啟動生效",
-"settings.oth.proxyAutoRelaunchDesc": "首次開啟 Antigravity 且代理連接埠可達時，自動重新啟動一次並注入代理",
-"settings.oth.proxyForceHttp1Label": "強制 HTTP/1.1 相容模式",
-"settings.oth.proxyForceHttp1Desc": "緩解部分代理節點上的 HTTP/2 斷流或握手異常",
-"settings.oth.proxyStatusNeedsRestore": "代理模式已關閉，但目前宿主程序仍執行於代理環境中",
-"settings.oth.proxyStatusSystemLost": "系統代理已關閉，但宿主程序仍殘留舊代理環境變數，建議重啟恢復直連",
-"settings.oth.proxyStatusRemote": "目前處於 SSH 遠端連線，無法從遠端重啟本地宿主用戶端",
 "settings.oth.proxyTestBtn": "測試連通性",
 "settings.oth.proxyTestingBtn": "測試中…",
-"settings.oth.proxySaveBtn": "僅儲存",
-"settings.oth.proxyApplyBtn": "儲存並重啟宿主",
-"settings.oth.proxyRelaunchBtn": "重啟宿主生效",
-"settings.oth.proxyRestoreBtn": "重啟恢復直連",
-"settings.oth.proxyRelaunchingBtn": "正在重啟…",
-"settings.oth.proxyForceBtn": "仍然重啟",
+"settings.oth.proxySaveBtn": "儲存",
 "settings.oth.proxyTestOk": "代理連接埠可達（{tcpMs}ms），Google 通道連通正常（{tunnelMs}ms）",
 "settings.oth.proxyTestPortFail": "無法連線至代理連接埠：{detail}",
 "settings.oth.proxyTestAuth407": "代理伺服器需要身分驗證（HTTP 407），請貼上含帳號密碼的完整 URL",
@@ -5885,12 +5838,7 @@ const I18N_MESSAGES_ZH_TW = Object.freeze({
 "settings.oth.proxyErrInvalidHost": "請輸入有效的代理主機名稱或 IP 位址",
 "settings.oth.proxyErrInvalidPort": "請輸入 1–65535 之間的有效連接埠號",
 "settings.oth.proxyErrInvalidBypass": "繞過清單包含非法引號或特殊控制字元，請使用逗號分隔主機名稱",
-"settings.oth.proxyErrCooldown": "剛剛已觸發過重啟，請等待數秒後再試",
 "settings.oth.proxyClearAuthBtn": "清除憑證",
-"settings.oth.proxyWarnRunningTurn": "目前仍有執行中的對話，立即重啟宿主可能中斷執行。確定繼續？",
-"settings.oth.proxyWarnPortDown": "未偵測到 {host}:{port} 正在監聽，強行帶代理重啟可能導致 Antigravity 斷網。仍要繼續？",
-"settings.oth.proxyRelaunchSent": "已觸發宿主重啟，請稍候介面自動重新連線…",
-"settings.oth.proxyRelaunchFailed": "觸發宿主重啟失敗，請確認本機桌面端或 IDE 路徑有效",
 "settings.oth.baselineTitle": "模型上下文設定",
 "settings.oth.ctxRiskTitle": "非官方覆寫風險提示",
 "settings.oth.ctxRiskBody": "Google 官方並未授權在 Antigravity App / IDE 中修改模型上下文上限。擅自修改可能導致您的 Antigravity 存取權限、GCP 服務或 Google 帳號遭到停用或封鎖；啟用此功能即代表您自行承擔所有相關風險。請務必確認您清楚自己在做什麼！",
@@ -7411,7 +7359,7 @@ const I18N_MESSAGES_EN_US = Object.freeze({
 'settings.oth.devModeLabel': 'Developer Mode',
 'settings.oth.riskyFeaturesLabel': 'High-Risk Features',
 'settings.oth.riskyFeaturesDesc': 'Shows Account credentials & Model Context Settings; turning off immediately disables and re-locks them',
-'settings.oth.proxyTitle': 'Application Proxy',
+'settings.oth.proxyTitle': 'Plugin Proxy',
 'settings.oth.proxyModeLabel': 'Proxy Mode',
 'settings.oth.proxyModeOff': 'Off',
 'settings.oth.proxyModeSystem': 'System',
@@ -7419,32 +7367,15 @@ const I18N_MESSAGES_EN_US = Object.freeze({
 'settings.oth.proxyPluginActive': 'Plugin proxied: {url}',
 'settings.oth.proxyPluginDirect': 'Plugin direct',
 'settings.oth.proxyPluginSystemMissing': 'Plugin direct (no system proxy)',
-'settings.oth.proxyHostActive': 'Antigravity proxied: {url}',
-'settings.oth.proxyHostDirect': 'Antigravity direct',
-'settings.oth.proxyHostPending': 'Antigravity pending relaunch',
-'settings.oth.proxyHostChanged': 'Antigravity proxied (relaunch to switch)',
-'settings.oth.proxyHostNeedsRestore': 'Antigravity still proxied (relaunch to direct)',
 'settings.oth.proxySystemMissing': 'No active OS system proxy detected. Enable your proxy client or switch to Manual mode',
 'settings.oth.proxyServerLabel': 'Proxy Server',
 'settings.oth.proxyProtocolAria': 'Proxy Protocol',
 'settings.oth.proxyHostPlaceholder': '127.0.0.1 (or paste full URL)',
 'settings.oth.proxyPortPlaceholder': 'Port',
 'settings.oth.proxyBypassLabel': 'Bypass List (comma-separated)',
-'settings.oth.proxyAutoRelaunchLabel': 'Auto-relaunch on startup',
-'settings.oth.proxyAutoRelaunchDesc': 'Automatically relaunch once with proxy when Antigravity starts and the proxy port is reachable',
-'settings.oth.proxyForceHttp1Label': 'Force HTTP/1.1 Compatibility',
-'settings.oth.proxyForceHttp1Desc': 'Mitigate HTTP/2 stream resets or handshake drops on some proxy nodes',
-'settings.oth.proxyStatusNeedsRestore': 'Proxy mode is off, but the running host still has proxy env vars',
-'settings.oth.proxyStatusSystemLost': 'OS system proxy is no longer active, but the host still runs with proxy env vars. Relaunch to restore direct connection',
-'settings.oth.proxyStatusRemote': 'Connected over SSH remote; local host relaunch is unavailable here',
 'settings.oth.proxyTestBtn': 'Test Connection',
 'settings.oth.proxyTestingBtn': 'Testing…',
-'settings.oth.proxySaveBtn': 'Save Only',
-'settings.oth.proxyApplyBtn': 'Save & Relaunch',
-'settings.oth.proxyRelaunchBtn': 'Relaunch Host',
-'settings.oth.proxyRestoreBtn': 'Relaunch to Direct',
-'settings.oth.proxyRelaunchingBtn': 'Relaunching…',
-'settings.oth.proxyForceBtn': 'Relaunch Anyway',
+'settings.oth.proxySaveBtn': 'Save',
 'settings.oth.proxyTestOk': 'Proxy port reachable ({tcpMs}ms), Google tunnel connected ({tunnelMs}ms)',
 'settings.oth.proxyTestPortFail': 'Cannot reach proxy port: {detail}',
 'settings.oth.proxyTestAuth407': 'Proxy requires authentication (HTTP 407). Paste a URL with credentials',
@@ -7452,12 +7383,7 @@ const I18N_MESSAGES_EN_US = Object.freeze({
 'settings.oth.proxyErrInvalidHost': 'Please enter a valid proxy hostname or IP address',
 'settings.oth.proxyErrInvalidPort': 'Please enter a valid port number (1–65535)',
 'settings.oth.proxyErrInvalidBypass': 'Bypass list contains disallowed quotes or control characters; use comma-separated hosts',
-'settings.oth.proxyErrCooldown': 'A host relaunch was just triggered; please wait a few seconds before trying again',
 'settings.oth.proxyClearAuthBtn': 'Clear Auth',
-'settings.oth.proxyWarnRunningTurn': 'An active conversation turn is still running. Relaunching the host may interrupt it. Continue?',
-'settings.oth.proxyWarnPortDown': 'Nothing appears to be listening on {host}:{port}. Relaunching with this proxy may disconnect Antigravity. Continue?',
-'settings.oth.proxyRelaunchSent': 'Host relaunch triggered. Waiting for panel to reconnect…',
-'settings.oth.proxyRelaunchFailed': 'Failed to trigger host relaunch. Check that your local Desktop/IDE installation is available',
 'settings.oth.baselineTitle': 'Model Context Settings',
 'settings.oth.ctxRiskTitle': 'Unofficial Override Risk Warning',
 'settings.oth.ctxRiskBody': 'Google has not authorized modifying model context limits in Antigravity App / IDE. Altering context limits may get your Antigravity access, GCP services, or Google account disabled or banned; enabling this feature means you assume all associated risks. Make sure you know what you are doing!',
@@ -8961,7 +8887,7 @@ const I18N_MESSAGES_JA_JP = Object.freeze({
 "settings.oth.devModeLabel": "開発者モード",
 "settings.oth.riskyFeaturesLabel": "高リスク機能",
 "settings.oth.riskyFeaturesDesc": "「アカウント」管理と「モデルコンテキスト設定」の入口を表示します。オフにすると即座に無効化・再ロックされます",
-"settings.oth.proxyTitle": "アプリプロキシ",
+"settings.oth.proxyTitle": "プラグインプロキシ",
 "settings.oth.proxyModeLabel": "プロキシモード",
 "settings.oth.proxyModeOff": "オフ",
 "settings.oth.proxyModeSystem": "システムに従う",
@@ -8969,32 +8895,15 @@ const I18N_MESSAGES_JA_JP = Object.freeze({
 "settings.oth.proxyPluginActive": "プラグイン経由：{url}",
 "settings.oth.proxyPluginDirect": "プラグイン直結",
 "settings.oth.proxyPluginSystemMissing": "プラグイン直結（システムプロキシなし）",
-"settings.oth.proxyHostActive": "Antigravity 経由：{url}",
-"settings.oth.proxyHostDirect": "Antigravity 直結",
-"settings.oth.proxyHostPending": "Antigravity 再起動待ち",
-"settings.oth.proxyHostChanged": "Antigravity 経由中（再起動で切替）",
-"settings.oth.proxyHostNeedsRestore": "Antigravity プロキシ残留（再起動で直結）",
 "settings.oth.proxySystemMissing": "有効なシステムプロキシが見つかりません。プロキシクライアントを確認するか手動モードを使用してください",
 "settings.oth.proxyServerLabel": "プロキシサーバー",
 "settings.oth.proxyProtocolAria": "プロキシプロトコル",
 "settings.oth.proxyHostPlaceholder": "127.0.0.1（完全な URL の貼り付け可）",
 "settings.oth.proxyPortPlaceholder": "ポート",
 "settings.oth.proxyBypassLabel": "バイパスリスト（カンマ区切り）",
-"settings.oth.proxyAutoRelaunchLabel": "起動時に自動で再起動して適用",
-"settings.oth.proxyAutoRelaunchDesc": "Antigravity の初回起動時にプロキシポートへ接続できる場合、自動で 1 回再起動してプロキシを適用します",
-"settings.oth.proxyForceHttp1Label": "HTTP/1.1 互換モードを強制",
-"settings.oth.proxyForceHttp1Desc": "一部プロキシでの HTTP/2 切断やハンドシェイク失敗を緩和します",
-"settings.oth.proxyStatusNeedsRestore": "プロキシはオフですが、現在のホストプロセスはプロキシ環境のままです",
-"settings.oth.proxyStatusSystemLost": "システムプロキシが無効になりましたが、ホストプロセスに旧プロキシ環境変数が残っています。再起動して直接接続へ戻してください",
-"settings.oth.proxyStatusRemote": "SSH リモート接続中のため、ローカルホストの再起動はできません",
 "settings.oth.proxyTestBtn": "接続テスト",
 "settings.oth.proxyTestingBtn": "テスト中…",
-"settings.oth.proxySaveBtn": "保存のみ",
-"settings.oth.proxyApplyBtn": "保存して再起動",
-"settings.oth.proxyRelaunchBtn": "ホストを再起動",
-"settings.oth.proxyRestoreBtn": "再起動して直接接続へ",
-"settings.oth.proxyRelaunchingBtn": "再起動中…",
-"settings.oth.proxyForceBtn": "そのまま再起動",
+"settings.oth.proxySaveBtn": "保存",
 "settings.oth.proxyTestOk": "プロキシポート到達（{tcpMs}ms）、Google トンネル接続正常（{tunnelMs}ms）",
 "settings.oth.proxyTestPortFail": "プロキシポートへ接続できません：{detail}",
 "settings.oth.proxyTestAuth407": "プロキシ認証が必要です（HTTP 407）。認証情報を含む完全な URL を貼り付けてください",
@@ -9002,12 +8911,7 @@ const I18N_MESSAGES_JA_JP = Object.freeze({
 "settings.oth.proxyErrInvalidHost": "有効なプロキシホスト名または IP アドレスを入力してください",
 "settings.oth.proxyErrInvalidPort": "1〜65535 の有効なポート番号を入力してください",
 "settings.oth.proxyErrInvalidBypass": "バイパスリストに不正な引用符または制御文字が含まれています。カンマ区切りでホスト名を入力してください",
-"settings.oth.proxyErrCooldown": "直前に再起動を実行しました。数秒待ってから再試行してください",
 "settings.oth.proxyClearAuthBtn": "認証をクリア",
-"settings.oth.proxyWarnRunningTurn": "実行中の会話ターンがあります。ホストを再起動すると中断される可能性があります。続行しますか？",
-"settings.oth.proxyWarnPortDown": "{host}:{port} が待機していないようです。このまま再起動すると通信不能になる恐れがあります。続行しますか？",
-"settings.oth.proxyRelaunchSent": "ホストの再起動を開始しました。再接続をお待ちください…",
-"settings.oth.proxyRelaunchFailed": "ホストの再起動に失敗しました。ローカルのデスクトップ／IDE パスを確認してください",
 "settings.oth.baselineTitle": "モデルコンテキスト設定",
 "settings.oth.ctxRiskTitle": "非公式上書きのリスク警告",
 "settings.oth.ctxRiskBody": "Google は Antigravity App / IDE のモデルコンテキスト上限変更を公式に認可していません。変更すると Antigravity・GCP サービス・Google アカウントの停止や凍結につながる恐れがあります。有効化するとすべてのリスクを自己責任で負うことになります。十分ご理解のうえ操作してください。",
@@ -10507,7 +10411,7 @@ const I18N_MESSAGES_KO_KR = Object.freeze({
 "settings.oth.devModeLabel": "개발자 모드",
 "settings.oth.riskyFeaturesLabel": "고위험 기능",
 "settings.oth.riskyFeaturesDesc": "「계정」 자격 증명 관리와 「모델 컨텍스트 설정」 진입점을 표시합니다. 끄면 즉시 비활성화 및 재잠금됩니다",
-"settings.oth.proxyTitle": "앱 프록시",
+"settings.oth.proxyTitle": "플러그인 프록시",
 "settings.oth.proxyModeLabel": "프록시 모드",
 "settings.oth.proxyModeOff": "끄기",
 "settings.oth.proxyModeSystem": "시스템 따름",
@@ -10515,32 +10419,15 @@ const I18N_MESSAGES_KO_KR = Object.freeze({
 "settings.oth.proxyPluginActive": "플러그인 프록시 적용: {url}",
 "settings.oth.proxyPluginDirect": "플러그인 직접 연결",
 "settings.oth.proxyPluginSystemMissing": "플러그인 직접 연결 (시스템 프록시 없음)",
-"settings.oth.proxyHostActive": "Antigravity 프록시 적용: {url}",
-"settings.oth.proxyHostDirect": "Antigravity 직접 연결",
-"settings.oth.proxyHostPending": "Antigravity 재시작 대기 중",
-"settings.oth.proxyHostChanged": "Antigravity 프록시 적용 중 (재시작으로 전환)",
-"settings.oth.proxyHostNeedsRestore": "Antigravity 프록시 잔류 (재시작으로 직결)",
 "settings.oth.proxySystemMissing": "활성화된 시스템 프록시를 찾을 수 없습니다. 프록시 앱을 확인하거나 수동 모드를 사용하세요",
 "settings.oth.proxyServerLabel": "프록시 서버",
 "settings.oth.proxyProtocolAria": "프록시 프로토콜",
 "settings.oth.proxyHostPlaceholder": "127.0.0.1 (전체 URL 붙여넣기 지원)",
 "settings.oth.proxyPortPlaceholder": "포트",
 "settings.oth.proxyBypassLabel": "우회 목록 (쉼표로 구분)",
-"settings.oth.proxyAutoRelaunchLabel": "시작 시 자동 재시작으로 적용",
-"settings.oth.proxyAutoRelaunchDesc": "Antigravity 첫 실행 시 프록시 포트에 연결 가능하면 자동으로 한 번 재시작해 프록시를 적용합니다",
-"settings.oth.proxyForceHttp1Label": "HTTP/1.1 호환 모드 강제",
-"settings.oth.proxyForceHttp1Desc": "일부 프록시 노드의 HTTP/2 끊김이나 핸드셰이크 오류를 완화합니다",
-"settings.oth.proxyStatusNeedsRestore": "프록시가 꺼져 있지만 현재 호스트 프로세스는 아직 프록시 환경에서 실행 중입니다",
-"settings.oth.proxyStatusSystemLost": "시스템 프록시가 비활성화되었지만 호스트 프로세스에 이전 프록시 환경 변수가 남아 있습니다. 재시작하여 직접 연결로 복원하세요",
-"settings.oth.proxyStatusRemote": "SSH 원격 연결 상태에서는 로컬 호스트를 재시작할 수 없습니다",
 "settings.oth.proxyTestBtn": "연결 테스트",
 "settings.oth.proxyTestingBtn": "테스트 중…",
-"settings.oth.proxySaveBtn": "저장만",
-"settings.oth.proxyApplyBtn": "저장 후 재시작",
-"settings.oth.proxyRelaunchBtn": "호스트 재시작",
-"settings.oth.proxyRestoreBtn": "재시작하여 직접 연결 복원",
-"settings.oth.proxyRelaunchingBtn": "재시작 중…",
-"settings.oth.proxyForceBtn": "그래도 재시작",
+"settings.oth.proxySaveBtn": "저장",
 "settings.oth.proxyTestOk": "프록시 포트 연결됨 ({tcpMs}ms), Google 터널 정상 ({tunnelMs}ms)",
 "settings.oth.proxyTestPortFail": "프록시 포트에 연결할 수 없음: {detail}",
 "settings.oth.proxyTestAuth407": "프록시 인증이 필요합니다 (HTTP 407). 계정 정보가 포함된 전체 URL을 붙여넣으세요",
@@ -10548,12 +10435,7 @@ const I18N_MESSAGES_KO_KR = Object.freeze({
 "settings.oth.proxyErrInvalidHost": "유효한 프록시 호스트 이름 또는 IP 주소를 입력하세요",
 "settings.oth.proxyErrInvalidPort": "1–65535 사이의 유효한 포트 번호를 입력하세요",
 "settings.oth.proxyErrInvalidBypass": "우회 목록에 허용되지 않은 따옴표나 제어 문자가 포함되어 있습니다. 쉼표로 호스트 이름을 구분해 입력하세요",
-"settings.oth.proxyErrCooldown": "방금 재시작을 요청했습니다. 잠시 후 다시 시도하세요",
 "settings.oth.proxyClearAuthBtn": "인증 지우기",
-"settings.oth.proxyWarnRunningTurn": "진행 중인 대화가 있습니다. 호스트를 즉시 재시작하면 작업이 중단될 수 있습니다. 계속할까요?",
-"settings.oth.proxyWarnPortDown": "{host}:{port} 에서 수신 대기 중인 서비스가 감지되지 않았습니다. 강제로 재시작하면 연결이 끊길 수 있습니다. 계속할까요?",
-"settings.oth.proxyRelaunchSent": "호스트 재시작을 요청했습니다. 잠시 후 자동으로 다시 연결됩니다…",
-"settings.oth.proxyRelaunchFailed": "호스트 재시작에 실패했습니다. 로컬 데스크톱/IDE 설치 경로를 확인하세요",
 "settings.oth.baselineTitle": "모델 컨텍스트 설정",
 "settings.oth.ctxRiskTitle": "비공식 기능 위험 안내",
 "settings.oth.ctxRiskBody": "Google은 Antigravity App / IDE에서 모델 컨텍스트 제한을 수정하는 것을 공식 승인하지 않았습니다. 컨텍스트 제한을 임의로 변경하면 Antigravity 접근, GCP 서비스 또는 Google 계정이 비활성화되거나 정지될 수 있으며, 이 기능을 활성화하면 모든 위험을 사용자가 부담하게 됩니다. 위험을 충분히 인지한 상태에서 사용하세요.",
@@ -12053,7 +11935,7 @@ const I18N_MESSAGES_DE_DE = Object.freeze({
 "settings.oth.devModeLabel": "Entwicklermodus",
 "settings.oth.riskyFeaturesLabel": "Hochrisiko-Funktionen",
 "settings.oth.riskyFeaturesDesc": "Zeigt „Konto“-Verwaltung und „Modell-Kontexteinstellungen“ an; beim Ausschalten sofort deaktiviert und neu gesperrt",
-"settings.oth.proxyTitle": "App-Proxy",
+"settings.oth.proxyTitle": "Plugin-Proxy",
 "settings.oth.proxyModeLabel": "Proxy-Modus",
 "settings.oth.proxyModeOff": "Aus",
 "settings.oth.proxyModeSystem": "System",
@@ -12061,32 +11943,15 @@ const I18N_MESSAGES_DE_DE = Object.freeze({
 "settings.oth.proxyPluginActive": "Plugin über Proxy: {url}",
 "settings.oth.proxyPluginDirect": "Plugin direkt",
 "settings.oth.proxyPluginSystemMissing": "Plugin direkt (kein System-Proxy)",
-"settings.oth.proxyHostActive": "Antigravity über Proxy: {url}",
-"settings.oth.proxyHostDirect": "Antigravity direkt",
-"settings.oth.proxyHostPending": "Antigravity wartet auf Neustart",
-"settings.oth.proxyHostChanged": "Antigravity über Proxy (Neustart zum Wechseln)",
-"settings.oth.proxyHostNeedsRestore": "Antigravity noch über Proxy (Neustart für Direktverbindung)",
 "settings.oth.proxySystemMissing": "Kein aktiver System-Proxy erkannt. Proxy-Client aktivieren oder manuellen Modus wählen",
 "settings.oth.proxyServerLabel": "Proxy-Server",
 "settings.oth.proxyProtocolAria": "Proxy-Protokoll",
 "settings.oth.proxyHostPlaceholder": "127.0.0.1 (oder vollständige URL)",
 "settings.oth.proxyPortPlaceholder": "Port",
 "settings.oth.proxyBypassLabel": "Ausnahmeliste (kommagetrennt)",
-"settings.oth.proxyAutoRelaunchLabel": "Beim Start automatisch neu starten",
-"settings.oth.proxyAutoRelaunchDesc": "Startet Antigravity beim ersten Öffnen einmalig mit Proxy neu, wenn der Proxy-Port erreichbar ist",
-"settings.oth.proxyForceHttp1Label": "HTTP/1.1-Kompatibilitätsmodus",
-"settings.oth.proxyForceHttp1Desc": "Mildert HTTP/2-Abbrüche oder Handshake-Probleme auf manchen Proxy-Knoten",
-"settings.oth.proxyStatusNeedsRestore": "Proxy ist aus, aber der laufende Host nutzt noch Proxy-Variablen",
-"settings.oth.proxyStatusSystemLost": "System-Proxy ist nicht mehr aktiv, aber der Host nutzt noch Proxy-Variablen. Zum Wiederherstellen der Direktverbindung neu starten",
-"settings.oth.proxyStatusRemote": "SSH-Remote-Verbindung aktiv; lokaler Host-Neustart hier nicht verfügbar",
 "settings.oth.proxyTestBtn": "Verbindung testen",
 "settings.oth.proxyTestingBtn": "Teste…",
-"settings.oth.proxySaveBtn": "Nur speichern",
-"settings.oth.proxyApplyBtn": "Speichern & Neustart",
-"settings.oth.proxyRelaunchBtn": "Host neu starten",
-"settings.oth.proxyRestoreBtn": "Neustart auf Direktverbindung",
-"settings.oth.proxyRelaunchingBtn": "Starte neu…",
-"settings.oth.proxyForceBtn": "Trotzdem neu starten",
+"settings.oth.proxySaveBtn": "Speichern",
 "settings.oth.proxyTestOk": "Proxy-Port erreichbar ({tcpMs}ms), Google-Tunnel verbunden ({tunnelMs}ms)",
 "settings.oth.proxyTestPortFail": "Proxy-Port nicht erreichbar: {detail}",
 "settings.oth.proxyTestAuth407": "Proxy erfordert Authentifizierung (HTTP 407). URL mit Zugangsdaten einfügen",
@@ -12094,12 +11959,7 @@ const I18N_MESSAGES_DE_DE = Object.freeze({
 "settings.oth.proxyErrInvalidHost": "Bitte einen gültigen Proxy-Hostnamen oder eine IP-Adresse eingeben",
 "settings.oth.proxyErrInvalidPort": "Bitte eine gültige Portnummer (1–65535) eingeben",
 "settings.oth.proxyErrInvalidBypass": "Ausnahmeliste enthält unzulässige Anführungszeichen oder Steuerzeichen; Hosts mit Komma trennen",
-"settings.oth.proxyErrCooldown": "Ein Host-Neustart wurde gerade ausgelöst; bitte einige Sekunden warten",
 "settings.oth.proxyClearAuthBtn": "Zugangsdaten löschen",
-"settings.oth.proxyWarnRunningTurn": "Es läuft noch eine aktive Anfrage. Ein sofortiger Host-Neustart kann sie unterbrechen. Fortfahren?",
-"settings.oth.proxyWarnPortDown": "Auf {host}:{port} scheint kein Dienst zu lauschen. Ein Neustart mit diesem Proxy kann Antigravity trennen. Fortfahren?",
-"settings.oth.proxyRelaunchSent": "Host-Neustart ausgelöst. Warte auf erneute Verbindung…",
-"settings.oth.proxyRelaunchFailed": "Host-Neustart fehlgeschlagen. Lokale Desktop-/IDE-Installation prüfen",
 "settings.oth.baselineTitle": "Modell-Kontexteinstellungen",
 "settings.oth.ctxRiskTitle": "Risikohinweis für inoffizielle Überschreibung",
 "settings.oth.ctxRiskBody": "Google hat das Ändern von Modell-Kontextlimits in Antigravity App / IDE nicht autorisiert. Eine Änderung kann zur Sperrung oder Deaktivierung Ihres Antigravity-Zugangs, von GCP-Diensten oder Ihres Google-Kontos führen; mit der Aktivierung tragen Sie alle Risiken selbst. Stellen Sie sicher, dass Sie wissen, was Sie tun!",
@@ -13599,7 +13459,7 @@ const I18N_MESSAGES_FR_FR = Object.freeze({
 "settings.oth.devModeLabel": "Mode développeur",
 "settings.oth.riskyFeaturesLabel": "Fonctions à haut risque",
 "settings.oth.riskyFeaturesDesc": "Affiche la gestion « Compte » et les « Paramètres de contexte » ; la désactivation les coupe et les reverrouille immédiatement",
-"settings.oth.proxyTitle": "Proxy d’application",
+"settings.oth.proxyTitle": "Proxy du plugin",
 "settings.oth.proxyModeLabel": "Mode proxy",
 "settings.oth.proxyModeOff": "Désactivé",
 "settings.oth.proxyModeSystem": "Système",
@@ -13607,32 +13467,15 @@ const I18N_MESSAGES_FR_FR = Object.freeze({
 "settings.oth.proxyPluginActive": "Plugin via proxy : {url}",
 "settings.oth.proxyPluginDirect": "Plugin direct",
 "settings.oth.proxyPluginSystemMissing": "Plugin direct (aucun proxy système)",
-"settings.oth.proxyHostActive": "Antigravity via proxy : {url}",
-"settings.oth.proxyHostDirect": "Antigravity direct",
-"settings.oth.proxyHostPending": "Antigravity en attente de redémarrage",
-"settings.oth.proxyHostChanged": "Antigravity via proxy (redémarrer pour basculer)",
-"settings.oth.proxyHostNeedsRestore": "Antigravity toujours sous proxy (redémarrer en direct)",
 "settings.oth.proxySystemMissing": "Aucun proxy système actif détecté. Activez votre client proxy ou passez en mode manuel",
 "settings.oth.proxyServerLabel": "Serveur proxy",
 "settings.oth.proxyProtocolAria": "Protocole proxy",
 "settings.oth.proxyHostPlaceholder": "127.0.0.1 (ou coller une URL complète)",
 "settings.oth.proxyPortPlaceholder": "Port",
 "settings.oth.proxyBypassLabel": "Liste d’exclusion (séparés par des virgules)",
-"settings.oth.proxyAutoRelaunchLabel": "Redémarrage auto au lancement",
-"settings.oth.proxyAutoRelaunchDesc": "Redémarre automatiquement Antigravity une fois avec le proxy au premier lancement si le port est joignable",
-"settings.oth.proxyForceHttp1Label": "Forcer la compatibilité HTTP/1.1",
-"settings.oth.proxyForceHttp1Desc": "Limite les coupures HTTP/2 ou échecs de négociation sur certains proxys",
-"settings.oth.proxyStatusNeedsRestore": "Le proxy est désactivé mais le processus hôte utilise encore les variables proxy",
-"settings.oth.proxyStatusSystemLost": "Le proxy système est désactivé mais l’hôte utilise encore des variables proxy. Redémarrez pour rétablir la connexion directe",
-"settings.oth.proxyStatusRemote": "Connexion SSH distante active ; impossible de redémarrer l’hôte local d’ici",
 "settings.oth.proxyTestBtn": "Tester la connexion",
 "settings.oth.proxyTestingBtn": "Test en cours…",
 "settings.oth.proxySaveBtn": "Enregistrer",
-"settings.oth.proxyApplyBtn": "Enregistrer et redémarrer",
-"settings.oth.proxyRelaunchBtn": "Redémarrer l’hôte",
-"settings.oth.proxyRestoreBtn": "Redémarrer en connexion directe",
-"settings.oth.proxyRelaunchingBtn": "Redémarrage…",
-"settings.oth.proxyForceBtn": "Redémarrer quand même",
 "settings.oth.proxyTestOk": "Port proxy joignable ({tcpMs}ms), tunnel Google connecté ({tunnelMs}ms)",
 "settings.oth.proxyTestPortFail": "Port proxy injoignable : {detail}",
 "settings.oth.proxyTestAuth407": "Authentification proxy requise (HTTP 407). Collez une URL avec identifiants",
@@ -13640,12 +13483,7 @@ const I18N_MESSAGES_FR_FR = Object.freeze({
 "settings.oth.proxyErrInvalidHost": "Veuillez saisir un nom d’hôte ou une adresse IP proxy valide",
 "settings.oth.proxyErrInvalidPort": "Veuillez saisir un numéro de port valide (1–65535)",
 "settings.oth.proxyErrInvalidBypass": "La liste d’exclusion contient des guillemets ou caractères de contrôle non autorisés ; séparez les hôtes par des virgules",
-"settings.oth.proxyErrCooldown": "Un redémarrage vient d’être déclenché ; veuillez patienter quelques secondes",
 "settings.oth.proxyClearAuthBtn": "Effacer l’auth",
-"settings.oth.proxyWarnRunningTurn": "Un tour de conversation est encore actif. Redémarrer l’hôte peut l’interrompre. Continuer ?",
-"settings.oth.proxyWarnPortDown": "Aucun service détecté sur {host}:{port}. Redémarrer avec ce proxy risque de couper Antigravity. Continuer ?",
-"settings.oth.proxyRelaunchSent": "Redémarrage de l’hôte déclenché. En attente de reconnexion…",
-"settings.oth.proxyRelaunchFailed": "Échec du redémarrage de l’hôte. Vérifiez l’installation locale Desktop/IDE",
 "settings.oth.baselineTitle": "Paramètres de contexte du modèle",
 "settings.oth.ctxRiskTitle": "Avertissement : surcharge non officielle",
 "settings.oth.ctxRiskBody": "Google n'autorise pas la modification des limites de contexte dans Antigravity App / IDE. Modifier ces limites peut entraîner la désactivation ou le bannissement de votre accès Antigravity, de vos services GCP ou de votre compte Google ; activer cette fonction implique d'en assumer tous les risques. Assurez-vous de savoir ce que vous faites !",
@@ -15166,7 +15004,7 @@ const I18N_MESSAGES_VI_VN = Object.freeze({
 'settings.oth.devModeLabel': 'Chế độ nhà phát triển',
 'settings.oth.riskyFeaturesLabel': 'Tính năng rủi ro cao',
 'settings.oth.riskyFeaturesDesc': 'Hiện mục Tài khoản & Cài đặt Context Model; tắt đi sẽ lập tức vô hiệu hóa và khóa lại',
-'settings.oth.proxyTitle': 'Proxy ứng dụng',
+'settings.oth.proxyTitle': 'Proxy tiện ích',
 'settings.oth.proxyModeLabel': 'Chế độ Proxy',
 'settings.oth.proxyModeOff': 'Tắt',
 'settings.oth.proxyModeSystem': 'Theo hệ thống',
@@ -15174,32 +15012,15 @@ const I18N_MESSAGES_VI_VN = Object.freeze({
 'settings.oth.proxyPluginActive': 'Plugin qua proxy: {url}',
 'settings.oth.proxyPluginDirect': 'Plugin trực tiếp',
 'settings.oth.proxyPluginSystemMissing': 'Plugin trực tiếp (không có proxy hệ thống)',
-'settings.oth.proxyHostActive': 'Antigravity qua proxy: {url}',
-'settings.oth.proxyHostDirect': 'Antigravity trực tiếp',
-'settings.oth.proxyHostPending': 'Antigravity chờ khởi động lại',
-'settings.oth.proxyHostChanged': 'Antigravity qua proxy (khởi động lại để đổi)',
-'settings.oth.proxyHostNeedsRestore': 'Antigravity còn proxy (khởi động lại về trực tiếp)',
 'settings.oth.proxySystemMissing': 'Không tìm thấy proxy hệ thống đang hoạt động. Hãy bật ứng dụng proxy hoặc chuyển sang chế độ Thủ công',
 'settings.oth.proxyServerLabel': 'Máy chủ Proxy',
 'settings.oth.proxyProtocolAria': 'Giao thức Proxy',
 'settings.oth.proxyHostPlaceholder': '127.0.0.1 (hoặc dán URL đầy đủ)',
 'settings.oth.proxyPortPlaceholder': 'Cổng',
 'settings.oth.proxyBypassLabel': 'Danh sách bỏ qua (phân tách bằng dấu phẩy)',
-'settings.oth.proxyAutoRelaunchLabel': 'Tự khởi động lại khi mở ứng dụng',
-'settings.oth.proxyAutoRelaunchDesc': 'Tự động khởi động lại Antigravity một lần kèm proxy khi mở lần đầu nếu cổng proxy truy cập được',
-'settings.oth.proxyForceHttp1Label': 'Bắt buộc tương thích HTTP/1.1',
-'settings.oth.proxyForceHttp1Desc': 'Giảm lỗi ngắt luồng HTTP/2 hoặc bắt tay trên một số nút proxy',
-'settings.oth.proxyStatusNeedsRestore': 'Chế độ proxy đã tắt, nhưng tiến trình host hiện tại vẫn đang giữ biến môi trường proxy',
-'settings.oth.proxyStatusSystemLost': 'Proxy hệ thống không còn hoạt động, nhưng host vẫn chạy với biến proxy cũ. Hãy khởi động lại để khôi phục kết nối trực tiếp',
-'settings.oth.proxyStatusRemote': 'Đang kết nối qua SSH từ xa; không thể khởi động lại host cục bộ tại đây',
 'settings.oth.proxyTestBtn': 'Kiểm tra kết nối',
 'settings.oth.proxyTestingBtn': 'Đang kiểm tra…',
-'settings.oth.proxySaveBtn': 'Chỉ lưu',
-'settings.oth.proxyApplyBtn': 'Lưu & Khởi động lại',
-'settings.oth.proxyRelaunchBtn': 'Khởi động lại Host',
-'settings.oth.proxyRestoreBtn': 'Khởi động lại về trực tiếp',
-'settings.oth.proxyRelaunchingBtn': 'Đang khởi động lại…',
-'settings.oth.proxyForceBtn': 'Vẫn khởi động lại',
+'settings.oth.proxySaveBtn': 'Lưu',
 'settings.oth.proxyTestOk': 'Kết nối cổng proxy thành công ({tcpMs}ms), đường hầm Google ổn định ({tunnelMs}ms)',
 'settings.oth.proxyTestPortFail': 'Không thể kết nối tới cổng proxy: {detail}',
 'settings.oth.proxyTestAuth407': 'Proxy yêu cầu xác thực (HTTP 407). Hãy dán URL đầy đủ có thông tin đăng nhập',
@@ -15207,12 +15028,7 @@ const I18N_MESSAGES_VI_VN = Object.freeze({
 'settings.oth.proxyErrInvalidHost': 'Vui lòng nhập tên máy chủ hoặc địa chỉ IP proxy hợp lệ',
 'settings.oth.proxyErrInvalidPort': 'Vui lòng nhập số cổng hợp lệ (1–65535)',
 'settings.oth.proxyErrInvalidBypass': 'Danh sách bỏ qua chứa dấu ngoặc kép hoặc ký tự điều khiển không hợp lệ; hãy phân tách tên máy chủ bằng dấu phẩy',
-'settings.oth.proxyErrCooldown': 'Vừa mới kích hoạt khởi động lại host; vui lòng đợi vài giây rồi thử lại',
 'settings.oth.proxyClearAuthBtn': 'Xóa xác thực',
-'settings.oth.proxyWarnRunningTurn': 'Vẫn còn lượt hội thoại đang chạy. Khởi động lại host có thể làm gián đoạn nó. Tiếp tục?',
-'settings.oth.proxyWarnPortDown': 'Không thấy dịch vụ nào đang lắng nghe trên {host}:{port}. Khởi động lại với proxy này có thể làm mất kết nối Antigravity. Tiếp tục?',
-'settings.oth.proxyRelaunchSent': 'Đã gửi yêu cầu khởi động lại host. Đang chờ bảng điều khiển kết nối lại…',
-'settings.oth.proxyRelaunchFailed': 'Không thể kích hoạt khởi động lại host. Vui lòng kiểm tra bản cài đặt Desktop/IDE cục bộ',
 'settings.oth.baselineTitle': 'Cài đặt Context Model',
 'settings.oth.ctxRiskTitle': 'Cảnh báo rủi ro ghi đè không chính thức',
 'settings.oth.ctxRiskBody': 'Google không cấp phép chỉnh sửa giới hạn context của model trong Antigravity App / IDE. Thay đổi giới hạn context có thể khiến quyền truy cập Antigravity, dịch vụ GCP hoặc tài khoản Google bị vô hiệu hóa hoặc khóa; bật tính năng này đồng nghĩa bạn tự chịu mọi rủi ro.',
@@ -16737,7 +16553,7 @@ const I18N_MESSAGES_RU_RU = Object.freeze({
 'settings.oth.devModeLabel': 'Режим разработчика',
 'settings.oth.riskyFeaturesLabel': 'Функции повышенного риска',
 'settings.oth.riskyFeaturesDesc': 'Показывает разделы «Аккаунт» и «Лимиты контекста моделей»; выключение сразу отключает и блокирует их обратно',
-'settings.oth.proxyTitle': 'Прокси приложения',
+'settings.oth.proxyTitle': 'Прокси плагина',
 'settings.oth.proxyModeLabel': 'Режим прокси',
 'settings.oth.proxyModeOff': 'Выкл',
 'settings.oth.proxyModeSystem': 'Системный',
@@ -16745,32 +16561,15 @@ const I18N_MESSAGES_RU_RU = Object.freeze({
 'settings.oth.proxyPluginActive': 'Плагин через прокси: {url}',
 'settings.oth.proxyPluginDirect': 'Плагин напрямую',
 'settings.oth.proxyPluginSystemMissing': 'Плагин напрямую (нет системного прокси)',
-'settings.oth.proxyHostActive': 'Antigravity через прокси: {url}',
-'settings.oth.proxyHostDirect': 'Antigravity напрямую',
-'settings.oth.proxyHostPending': 'Antigravity ждёт перезапуска',
-'settings.oth.proxyHostChanged': 'Antigravity через прокси (перезапустите для смены)',
-'settings.oth.proxyHostNeedsRestore': 'Antigravity ещё с прокси (перезапустите без прокси)',
 'settings.oth.proxySystemMissing': 'Активный системный прокси не обнаружен. Включите клиент прокси или переключитесь в ручной режим',
 'settings.oth.proxyServerLabel': 'Прокси-сервер',
 'settings.oth.proxyProtocolAria': 'Протокол прокси',
 'settings.oth.proxyHostPlaceholder': '127.0.0.1 (или вставьте полный URL)',
 'settings.oth.proxyPortPlaceholder': 'Порт',
 'settings.oth.proxyBypassLabel': 'Список исключений (через запятую)',
-'settings.oth.proxyAutoRelaunchLabel': 'Автоперезапуск при запуске',
-'settings.oth.proxyAutoRelaunchDesc': 'При первом открытии Antigravity автоматически перезапускает его один раз с прокси, если порт доступен',
-'settings.oth.proxyForceHttp1Label': 'Принудительная совместимость HTTP/1.1',
-'settings.oth.proxyForceHttp1Desc': 'Устраняет обрывы HTTP/2 и ошибки рукопожатия на некоторых прокси-узлах',
-'settings.oth.proxyStatusNeedsRestore': 'Режим прокси выключен, но запущенный хост всё ещё использует переменные прокси',
-'settings.oth.proxyStatusSystemLost': 'Системный прокси больше не активен, но хост всё ещё работает с переменными прокси. Перезапустите для прямого подключения',
-'settings.oth.proxyStatusRemote': 'Подключено по SSH; локальный перезапуск хоста здесь недоступен',
 'settings.oth.proxyTestBtn': 'Проверить соединение',
 'settings.oth.proxyTestingBtn': 'Проверка…',
-'settings.oth.proxySaveBtn': 'Только сохранить',
-'settings.oth.proxyApplyBtn': 'Сохранить и перезапустить',
-'settings.oth.proxyRelaunchBtn': 'Перезапустить хост',
-'settings.oth.proxyRestoreBtn': 'Перезапустить без прокси',
-'settings.oth.proxyRelaunchingBtn': 'Перезапуск…',
-'settings.oth.proxyForceBtn': 'Всё равно перезапустить',
+'settings.oth.proxySaveBtn': 'Сохранить',
 'settings.oth.proxyTestOk': 'Порт прокси доступен ({tcpMs} мс), туннель Google подключён ({tunnelMs} мс)',
 'settings.oth.proxyTestPortFail': 'Не удалось подключиться к порту прокси: {detail}',
 'settings.oth.proxyTestAuth407': 'Прокси требует авторизацию (HTTP 407). Вставьте полный URL с учётными данными',
@@ -16778,12 +16577,7 @@ const I18N_MESSAGES_RU_RU = Object.freeze({
 'settings.oth.proxyErrInvalidHost': 'Введите корректное имя хоста или IP-адрес прокси',
 'settings.oth.proxyErrInvalidPort': 'Введите корректный номер порта (1–65535)',
 'settings.oth.proxyErrInvalidBypass': 'Список исключений содержит недопустимые кавычки или управляющие символы; указывайте хосты через запятую',
-'settings.oth.proxyErrCooldown': 'Перезапуск хоста только что был запущен; подождите несколько секунд перед повтором',
 'settings.oth.proxyClearAuthBtn': 'Очистить авторизацию',
-'settings.oth.proxyWarnRunningTurn': 'Активный диалог ещё выполняется. Перезапуск хоста может прервать его. Продолжить?',
-'settings.oth.proxyWarnPortDown': 'На {host}:{port} не обнаружено прослушивающих служб. Перезапуск с этим прокси может нарушить связь Antigravity. Продолжить?',
-'settings.oth.proxyRelaunchSent': 'Перезапуск хоста запущен. Ожидание переподключения панели…',
-'settings.oth.proxyRelaunchFailed': 'Не удалось перезапустить хост. Проверьте наличие локальной установки Desktop/IDE',
 'settings.oth.baselineTitle': 'Лимиты контекста моделей',
 'settings.oth.ctxRiskTitle': 'Предупреждение о рисках неофициального переопределения',
 'settings.oth.ctxRiskBody': 'Google не разрешает изменять лимиты контекста моделей в Antigravity App / IDE. Изменение лимитов контекста может привести к блокировке доступа к Antigravity, сервисов GCP или аккаунта Google; включая эту функцию, вы принимаете все риски на себя. Убедитесь, что понимаете последствия!',
@@ -18308,7 +18102,7 @@ const I18N_MESSAGES_IT_IT = Object.freeze({
 'settings.oth.devModeLabel': 'Modalità sviluppatore',
 'settings.oth.riskyFeaturesLabel': 'Funzioni ad alto rischio',
 'settings.oth.riskyFeaturesDesc': 'Mostra credenziali Account e Impostazioni contesto modello; disattivandola vengono subito disabilitate e ribloccate',
-'settings.oth.proxyTitle': 'Proxy applicazione',
+'settings.oth.proxyTitle': 'Proxy del plugin',
 'settings.oth.proxyModeLabel': 'Modalità proxy',
 'settings.oth.proxyModeOff': 'Off',
 'settings.oth.proxyModeSystem': 'Sistema',
@@ -18316,32 +18110,15 @@ const I18N_MESSAGES_IT_IT = Object.freeze({
 'settings.oth.proxyPluginActive': 'Plugin via proxy: {url}',
 'settings.oth.proxyPluginDirect': 'Plugin diretto',
 'settings.oth.proxyPluginSystemMissing': 'Plugin diretto (nessun proxy di sistema)',
-'settings.oth.proxyHostActive': 'Antigravity via proxy: {url}',
-'settings.oth.proxyHostDirect': 'Antigravity diretto',
-'settings.oth.proxyHostPending': 'Antigravity in attesa di riavvio',
-'settings.oth.proxyHostChanged': 'Antigravity via proxy (riavvia per cambiare)',
-'settings.oth.proxyHostNeedsRestore': 'Antigravity ancora via proxy (riavvia per diretto)',
 'settings.oth.proxySystemMissing': 'Nessun proxy di sistema attivo rilevato. Attiva il client proxy o passa a modalità Manuale',
 'settings.oth.proxyServerLabel': 'Server proxy',
 'settings.oth.proxyProtocolAria': 'Protocollo proxy',
 'settings.oth.proxyHostPlaceholder': '127.0.0.1 (o incolla URL completo)',
 'settings.oth.proxyPortPlaceholder': 'Porta',
 'settings.oth.proxyBypassLabel': 'Lista esclusione (separata da virgole)',
-'settings.oth.proxyAutoRelaunchLabel': 'Riavvio automatico all’avvio',
-'settings.oth.proxyAutoRelaunchDesc': 'Riavvia automaticamente una volta con proxy all’avvio di Antigravity se la porta proxy è raggiungibile',
-'settings.oth.proxyForceHttp1Label': 'Forza compatibilità HTTP/1.1',
-'settings.oth.proxyForceHttp1Desc': 'Riduce reset di stream HTTP/2 o cadute di handshake su alcuni nodi proxy',
-'settings.oth.proxyStatusNeedsRestore': 'La modalità proxy è disattivata, ma l’host in esecuzione usa ancora variabili d’ambiente proxy',
-'settings.oth.proxyStatusSystemLost': 'Il proxy di sistema non è più attivo, ma l’host usa ancora variabili proxy. Riavvia per ripristinare la connessione diretta',
-'settings.oth.proxyStatusRemote': 'Connesso via SSH remoto; il riavvio dell’host locale non è disponibile qui',
 'settings.oth.proxyTestBtn': 'Testa connessione',
 'settings.oth.proxyTestingBtn': 'Test in corso…',
-'settings.oth.proxySaveBtn': 'Salva soltanto',
-'settings.oth.proxyApplyBtn': 'Salva e riavvia',
-'settings.oth.proxyRelaunchBtn': 'Riavvia host',
-'settings.oth.proxyRestoreBtn': 'Riavvia in diretto',
-'settings.oth.proxyRelaunchingBtn': 'Riavvio…',
-'settings.oth.proxyForceBtn': 'Riavvia comunque',
+'settings.oth.proxySaveBtn': 'Salva',
 'settings.oth.proxyTestOk': 'Porta proxy raggiungibile ({tcpMs}ms), tunnel Google connesso ({tunnelMs}ms)',
 'settings.oth.proxyTestPortFail': 'Impossibile raggiungere la porta proxy: {detail}',
 'settings.oth.proxyTestAuth407': 'Il proxy richiede autenticazione (HTTP 407). Incolla un URL con credenziali',
@@ -18349,12 +18126,7 @@ const I18N_MESSAGES_IT_IT = Object.freeze({
 'settings.oth.proxyErrInvalidHost': 'Inserisci un nome host o indirizzo IP proxy valido',
 'settings.oth.proxyErrInvalidPort': 'Inserisci un numero di porta valido (1–65535)',
 'settings.oth.proxyErrInvalidBypass': 'La lista esclusioni contiene virgolette o caratteri di controllo non consentiti; usa host separati da virgola',
-'settings.oth.proxyErrCooldown': 'Un riavvio host è appena stato avviato; attendi qualche secondo prima di riprovare',
 'settings.oth.proxyClearAuthBtn': 'Cancella auth',
-'settings.oth.proxyWarnRunningTurn': 'Un turno di conversazione è ancora in esecuzione. Riavviare l’host potrebbe interromperlo. Continuare?',
-'settings.oth.proxyWarnPortDown': 'Nessun servizio sembra in ascolto su {host}:{port}. Riavviare con questo proxy potrebbe disconnettere Antigravity. Continuare?',
-'settings.oth.proxyRelaunchSent': 'Riavvio host avviato. In attesa che il pannello si riconnetta…',
-'settings.oth.proxyRelaunchFailed': 'Impossibile avviare il riavvio host. Verifica che l’installazione locale Desktop/IDE sia disponibile',
 'settings.oth.baselineTitle': 'Impostazioni contesto modello',
 'settings.oth.ctxRiskTitle': 'Avviso rischio override non ufficiale',
 'settings.oth.ctxRiskBody': 'Google non ha autorizzato la modifica dei limiti di contesto del modello in Antigravity App / IDE. Alterare i limiti di contesto può comportare la disabilitazione o il blocco dell’accesso ad Antigravity, dei servizi GCP o dell’account Google; attivando questa funzione ti assumi tutti i rischi associati. Assicurati di sapere cosa stai facendo!',
@@ -26333,7 +26105,7 @@ return { postCacheRebuild, postCloudSync, postPluginUpdate, postFxSync, postBrid
 })();
 
 // --- src/api/networkProxyApi.js ---
-const { requestNetworkProxyStatus, postNetworkProxyTest, postNetworkProxyRelaunch } = (() => {
+const { requestNetworkProxyStatus, postNetworkProxyTest } = (() => {
 function requestNetworkProxyStatus({refresh = false} ={},context){
 return callSidecarApiWithCompatibility(
 refresh ? '/api/network-proxy?refresh=1' : '/api/network-proxy',
@@ -26358,18 +26130,7 @@ context,
 businessResult: true,
 });
 }
-function postNetworkProxyRelaunch(payload ={},context){
-const action = payload?.action === 'restore_direct' ? 'restore_direct' : 'relaunch';
-const body ={...(payload && typeof payload === 'object' ? payload :{}),action};
-return callSidecarApiWithCompatibility('/api/network-proxy',{
-method: 'POST',
-body,
-compatibilityBody:{__networkProxyAction: action,payload: body},
-context,
-businessResult: true,
-});
-}
-return { requestNetworkProxyStatus, postNetworkProxyTest, postNetworkProxyRelaunch };
+return { requestNetworkProxyStatus, postNetworkProxyTest };
 })();
 
 // --- src/api/exportApi.js ---
@@ -27255,21 +27016,13 @@ if(
 String(pSet?.networkProxyMode || 'off')!== String(nSet?.networkProxyMode || 'off')||
 String(pSet?.networkProxyUrl || '')!== String(nSet?.networkProxyUrl || '')||
 String(pSet?.networkProxyBypass || '')!== String(nSet?.networkProxyBypass || '')||
-Boolean(pSet?.networkProxyForceHttp1)!== Boolean(nSet?.networkProxyForceHttp1)||
-String(prev.networkProxy?.state || 'disabled')!== String(next.networkProxy?.state || 'disabled')||
+String(prev.networkProxy?.state || 'direct')!== String(next.networkProxy?.state || 'direct')||
 String(prev.networkProxy?.configuredUrl || '')!== String(next.networkProxy?.configuredUrl || '')||
-String(prev.networkProxy?.activeUrl || '')!== String(next.networkProxy?.activeUrl || '')||
-Boolean(prev.networkProxy?.activeForceHttp1)!== Boolean(next.networkProxy?.activeForceHttp1)||
-Boolean(prev.networkProxy?.canRelaunch)!== Boolean(next.networkProxy?.canRelaunch)||
 String(prev.networkProxy?.systemProxyDetected || '')!==
 String(next.networkProxy?.systemProxyDetected || '')||
 Boolean(prev.networkProxy?.pluginActive)!== Boolean(next.networkProxy?.pluginActive)||
 String(prev.networkProxy?.pluginUrl || '')!== String(next.networkProxy?.pluginUrl || '')||
-String(prev.networkProxy?.pluginSource || '')!== String(next.networkProxy?.pluginSource || '')||
-Boolean(prev.networkProxy?.hostActive)!== Boolean(next.networkProxy?.hostActive)||
-String(prev.networkProxy?.hostUrl || '')!== String(next.networkProxy?.hostUrl || '')||
-String(prev.networkProxy?.hostState || '')!== String(next.networkProxy?.hostState || '')||
-Boolean(prev.networkProxy?.mismatch)!== Boolean(next.networkProxy?.mismatch)
+String(prev.networkProxy?.pluginSource || '')!== String(next.networkProxy?.pluginSource || '')
 ){
 return false;
 }
@@ -29361,7 +29114,6 @@ const TELEMETRY_RECOMPUTE_SETTING_KEYS = new Set([
 'networkProxyMode',
 'networkProxyUrl',
 'networkProxyBypass',
-'networkProxyForceHttp1',
 'contextWindowRiskAccepted',
 'contextWindowMainEnabled',
 'contextWindowSwarmEnabled',
@@ -29650,11 +29402,6 @@ safePatch.networkProxyUrl = normalizeNetworkProxyUrl(safePatch.networkProxyUrl);
 }
 if(Object.prototype.hasOwnProperty.call(safePatch,'networkProxyBypass')){
 safePatch.networkProxyBypass = normalizeNetworkProxyBypass(safePatch.networkProxyBypass);
-}
-if(Object.prototype.hasOwnProperty.call(safePatch,'networkProxyForceHttp1')){
-safePatch.networkProxyForceHttp1 = normalizeNetworkProxyForceHttp1(
-safePatch.networkProxyForceHttp1
-);
 }
 if(Object.prototype.hasOwnProperty.call(safePatch,'riskyFeaturesEnabled')){
 const effectiveDevMode = Object.prototype.hasOwnProperty.call(safePatch,'developerModeEnabled')
@@ -30210,7 +29957,7 @@ return { rebuildTrajectoryCache, triggerCloudSync, triggerFxSync, triggerBridgeH
 })();
 
 // --- src/store/networkProxyActions.js ---
-const { fetchNetworkProxyStatus, testNetworkProxyConnectivity, relaunchHostWithNetworkProxy } = (() => {
+const { fetchNetworkProxyStatus, testNetworkProxyConnectivity } = (() => {
 async function fetchNetworkProxyStatus({refresh = false} ={}){
 const context = captureEndpointContext();
 const res = await requestNetworkProxyStatus({refresh},context);
@@ -30231,13 +29978,7 @@ const res = await postNetworkProxyTest(payload,context);
 assertRequestContext(context);
 return res;
 }
-async function relaunchHostWithNetworkProxy(payload ={}){
-const context = captureEndpointContext();
-const res = await postNetworkProxyRelaunch(payload,context);
-assertRequestContext(context);
-return res;
-}
-return { fetchNetworkProxyStatus, testNetworkProxyConnectivity, relaunchHostWithNetworkProxy };
+return { fetchNetworkProxyStatus, testNetworkProxyConnectivity };
 })();
 
 // --- src/components/ui/TopLongPillNav.js ---
@@ -55369,7 +55110,6 @@ name: 'NetworkProxyCard',
 setup({getProps,onCleanup}){
 let latestSettings = null;
 let latestStatus = null;
-let latestHostPlatform = 'win32';
 let draftMode = 'system';
 let draftProtocol = 'http:';
 let draftHost = '';
@@ -55377,23 +55117,15 @@ let draftPort = '';
 let draftAuth = '';
 let draftAuthHost = '';
 let draftBypass = DEFAULT_NETWORK_PROXY_BYPASS;
-let draftAutoRelaunch = false;
-let draftForceHttp1 = false;
 let hasEditedMode = false;
 let hasEditedManual = false;
 let hasEditedBypass = false;
 let loadedInitialStatus = false;
 let isSaving = false;
 let isTesting = false;
-let isRelaunching = false;
 let isRefreshingSys = false;
 let isForceRefreshingSys = false;
 let lastExplicitStatusAtMs = 0;
-let confirmMode = '';
-let confirmRestoreDirect = false;
-let feedbackTone = '';
-let feedbackText = '';
-let feedbackTimer = null;
 let headerStatusTimer = null;
 let destroyed = false;
 
@@ -55407,12 +55139,6 @@ const headerStatusEl = h('span',{
 className: 'text-muted settings-panel-status proxy-header-status',
 text: '',
 });
-function clearFeedbackTimer(){
-if(feedbackTimer){
-clearTimeout(feedbackTimer);
-feedbackTimer = null;
-}
-}
 function clearHeaderStatusTimer(){
 if(headerStatusTimer){
 clearTimeout(headerStatusTimer);
@@ -55436,39 +55162,6 @@ if(!destroyed && headerStatusEl.textContent === str){
 patchText(headerStatusEl,'');
 patchAttr(headerStatusEl,'title',null);
 patchClasses(headerStatusEl,{'is-ok': false,'is-warn': false,'is-error': false});
-}
-},autoClearMs);
-}
-}
-function setFeedback(
-text,
-{tone = '',autoClearMs = 0,confirm = '',restoreDirect = false} ={}
-){
-clearFeedbackTimer();
-const str = String(text || '');
-if(!confirm){
-feedbackText = '';
-feedbackTone = '';
-confirmMode = '';
-confirmRestoreDirect = false;
-renderFeedback({notifyLayout: true});
-showHeaderStatus(str,autoClearMs,tone);
-return;
-}
-feedbackText = str;
-feedbackTone = tone;
-confirmMode = confirm;
-confirmRestoreDirect = Boolean(confirm && restoreDirect);
-renderFeedback({notifyLayout: true});
-if(feedbackText && autoClearMs > 0){
-feedbackTimer = setTimeout(()=>{
-feedbackTimer = null;
-if(!destroyed){
-feedbackText = '';
-feedbackTone = '';
-confirmMode = '';
-confirmRestoreDirect = false;
-renderFeedback({notifyLayout: true});
 }
 },autoClearMs);
 }
@@ -55539,46 +55232,12 @@ if(normalizeNetworkProxyBypass(draftBypass)!== savedBypass)return true;
 }
 return false;
 }
-function hasActiveRunningTurn(){
-const running = telemetryStore.getState().telemetry?.runningConversations;
-return Array.isArray(running)&& running.length > 0;
-}
 
 const pluginPillDotEl = h('span',{className: 'proxy-status-pill-dot'});
 const pluginPillTextEl = h('span',{className: 'proxy-status-pill-text'});
 const pluginPillEl = h('div',{className: 'proxy-status-pill'},[
 pluginPillDotEl,
 pluginPillTextEl,
-]);
-const hostPillDotEl = h('span',{className: 'proxy-status-pill-dot'});
-const hostPillTextEl = h('span',{className: 'proxy-status-pill-text'});
-const hostPillEl = h('div',{className: 'proxy-status-pill'},[
-hostPillDotEl,
-hostPillTextEl,
-]);
-const runtimePillsEl = h('div',{className: 'proxy-runtime-pills'},[
-pluginPillEl,
-hostPillEl,
-]);
-
-const statusDotEl = h('span',{className: 'proxy-status-dot'});
-const statusBannerTextEl = h('span',{className: 'proxy-status-text'});
-const restoreDirectBtnText = h('span',{text: t('settings.oth.proxyRestoreBtn')});
-const restoreDirectBtn = h(
-'button',
-{
-type: 'button',
-className: 'btn-primary proxy-inline-btn',
-hidden: true,
-onClick:()=>{
-void handleRelaunch({restoreDirect: true,force: false});
-},
-},
-[restoreDirectBtnText]
-);
-const statusBannerEl = h('div',{className: 'proxy-status-banner',hidden: true},[
-h('div',{className: 'proxy-status-lead'},[statusDotEl,statusBannerTextEl]),
-restoreDirectBtn,
 ]);
 
 const modeLabelEl = h('span',{
@@ -55590,13 +55249,13 @@ ariaLabel: t('settings.oth.proxyModeLabel'),
 modelValue: 'system',
 options: getProxyModeOptions(),
 onUpdateModelValue: async(nextVal)=>{
-if(isSaving || isRelaunching || destroyed)return;
+if(isSaving || destroyed)return;
 const prevMode = draftMode;
 const prevEditedMode = hasEditedMode;
 const nextMode = normalizeNetworkProxyMode(nextVal);
 draftMode = nextMode;
 hasEditedMode = nextMode === 'manual';
-setFeedback('');
+showHeaderStatus('');
 syncView();
 if(nextMode === 'system'){
 void refreshRuntimeStatus(true);
@@ -55644,7 +55303,7 @@ onClick:()=>{
 draftAuth = '';
 draftAuthHost = '';
 hasEditedManual = true;
-setFeedback('');
+showHeaderStatus('');
 syncView();
 },
 },
@@ -55658,7 +55317,7 @@ options:[...PROXY_PROTOCOL_OPTIONS],
 onUpdateModelValue:(val)=>{
 draftProtocol = val || 'http:';
 hasEditedManual = true;
-setFeedback('');
+showHeaderStatus('');
 syncView();
 },
 });
@@ -55673,7 +55332,7 @@ hostInput.addEventListener?.('paste',(e)=>{
 const pasted = e?.clipboardData?.getData?.('text')|| '';
 if(pasted && applySmartSplitIfComplete(pasted)){
 e?.preventDefault?.();
-setFeedback('');
+showHeaderStatus('');
 syncView();
 }
 });
@@ -55681,7 +55340,7 @@ hostInput.addEventListener?.('input',()=>{
 const raw = String(hostInput.value || '');
 const trimmed = raw.trim();
 hasEditedManual = true;
-setFeedback('');
+showHeaderStatus('');
 if(draftAuth && trimmed !== draftAuthHost){
 draftAuth = '';
 draftAuthHost = '';
@@ -55692,7 +55351,7 @@ syncView();
 hostInput.addEventListener?.('blur',()=>{
 const raw = String(hostInput.value || '').trim();
 if(raw && applySmartSplitIfComplete(raw)){
-setFeedback('');
+showHeaderStatus('');
 syncView();
 }
 });
@@ -55709,7 +55368,7 @@ const cleaned = String(portInput.value || '').replace(/[^\d]/g,'').slice(0,5);
 if(portInput.value !== cleaned)portInput.value = cleaned;
 draftPort = cleaned;
 hasEditedManual = true;
-setFeedback('');
+showHeaderStatus('');
 syncView();
 });
 const manualGroupEl = h('div',{className: 'proxy-field-group',hidden: true},[
@@ -55734,7 +55393,7 @@ placeholder: DEFAULT_NETWORK_PROXY_BYPASS,
 bypassInput.addEventListener?.('input',()=>{
 draftBypass = String(bypassInput.value || '');
 hasEditedBypass = true;
-setFeedback('');
+showHeaderStatus('');
 syncView();
 });
 const bypassHintEl = h('span',{
@@ -55747,87 +55406,6 @@ bypassLabelEl,
 bypassInput,
 bypassHintEl,
 ]);
-const autoRelaunchLabelEl = h('span',{
-className: 'settings-action-title',
-text: t('settings.oth.proxyAutoRelaunchLabel'),
-});
-const autoRelaunchDescEl = h('span',{
-className: 'settings-action-desc',
-text: t('settings.oth.proxyAutoRelaunchDesc'),
-});
-const autoRelaunchToggle = ToggleSwitch({
-modelValue: 'off',
-ariaLabelKey: 'settings.oth.proxyAutoRelaunchLabel',
-preset: 'enable',
-onUpdateModelValue: async(val)=>{
-if(isSaving || destroyed)return;
-const nextVal = val === 'on';
-const prevVal = draftAutoRelaunch;
-draftAutoRelaunch = nextVal;
-autoRelaunchToggle.setProps({modelValue: nextVal ? 'on' : 'off'});
-isSaving = true;
-showHeaderStatus(t('settings.saving'),0);
-try{
-const saved = await saveSettingsPatch({networkProxyAutoRelaunch: nextVal});
-if(saved && typeof saved === 'object'){
-latestSettings ={...(latestSettings ||{}),...saved};
-}
-showHeaderStatus(t('settings.saved'),1500);
-} catch{
-draftAutoRelaunch = prevVal;
-autoRelaunchToggle.setProps({modelValue: prevVal ? 'on' : 'off'});
-showHeaderStatus(t('settings.saveFailed'),2500);
-} finally{
-isSaving = false;
-if(!destroyed)syncView();
-}
-},
-});
-const autoRelaunchRowEl = h('div',{className: 'settings-action-block proxy-h1-row',hidden: true},[
-h('div',{className: 'settings-action-info'},[autoRelaunchLabelEl,autoRelaunchDescEl]),
-autoRelaunchToggle.el,
-]);
-const forceHttp1LabelEl = h('span',{
-className: 'settings-action-title',
-text: t('settings.oth.proxyForceHttp1Label'),
-});
-const forceHttp1DescEl = h('span',{
-className: 'settings-action-desc',
-text: t('settings.oth.proxyForceHttp1Desc'),
-});
-const forceHttp1Toggle = ToggleSwitch({
-modelValue: 'off',
-ariaLabelKey: 'settings.oth.proxyForceHttp1Label',
-preset: 'enable',
-onUpdateModelValue: async(val)=>{
-if(isSaving || destroyed)return;
-const nextVal = val === 'on';
-const prevVal = draftForceHttp1;
-draftForceHttp1 = nextVal;
-forceHttp1Toggle.setProps({modelValue: nextVal ? 'on' : 'off'});
-isSaving = true;
-showHeaderStatus(t('settings.saving'),0);
-try{
-const saved = await saveSettingsPatch({networkProxyForceHttp1: nextVal});
-if(saved && typeof saved === 'object'){
-latestSettings ={...(latestSettings ||{}),...saved};
-}
-showHeaderStatus(t('settings.saved'),1500);
-void refreshRuntimeStatus(false);
-} catch{
-draftForceHttp1 = prevVal;
-forceHttp1Toggle.setProps({modelValue: prevVal ? 'on' : 'off'});
-showHeaderStatus(t('settings.saveFailed'),2500);
-} finally{
-isSaving = false;
-if(!destroyed)syncView();
-}
-},
-});
-const forceHttp1RowEl = h('div',{className: 'settings-action-block',hidden: true},[
-h('div',{className: 'settings-action-info'},[forceHttp1LabelEl,forceHttp1DescEl]),
-forceHttp1Toggle.el,
-]);
 
 const testBtnText = h('span',{text: t('settings.oth.proxyTestBtn')});
 const testBtn = h(
@@ -55835,6 +55413,7 @@ const testBtn = h(
 {
 type: 'button',
 className: 'btn-secondary',
+hidden: true,
 onClick:()=>{
 void handleTest();
 },
@@ -55846,7 +55425,7 @@ const saveBtn = h(
 'button',
 {
 type: 'button',
-className: 'btn-secondary',
+className: 'btn-primary',
 hidden: true,
 onClick:()=>{
 void handleSaveDraft();
@@ -55854,62 +55433,11 @@ void handleSaveDraft();
 },
 [saveBtnText]
 );
-const applyBtnText = h('span',{text: t('settings.oth.proxyApplyBtn')});
-const applyBtn = h(
-'button',
-{
-type: 'button',
-className: 'btn-primary',
-onClick:()=>{
-void handleRelaunch({force: false,saveFirst: true});
-},
-},
-[applyBtnText]
-);
-const actionsRowEl = h('div',{className: 'proxy-actions-row',hidden: true},[
-h('div',{className: 'proxy-actions-left'},[testBtn,saveBtn]),
-applyBtn,
+const actionsRowEl = h('div',{className: 'proxy-actions-row'},[
+testBtn,
+saveBtn,
+pluginPillEl,
 ]);
-
-const feedbackTextEl = h('span',{className: 'proxy-feedback-text'});
-const forceConfirmBtnText = h('span',{text: t('settings.oth.proxyForceBtn')});
-const forceConfirmBtn = h(
-'button',
-{
-type: 'button',
-className: 'btn-secondary btn-danger-confirm proxy-inline-btn',
-hidden: true,
-onClick:()=>{
-const isPortForce = confirmMode === 'port_unreachable';
-const restore = confirmRestoreDirect;
-void handleRelaunch({
-restoreDirect: restore,
-force: isPortForce || restore,
-skipTurnCheck: true,
-saveFirst: false,
-});
-},
-},
-[forceConfirmBtnText]
-);
-const feedbackBoxEl = h('div',{className: 'proxy-feedback-box',hidden: true,role: 'status'},[
-feedbackTextEl,
-forceConfirmBtn,
-]);
-function renderFeedback({notifyLayout = true} ={}){
-patchAttr(feedbackBoxEl,'hidden',!feedbackText);
-patchClasses(feedbackBoxEl,{
-'is-ok': feedbackTone === 'ok',
-'is-warn': feedbackTone === 'warn',
-'is-error': feedbackTone === 'error',
-});
-patchText(feedbackTextEl,feedbackText);
-patchAttr(forceConfirmBtn,'hidden',!confirmMode);
-patchText(forceConfirmBtnText,t('settings.oth.proxyForceBtn'));
-if(notifyLayout){
-getProps().onLayoutChange?.();
-}
-}
 async function refreshRuntimeStatus(forceRefresh = false){
 if(isRefreshingSys || destroyed)return;
 isRefreshingSys = true;
@@ -55934,20 +55462,18 @@ syncView();
 async function handleSaveDraft(){
 if(isSaving || destroyed)return false;
 if(draftMode !== 'off' && !isValidNetworkProxyBypass(draftBypass)){
-setFeedback(t('settings.oth.proxyErrInvalidBypass'),{tone: 'error'});
+showHeaderStatus(t('settings.oth.proxyErrInvalidBypass'),0,'error');
 return false;
 }
 const patch ={
 networkProxyMode: draftMode,
 networkProxyBypass: normalizeNetworkProxyBypass(draftBypass),
-networkProxyAutoRelaunch: Boolean(draftAutoRelaunch),
-networkProxyForceHttp1: Boolean(draftForceHttp1),
 };
 if(draftMode === 'manual'){
 applySmartSplitIfComplete(hostInput.value);
 const built = composeManualUrl();
 if(built.errorKey || !built.url){
-setFeedback(t(built.errorKey || 'settings.oth.proxyErrInvalidHost'),{tone: 'error'});
+showHeaderStatus(t(built.errorKey || 'settings.oth.proxyErrInvalidHost'),0,'error');
 return false;
 }
 patch.networkProxyUrl = built.url;
@@ -55963,11 +55489,11 @@ latestSettings ={...(latestSettings ||{}),...saved};
 hasEditedMode = false;
 hasEditedManual = false;
 hasEditedBypass = false;
-showHeaderStatus(t('settings.saved'),1800);
+showHeaderStatus(t('settings.saved'),1800,'ok');
 void refreshRuntimeStatus(draftMode === 'system');
 return true;
 } catch{
-showHeaderStatus(t('settings.saveFailed'),2500);
+showHeaderStatus(t('settings.saveFailed'),2500,'error');
 return false;
 } finally{
 isSaving = false;
@@ -55981,50 +55507,54 @@ if(draftMode === 'manual'){
 applySmartSplitIfComplete(hostInput.value);
 const built = composeManualUrl();
 if(built.errorKey || !built.url){
-setFeedback(t(built.errorKey || 'settings.oth.proxyErrInvalidHost'),{tone: 'error'});
+showHeaderStatus(t(built.errorKey || 'settings.oth.proxyErrInvalidHost'),0,'error');
 return;
 }
 reqPayload.proxyUrl = built.url;
 }
 isTesting = true;
-setFeedback('');
+showHeaderStatus('');
 syncView();
 try{
 const res = await testNetworkProxyConnectivity(reqPayload);
 if(destroyed)return;
 if(res?.ok){
-setFeedback(
+showHeaderStatus(
 t('settings.oth.proxyTestOk',{
 tcpMs: Number(res.tcpLatencyMs ?? 0),
 tunnelMs: Number(res.tunnelLatencyMs ?? 0),
 }),
-{tone: 'ok'}
+0,
+'ok'
 );
 } else if(res?.errorCode === 'system_proxy_unavailable'){
-setFeedback(t('settings.oth.proxySystemMissing'),{tone: 'warn'});
+showHeaderStatus(t('settings.oth.proxySystemMissing'),0,'warn');
 } else if(res?.errorCode === 'auth_required_407'){
-setFeedback(t('settings.oth.proxyTestAuth407'),{tone: 'error'});
+showHeaderStatus(t('settings.oth.proxyTestAuth407'),0,'error');
 } else if(res?.tcpOk && !res?.tunnelOk){
-setFeedback(
+showHeaderStatus(
 t('settings.oth.proxyTestTunnelFail',{
 tcpMs: Number(res.tcpLatencyMs ?? 0),
 detail: res.error || res.errorCode || 'tunnel failed',
 }),
-{tone: 'error'}
+0,
+'error'
 );
 } else{
-setFeedback(
+showHeaderStatus(
 t('settings.oth.proxyTestPortFail',{
 detail: res?.error || res?.errorCode || 'unreachable',
 }),
-{tone: 'error'}
+0,
+'error'
 );
 }
 } catch(err){
 if(!destroyed){
-setFeedback(
+showHeaderStatus(
 t('settings.oth.proxyTestPortFail',{detail: err?.message || 'error'}),
-{tone: 'error'}
+0,
+'error'
 );
 }
 } finally{
@@ -56032,73 +55562,8 @@ isTesting = false;
 if(!destroyed)syncView();
 }
 }
-async function handleRelaunch({
-force = false,
-saveFirst = false,
-skipTurnCheck = false,
-restoreDirect = false,
-} ={}){
-if(isRelaunching || destroyed)return;
-if(!restoreDirect && saveFirst && isDraftDirty()){
-const ok = await handleSaveDraft();
-if(!ok)return;
-}
-if(!force && !skipTurnCheck && hasActiveRunningTurn()){
-setFeedback(t('settings.oth.proxyWarnRunningTurn'),{
-tone: 'warn',
-confirm: 'running_turn',
-restoreDirect,
-});
-return;
-}
-isRelaunching = true;
-setFeedback('');
-syncView();
-try{
-const currentProduct = isWindowOverlayMode()
-? detectCurrentAntigravityHostProduct()
-: 'auto';
-const res = await relaunchHostWithNetworkProxy({
-action: restoreDirect ? 'restore_direct' : 'relaunch',
-force: Boolean(force),
-...(currentProduct === 'desktop' || currentProduct === 'ide'
-?{product: currentProduct}
-:{}),
-});
-if(destroyed)return;
-if(res?.systemProxyUnavailable){
-setFeedback(t('settings.oth.proxySystemMissing'),{tone: 'warn'});
-} else if(res?.portUnreachable){
-setFeedback(
-t('settings.oth.proxyWarnPortDown',{
-host: res.host || '127.0.0.1',
-port: res.port || '',
-}),
-{tone: 'warn',confirm: 'port_unreachable'}
-);
-} else if(res?.errorCode === 'relaunch_cooldown' || res?.error === 'relaunch_cooldown'){
-setFeedback(t('settings.oth.proxyErrCooldown'),{tone: 'warn',autoClearMs: 3000});
-} else if(res?.ok && res?.relaunching){
-setFeedback(t('settings.oth.proxyRelaunchSent'),{tone: 'ok'});
-} else{
-setFeedback(res?.error || t('settings.oth.proxyRelaunchFailed'),{tone: 'error'});
-}
-} catch(err){
-if(!destroyed){
-const msg =
-err?.data?.errorCode === 'relaunch_cooldown' || err?.message === 'relaunch_cooldown'
-? t('settings.oth.proxyErrCooldown')
-: err?.message || t('settings.oth.proxyRelaunchFailed');
-setFeedback(msg,{tone: 'error'});
-}
-} finally{
-isRelaunching = false;
-if(!destroyed)syncView();
-}
-}
 function syncView(){
 const st = latestStatus ||{};
-const isRemote = st.state === 'unsupported_remote' || st.supported === false;
 patchAttr(panelEl,'hidden',false);
 const dirty = isDraftDirty();
 const built = composeManualUrl();
@@ -56128,22 +55593,20 @@ options:[...PROXY_PROTOCOL_OPTIONS],
 if(hostInput.value !== draftHost)hostInput.value = draftHost;
 if(portInput.value !== draftPort)portInput.value = draftPort;
 if(bypassInput.value !== draftBypass)bypassInput.value = draftBypass;
-autoRelaunchToggle.setProps({modelValue: draftAutoRelaunch ? 'on' : 'off'});
-forceHttp1Toggle.setProps({modelValue: draftForceHttp1 ? 'on' : 'off'});
 const previewUrl = built.url ? maskNetworkProxyUrl(built.url): '';
 patchText(serverPreviewEl,previewUrl);
 patchAttr(clearAuthBtn,'hidden',!draftAuth);
 patchAttr(bypassHintEl,'hidden',!bypassInvalid);
 patchText(bypassHintEl,bypassInvalid ? t('settings.oth.proxyErrInvalidBypass'): '');
 
-patchAttr(runtimePillsEl,'hidden',isRemote);
-if(!isRemote){
 const pluginUrl = String(
 st.pluginUrl ||
 (st.pluginActive === undefined
 ? activeMode === 'manual'
 ? st.configuredUrl || ''
-: st.systemProxyDetected || ''
+: activeMode === 'system'
+? st.systemProxyDetected || ''
+: ''
 : '')
 ).trim();
 const pluginActive =
@@ -56163,114 +55626,30 @@ patchClasses(pluginPillEl,{
 });
 patchText(pluginPillTextEl,pluginLabel);
 patchAttr(pluginPillEl,'title',pluginLabel);
-const hostState =
-st.hostState ||
-(st.state === 'active'
-? 'active'
-: st.state === 'not_applied'
-? 'pending_relaunch'
-: st.state === 'config_changed'
-? 'config_changed'
-: st.state === 'needs_restore'
-? 'needs_restore'
-: 'direct');
-const hostUrl = String(st.hostUrl || st.activeUrl || st.configuredUrl || '').trim();
-const h1Suffix = st.activeForceHttp1 ? ' · HTTP/1.1' : '';
-let hostTone = 'idle';
-let hostLabel = t('settings.oth.proxyHostDirect');
-if(hostState === 'active' && hostUrl){
-hostTone = 'active';
-hostLabel = t('settings.oth.proxyHostActive',{url: `${hostUrl}${h1Suffix}`});
-} else if(hostState === 'pending_relaunch'){
-hostTone = 'warn';
-hostLabel = t('settings.oth.proxyHostPending');
-} else if(hostState === 'config_changed'){
-hostTone = 'warn';
-hostLabel = t('settings.oth.proxyHostChanged');
-} else if(hostState === 'needs_restore'){
-hostTone = 'warn';
-hostLabel = t('settings.oth.proxyHostNeedsRestore');
-}
-patchClasses(hostPillEl,{
-'is-active': hostTone === 'active',
-'is-warn': hostTone === 'warn',
-});
-patchText(hostPillTextEl,hostLabel);
-patchAttr(hostPillEl,'title',hostLabel);
-}
 
-let bannerMsg = '';
-let bannerState = 'idle';
-let showRestore = false;
-if(isRemote){
-bannerMsg = t('settings.oth.proxyStatusRemote');
-bannerState = 'muted';
-} else if(st.state === 'needs_restore'){
-bannerMsg =
-activeMode === 'system'
-? t('settings.oth.proxyStatusSystemLost')
-: t('settings.oth.proxyStatusNeedsRestore');
-bannerState = 'warn';
-showRestore = st.canRelaunch !== false;
-}
-patchAttr(statusBannerEl,'hidden',!bannerMsg);
-patchClasses(statusBannerEl,{
-'is-active': bannerState === 'active',
-'is-warn': bannerState === 'warn',
-});
-patchText(statusBannerTextEl,bannerMsg);
-patchAttr(restoreDirectBtn,'hidden',!showRestore);
-patchAttr(restoreDirectBtn,'disabled',isRelaunching);
-patchText(
-restoreDirectBtnText,
-isRelaunching ? t('settings.oth.proxyRelaunchingBtn'): t('settings.oth.proxyRestoreBtn')
-);
-
-const showManual = !isRemote && activeMode === 'manual';
-const showSharedConfig = !isRemote && activeMode !== 'off';
-patchAttr(modeRowEl,'hidden',isRemote);
+const showManual = activeMode === 'manual';
+const showSharedConfig = activeMode !== 'off';
 patchAttr(manualGroupEl,'hidden',!showManual);
 patchAttr(bypassGroupEl,'hidden',!showSharedConfig);
-patchAttr(autoRelaunchRowEl,'hidden',!showSharedConfig);
-patchAttr(forceHttp1RowEl,'hidden',!showSharedConfig);
-patchAttr(actionsRowEl,'hidden',!showSharedConfig);
+patchAttr(testBtn,'hidden',!showSharedConfig);
+patchAttr(saveBtn,'hidden',!showSharedConfig || !dirty);
 if(showSharedConfig){
 const canTest =
-!isTesting &&
-!isRelaunching &&
-(activeMode === 'system' || Boolean(built.url && !built.errorKey));
+!isTesting &&(activeMode === 'system' || Boolean(built.url && !built.errorKey));
 patchAttr(testBtn,'disabled',!canTest);
 patchText(
 testBtnText,
 isTesting ? t('settings.oth.proxyTestingBtn'): t('settings.oth.proxyTestBtn')
 );
-patchAttr(saveBtn,'hidden',!dirty);
 patchAttr(
 saveBtn,
 'disabled',
-isSaving || isRelaunching || bypassInvalid ||(activeMode === 'manual' && Boolean(built.errorKey))
-);
-const hostAlreadySynced = st.state === 'active' && !st.mismatch;
-const showApplyBtn = isRelaunching || dirty || !hostAlreadySynced;
-patchAttr(applyBtn,'hidden',!showApplyBtn);
-const canApply =
-!isSaving &&
-!isRelaunching &&
-!bypassInvalid &&
-st.canRelaunch !== false &&
-(activeMode === 'system' || Boolean(built.url && !built.errorKey));
-patchAttr(applyBtn,'disabled',!canApply);
-patchText(
-applyBtnText,
-isRelaunching
-? t('settings.oth.proxyRelaunchingBtn')
-: dirty
-? t('settings.oth.proxyApplyBtn')
-: t('settings.oth.proxyRelaunchBtn')
+isSaving ||
+bypassInvalid ||
+(activeMode === 'manual' &&(!built.url || Boolean(built.errorKey)))
 );
 }
-renderFeedback({notifyLayout: false});
-const nextLayoutSig = `${isRemote ? 1 : 0}|${activeMode}|${bannerMsg ? 1 : 0}|${showRestore ? 1 : 0}|${showManual ? 1 : 0}|${showSharedConfig ? 1 : 0}|${bypassInvalid ? 1 : 0}|${feedbackText ? 1 : 0}|${confirmMode}`;
+const nextLayoutSig = `${activeMode}|${showManual ? 1 : 0}|${showSharedConfig ? 1 : 0}|${bypassInvalid ? 1 : 0}|${dirty ? 1 : 0}`;
 if(nextLayoutSig !== lastLayoutSig){
 lastLayoutSig = nextLayoutSig;
 getProps().onLayoutChange?.();
@@ -56284,18 +55663,12 @@ titleEl,
 ]),
 headerStatusEl,
 ]),
-runtimePillsEl,
-statusBannerEl,
 modeRowEl,
 manualGroupEl,
 bypassGroupEl,
-autoRelaunchRowEl,
-forceHttp1RowEl,
 actionsRowEl,
-feedbackBoxEl,
 ]);
-function update({settings,networkProxy,hostPlatform} ={}){
-if(hostPlatform)latestHostPlatform = hostPlatform;
+function update({settings,networkProxy} ={}){
 if(networkProxy !== undefined && networkProxy !== null){
 const recentExplicit =
 lastExplicitStatusAtMs > 0 && Date.now()- lastExplicitStatusAtMs < 2500;
@@ -56314,8 +55687,6 @@ if(!isSaving){
 if(!hasEditedMode){
 draftMode = normalizeNetworkProxyMode(settings.networkProxyMode);
 }
-draftAutoRelaunch = Boolean(settings.networkProxyAutoRelaunch);
-draftForceHttp1 = Boolean(settings.networkProxyForceHttp1);
 if(!hasEditedManual){
 const parts = parseProxyDraftParts(settings.networkProxyUrl);
 draftProtocol = parts.protocol;
@@ -56346,21 +55717,14 @@ patchAttr(portInput,'placeholder',t('settings.oth.proxyPortPlaceholder'));
 patchAttr(portInput,'aria-label',t('settings.oth.proxyPortPlaceholder'));
 patchText(bypassLabelEl,t('settings.oth.proxyBypassLabel'));
 patchAttr(bypassInput,'aria-label',t('settings.oth.proxyBypassLabel'));
-patchText(autoRelaunchLabelEl,t('settings.oth.proxyAutoRelaunchLabel'));
-patchText(autoRelaunchDescEl,t('settings.oth.proxyAutoRelaunchDesc'));
-patchText(forceHttp1LabelEl,t('settings.oth.proxyForceHttp1Label'));
-patchText(forceHttp1DescEl,t('settings.oth.proxyForceHttp1Desc'));
 patchText(saveBtnText,t('settings.oth.proxySaveBtn'));
 syncView();
 }
 onCleanup(()=>{
 destroyed = true;
-clearFeedbackTimer();
 clearHeaderStatusTimer();
 modeSwitch.destroy();
 protocolSelect.destroy();
-autoRelaunchToggle.destroy();
-forceHttp1Toggle.destroy();
 });
 return{
 el: panelEl,
@@ -56371,18 +55735,11 @@ hostInput,
 portInput,
 bypassInput,
 clearAuthBtn,
-autoRelaunchToggle,
-forceHttp1Toggle,
 testBtn,
 saveBtn,
-applyBtn,
-restoreDirectBtn,
 headerStatusEl,
-runtimePillsEl,
+actionsRowEl,
 pluginPillEl,
-hostPillEl,
-statusBannerEl,
-feedbackBoxEl,
 update,
 refreshLabels,
 },
@@ -68311,7 +67668,6 @@ renderContextWindows();
 networkProxyCard.refs.update({
 settings,
 networkProxy: latestNetworkProxy,
-hostPlatform: latestHostPlatform,
 });
 }
 function refreshLabels(){
