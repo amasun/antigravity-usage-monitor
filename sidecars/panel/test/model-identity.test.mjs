@@ -1271,6 +1271,111 @@ test('Google AI Studio image resolution tiers and pricing map cleanly across Gem
     ) < 1e-9
   );
 
+  // 3b. Gemini Nano Banana 3: 1K (1120), 2K (1680), 4K (3780), 8K (11340) @ $30/1M image output ($1.50/M input, $7.50/M text output)
+  const nb3_1k = estimateImageGenStepUsage({
+    generateImage: {
+      modelName: 'gemini-nano-banana-3',
+      prompt: 'cozy cat on sunlit desk',
+      imageDimensions: { width: 1024, height: 1024 },
+    },
+  });
+  assert.equal(nb3_1k.resolutionTier, '1K');
+  assert.equal(nb3_1k.outputTokens, 1120);
+
+  const nb3_2k = estimateImageGenStepUsage({
+    generateImage: {
+      modelName: 'gemini-nano-banana-3',
+      prompt: 'layered ui icons',
+      imageDimensions: { width: 2048, height: 2048 },
+    },
+  });
+  assert.equal(nb3_2k.resolutionTier, '2K');
+  assert.equal(nb3_2k.outputTokens, 1680);
+
+  const nb3_4k = estimateImageGenStepUsage({
+    generateImage: {
+      modelName: 'gemini-nano-banana-3',
+      prompt: '4k poster art',
+      imageDimensions: { width: 4096, height: 4096 },
+    },
+  });
+  assert.equal(nb3_4k.resolutionTier, '4K');
+  assert.equal(nb3_4k.outputTokens, 3780);
+
+  const nb3_8k = estimateImageGenStepUsage({
+    generateImage: {
+      modelName: 'gemini-nano-banana-3',
+      prompt: '8k architectural render',
+      imageDimensions: { width: 8192, height: 8192 },
+    },
+  });
+  assert.equal(nb3_8k.resolutionTier, '8K');
+  assert.equal(nb3_8k.outputTokens, 11340);
+
+  const nb3_8k_arg = estimateImageGenStepUsage({
+    generateImage: {
+      modelName: 'nano-banana-3',
+      prompt: 'upscale 8k',
+      imageSize: '8K',
+    },
+  });
+  assert.equal(nb3_8k_arg.resolutionTier, '8K');
+  assert.equal(nb3_8k_arg.outputTokens, 11340);
+
+  for (const id of ['gemini-nano-banana-3', 'nano-banana-3']) {
+    const mNb3 = h.resolveModelInfo(id);
+    assert.equal(mNb3.label, 'Gemini Nano Banana 3');
+    assert.equal(mNb3.shortName, 'nano-banana-3');
+    assert.equal(mNb3.family, 'Gemini');
+    assert.equal(mNb3.isEstimatedPrice, false);
+    assert.equal(mNb3.pricing.input, 1.5);
+    assert.equal(mNb3.pricing.cache, 0);
+    assert.equal(mNb3.pricing.output, 7.5);
+    assert.equal(mNb3.pricing.imageOutput, 30);
+  }
+  const mNb3 = h.resolveModelInfo('gemini-nano-banana-3');
+  assert.ok(
+    Math.abs(
+      h.computeStepCost(
+        { isImageGenStep: true, inputTokens: 0, cacheReadTokens: 0, outputTokens: 1120 },
+        mNb3.pricing
+      ) - 0.0336
+    ) < 1e-9
+  );
+  assert.ok(
+    Math.abs(
+      h.computeStepCost(
+        { isImageGenStep: true, inputTokens: 0, cacheReadTokens: 0, outputTokens: 1680 },
+        mNb3.pricing
+      ) - 0.0504
+    ) < 1e-9
+  );
+  assert.ok(
+    Math.abs(
+      h.computeStepCost(
+        { isImageGenStep: true, inputTokens: 0, cacheReadTokens: 0, outputTokens: 3780 },
+        mNb3.pricing
+      ) - 0.1134
+    ) < 1e-9
+  );
+  assert.ok(
+    Math.abs(
+      h.computeStepCost(
+        { isImageGenStep: true, inputTokens: 0, cacheReadTokens: 0, outputTokens: 11340 },
+        mNb3.pricing
+      ) - 0.3402
+    ) < 1e-9
+  );
+  // Non-image text/thinking step uses standard $7.50/1M output rate
+  assert.ok(
+    Math.abs(
+      h.computeStepCost(
+        { isImageGenStep: false, inputTokens: 1000, cacheReadTokens: 0, outputTokens: 1000 },
+        mNb3.pricing
+      ) - 0.009
+    ) < 1e-9
+  );
+
   // 4. Structured live activity i18n + reportExporter null-TTFT isolation
   const prevLang = i18nStore.getState().language;
   try {
