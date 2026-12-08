@@ -90,18 +90,34 @@ function Write-SwitchState($request, $state, $errorCode = '') {
     Write-AccountFile $request.statusFile ($utf8.GetBytes((ConvertTo-Json -InputObject $data -Compress)))
 }
 
+function Test-OwnedProcess($proc, $sessionId, $userSid) {
+    if (-not $proc -or $proc.SessionId -ne $sessionId -or -not $proc.ExecutablePath) { return $false }
+    try {
+        $owner = Invoke-CimMethod -InputObject $proc -MethodName GetOwnerSid -ErrorAction Stop
+        return ($null -ne $owner -and $owner.Sid -eq $userSid)
+    } catch {
+        return $false
+    }
+}
+
+function Get-AntigravityProductName($exePath) {
+    try {
+        return [string][Diagnostics.FileVersionInfo]::GetVersionInfo($exePath).ProductName
+    } catch {
+        return ''
+    }
+}
+
 function Get-AccountClients {
     $sessionId = (Get-Process -Id $PID).SessionId
     $userSid = [Security.Principal.WindowsIdentity]::GetCurrent().User.Value
     $candidates = @(Get-CimInstance Win32_Process -Filter "Name = 'Antigravity.exe' OR Name = 'Antigravity IDE.exe' OR Name = 'agy.exe' OR Name LIKE 'language_server%.exe'")
-    $owned = @($candidates | Where-Object {
-        $_.SessionId -eq $sessionId -and $_.ExecutablePath -and (Invoke-CimMethod -InputObject $_ -MethodName GetOwnerSid).Sid -eq $userSid
-    })
+    $owned = @($candidates | Where-Object { Test-OwnedProcess $_ $sessionId $userSid })
     $roots = @($owned | Where-Object {
         $_.Name -in @('Antigravity.exe', 'Antigravity IDE.exe') -and
         $_.CommandLine -notmatch '(?:^|\s)(?:--type|--import|--inspect|--inspect-brk|--ms-enable-electron-run-as-node)(?:=|\s)' -and
         $_.CommandLine -notmatch 'sidecar_sdk[\\/]register_loader\.js' -and
-        [Diagnostics.FileVersionInfo]::GetVersionInfo($_.ExecutablePath).ProductName -like 'Antigravity*'
+        (Get-AntigravityProductName $_.ExecutablePath) -like 'Antigravity*'
     })
     $installDirectories = @($roots | ForEach-Object { [IO.Path]::GetDirectoryName($_.ExecutablePath) + [IO.Path]::DirectorySeparatorChar } | Select-Object -Unique)
     $agyCliHubPath = [IO.Path]::GetFullPath((Join-Path $env:USERPROFILE '.gemini\bin\agy.exe'))
@@ -112,7 +128,64 @@ function Get-AccountClients {
         ($candidate.Name -like 'language_server*.exe' -or
          ($candidate.Name -eq 'agy.exe' -and $candidate.CommandLine -match '(?:^|\s)--hub(?:\s|$)')) -and $trustedPath
     })
-    return @{ roots = $roots; hubs = $hubs; sessionId = $sessionId }
+    return @{ roots = $roots; hubs = $hubs; sessionId = $sessionId; userSid = $userSid; installDirectories = $installDirectories }
+}
+
+function Get-LiveSwitchTargets($sessionId, $userSid, $clientPaths, $installDirectories) {
+    $agyCliHubPath = [IO.Path]::GetFullPath((Join-Path $env:USERPROFILE '.gemini\bin\agy.exe'))
+    $clientPathSet = [System.Collections.Generic.HashSet[string]]::new([System.StringComparer]::OrdinalIgnoreCase)
+    foreach ($p in @($clientPaths)) {
+        if ($p) { [void]$clientPathSet.Add([string]$p) }
+    }
+    $installDirList = @($installDirectories | Where-Object { $_ })
+
+    $candidates = @(Get-CimInstance Win32_Process -Filter "Name = 'Antigravity.exe' OR Name = 'Antigravity IDE.exe' OR Name = 'agy.exe' OR Name LIKE 'language_server%.exe' OR Name = 'cmd.exe'")
+    $hubs = @()
+    $clients = @()
+    $cmdCandidates = @()
+
+    foreach ($proc in $candidates) {
+        if (-not $proc -or $proc.ProcessId -eq $PID -or $proc.SessionId -ne $sessionId -or -not $proc.ExecutablePath) {
+            continue
+        }
+        if ($proc.Name -ieq 'cmd.exe') {
+            $cmdCandidates += $proc
+            continue
+        }
+        if (-not (Test-OwnedProcess $proc $sessionId $userSid)) {
+            continue
+        }
+        if ($clientPathSet.Count -gt 0 -and $clientPathSet.Contains([string]$proc.ExecutablePath)) {
+            $clients += $proc
+            continue
+        }
+        $isHubProc = ($proc.Name -like 'language_server*.exe') -or
+            ($proc.Name -ieq 'agy.exe' -and $proc.CommandLine -match '(?:^|\s)--hub(?:\s|$)')
+        if ($isHubProc) {
+            $trustedPath = [string]::Equals($proc.ExecutablePath, $agyCliHubPath, [StringComparison]::OrdinalIgnoreCase) -or
+                @($installDirList | Where-Object { $proc.ExecutablePath.StartsWith($_, [StringComparison]::OrdinalIgnoreCase) }).Count -gt 0
+            if ($trustedPath) {
+                $hubs += $proc
+            }
+        }
+    }
+
+    $hubPidSet = [System.Collections.Generic.HashSet[int]]::new()
+    foreach ($h in $hubs) { [void]$hubPidSet.Add([int]$h.ProcessId) }
+
+    $wrappers = @()
+    foreach ($cmdProc in $cmdCandidates) {
+        $cmdLine = [string]$cmdProc.CommandLine
+        if (-not $cmdLine) { continue }
+        $isAgyNodeWrapper = $cmdLine -match '(?:^|[\s"''\\/])agy-node\.cmd(?:$|[\s"''\\/])'
+        $isHubSidecarWrapper = $hubPidSet.Contains([int]$cmdProc.ParentProcessId) -and ($cmdLine -match 'Antigravity|sidecar_sdk|usage-monitor')
+        if (-not ($isAgyNodeWrapper -or $isHubSidecarWrapper)) { continue }
+        if (Test-OwnedProcess $cmdProc $sessionId $userSid) {
+            $wrappers += $cmdProc
+        }
+    }
+
+    return @{ hubs = $hubs; wrappers = $wrappers; clients = $clients }
 }
 
 function Stop-AccountClients {
@@ -120,6 +193,8 @@ function Stop-AccountClients {
     $roots = $snapshot.roots
     $hubs = $snapshot.hubs
     $sessionId = $snapshot.sessionId
+    $userSid = $snapshot.userSid
+    $installDirectories = @($snapshot.installDirectories)
     $byExe = @{}
     $launch = @()
     foreach ($root in $roots) {
@@ -135,31 +210,88 @@ function Stop-AccountClients {
     }
     $script:clientsToRestart = $launch
     $script:clientsStopped = $true
+    $clientPaths = @($launch | ForEach-Object { $_.path })
+    if ($clientPaths.Count -eq 0 -and $hubs.Count -eq 0) {
+        return
+    }
+
+    # Request graceful shutdown only on visible GUI main windows so Electron flushes cleanly.
+    $guiRootIds = @()
     foreach ($root in $roots) {
         $process = Get-Process -Id $root.ProcessId -ErrorAction SilentlyContinue
-        if ($process -and $process.MainWindowHandle -ne 0) { [void]$process.CloseMainWindow() }
+        if ($process -and $process.MainWindowHandle -ne 0) {
+            [void]$process.CloseMainWindow()
+            $guiRootIds += $process.Id
+        }
     }
-    $clientPaths = @($launch | ForEach-Object { $_.path })
-    if ($roots.Count) {
+    if ($guiRootIds.Count -gt 0) {
         for ($i = 0; $i -lt 10; $i++) {
-            $aliveRoots = @(Get-Process -Id @($roots.ProcessId) -ErrorAction SilentlyContinue)
-            if ($aliveRoots.Count -eq 0) { break }
+            $aliveGui = @(Get-Process -Id $guiRootIds -ErrorAction SilentlyContinue)
+            if ($aliveGui.Count -eq 0) { break }
             Start-Sleep -Milliseconds 150
         }
     }
-    $remaining = @(Get-Process -ErrorAction SilentlyContinue | Where-Object { $_.SessionId -eq $sessionId -and $_.Path -in $clientPaths })
-    foreach ($process in $remaining) { Stop-Process -Id $process.Id -Force -ErrorAction SilentlyContinue }
-    foreach ($hub in $hubs) {
-        if (Get-Process -Id $hub.ProcessId -ErrorAction SilentlyContinue) { Stop-Process -Id $hub.ProcessId -Force -ErrorAction SilentlyContinue }
+
+    # Bounded multi-round spawner-first termination loop:
+    # Kill live hubs (language_server*.exe / agy --hub) and agy-node.cmd wrappers before target
+    # Antigravity.exe processes, re-enumerating live processes on every round to eliminate races
+    # where language_server respawns Sidecar Antigravity.exe or main Antigravity respawns a hub.
+    $maxRounds = 16
+    $cleanPasses = 0
+    for ($round = 0; $round -lt $maxRounds; $round++) {
+        $live = Get-LiveSwitchTargets $sessionId $userSid $clientPaths $installDirectories
+        $liveHubs = @($live.hubs)
+        $liveWrappers = @($live.wrappers)
+        $liveClients = @($live.clients)
+
+        if ($liveHubs.Count -eq 0 -and $liveWrappers.Count -eq 0 -and $liveClients.Count -eq 0) {
+            $cleanPasses++
+            if ($cleanPasses -ge 2) { break }
+            Start-Sleep -Milliseconds 150
+            continue
+        }
+
+        $cleanPasses = 0
+        foreach ($hub in $liveHubs) {
+            Stop-Process -Id $hub.ProcessId -Force -ErrorAction SilentlyContinue
+        }
+        foreach ($wrapper in $liveWrappers) {
+            Stop-Process -Id $wrapper.ProcessId -Force -ErrorAction SilentlyContinue
+        }
+        foreach ($client in $liveClients) {
+            Stop-Process -Id $client.ProcessId -Force -ErrorAction SilentlyContinue
+        }
+        Start-Sleep -Milliseconds 250
     }
-    foreach ($processId in @($remaining.Id) + @($hubs.ProcessId)) {
-        if ($processId) { Wait-Process -Id $processId -Timeout 10 -ErrorAction SilentlyContinue }
+
+    # Final settle wait in case any process was still tearing down on the last round.
+    $finalLive = Get-LiveSwitchTargets $sessionId $userSid $clientPaths $installDirectories
+    $remainingIds = @(
+        @($finalLive.hubs | ForEach-Object { $_.ProcessId }) +
+        @($finalLive.wrappers | ForEach-Object { $_.ProcessId }) +
+        @($finalLive.clients | ForEach-Object { $_.ProcessId })
+    ) | Where-Object { $_ } | Select-Object -Unique
+    if ($remainingIds.Count -gt 0) {
+        foreach ($procId in $remainingIds) {
+            Stop-Process -Id $procId -Force -ErrorAction SilentlyContinue
+        }
+        foreach ($procId in $remainingIds) {
+            Wait-Process -Id $procId -Timeout 5 -ErrorAction SilentlyContinue
+        }
+        $finalLive = Get-LiveSwitchTargets $sessionId $userSid $clientPaths $installDirectories
     }
-    if (@(Get-Process -ErrorAction SilentlyContinue | Where-Object { $_.SessionId -eq $sessionId -and $_.Path -in $clientPaths }).Count) {
+
+    if (@($finalLive.clients).Count -gt 0 -or @($finalLive.hubs).Count -gt 0) {
         throw 'clientCloseFailed'
     }
-    foreach ($hub in $hubs) {
-        if (Get-Process -Id $hub.ProcessId -ErrorAction SilentlyContinue) { throw 'clientCloseFailed' }
+    $procNames = @($clientPaths | ForEach-Object { [IO.Path]::GetFileNameWithoutExtension($_) } | Where-Object { $_ } | Select-Object -Unique)
+    if ($procNames.Count -gt 0) {
+        $stillRunningClients = @(Get-Process -Name $procNames -ErrorAction SilentlyContinue | Where-Object {
+            $_.Id -ne $PID -and $_.SessionId -eq $sessionId -and $_.Path -in $clientPaths
+        })
+        if ($stillRunningClients.Count -gt 0) {
+            throw 'clientCloseFailed'
+        }
     }
 }
 
@@ -235,6 +367,15 @@ function Sync-OnboardingAppStorage($email) {
     }
 }
 
+function Invoke-HiddenWmiProcess($commandLine) {
+    $startup = New-CimInstance -ClassName Win32_ProcessStartup -Property @{ ShowWindow = [uint16]0 } -ClientOnly
+    $started = Invoke-CimMethod -ClassName Win32_Process -MethodName Create -Arguments @{
+        CommandLine = $commandLine
+        ProcessStartupInformation = $startup
+    }
+    return [bool]($started -and $started.ReturnValue -eq 0)
+}
+
 function Schedule-AccountSwitch($request) {
     if (Test-AccountFile $request.statusFile) {
         $status = ConvertFrom-Json -InputObject ([IO.File]::ReadAllText($request.statusFile))
@@ -251,17 +392,55 @@ function Schedule-AccountSwitch($request) {
     $argLine = '-NoProfile -NonInteractive -ExecutionPolicy Bypass -WindowStyle Hidden -File "' + $request.scriptPath + '" -JobPath "' + $job + '"'
     $command = '"' + $shell + '" ' + $argLine
     try {
-        # Start the worker outside the client job without -EncodedCommand (avoids AV/AMSI false positives).
+        # Start the worker outside the client job without -EncodedCommand (avoids AV/AMSI false positives)
+        # and strictly hidden (SW_HIDE) so no black console window flashes or inherits host logs.
         $dispatched = $false
-        try {
-            $started = Invoke-CimMethod -ClassName Win32_Process -MethodName Create -Arguments @{ CommandLine = $command }
-            if ($started -and $started.ReturnValue -eq 0) { $dispatched = $true }
-        } catch {}
-        if (-not $dispatched -and (Test-Path -LiteralPath $shell)) {
-            $shellApp = New-Object -ComObject Shell.Application
-            $shellApp.ShellExecute($shell, $argLine, '', 'open', 0)
-            $dispatched = $true
+        $curIdent = [Security.Principal.WindowsIdentity]::GetCurrent()
+        $isElev = ([Security.Principal.WindowsPrincipal]$curIdent).IsInRole([Security.Principal.WindowsBuiltInRole]::Administrator)
+        $sessionId = (Get-Process -Id $PID).SessionId
+        $shellPreservesElev = -not $isElev
+        if ($isElev) {
+            try {
+                $uacKey = Get-ItemProperty -LiteralPath 'HKLM:\SOFTWARE\Microsoft\Windows\CurrentVersion\Policies\System' -ErrorAction SilentlyContinue
+                $luaOff = ($null -ne $uacKey) -and ($uacKey.EnableLUA -eq 0)
+                $isBuiltInAdmin = ($null -ne $curIdent.User) -and $curIdent.User.Value.EndsWith('-500')
+                $filterAdmin = ($null -ne $uacKey) -and ($uacKey.FilterAdministratorToken -eq 1)
+                if ($luaOff -or ($isBuiltInAdmin -and -not $filterAdmin)) {
+                    $shellPreservesElev = $true
+                }
+            } catch {}
         }
+
+        $triedWmi = $false
+        if ($isElev -and -not $shellPreservesElev) {
+            $triedWmi = $true
+            try {
+                $dispatched = Invoke-HiddenWmiProcess $command
+            } catch {}
+        }
+
+        if (-not $dispatched -and (Test-Path -LiteralPath $shell) -and
+            @(Get-Process -Name 'explorer' -ErrorAction SilentlyContinue | Where-Object { $_.SessionId -eq $sessionId }).Count -gt 0) {
+            try {
+                $shellApp = New-Object -ComObject Shell.Application
+                $shellApp.ShellExecute($shell, $argLine, '', 'open', 0)
+                $dispatched = $true
+            } catch {}
+        }
+
+        if (-not $dispatched -and -not $triedWmi) {
+            try {
+                $dispatched = Invoke-HiddenWmiProcess $command
+            } catch {}
+        }
+
+        if (-not $dispatched -and (Test-Path -LiteralPath $shell)) {
+            try {
+                $sp = Start-Process -FilePath $shell -ArgumentList $argLine -WindowStyle Hidden -PassThru -ErrorAction Stop
+                if ($sp) { $dispatched = $true }
+            } catch {}
+        }
+
         if (-not $dispatched) { throw 'switchStartFailed' }
     } catch {
         [IO.File]::Delete($job)
