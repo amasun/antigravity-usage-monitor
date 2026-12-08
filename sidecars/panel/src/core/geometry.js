@@ -132,7 +132,7 @@ const CLIPPING_OVERFLOW_RE = /(?:hidden|clip|auto|scroll)/i;
  * @param {HTMLElement} anchorRootEl
  * @returns {{ left: number, top: number, right: number, bottom: number, width: number, height: number } | null}
  */
-function resolvePopupBoundaryRect(anchorRootEl) {
+export function resolvePopupBoundaryRect(anchorRootEl) {
   if (!anchorRootEl) return null;
   const winW = typeof window !== 'undefined' ? Number(window.innerWidth || 0) : 0;
   const winH = typeof window !== 'undefined' ? Number(window.innerHeight || 0) : 0;
@@ -331,7 +331,7 @@ export function positionAnchoredPopup(
  * @param {HTMLElement} hostEl 定位宿主容器 (`position: relative`)
  * @param {HTMLElement} anchorEl 任意后代触发元素
  * @param {HTMLElement} popupEl 浮层节点 (`position: absolute`)
- * @param {{ margin?: number, gap?: number, maxHeight?: number, minFlipSpace?: number, align?: 'left'|'right'|'center', pointerX?: number|null, preferAbove?: boolean }} [opts]
+ * @param {{ margin?: number, gap?: number, maxHeight?: number, maxWidth?: number, minFlipSpace?: number, align?: 'left'|'right'|'center'|'host-left', pointerX?: number|null, preferAbove?: boolean }} [opts]
  */
 export function positionFloatingPopup(
   hostEl,
@@ -341,6 +341,7 @@ export function positionFloatingPopup(
     margin = 6,
     gap = 4,
     maxHeight = 256,
+    maxWidth = 0,
     minFlipSpace = 140,
     align = 'left',
     pointerX = null,
@@ -367,6 +368,7 @@ export function positionFloatingPopup(
   popupEl.style.right = 'auto';
   popupEl.style.top = '';
   popupEl.style.bottom = 'auto';
+  popupEl.style.minWidth = '';
   popupEl.style.maxWidth = '';
   popupEl.style.maxHeight = '';
 
@@ -378,10 +380,13 @@ export function positionFloatingPopup(
       cssMaxW = Number.parseFloat(rawMaxW);
     }
   }
-  const effectiveMaxW =
+  let effectiveMaxW =
     Number.isFinite(cssMaxW) && cssMaxW > 0
       ? Math.max(120, Math.min(availWidth, Math.floor(cssMaxW)))
       : availWidth;
+  if (Number.isFinite(maxWidth) && maxWidth > 0) {
+    effectiveMaxW = Math.max(120, Math.min(effectiveMaxW, Math.floor(maxWidth)));
+  }
   popupEl.style.maxWidth = `${effectiveMaxW}px`;
 
   const rawRect = popupEl.getBoundingClientRect?.();
@@ -389,6 +394,9 @@ export function positionFloatingPopup(
     Number(popupEl.offsetWidth || 0),
     Math.ceil(Number(rawRect?.width || 0))
   );
+  if (naturalW > effectiveMaxW) {
+    popupEl.style.minWidth = '0px';
+  }
   const popupW = Math.min(effectiveMaxW, naturalW > 0 ? naturalW : 210);
 
   const safeLeft = bound.left + margin;
