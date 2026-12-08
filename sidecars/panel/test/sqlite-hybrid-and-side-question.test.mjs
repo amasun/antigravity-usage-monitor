@@ -1763,3 +1763,496 @@ test('readLocalSqliteTrajectoryIncremental matches full extraction bit-for-bit o
   const afterUndo = readLocalSqliteTrajectoryIncremental(dbPath, cursor, { cascadeId: cid, isRunning: false });
   assert.equal(afterUndo, null, 'incremental read returns null on prefix truncation so caller falls back to full scan');
 });
+
+function createForkTestSummaryDb(agDir, rows) {
+  const { DatabaseSync } = process.getBuiltinModule('node:sqlite');
+  const sumDb = new DatabaseSync(join(agDir, 'conversation_summaries.db'));
+  sumDb.exec(`
+    PRAGMA journal_mode = WAL;
+    CREATE TABLE conversation_summaries (
+      conversation_id TEXT PRIMARY KEY,
+      title TEXT,
+      preview TEXT,
+      status TEXT,
+      source TEXT,
+      parent_conversation_id TEXT,
+      nesting_depth INTEGER,
+      agent_name TEXT,
+      not_fully_idle INTEGER,
+      killed INTEGER,
+      step_count INTEGER,
+      last_modified_time TEXT,
+      app_data_dir TEXT,
+      raw_summary BLOB
+    );
+    CREATE TABLE conversation_parents (
+      conversation_id TEXT PRIMARY KEY,
+      parent_id TEXT
+    );
+  `);
+  const insSum = sumDb.prepare(`
+    INSERT INTO conversation_summaries (
+      conversation_id, title, status, parent_conversation_id, step_count, last_modified_time, app_data_dir, raw_summary
+    ) VALUES (?, ?, ?, ?, ?, ?, 'antigravity', ?)
+  `);
+  for (const r of rows) {
+    insSum.run(
+      r.cid,
+      r.title,
+      r.status || 'CASCADE_RUN_STATUS_IDLE',
+      r.parentConversationId || '',
+      r.stepCount,
+      r.lastModifiedTime,
+      r.rawSummary
+    );
+  }
+  sumDb.close();
+}
+
+function writeSimpleForkConvDb(convDir, cid, trajectoryType, promptText, createdSec, originCid = cid, inputTokens = 1000) {
+  const { DatabaseSync } = process.getBuiltinModule('node:sqlite');
+  const db = new DatabaseSync(join(convDir, `${cid}.db`));
+  db.exec(`
+    PRAGMA journal_mode = WAL;
+    CREATE TABLE trajectory_meta (trajectory_id TEXT, cascade_id TEXT, trajectory_type INTEGER, source INTEGER);
+    CREATE TABLE steps (idx INTEGER PRIMARY KEY, step_type INTEGER, status INTEGER, metadata BLOB, step_payload BLOB);
+    CREATE TABLE gen_metadata (idx INTEGER PRIMARY KEY, data BLOB);
+  `);
+  db.prepare('INSERT INTO trajectory_meta VALUES (?, ?, ?, 1)').run(cid, cid, trajectoryType);
+  db.prepare('INSERT INTO steps VALUES (0, 14, 3, ?, ?)').run(
+    encodeStepMeta({ createdSec, stepIndex: 0, originCascadeId: originCid }),
+    encodeUserInputPayload(promptText)
+  );
+  db.prepare('INSERT INTO steps VALUES (1, 15, 3, ?, ?)').run(
+    encodeStepMeta({
+      createdSec: createdSec + 2,
+      finishedSec: createdSec + 4,
+      stepIndex: 1,
+      originCascadeId: cid,
+      modelEnumInt: 1429,
+      inputTokens,
+      outputTokens: 200,
+    }),
+    encodePlannerResponsePayload('Done.')
+  );
+  db.prepare('INSERT INTO gen_metadata VALUES (0, ?)').run(
+    encodeGenMeta({
+      stepIndex: 1,
+      cascadeId: cid,
+      responseModel: 'gemini-4-carbon-high',
+      modelDisplayName: 'Gemini 4 Carbon (High)',
+      estimatedTokensUsed: inputTokens + 200,
+      maxContextTokens: 256_000,
+      userMsgTokens: inputTokens + 200,
+    })
+  );
+  db.close();
+}
+
+test('standalone /fork conversations remain top-level roots instead of subagents of their fork parent', async (t) => {
+  const sqliteMod =
+    typeof process.getBuiltinModule === 'function' ? process.getBuiltinModule('node:sqlite') : null;
+  if (!sqliteMod?.DatabaseSync) {
+    t.skip('node:sqlite DatabaseSync unavailable');
+    return;
+  }
+  const tempRoot = mkdtempSync(join(tmpdir(), 'agy-fork-root-'));
+  t.after(() => rmSync(tempRoot, { recursive: true, force: true }));
+
+  const mainCid = 'aaaaaaaa-1111-4111-8111-111111111111';
+  const forkCid = 'bbbbbbbb-2222-4222-8222-222222222222';
+  const sideCid = 'cccccccc-3333-4333-8333-333333333333';
+  const baseSec = Math.floor(Date.parse('2026-12-07T09:00:00Z') / 1000);
+
+  const agDir = join(tempRoot, 'antigravity');
+  const convDir = join(agDir, 'conversations');
+  mkdirSync(convDir, { recursive: true });
+
+  createForkTestSummaryDb(agDir, [
+    {
+      cid: mainCid,
+      title: 'Original Session',
+      stepCount: 2,
+      lastModifiedTime: '2026-12-07T09:10:00Z',
+      rawSummary: encodeSummaryBlob({
+        title: 'Original Session',
+        stepCount: 2,
+        lastModSec: baseSec + 600,
+        trajectoryType: 4,
+      }),
+    },
+    {
+      cid: forkCid,
+      title: 'Forked Session',
+      stepCount: 4,
+      lastModifiedTime: '2026-12-07T09:20:00Z',
+      rawSummary: encodeSummaryBlob({
+        title: 'Forked Session',
+        stepCount: 4,
+        lastModSec: baseSec + 1200,
+        trajectoryType: 4,
+        forkParentId: mainCid,
+      }),
+    },
+    {
+      cid: sideCid,
+      title: '',
+      stepCount: 2,
+      lastModifiedTime: '2026-12-07T09:15:00Z',
+      rawSummary: encodeSummaryBlob({
+        stepCount: 2,
+        lastModSec: baseSec + 900,
+        trajectoryType: 22,
+        forkParentId: mainCid,
+      }),
+    },
+  ]);
+
+  writeSimpleForkConvDb(convDir, mainCid, 4, 'Original prompt', baseSec + 10);
+  writeSimpleForkConvDb(convDir, forkCid, 4, 'Forked prompt', baseSec + 1100);
+  writeSimpleForkConvDb(convDir, sideCid, 22, 'Side question prompt', baseSec + 800);
+
+  // Seed a legacy trajectory_usage_cache.json entry simulating a pre-fix scan that misclassified forkCid as a subagent
+  const sidecarDataDir = join(tempRoot, 'sidecar-data');
+  mkdirSync(sidecarDataDir, { recursive: true });
+  writeFileSync(
+    join(sidecarDataDir, 'trajectory_usage_cache.json'),
+    JSON.stringify({
+      [forkCid]: {
+        signature: 'stale-sig',
+        title: 'Forked Session',
+        parentConversationId: mainCid,
+        parentCascadeId: mainCid,
+        rootConversationId: mainCid,
+        isSubagent: true,
+        steps: [],
+      },
+    })
+  );
+
+  const mockLsServer = http.createServer((req, res) => {
+    req.resume();
+    req.on('end', () => {
+      const method = req.url.split('/').pop();
+      res.setHeader('Content-Type', 'application/json');
+      if (method === 'GetUserStatus') {
+        res.end(JSON.stringify({ userStatus: { email: 'dev@example.com' } }));
+        return;
+      }
+      res.end(JSON.stringify({}));
+    });
+  });
+  await new Promise((resolve) => mockLsServer.listen(0, '127.0.0.1', resolve));
+  t.after(() => mockLsServer.close());
+  const { port: lsPort } = mockLsServer.address();
+
+  const builderUrl = new URL('../backend/telemetry/service.mjs', import.meta.url).href;
+  const { stdout: rawJson } = await promisify(execFile)(
+    process.execPath,
+    [
+      '--input-type=module',
+      '-e',
+      `const { buildTelemetryPayload } = await import(${JSON.stringify(builderUrl)});
+       const parentView = await buildTelemetryPayload(${JSON.stringify(mainCid)}, false, { range: 'all' });
+       const latest = await buildTelemetryPayload(null, false, { range: 'all' });
+       process.stdout.write(JSON.stringify({ latest, parentView }));`,
+    ],
+    {
+      env: {
+        ...process.env,
+        ANTIGRAVITY_GEMINI_DIR: tempRoot,
+        ANTIGRAVITY_APP_DATA_DIR: '',
+        USAGE_MONITOR_APP_DATA_DIR: '',
+        ANTIGRAVITY_EXECUTABLE_DATA_DIR: '',
+        USAGE_MONITOR_DATA_DIR: sidecarDataDir,
+        ANTIGRAVITY_LS_ADDRESS: `127.0.0.1:${lsPort}`,
+        ANTIGRAVITY_CSRF_TOKEN: 'test-csrf',
+      },
+      encoding: 'utf8',
+      maxBuffer: 16 * 1024 * 1024,
+    }
+  );
+
+  const { latest: payload, parentView } = JSON.parse(rawJson);
+  const topIds = payload.conversations.map((c) => c.cascadeId).sort();
+  assert.deepEqual(
+    topIds,
+    [mainCid, forkCid].sort(),
+    '/fork conversation must appear as a top-level root conversation while side question stays nested'
+  );
+  const parentAgents = parentView.activeConversation?.agents || [];
+  assert.equal(
+    parentAgents.some((a) => a.cascadeId === forkCid),
+    false,
+    '/fork conversation must not be nested under its fork parent'
+  );
+  assert.equal(
+    parentAgents.some((a) => a.cascadeId === sideCid && a.isSideQuestion),
+    true,
+    'side question with forkParentConversationId must remain nested under its parent'
+  );
+  assert.equal(
+    payload.activeConversation?.cascadeId,
+    forkCid,
+    'auto-latest selection must pick the more recently active /fork conversation'
+  );
+  const topConvIds = (payload.consumption?.topConversations || []).map((c) => c.cascadeId).sort();
+  assert.deepEqual(
+    topConvIds,
+    [mainCid, forkCid].sort(),
+    'topConversations must attribute /fork usage to forkCid independently rather than folding it under mainCid'
+  );
+});
+
+test('signature-matched poisoned SQLite ledger entry for standalone /fork self-heals in place and stays root after archiving', async (t) => {
+  const sqliteMod =
+    typeof process.getBuiltinModule === 'function' ? process.getBuiltinModule('node:sqlite') : null;
+  if (!sqliteMod?.DatabaseSync) {
+    t.skip('node:sqlite DatabaseSync unavailable');
+    return;
+  }
+  const { DatabaseSync } = sqliteMod;
+  const { CACHE_SCHEMA_VERSION } = await import('../backend/storage/cache/local-store.mjs');
+  const { createTrajectorySqliteLedger } = await import('../backend/storage/ledger/store.mjs');
+  const { readLocalSummarySnapshot } = await import('../backend/storage/sqlite/native-summary.mjs');
+
+  const tempRoot = mkdtempSync(join(tmpdir(), 'agy-fork-self-heal-'));
+  t.after(() => rmSync(tempRoot, { recursive: true, force: true }));
+
+  const mainCid = '11111111-1111-4111-8111-111111111111';
+  const forkCid = '22222222-2222-4222-8222-222222222222';
+  const baseSec = Math.floor(Date.parse('2026-12-07T09:00:00Z') / 1000);
+
+  const agDir = join(tempRoot, 'antigravity');
+  const convDir = join(agDir, 'conversations');
+  mkdirSync(convDir, { recursive: true });
+
+  createForkTestSummaryDb(agDir, [
+    {
+      cid: mainCid,
+      title: 'Original Session',
+      stepCount: 2,
+      lastModifiedTime: '2026-12-07T09:10:00Z',
+      rawSummary: encodeSummaryBlob({
+        title: 'Original Session',
+        stepCount: 2,
+        lastModSec: baseSec + 600,
+        trajectoryType: 4,
+      }),
+    },
+    {
+      cid: forkCid,
+      title: 'Idle Forked Session',
+      stepCount: 4,
+      lastModifiedTime: '2026-12-07T09:20:00Z',
+      rawSummary: encodeSummaryBlob({
+        title: 'Idle Forked Session',
+        stepCount: 4,
+        lastModSec: baseSec + 1200,
+        trajectoryType: 4,
+        forkParentId: mainCid,
+      }),
+    },
+  ]);
+
+  writeSimpleForkConvDb(convDir, mainCid, 4, 'Original prompt', baseSec + 10, mainCid, 1000);
+  // Disk DB has distinct prompt & token count (1000) vs seeded ledger (5000) so we prove toFetch skipped re-reading it
+  writeSimpleForkConvDb(convDir, forkCid, 4, 'Disk prompt should not be re-read', baseSec + 1100, forkCid, 1000);
+
+  const summarySnap = readLocalSummarySnapshot([agDir], { forceRefresh: true });
+  const forkSummary = summarySnap.byId.get(forkCid);
+  assert.ok(forkSummary, 'summary snapshot must read forkCid');
+  const forkWalSig = computeSqliteWalSig(join(convDir, `${forkCid}.db`)).sig;
+  assert.ok(forkWalSig, 'forkCid sqlite wal sig must be computed');
+  const matchingForkSig = `${CACHE_SCHEMA_VERSION}:sqlite:${forkSummary.stepCount}:${forkSummary.lastModifiedTime}:${forkWalSig}`;
+
+  const sidecarDataDir = join(tempRoot, 'sidecar-data');
+  mkdirSync(sidecarDataDir, { recursive: true });
+  const ledgerPath = join(sidecarDataDir, 'trajectory_store.sqlite');
+
+  const seededStepMs = Date.parse('2026-12-07T09:19:00.000Z');
+  const seededLedger = createTrajectorySqliteLedger({ sqliteFilePath: ledgerPath });
+  seededLedger.openAndHydrateInitial();
+  seededLedger.flushDeltaBatch({
+    upserts: [
+      {
+        cascadeId: forkCid,
+        entry: {
+          signature: matchingForkSig,
+          accountName: 'dev@example.com',
+          title: 'Idle Forked Session',
+          lastModifiedMs: forkSummary.lastModifiedMs,
+          rawStepCount: forkSummary.stepCount,
+          wasRunning: false,
+          contextLimitTelemetry: true,
+          speedClearedTelemetry: true,
+          turnRailTelemetry: true,
+          wakeupTurnTelemetry: true,
+          contextGroupsTelemetry: 3,
+          anomalyTelemetry: 2,
+          imageGenTelemetry: 1,
+          contextDetailsTelemetry: 1,
+          subagentRefs: [],
+          // Poisoned pre-fix subagent/parent metadata with a matching live signature
+          isSubagent: true,
+          parentConversationId: mainCid,
+          parentCascadeId: mainCid,
+          rootConversationId: mainCid,
+          steps: [
+            {
+              stepIndex: 1,
+              turnIndex: 1,
+              turnPrompt: 'Persisted ledger fork detail',
+              createdAtMs: seededStepMs,
+              isCompactionStep: false,
+              isComplete: true,
+              speedSampleEligible: true,
+              hasVisibleText: true,
+              hasToolCalls: false,
+              modelKey: 'gemini-4-carbon-high',
+              responseModel: 'gemini-4-carbon-high',
+              apiProvider: 'API_PROVIDER_GOOGLE_GEMINI',
+              modelDisplayName: 'Gemini 4 Carbon (High)',
+              modelSource: 'response_model',
+              inputTokens: 5000,
+              cacheReadTokens: 0,
+              outputTokens: 600,
+              thinkingTokens: 0,
+              responseTokens: 600,
+              reportedContextLimitTokens: 256_000,
+              contextBreakdown: {
+                totalTokens: 5000,
+                userInputTokens: 5000,
+                toolResultsTokens: 0,
+              },
+            },
+          ],
+        },
+      },
+    ],
+  });
+
+  const mockLsServer = http.createServer((req, res) => {
+    req.resume();
+    req.on('end', () => {
+      const method = req.url.split('/').pop();
+      res.setHeader('Content-Type', 'application/json');
+      if (method === 'GetUserStatus') {
+        res.end(JSON.stringify({ userStatus: { email: 'dev@example.com' } }));
+        return;
+      }
+      res.end(JSON.stringify({}));
+    });
+  });
+  await new Promise((resolve) => mockLsServer.listen(0, '127.0.0.1', resolve));
+  t.after(() => mockLsServer.close());
+  const { port: lsPort } = mockLsServer.address();
+
+  const builderUrl = new URL('../backend/telemetry/service.mjs', import.meta.url).href;
+  const runTelemetryPoll = async (reqCid = null) => {
+    const { stdout } = await promisify(execFile)(
+      process.execPath,
+      [
+        '--input-type=module',
+        '-e',
+        `const { buildTelemetryPayload } = await import(${JSON.stringify(builderUrl)});
+         const res = await buildTelemetryPayload(${JSON.stringify(reqCid)}, false, { range: 'all' });
+         process.stdout.write(JSON.stringify(res));`,
+      ],
+      {
+        env: {
+          ...process.env,
+          ANTIGRAVITY_GEMINI_DIR: tempRoot,
+          ANTIGRAVITY_APP_DATA_DIR: '',
+          USAGE_MONITOR_APP_DATA_DIR: '',
+          ANTIGRAVITY_EXECUTABLE_DATA_DIR: '',
+          USAGE_MONITOR_DATA_DIR: sidecarDataDir,
+          ANTIGRAVITY_LS_ADDRESS: `127.0.0.1:${lsPort}`,
+          ANTIGRAVITY_CSRF_TOKEN: 'test-csrf',
+        },
+        encoding: 'utf8',
+        maxBuffer: 16 * 1024 * 1024,
+      }
+    );
+    return JSON.parse(stdout);
+  };
+
+  // Poll 1: signature matches live disk file so toFetch skips forkCid, yet cache self-heals immediately
+  const poll1 = await runTelemetryPoll(null);
+  assert.deepEqual(
+    poll1.conversations.map((c) => c.cascadeId).sort(),
+    [mainCid, forkCid].sort(),
+    'signature-matched poisoned /fork entry must immediately appear as a top-level root conversation'
+  );
+  assert.equal(poll1.activeConversation?.cascadeId, forkCid);
+  assert.equal(
+    poll1.activeConversation?.inputTokens,
+    5000,
+    'self-healing must preserve persisted steps/usage in place without needlessly re-scanning SQLite trajectory'
+  );
+  assert.equal(
+    poll1.activeConversation?.recentSteps?.[0]?.turnPrompt,
+    'Persisted ledger fork detail',
+    'self-healing cold metadata flush must preserve persisted step detail_json intact'
+  );
+  const topConv1ById = new Map((poll1.consumption?.topConversations || []).map((c) => [c.cascadeId, c]));
+  assert.equal(topConv1ById.has(mainCid), true, 'mainCid must remain in topConversations');
+  assert.equal(topConv1ById.has(forkCid), true, 'forkCid must appear independently in topConversations (not folded under mainCid)');
+  assert.equal(topConv1ById.get(forkCid)?.inputTokens, 5000);
+
+  // Directly inspect trajectory_store.sqlite on disk to verify healed metadata and intact detail_json
+  const inspectLedger = () => {
+    const db = new DatabaseSync(ledgerPath, { readOnly: true });
+    try {
+      const convRow = db
+        .prepare('SELECT is_archived, meta_json FROM conversations WHERE lower_id = ?')
+        .get(forkCid);
+      const stepRow = db
+        .prepare('SELECT detail_json FROM steps WHERE cascade_id = ? AND pos = 0')
+        .get(forkCid);
+      return {
+        isArchived: Number(convRow?.is_archived || 0),
+        meta: convRow?.meta_json ? JSON.parse(convRow.meta_json) : null,
+        detail: stepRow?.detail_json ? JSON.parse(stepRow.detail_json) : null,
+      };
+    } finally {
+      db.close();
+    }
+  };
+
+  const persistedAfterPoll1 = inspectLedger();
+  assert.ok(persistedAfterPoll1.meta, 'forkCid row must exist in trajectory_store.sqlite');
+  assert.equal(Boolean(persistedAfterPoll1.meta.isSubagent), false, 'persisted isSubagent must be cleared');
+  assert.equal(persistedAfterPoll1.meta.parentConversationId, undefined, 'persisted parentConversationId must be cleared');
+  assert.equal(persistedAfterPoll1.meta.parentCascadeId, undefined, 'persisted parentCascadeId must be cleared');
+  assert.equal(persistedAfterPoll1.meta.rootConversationId, undefined, 'persisted rootConversationId must be cleared');
+  assert.equal(persistedAfterPoll1.meta._stepFlags?.hasMissingStepFields, false, 'cold metadata flush must preserve _stepFlags');
+  assert.equal(persistedAfterPoll1.detail?.turnPrompt, 'Persisted ledger fork detail', 'cold metadata flush must not clobber step detail_json');
+
+  // Remove conversation_summaries.db and forkCid.db so localSum is completely gone and forkCid becomes archived
+  for (const suffix of ['', '-wal', '-shm']) {
+    rmSync(join(agDir, `conversation_summaries.db${suffix}`), { force: true });
+    rmSync(join(convDir, `${forkCid}.db${suffix}`), { force: true });
+  }
+
+  // Poll 2 in a fresh process: forkCid must archive cleanly and NEVER regress back into a subagent of mainCid
+  const poll2 = await runTelemetryPoll(mainCid);
+  assert.equal(
+    (poll2.activeConversation?.agents || []).some((a) => a.cascadeId === forkCid),
+    false,
+    'archived /fork conversation must not regress into a subagent of mainCid after summaries are deleted'
+  );
+  const topConv2ById = new Map((poll2.consumption?.topConversations || []).map((c) => [c.cascadeId, c]));
+  assert.equal(
+    topConv2ById.has(forkCid),
+    true,
+    'archived /fork conversation must stay an independent root in topConversations'
+  );
+  assert.equal(topConv2ById.get(forkCid)?.inputTokens, 5000);
+
+  const persistedAfterPoll2 = inspectLedger();
+  assert.equal(persistedAfterPoll2.isArchived, 1, 'deleted /fork conversation should be archived in ledger');
+  assert.equal(Boolean(persistedAfterPoll2.meta?.isSubagent), false);
+  assert.equal(persistedAfterPoll2.meta?.parentConversationId, undefined);
+  assert.equal(persistedAfterPoll2.meta?.rootConversationId, undefined);
+});

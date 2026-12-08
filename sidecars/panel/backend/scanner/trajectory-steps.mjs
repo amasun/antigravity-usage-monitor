@@ -639,3 +639,117 @@ export function needsWakeupTurnRefresh(conv, cached) {
   const steps = cached?.steps || [];
   return steps.length > 0 && steps.every((s) => !s?.turnIndex);
 }
+
+/**
+ * 解析会话的父级/根级归属关系，并将独立 `/fork` 会话与旁路提问、真实嵌套子代理区分开。
+ *
+ * 独立 `/fork` 会话仅携带 `forkParentConversationId`（无显式 `parentConversationId` / `rootConversationId` / `subagentSpec` 且非旁路提问），
+ * 必须保持顶层根会话身份，并忽略旧缓存里误标的子代理/父会话字段。
+ */
+export function resolveConversationParentContext({
+  cidLower,
+  isSideQuestion,
+  item,
+  localSum,
+  sqParentInfo,
+  cached,
+}) {
+  const rawMeta = item?.trajectoryMetadata || item?.metadata || {};
+  const rawMetaParentCid = String(rawMeta.parentConversationId || '').trim().toLowerCase();
+  const localSumParentCid = String(localSum?.parentConversationId || '').trim().toLowerCase();
+  const sqParentCid = String(sqParentInfo?.parentConversationId || '').trim().toLowerCase();
+  const forkParentCid = String(
+    item?.forkParentConversationId || localSum?.forkParentConversationId || ''
+  )
+    .trim()
+    .toLowerCase();
+  const rawRootCid = String(
+    rawMeta.rootConversationId || localSum?.rootConversationId || ''
+  )
+    .trim()
+    .toLowerCase();
+  const isStandaloneForkRoot =
+    !isSideQuestion &&
+    Boolean(forkParentCid) &&
+    !rawMetaParentCid &&
+    !localSumParentCid &&
+    !sqParentCid &&
+    !(rawRootCid && rawRootCid !== cidLower) &&
+    !rawMeta.subagentSpec &&
+    !localSum?.subagentSpec &&
+    !cached?.subagentSpec;
+  const cachedParentCid = isStandaloneForkRoot
+    ? ''
+    : String(cached?.parentConversationId || cached?.parentCascadeId || '')
+        .trim()
+        .toLowerCase();
+  const parentConversationId =
+    rawMetaParentCid ||
+    sqParentCid ||
+    (isSideQuestion ? forkParentCid : '') ||
+    localSumParentCid ||
+    cachedParentCid ||
+    '';
+  const cachedRootCid = isStandaloneForkRoot
+    ? ''
+    : String(cached?.rootConversationId || '').trim().toLowerCase();
+  const rootConversationId =
+    (rawRootCid && rawRootCid !== cidLower ? rawRootCid : '') ||
+    (cachedRootCid && cachedRootCid !== cidLower ? cachedRootCid : '') ||
+    parentConversationId ||
+    '';
+  const isSubagent =
+    isSideQuestion ||
+    (!isStandaloneForkRoot && Boolean(cached?.isSubagent)) ||
+    Boolean(parentConversationId) ||
+    Boolean(rootConversationId && rootConversationId !== cidLower);
+  return {
+    rawMeta,
+    isStandaloneForkRoot,
+    parentConversationId,
+    rootConversationId,
+    isSubagent,
+  };
+}
+
+/**
+ * 原地清洗独立 `/fork` 会话被旧版本误写进缓存/SQLite 账本的子代理归属字段，
+ * 完整保留 `steps`、`signature`、`title` 等所有历史数据，无需重扫本地 SQLite 轨迹库。
+ *
+ * @param {object | null | undefined} cached
+ * @returns {object | null} 返回清洗后的浅拷贝；若条目未受污染则返回 `null`。
+ */
+export function sanitizeStandaloneForkCacheEntry(cached) {
+  if (!cached || typeof cached !== 'object') return null;
+  const hasPoisonedCachedParent =
+    Boolean(cached.isSubagent) ||
+    Boolean(String(cached.parentConversationId || '').trim()) ||
+    Boolean(String(cached.parentCascadeId || '').trim()) ||
+    Boolean(String(cached.rootConversationId || '').trim());
+  const hasPoisonedRemoteIncMeta = Boolean(
+    String(cached.remoteIncMeta?.trajectoryMetadata?.parentConversationId || '').trim() ||
+      String(cached.remoteIncMeta?.trajectoryMetadata?.rootConversationId || '').trim()
+  );
+  if (!hasPoisonedCachedParent && !hasPoisonedRemoteIncMeta) return null;
+
+  const sanitized = { ...cached };
+  delete sanitized.parentConversationId;
+  delete sanitized.parentCascadeId;
+  delete sanitized.rootConversationId;
+  delete sanitized.isSubagent;
+  if (hasPoisonedRemoteIncMeta && sanitized.remoteIncMeta) {
+    const nextIncMeta = { ...sanitized.remoteIncMeta };
+    if (nextIncMeta.trajectoryMetadata && typeof nextIncMeta.trajectoryMetadata === 'object') {
+      const nextTrajMeta = { ...nextIncMeta.trajectoryMetadata };
+      delete nextTrajMeta.parentConversationId;
+      delete nextTrajMeta.rootConversationId;
+      if (Object.keys(nextTrajMeta).length > 0) {
+        nextIncMeta.trajectoryMetadata = nextTrajMeta;
+      } else {
+        delete nextIncMeta.trajectoryMetadata;
+      }
+    }
+    sanitized.remoteIncMeta = nextIncMeta;
+  }
+  return sanitized;
+}
