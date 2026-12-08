@@ -1129,3 +1129,183 @@ test('9. Single-slot context hover legend decouples from 2-column panorama hover
     uiStore.setState(prevUiState2, { sync: true });
   }
 });
+
+test('10. Empty-body inspect menu collapses duplicate divider, and default 540px popover guarantees right-side mount preview', (ctx) => {
+  const dom = setupDomEnv(ctx);
+  ctx.after(() => dom.cleanup());
+  setI18nLanguage('zh-CN');
+
+  const prevUi = uiStore.getState();
+  uiStore.setState(
+    {
+      activeView: 'settings',
+      settingsSubTab: 'structure',
+      settingsStructureTab: 'hover',
+      monitorVisible: true,
+    },
+    { sync: true }
+  );
+
+  // 10A. Inspect menu with title + Remove and zero body controls marks .is-empty-body & hides empty body scroll container
+  const scrollHost = document.createElement('div');
+  scrollHost.className = 'custom-scroll-content';
+  scrollHost.getBoundingClientRect = () => ({
+    left: 14,
+    top: 96,
+    right: 526,
+    bottom: 600,
+    width: 512,
+    height: 504,
+  });
+  document.body.appendChild(scrollHost);
+
+  const tab = SettingsStructureTab({ onLayoutChange() {} });
+  scrollHost.appendChild(tab.el);
+  tab.el.getBoundingClientRect = () => ({
+    left: 14,
+    top: 96,
+    right: 520,
+    bottom: 600,
+    width: 506,
+    height: 504,
+  });
+
+  try {
+    tab.refs.renderSettings({
+      topbarCapsuleSlots: ['tps', 'context', 'gemini_5h'],
+      capsuleHoverMode: 'slot',
+      hoverSyncOverviewMetrics: false,
+      hoverModules: ['context'],
+      capsuleSlotConfigs: {},
+    });
+
+    const capacityEl = tab.el.querySelector('[data-sub-part="capacity"]');
+    assert.ok(capacityEl, 'Context preview renders clickable capacity sub-element');
+    capacityEl.dispatchEvent({ type: 'click', stopPropagation() {} });
+
+    const menuEl = tab.el.querySelector('.canvas-slot-menu');
+    const bodyScrollEl = menuEl?.querySelector('.canvas-menu-body-scroll');
+    const headerEl = menuEl?.querySelector('.canvas-menu-header');
+    const footerEl = menuEl?.querySelector('.canvas-menu-footer');
+    assert.equal(menuEl.hasAttribute('hidden'), false, 'Clicking capacity opens inspect menu');
+    assert.equal(headerEl.hasAttribute('hidden'), false, 'Inspect menu shows title header');
+    assert.equal(footerEl.hasAttribute('hidden'), false, 'Inspect menu shows Remove footer');
+    assert.equal(
+      bodyScrollEl.hasAttribute('hidden'),
+      true,
+      'Empty body scroll container is hidden so header/footer do not stack double dividers'
+    );
+    assert.equal(
+      menuEl.classList.contains('is-empty-body'),
+      true,
+      'Empty-body inspect menu receives .is-empty-body class'
+    );
+
+    // Clicking a sub-element WITH inline controls (legendItem) restores normal body visibility
+    const legendEl = tab.el.querySelector('[data-sub-part="legendItem"]');
+    assert.ok(legendEl, 'Context preview renders legendItem sub-element');
+    legendEl.dispatchEvent({ type: 'click', stopPropagation() {} });
+    assert.equal(
+      bodyScrollEl.hasAttribute('hidden'),
+      false,
+      'Inspect menu with inline controls displays body scroll container'
+    );
+    assert.equal(
+      menuEl.classList.contains('is-empty-body'),
+      false,
+      'Inspect menu with inline controls clears .is-empty-body class'
+    );
+    tab.refs.canvasMenu.close();
+
+    // 10B. Default 540px popover geometry keeps live hover preview on the right of the upward-flipped slot menu
+    uiStore.setState({ settingsStructureTab: 'mount' }, { sync: true });
+    const stageEl = tab.el.querySelector('.mount-preview-stage');
+    const tpsSlot = tab.el.querySelector('.preview-capsule-bar .wm-cap-slot[data-metric="tps"]');
+    assert.ok(stageEl && tpsSlot, 'Mount stage and TPS slot exist');
+
+    stageEl.getBoundingClientRect = () => ({
+      left: 28,
+      top: 450,
+      right: 506,
+      bottom: 482,
+      width: 478,
+      height: 32,
+    });
+    tpsSlot.getBoundingClientRect = () => ({
+      left: 80,
+      top: 454,
+      right: 160,
+      bottom: 478,
+      width: 80,
+      height: 24,
+    });
+    menuEl.getBoundingClientRect = () => {
+      const capW = Number.parseFloat(menuEl.style.maxWidth) || 280;
+      const w = Math.min(280, capW);
+      return {
+        left: 20,
+        top: 102,
+        right: 20 + w,
+        bottom: 449,
+        width: w,
+        height: 347,
+      };
+    };
+
+    tpsSlot.dispatchEvent({ type: 'click', stopPropagation() {} });
+    assert.equal(
+      menuEl.classList.contains('is-beside-preview'),
+      true,
+      'Slot editor menu marks .is-beside-preview when capsule hover preview is active'
+    );
+    assert.equal(
+      menuEl.style.maxWidth,
+      '256px',
+      'Paired slot menu caps width to 256px inside default 540px popover (512px scroll viewport)'
+    );
+
+    const liveHoverHost = tab.el.querySelector('.mount-live-hover-host');
+    const liveHoverCard = tab.el.querySelector('.mount-live-hover-card');
+    assert.equal(liveHoverHost.hasAttribute('hidden'), false, 'Live hover preview opens beside slot menu');
+    assert.equal(
+      liveHoverHost.style.left,
+      '254px',
+      'Live hover preview docks directly to the right of the 256px menu (visual left = 20+256+6 = 282; offset from stage left 28 = 254px)'
+    );
+    assert.equal(
+      liveHoverHost.style.width,
+      '238px',
+      'Live hover preview uses full popup right margin (520 - 282 = 238px) instead of inset stageRect.right'
+    );
+    assert.equal(
+      liveHoverHost.style.top,
+      '-348px',
+      'Live hover preview aligns top-to-top with upward-flipped menu (102 - 450 = -348px) instead of clamping to 0px'
+    );
+    assert.equal(
+      liveHoverCard.style.maxHeight,
+      '440px',
+      'Live hover card receives bounded maxHeight within visible popup viewport'
+    );
+
+    // Narrow viewport (< 430px usable) falls back gracefully without clipping outside safe bounds
+    scrollHost.getBoundingClientRect = () => ({
+      left: 10,
+      top: 96,
+      right: 390,
+      bottom: 600,
+      width: 380,
+      height: 504,
+    });
+    tab.refs.canvasMenu.refreshLayout();
+    assert.equal(
+      liveHoverHost.style.width,
+      '368px',
+      'Narrow fallback spans safe viewport width (380 - 12 = 368px)'
+    );
+  } finally {
+    tab.destroy();
+    scrollHost.remove?.();
+    uiStore.setState(prevUi, { sync: true });
+  }
+});

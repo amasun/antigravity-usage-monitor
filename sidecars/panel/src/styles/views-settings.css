@@ -732,6 +732,11 @@
   display: none !important;
 }
 
+.canvas-slot-menu.is-empty-body .canvas-menu-footer {
+  margin-top: 0;
+  border-top: none;
+}
+
 .canvas-menu-remove-btn {
   justify-content: flex-start;
   gap: 6px;
@@ -3118,6 +3123,28 @@
   max-height: 440px;
 }
 
+.canvas-slot-menu.is-wide-menu.is-beside-preview {
+  min-width: 228px;
+  max-width: 288px;
+}
+
+.canvas-slot-menu.is-beside-preview .canvas-menu-section,
+.canvas-slot-menu.is-beside-preview .stage-rule-editor {
+  padding: 6px 7px;
+}
+
+.canvas-slot-menu.is-beside-preview .canvas-menu-section-row {
+  gap: 6px;
+}
+
+.canvas-slot-menu.is-beside-preview .stage-rule-head {
+  gap: 4px;
+}
+
+.canvas-slot-menu.is-beside-preview .stage-rule-threshold {
+  width: 86px;
+}
+
 .canvas-slot-menu.is-wide-menu .canvas-menu-options {
   flex: 0 1 auto;
   max-height: 156px;
@@ -3129,6 +3156,10 @@
   flex: 1 1 auto;
   min-height: 0;
   overflow-y: auto;
+}
+
+.canvas-menu-body-scroll[hidden] {
+  display: none !important;
 }
 
 .canvas-menu-before,
@@ -3191,6 +3222,9 @@
   font-weight: 500;
   color: var(--text-secondary);
   white-space: nowrap;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
 }
 
 .canvas-menu-section-hint {
@@ -3253,6 +3287,7 @@
   display: inline-flex;
   align-items: center;
   gap: 4px;
+  min-width: 0;
   font-size: var(--fs-xs);
   font-weight: 600;
   color: var(--text-primary);

@@ -19767,7 +19767,7 @@ return { h, patchText, patchAttr, patchClasses, patchStyleVar, applyStageColorVa
 })();
 
 // --- src/core/geometry.js ---
-const { getElementContentWidth, getVisualTransformScale, positionAnchoredPopup, positionFloatingPopup } = (() => {
+const { getElementContentWidth, getVisualTransformScale, resolvePopupBoundaryRect, positionAnchoredPopup, positionFloatingPopup } = (() => {
 function parseCssTransformScale(transformStr){
 const raw = String(transformStr || '').trim();
 if(!raw || raw === 'none')return null;
@@ -20049,6 +20049,7 @@ popupEl,
 margin = 6,
 gap = 4,
 maxHeight = 256,
+maxWidth = 0,
 minFlipSpace = 140,
 align = 'left',
 pointerX = null,
@@ -20072,6 +20073,7 @@ popupEl.style.left = '';
 popupEl.style.right = 'auto';
 popupEl.style.top = '';
 popupEl.style.bottom = 'auto';
+popupEl.style.minWidth = '';
 popupEl.style.maxWidth = '';
 popupEl.style.maxHeight = '';
 const availWidth = Math.max(120,Math.floor(bound.width - margin * 2));
@@ -20082,16 +20084,22 @@ if(rawMaxW && rawMaxW !== 'none'){
 cssMaxW = Number.parseFloat(rawMaxW);
 }
 }
-const effectiveMaxW =
+let effectiveMaxW =
 Number.isFinite(cssMaxW)&& cssMaxW > 0
 ? Math.max(120,Math.min(availWidth,Math.floor(cssMaxW)))
 : availWidth;
+if(Number.isFinite(maxWidth)&& maxWidth > 0){
+effectiveMaxW = Math.max(120,Math.min(effectiveMaxW,Math.floor(maxWidth)));
+}
 popupEl.style.maxWidth = `${effectiveMaxW}px`;
 const rawRect = popupEl.getBoundingClientRect?.();
 const naturalW = Math.max(
 Number(popupEl.offsetWidth || 0),
 Math.ceil(Number(rawRect?.width || 0))
 );
+if(naturalW > effectiveMaxW){
+popupEl.style.minWidth = '0px';
+}
 const popupW = Math.min(effectiveMaxW,naturalW > 0 ? naturalW : 210);
 const safeLeft = bound.left + margin;
 const safeRight = bound.right - margin;
@@ -20145,7 +20153,7 @@ const targetTop = shouldOpenAbove
 : anchorRect.bottom + gap;
 popupEl.style.top = `${Math.round(targetTop - hostRect.top)}px`;
 }
-return { getElementContentWidth, getVisualTransformScale, positionAnchoredPopup, positionFloatingPopup };
+return { getElementContentWidth, getVisualTransformScale, resolvePopupBoundaryRect, positionAnchoredPopup, positionFloatingPopup };
 })();
 
 // --- src/core/drag.js ---
@@ -53557,6 +53565,16 @@ added = true;
 }
 return added;
 }
+function resolvePairedMaxWidth(hostEl){
+if(!activeConfig?.besidePreview)return 0;
+const bound = resolvePopupBoundaryRect(hostEl)|| hostEl?.getBoundingClientRect?.();
+if(!bound || !(bound.width > 0))return 0;
+const usableW = Math.floor(bound.width - 12);
+if(usableW < 430)return 0;
+const reservePreviewW = 238;
+const pairGap = 6;
+return Math.max(228,Math.min(288,usableW - reservePreviewW - pairGap));
+}
 function positionMenu(){
 if(!isOpen || !activeConfig?.anchorEl)return;
 const hostEl = getHostEl?.();
@@ -53565,6 +53583,7 @@ positionFloatingPopup(hostEl,activeConfig.anchorEl,menuEl,{
 margin: 6,
 gap: 5,
 maxHeight: activeConfig.wide ? 440 : 272,
+maxWidth: resolvePairedMaxWidth(hostEl),
 minFlipSpace: 140,
 align: activeConfig.align || 'left',
 });
@@ -53807,11 +53826,15 @@ renderOptions();
 focusedIndex = 0;
 renderOptions();
 }
+const hasBodyContent = hasBefore || hasAfter || visibleOptions.length > 0;
+patchAttr(bodyScrollEl,'hidden',!hasBodyContent);
 patchAttr(menuEl,'data-menu-mode',mode);
 patchAttr(menuEl,'hidden',false);
 patchClasses(menuEl,{
 'is-open': true,
 'is-wide-menu': Boolean(activeConfig.wide || hasBefore || hasAfter),
+'is-beside-preview': Boolean(activeConfig.besidePreview),
+'is-empty-body': !hasBodyContent,
 });
 syncActiveAnchorClass(true);
 setGlobalListeners(true);
@@ -53826,8 +53849,15 @@ isOpen = false;
 activeConfig = null;
 visibleOptions =[];
 focusedIndex = -1;
+patchAttr(bodyScrollEl,'hidden',false);
 patchAttr(menuEl,'hidden',true);
-patchClasses(menuEl,{'is-open': false,'is-above': false,'is-wide-menu': false});
+patchClasses(menuEl,{
+'is-open': false,
+'is-above': false,
+'is-wide-menu': false,
+'is-beside-preview': false,
+'is-empty-body': false,
+});
 setGlobalListeners(false);
 }
 onCleanup(()=>{
@@ -63657,11 +63687,13 @@ onResize:()=> canvasMenu.refreshLayout?.(),
 disposers.push(()=> stageEd.destroy());
 afterContent.push(stageEd.el);
 }
+const hasSidePreview = draftCapsuleHoverMode !== 'off';
 const opened = canvasMenu.open({
 anchorEl,
 mode: 'replace',
 wide: true,
-align: draftCapsuleHoverMode !== 'off' ? 'host-left' : 'left',
+besidePreview: hasSidePreview,
+align: hasSidePreview ? 'host-left' : 'left',
 ignoreOutsideEls:[liveHoverHostEl],
 title: t('settings.str.canvasSwitchMetricTitle'),
 currentValue: slotKey,
@@ -63804,6 +63836,9 @@ liveHoverHostEl.style.right = '';
 liveHoverHostEl.style.top = '';
 liveHoverHostEl.style.width = '';
 liveHoverHostEl.style.maxWidth = '';
+if(liveHoverCardEl?.style){
+liveHoverCardEl.style.maxHeight = '';
+}
 patchClasses(liveHoverHostEl,{'is-beside-menu': false});
 }
 function positionMountLiveHover(){
@@ -63824,31 +63859,60 @@ if(
 patchClasses(liveHoverHostEl,{'is-beside-menu': true});
 return;
 }
-const gap = 8;
-const availRight = Math.floor(stageRect.right - menuRect.right - gap);
-const availLeft = Math.floor(menuRect.left - stageRect.left - gap);
-const topOffset = Math.max(0,Math.round(menuRect.top - stageRect.top));
+const bound = resolvePopupBoundaryRect(mountPreviewStageEl)|| stageRect;
+const margin = bound === stageRect ? 0 : 6;
+const gap = 6;
+const safeLeft = bound.left + margin;
+const safeRight = bound.right - margin;
+const safeTop = bound.top + margin;
+const safeBottom = bound.bottom - margin;
+const availRight = Math.floor(safeRight - menuRect.right - gap);
+const availLeft = Math.floor(menuRect.left - safeLeft - gap);
+const clampedTop = Math.max(safeTop,menuRect.top);
+const topOffset = Math.round(clampedTop - stageRect.top);
+const sideMaxH = Math.max(140,Math.min(440,Math.floor(safeBottom - clampedTop)));
+const minSideW = 196;
 patchClasses(liveHoverHostEl,{'is-beside-menu': true});
-if(availRight >= 210){
+if(availRight >= minSideW){
 const leftOffset = Math.round(menuRect.right - stageRect.left + gap);
 liveHoverHostEl.style.top = `${topOffset}px`;
 liveHoverHostEl.style.left = `${leftOffset}px`;
 liveHoverHostEl.style.right = 'auto';
 liveHoverHostEl.style.width = `${availRight}px`;
 liveHoverHostEl.style.maxWidth = `${availRight}px`;
-} else if(availLeft >= 210){
+if(liveHoverCardEl?.style){
+liveHoverCardEl.style.maxHeight = `${sideMaxH}px`;
+}
+} else if(availLeft >= minSideW){
+const leftOffset = Math.round(safeLeft - stageRect.left);
 liveHoverHostEl.style.top = `${topOffset}px`;
-liveHoverHostEl.style.left = '0px';
+liveHoverHostEl.style.left = `${leftOffset}px`;
 liveHoverHostEl.style.right = 'auto';
 liveHoverHostEl.style.width = `${availLeft}px`;
 liveHoverHostEl.style.maxWidth = `${availLeft}px`;
+if(liveHoverCardEl?.style){
+liveHoverCardEl.style.maxHeight = `${sideMaxH}px`;
+}
 } else{
-const belowTop = Math.round(menuRect.bottom - stageRect.top + gap);
-liveHoverHostEl.style.top = `${belowTop}px`;
-liveHoverHostEl.style.left = '0px';
-liveHoverHostEl.style.right = '0px';
-liveHoverHostEl.style.width = '100%';
-liveHoverHostEl.style.maxWidth = '100%';
+const fullW = Math.max(160,Math.floor(safeRight - safeLeft));
+const spaceBelowMenu = Math.max(0,Math.floor(safeBottom - menuRect.bottom - gap));
+const spaceAboveMenu = Math.max(0,Math.floor(menuRect.top - safeTop - gap));
+const placeAbove = spaceBelowMenu < 160 && spaceAboveMenu > spaceBelowMenu;
+const fallbackTop = placeAbove
+? Math.round(safeTop - stageRect.top)
+: Math.round(menuRect.bottom - stageRect.top + gap);
+const fallbackMaxH = Math.max(
+120,
+Math.min(440,placeAbove ? spaceAboveMenu : spaceBelowMenu)
+);
+liveHoverHostEl.style.top = `${fallbackTop}px`;
+liveHoverHostEl.style.left = `${Math.round(safeLeft - stageRect.left)}px`;
+liveHoverHostEl.style.right = 'auto';
+liveHoverHostEl.style.width = `${fullW}px`;
+liveHoverHostEl.style.maxWidth = `${fullW}px`;
+if(liveHoverCardEl?.style){
+liveHoverCardEl.style.maxHeight = `${fallbackMaxH}px`;
+}
 }
 }
 function hideMountLiveHover(){

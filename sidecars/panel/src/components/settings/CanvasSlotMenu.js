@@ -17,7 +17,7 @@ import {
   patchKeyedList,
   patchText,
 } from '../../core/domPatch.js';
-import { positionFloatingPopup } from '../../core/geometry.js';
+import { positionFloatingPopup, resolvePopupBoundaryRect } from '../../core/geometry.js';
 import { t } from '../../i18n/index.js';
 import { createSvgIcon } from '../../icons/SvgIcon.js';
 
@@ -146,6 +146,17 @@ export const CanvasSlotMenu = defineComponent({
       return added;
     }
 
+    function resolvePairedMaxWidth(hostEl) {
+      if (!activeConfig?.besidePreview) return 0;
+      const bound = resolvePopupBoundaryRect(hostEl) || hostEl?.getBoundingClientRect?.();
+      if (!bound || !(bound.width > 0)) return 0;
+      const usableW = Math.floor(bound.width - 12);
+      if (usableW < 430) return 0;
+      const reservePreviewW = 238;
+      const pairGap = 6;
+      return Math.max(228, Math.min(288, usableW - reservePreviewW - pairGap));
+    }
+
     function positionMenu() {
       if (!isOpen || !activeConfig?.anchorEl) return;
       const hostEl = getHostEl?.();
@@ -154,6 +165,7 @@ export const CanvasSlotMenu = defineComponent({
         margin: 6,
         gap: 5,
         maxHeight: activeConfig.wide ? 440 : 272,
+        maxWidth: resolvePairedMaxWidth(hostEl),
         minFlipSpace: 140,
         align: activeConfig.align || 'left',
       });
@@ -414,11 +426,15 @@ export const CanvasSlotMenu = defineComponent({
         renderOptions();
       }
 
+      const hasBodyContent = hasBefore || hasAfter || visibleOptions.length > 0;
+      patchAttr(bodyScrollEl, 'hidden', !hasBodyContent);
       patchAttr(menuEl, 'data-menu-mode', mode);
       patchAttr(menuEl, 'hidden', false);
       patchClasses(menuEl, {
         'is-open': true,
         'is-wide-menu': Boolean(activeConfig.wide || hasBefore || hasAfter),
+        'is-beside-preview': Boolean(activeConfig.besidePreview),
+        'is-empty-body': !hasBodyContent,
       });
       syncActiveAnchorClass(true);
       setGlobalListeners(true);
@@ -434,8 +450,15 @@ export const CanvasSlotMenu = defineComponent({
       activeConfig = null;
       visibleOptions = [];
       focusedIndex = -1;
+      patchAttr(bodyScrollEl, 'hidden', false);
       patchAttr(menuEl, 'hidden', true);
-      patchClasses(menuEl, { 'is-open': false, 'is-above': false, 'is-wide-menu': false });
+      patchClasses(menuEl, {
+        'is-open': false,
+        'is-above': false,
+        'is-wide-menu': false,
+        'is-beside-preview': false,
+        'is-empty-body': false,
+      });
       setGlobalListeners(false);
     }
 
