@@ -4,6 +4,7 @@ import { homedir } from 'node:os';
 import {
   buildSanitizedDesktopRelaunchEnv,
   detectCurrentHostProduct,
+  detectCurrentHostProductFromAncestors,
   discoverRunningHostExecutable,
   isBlockedInTestSandbox,
   normalizeLauncherProduct,
@@ -135,10 +136,18 @@ export async function triggerDesktopHostRelaunch({
   }
 
   const rawPref = String(preferredProduct || 'auto').trim().toLowerCase();
-  const normPref =
+  let normPref =
     rawPref === 'ide' || rawPref === 'desktop'
       ? rawPref
-      : detectCurrentHostProduct({ env, platform, homeDir, existsFn }) || 'auto';
+      : detectCurrentHostProduct({ env, platform, homeDir, existsFn });
+  if (!normPref) {
+    normPref =
+      (await detectCurrentHostProductFromAncestors({
+        env,
+        platform,
+        execFileFn,
+      })) || 'auto';
+  }
   let hostInfo = { found: false, kind: '', executablePath: '', appBundlePath: '' };
   if (normPref === 'auto') {
     hostInfo = resolveDesktopHostExecutable({

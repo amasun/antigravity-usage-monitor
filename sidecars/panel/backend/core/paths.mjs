@@ -341,6 +341,10 @@ export function getAntigravityDevToolsPortPaths({
   const seen = new Set();
   const home = String(homeDir || '').trim();
   const portableRoot = String(env?.VSCODE_PORTABLE || '').trim();
+  const explicitUserDataDir = String(env?.ANTIGRAVITY_USER_DATA_DIR || '').trim();
+  if (explicitUserDataDir) {
+    pushUniquePath(out, seen, join(explicitUserDataDir, 'DevToolsActivePort'));
+  }
 
   if (platform === 'win32') {
     const appData = resolveWindowsAppDataDir(env, home);
@@ -361,6 +365,11 @@ export function getAntigravityDevToolsPortPaths({
         out,
         seen,
         join(home, 'Library', 'Application Support', 'Antigravity', 'DevToolsActivePort')
+      );
+      pushUniquePath(
+        out,
+        seen,
+        join(home, 'Library', 'Application Support', 'Antigravity Desktop', 'DevToolsActivePort')
       );
       pushUniquePath(
         out,

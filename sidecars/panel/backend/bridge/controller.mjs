@@ -22,8 +22,8 @@ import { createDevToolsPortProber } from '../host/devtools-port-probe.mjs';
 import { createIdeRemoteSshCoordinator } from '../remote/ide-ssh.mjs';
 import { createLocalVsCodeSupportCache } from '../host/vscode-support.mjs';
 import {
+  createCurrentHostProductResolver,
   detectCurrentHostProduct,
-  resolveDesktopHostExecutable,
   resolveEffectiveBridgeLauncherFlags,
   resolvePreferredBridgeTargetProduct,
 } from '../launcher/common.mjs';
@@ -86,6 +86,7 @@ export function createWindowBridgeController(options) {
     launcherRecheckIntervalMs = 15 * 60 * 1000,
     launcherExecFileFn = null,
     launcherFsOps = null,
+    ancestorHostProbeFn = null,
     allowDesktopLauncherInTest = false,
     existsHostFn = existsSync,
     WebSocketImpl = globalThis.WebSocket,
@@ -180,26 +181,26 @@ export function createWindowBridgeController(options) {
   launcherState.managedLaunchersActive = false;
   launcherState.lastObservedUserAutoLaunch = null;
   launcherState.lastStalePortDetected = false;
-  const hostProbeCtx = { env, platform, homeDir, existsFn: existsHostFn };
-  const currentHostProduct = detectCurrentHostProduct(hostProbeCtx);
-  const desktopExecInfo = resolveDesktopHostExecutable({ ...hostProbeCtx, preferredProduct: 'desktop' });
-  const ideExecInfo = resolveDesktopHostExecutable({ ...hostProbeCtx, preferredProduct: 'ide' });
-  const hostExecInfo =
-    currentHostProduct === 'ide'
-      ? ideExecInfo.found
-        ? ideExecInfo
-        : desktopExecInfo
-      : desktopExecInfo.found
-        ? desktopExecInfo
-        : ideExecInfo;
-  launcherState.lastTargetProduct =
-    currentHostProduct || (!desktopExecInfo.found && ideExecInfo.found ? 'ide' : 'auto');
+  launcherState.lastLiveProducts = [];
+  launcherState.lastStaleProducts = [];
   // Windows / macOS / Linux 均支持从运行中宿主进程动态反查路径（含自定义盘符与 AppImage），自定义安装路径亦可一键重拉
-  const canRelaunch = Boolean(
-    hostExecInfo.found ||
-      ((platform === 'win32' || platform === 'darwin' || platform === 'linux') &&
-        options?.existsHostFn === undefined)
-  );
+  const hostProductResolver = createCurrentHostProductResolver({
+    env,
+    platform,
+    homeDir,
+    existsFn: existsHostFn,
+    allowDynamicRelaunchFallback: options?.existsHostFn === undefined,
+    execFileFn: launcherExecFileFn,
+    probeFn: ancestorHostProbeFn,
+    onResolved: (prod) => {
+      launcherState.lastTargetProduct = prod;
+    },
+  });
+  const { desktopExecInfo, ideExecInfo } = hostProductResolver;
+  const getCurrentHostProduct = hostProductResolver.get;
+  const ensureCurrentHostProductResolved = hostProductResolver.ensure;
+  const getCanRelaunch = hostProductResolver.getCanRelaunch;
+  launcherState.lastTargetProduct = hostProductResolver.initialTargetProduct();
   const resolveEffectiveLauncherFlags = (targetProd = launcherState.lastTargetProduct) =>
     resolveEffectiveBridgeLauncherFlags(launcherState, targetProd);
   function readMacWrapperSnapshot() {
@@ -222,11 +223,17 @@ export function createWindowBridgeController(options) {
   }
   function computeLeaseSignature(st, themeObj) {
     const hostThemeSig = getHostThemeSignature(themeObj);
-    return `${st.state}:${st.aliveCount}:${st.targets}:${st.argvUpdatedThisBoot ? 1 : 0}:${st.launcherConfigured ? 1 : 0}:${st.hasReadOnlyShortcuts ? 1 : 0}:${st.stalePortDetected ? 1 : 0}:${st.targetProduct || 'auto'}:${st.canRelaunch ? 1 : 0}:${hostThemeSig}`;
+    const liveProdSig = Array.isArray(launcherState.lastLiveProducts)
+      ? launcherState.lastLiveProducts.join(',')
+      : '';
+    const staleProdSig = Array.isArray(launcherState.lastStaleProducts)
+      ? launcherState.lastStaleProducts.join(',')
+      : '';
+    return `${st.state}:${st.aliveCount}:${st.targets}:${st.argvUpdatedThisBoot ? 1 : 0}:${st.launcherConfigured ? 1 : 0}:${st.hasReadOnlyShortcuts ? 1 : 0}:${st.stalePortDetected ? 1 : 0}:${st.targetProduct || 'auto'}:${st.canRelaunch ? 1 : 0}:${liveProdSig}:${staleProdSig}:${hostThemeSig}`;
   }
   function resolvePreferredTargetProduct(probeReport) {
     return resolvePreferredBridgeTargetProduct({
-      currentHostProduct,
+      currentHostProduct: getCurrentHostProduct(),
       probeReport,
       desktopFound: desktopExecInfo.found,
       ideFound: ideExecInfo.found,
@@ -396,7 +403,7 @@ export function createWindowBridgeController(options) {
     macDesktopWrapperExists: initialMacWrapper.desktopExists,
     macIdeWrapperExists: initialMacWrapper.ideExists,
     macWrapperPaths: initialMacWrapper.paths,
-    canRelaunch,
+    canRelaunch: getCanRelaunch(),
     updatedAtMs: 0,
   };
   const contextState = { hadContextWindows: false };
@@ -487,7 +494,9 @@ export function createWindowBridgeController(options) {
     canPreemptExternalLeader,
     readMacWrapperSnapshot,
     resolveEffectiveLauncherFlags,
-    canRelaunch,
+    getCurrentHostProduct,
+    ensureCurrentHostProductResolved,
+    getCanRelaunch,
     touchSelfPeerInLease,
     computeLeaseSignature,
     saveLeaseWithPeers,
@@ -551,7 +560,7 @@ export function createWindowBridgeController(options) {
       macDesktopWrapperExists: macSnap.desktopExists,
       macIdeWrapperExists: macSnap.ideExists,
       macWrapperPaths: macSnap.paths,
-      canRelaunch: Boolean(canRelaunch),
+      canRelaunch: Boolean(getCanRelaunch()),
       updatedAtMs: Date.now(),
     };
     if (leasedBySelf && leaseFilePath) {
@@ -573,6 +582,8 @@ export function createWindowBridgeController(options) {
             hasReadOnlyShortcuts: leaseState.lastBridgeStatus.hasReadOnlyShortcuts,
             stalePortDetected: leaseState.lastBridgeStatus.stalePortDetected,
             targetProduct: leaseState.lastBridgeStatus.targetProduct,
+            liveProducts: Array.isArray(launcherState.lastLiveProducts) ? launcherState.lastLiveProducts : [],
+            staleProducts: Array.isArray(launcherState.lastStaleProducts) ? launcherState.lastStaleProducts : [],
             canRelaunch: leaseState.lastBridgeStatus.canRelaunch,
             ...(themeState.lastDetectedHostTheme ? { hostTheme: themeState.lastDetectedHostTheme } : {}),
             updatedAtMs: Date.now(),

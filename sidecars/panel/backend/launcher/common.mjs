@@ -470,8 +470,12 @@ function classifyHostProductFromHintPath(rawPath, platform) {
   if (!clean) return '';
   if (platform === 'darwin') {
     const bundleCand = extractMacAppBundlePath(clean);
-    if (bundleCand && isMacAntigravityBundlePath(bundleCand)) {
-      return isMacAntigravityIdeBundlePath(bundleCand) ? 'ide' : 'desktop';
+    if (bundleCand) {
+      return isMacAntigravityBundlePath(bundleCand)
+        ? isMacAntigravityIdeBundlePath(bundleCand)
+          ? 'ide'
+          : 'desktop'
+        : '';
     }
   }
   const norm = clean.replace(/\\/g, '/');
@@ -505,6 +509,231 @@ function classifyHostProductFromDataDir(rawDir) {
   if (/(?:^|\/)antigravity(?:[\s_-]+desktop)?(?:\/|$)/i.test(norm)) {
     return 'desktop';
   }
+  return '';
+}
+
+function extractCommandExecutableToken(cmdLine) {
+  const trimmed = String(cmdLine || '').trim();
+  if (!trimmed) return '';
+  const firstCh = trimmed[0];
+  if (firstCh === '"' || firstCh === "'") {
+    const endIdx = trimmed.indexOf(firstCh, 1);
+    return endIdx > 1 ? trimmed.slice(1, endIdx).trim() : trimmed.slice(1).trim();
+  }
+  const macAppMatch = /^(\/[^\r\n]*?\.app(?:\/[^\s"']+)?)(?=\s|$)/i.exec(trimmed);
+  if (macAppMatch) return macAppMatch[1].trim();
+  const winExeMatch = /^([A-Za-z]:\\[^\r\n]*?\.exe)(?=\s|$)/i.exec(trimmed);
+  if (winExeMatch) return winExeMatch[1].trim();
+  const appImageMatch = /^(\/[^\r\n]*?\.appimage)(?=\s|$)/i.exec(trimmed);
+  if (appImageMatch) return appImageMatch[1].trim();
+  const spaceIdx = trimmed.search(/\s/);
+  return spaceIdx >= 0 ? trimmed.slice(0, spaceIdx).trim() : trimmed;
+}
+
+/**
+ * 从祖先进程命令行或可执行路径中识别 Antigravity Desktop / IDE 宿主身份，
+ * 严格排除 `(Monitor).app` 启动器、非 Antigravity 进程与普通插件目录参数。
+ *
+ * @param {string} rawCommand
+ * @param {string} [platform=process.platform]
+ * @returns {'desktop'|'ide'|''}
+ */
+export function classifyHostProductFromCommandLine(rawCommand, platform = process.platform) {
+  const cmd = String(rawCommand || '').trim();
+  if (!cmd) return '';
+
+  if (platform === 'darwin') {
+    const appLeafRe = /(?:^|\/)([^/]*antigravity[^/]*\.app)(?=\/|[\s"']|$)/gi;
+    let m;
+    while ((m = appLeafRe.exec(cmd)) !== null) {
+      const appLeaf = String(m[1] || '').trim();
+      if (!appLeaf || !isMacAntigravityBundlePath(appLeaf)) continue;
+      return isMacAntigravityIdeBundlePath(appLeaf) ? 'ide' : 'desktop';
+    }
+  }
+
+  const exeToken = extractCommandExecutableToken(cmd);
+  if (exeToken) {
+    const byExe = classifyHostProductFromHintPath(exeToken, platform);
+    if (byExe) return byExe;
+  }
+
+  const appDataDirMatch = /(?:^|\s)--app[_-]data[_-]dir(?:=|\s+)(?:"([^"]+)"|'([^']+)'|([^\s"']+))/i.exec(
+    cmd
+  );
+  if (appDataDirMatch) {
+    const rawDir = String(appDataDirMatch[1] || appDataDirMatch[2] || appDataDirMatch[3] || '').trim();
+    const byFlag = classifyHostProductFromDataDir(rawDir);
+    if (byFlag) return byFlag;
+  }
+
+  return '';
+}
+
+function parseLinuxProcParentPid(statText) {
+  const s = String(statText || '');
+  const rp = s.lastIndexOf(')');
+  if (rp < 0) return 0;
+  const fields = s
+    .slice(rp + 1)
+    .trim()
+    .split(/\s+/);
+  const ppid = Number(fields[1]);
+  return Number.isInteger(ppid) && ppid > 1 ? ppid : 0;
+}
+
+function resolveInitialAncestorPid(ppid, env) {
+  const explicit = Number(ppid);
+  if (Number.isInteger(explicit) && explicit > 1) return explicit;
+  const hostPpidRaw = String(env?.USAGE_MONITOR_HOST_PPID || '').trim();
+  if (hostPpidRaw) {
+    for (const part of hostPpidRaw.split(',')) {
+      const parsed = Number(part.trim());
+      if (Number.isInteger(parsed) && parsed > 1) return parsed;
+    }
+  }
+  const procPpid = typeof process !== 'undefined' ? Number(process.ppid) : 0;
+  return Number.isInteger(procPpid) && procPpid > 1 ? procPpid : 0;
+}
+
+/**
+ * 在环境变量与 `process.execPath` 均缺失宿主线索时（例如 macOS `sidecar.json` 经由系统/Homebrew `node` 启动），
+ * 异步向上遍历最多 `maxDepth` 层父/祖先进程路径与命令行，反查承载当前进程的宿主产品。
+ *
+ * @param {{
+ *   env?: Record<string, string|undefined>,
+ *   platform?: string,
+ *   ppid?: number,
+ *   maxDepth?: number,
+ *   execFileFn?: ((file: string, args: string[], opts?: object) => Promise<string>)|null,
+ *   readFileSyncFn?: typeof readFileSync,
+ *   existsSyncFn?: typeof existsSync,
+ *   readlinkSyncFn?: typeof readlinkSync,
+ * }} [options]
+ * @returns {Promise<'desktop'|'ide'|''>}
+ */
+export async function detectCurrentHostProductFromAncestors({
+  env = process.env,
+  platform = process.platform,
+  ppid = 0,
+  maxDepth = 4,
+  execFileFn = null,
+  readFileSyncFn = null,
+  existsSyncFn = null,
+  readlinkSyncFn = null,
+} = {}) {
+  const hasExplicitPpid = Number.isInteger(Number(ppid)) && Number(ppid) > 1;
+  const hasMockFs = typeof readFileSyncFn === 'function' || typeof readlinkSyncFn === 'function';
+  if (!hasExplicitPpid && !hasMockFs && (env !== process.env || isBlockedInTestSandbox())) {
+    return '';
+  }
+
+  let curPid = resolveInitialAncestorPid(ppid, env);
+  if (curPid <= 1) return '';
+  const limit = Math.max(1, Math.min(8, Number(maxDepth) || 4));
+  const seen = new Set();
+
+  if (platform === 'linux' && !execFileFn) {
+    const safeExists = existsSyncFn || existsSync;
+    const safeRead = readFileSyncFn || readFileSync;
+    const safeReadlink = readlinkSyncFn || readlinkSync;
+    try {
+      if (safeExists('/proc')) {
+        for (let depth = 0; depth < limit && curPid > 1 && !seen.has(curPid); depth += 1) {
+          seen.add(curPid);
+          try {
+            const exeTarget = String(safeReadlink(`/proc/${curPid}/exe`) || '')
+              .trim()
+              .replace(/\s+\(deleted\)$/, '');
+            const byExe = classifyHostProductFromHintPath(exeTarget, 'linux');
+            if (byExe) return byExe;
+          } catch {
+            // 忽略单个进程 exe 不可读
+          }
+          try {
+            const rawCmd = String(safeRead(`/proc/${curPid}/cmdline`, 'utf8') || '')
+              .replace(/\0+/g, ' ')
+              .trim();
+            const byCmd = classifyHostProductFromCommandLine(rawCmd, 'linux');
+            if (byCmd) return byCmd;
+          } catch {
+            // 忽略单个进程 cmdline 不可读
+          }
+          try {
+            const statRaw = String(safeRead(`/proc/${curPid}/stat`, 'utf8') || '');
+            curPid = parseLinuxProcParentPid(statRaw);
+          } catch {
+            break;
+          }
+        }
+        return '';
+      }
+    } catch {
+      return '';
+    }
+  }
+
+  const runner = execFileFn || runLauncherExecFile;
+  if (platform === 'win32') {
+    try {
+      const psExe = execFileFn ? 'powershell.exe' : resolveWindowsPowerShellExecutable(env);
+      const psScript =
+        `[Console]::OutputEncoding = [System.Text.Encoding]::UTF8; ` +
+        `$pidCur = ${curPid}; $out = @(); ` +
+        `for ($i = 0; $i -lt ${limit} -and $pidCur -gt 1; $i++) { ` +
+        `$p = Get-CimInstance Win32_Process -Filter ('ProcessId=' + $pidCur) -ErrorAction SilentlyContinue; ` +
+        `if (-not $p) { break }; ` +
+        `$out += [pscustomobject]@{ exe = [string]$p.ExecutablePath; cmd = [string]$p.CommandLine }; ` +
+        `$nextPid = [int]$p.ParentProcessId; if ($nextPid -eq $pidCur) { break }; $pidCur = $nextPid }; ` +
+        `if ($out.Count -gt 0) { ConvertTo-Json -InputObject $out -Compress }`;
+      const raw = String(
+        (await runner(
+          psExe,
+          ['-NoProfile', '-NonInteractive', '-ExecutionPolicy', 'Bypass', '-Command', psScript],
+          { timeoutMs: 1500 }
+        )) || ''
+      ).trim();
+      if (!raw) return '';
+      const parsed = JSON.parse(raw);
+      const rows = Array.isArray(parsed) ? parsed : [parsed];
+      for (const row of rows) {
+        const byExe = classifyHostProductFromHintPath(row?.exe, 'win32');
+        if (byExe) return byExe;
+        const byCmd = classifyHostProductFromCommandLine(row?.cmd, 'win32');
+        if (byCmd) return byCmd;
+      }
+    } catch {
+      // 忽略祖先进程探测异常
+    }
+    return '';
+  }
+
+  for (let depth = 0; depth < limit && curPid > 1 && !seen.has(curPid); depth += 1) {
+    seen.add(curPid);
+    let out = '';
+    try {
+      out = String(
+        (await runner('ps', ['-o', 'ppid=,command=', '-p', String(curPid)], { timeoutMs: 800 })) ||
+          ''
+      ).trim();
+    } catch {
+      break;
+    }
+    if (!out) break;
+    const firstLine = out.split(/\r?\n/)[0]?.trim() || '';
+    const match = firstLine.match(/^(\d+)\s+(.+)$/);
+    if (!match) {
+      const fallbackKind = classifyHostProductFromCommandLine(firstLine, platform);
+      if (fallbackKind) return fallbackKind;
+      break;
+    }
+    const nextPid = Number(match[1]);
+    const cmdLine = match[2].trim();
+    const kind = classifyHostProductFromCommandLine(cmdLine, platform);
+    if (kind) return kind;
+    curPid = Number.isInteger(nextPid) && nextPid > 1 ? nextPid : 0;
+  }
+
   return '';
 }
 
@@ -551,10 +780,15 @@ export function detectCurrentHostProduct({
     if (kind) return kind;
   }
 
+  const pluginEnvDataDir =
+    env?.USAGE_MONITOR_PLUGIN_DATA && !String(env.USAGE_MONITOR_PLUGIN_DATA).includes('${')
+      ? String(env.USAGE_MONITOR_PLUGIN_DATA).trim()
+      : '';
   const dataDirHints = [
     String(env?.ANTIGRAVITY_EXECUTABLE_DATA_DIR || '').trim(),
     String(env?.ANTIGRAVITY_USER_DATA_DIR || '').trim(),
     String(env?.ANTIGRAVITY_APP_DATA_DIR || '').trim(),
+    pluginEnvDataDir,
   ].filter(Boolean);
   for (const dirHint of dataDirHints) {
     const kind = classifyHostProductFromDataDir(dirHint);
@@ -562,6 +796,67 @@ export function detectCurrentHostProduct({
   }
 
   return '';
+}
+
+export function createCurrentHostProductResolver({
+  env = process.env,
+  platform = process.platform,
+  homeDir = homedir(),
+  existsFn = existsSync,
+  allowDynamicRelaunchFallback = false,
+  execFileFn = null,
+  probeFn = null,
+  onResolved = null,
+} = {}) {
+  const probeCtx = { env, platform, homeDir, existsFn };
+  const desktopExecInfo = resolveDesktopHostExecutable({ ...probeCtx, preferredProduct: 'desktop' });
+  const ideExecInfo = resolveDesktopHostExecutable({ ...probeCtx, preferredProduct: 'ide' });
+  const supportsDynamicRelaunch =
+    allowDynamicRelaunchFallback && (platform === 'win32' || platform === 'darwin' || platform === 'linux');
+  const computeCanRelaunch = (prod) => {
+    const active = prod === 'ide' ? (ideExecInfo.found ? ideExecInfo : desktopExecInfo) : (desktopExecInfo.found ? desktopExecInfo : ideExecInfo);
+    return Boolean(active.found || supportsDynamicRelaunch);
+  };
+  let current = detectCurrentHostProduct(probeCtx);
+  let canRelaunch = computeCanRelaunch(current);
+  let done = Boolean(current);
+  let inflight = null;
+  return {
+    desktopExecInfo,
+    ideExecInfo,
+    get: () => current,
+    getCanRelaunch: () => canRelaunch,
+    initialTargetProduct: () => current || (!desktopExecInfo.found && ideExecInfo.found ? 'ide' : 'auto'),
+    ensure: async () => {
+      if (current || done) return current;
+      if (!inflight) {
+        inflight = Promise.resolve()
+          .then(() =>
+            typeof probeFn === 'function'
+              ? probeFn({ env, platform, homeDir })
+              : detectCurrentHostProductFromAncestors({ env, platform, execFileFn })
+          )
+          .then((detected) => {
+            const clean = detected === 'desktop' || detected === 'ide' ? detected : '';
+            if (clean) {
+              current = clean;
+              canRelaunch = computeCanRelaunch(clean);
+              onResolved?.(clean);
+            }
+            done = true;
+            return current;
+          })
+          .catch(() => {
+            done = true;
+            return current;
+          })
+          .finally(() => {
+            inflight = null;
+          });
+      }
+      return inflight;
+    },
+  };
 }
 
 /**
