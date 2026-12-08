@@ -759,7 +759,10 @@ export function createTrajectoryBatchFetcher({
                 cacheEntry.lastKnownStaticContext || null
               ) ||
               Boolean(prev?.parkedOnSwarmWait) !== Boolean(cacheEntry.parkedOnSwarmWait) ||
+              (prev?.parentConversationId || '') !== (cacheEntry.parentConversationId || '') ||
               (prev?.rootConversationId || '') !== (cacheEntry.rootConversationId || '') ||
+              Boolean(prev?.parentCascadeId) ||
+              Boolean(prev?.isSubagent) ||
               Boolean(prev?.isSideQuestion) !== Boolean(cacheEntry.isSideQuestion);
             const stepsContentChanged =
               !prev || !isDeepStrictEqual(prev.steps, mergedSteps);
@@ -957,6 +960,10 @@ export function createTrajectoryBatchFetcher({
                   Boolean(prev.wasRunning) !== isRunning ||
                   Boolean(prev.offlineSqliteTelemetry) !== Boolean(offlineEntry.offlineSqliteTelemetry) ||
                   JSON.stringify(prev.subagentRefs || []) !== JSON.stringify(offlineEntry.subagentRefs || []) ||
+                  (prev.parentConversationId || '') !== (offlineEntry.parentConversationId || '') ||
+                  (prev.rootConversationId || '') !== (offlineEntry.rootConversationId || '') ||
+                  Boolean(prev.parentCascadeId) ||
+                  Boolean(prev.isSubagent) ||
                   Number(prev.anomalyTelemetry || 0) < 2 ||
                   !isDeepStrictEqual(prev.steps, offlineEntry.steps);
                 if (!changed) offlineEntry.steps = prev.steps;

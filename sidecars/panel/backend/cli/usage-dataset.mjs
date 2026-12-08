@@ -137,6 +137,7 @@ function cliUsageMergeConversationEntry(map, cidLower, nextEntry) {
       workspaceUri: nextEntry.workspaceUri || prev.workspaceUri || '',
       parentConversationId: nextEntry.parentConversationId || prev.parentConversationId || '',
       rootConversationId: nextEntry.rootConversationId || prev.rootConversationId || '',
+      hasSubagentSpec: Boolean(nextEntry.hasSubagentSpec || prev.hasSubagentSpec),
       accountName: nextEntry.accountName || prev.accountName || '',
       appSource: nextEntry.appSource || prev.appSource || 'standalone',
       archived: nextEntry.archived === true && prev.archived !== false,
@@ -154,6 +155,9 @@ function cliUsageMergeConversationEntry(map, cidLower, nextEntry) {
     }
     if (!prev.rootConversationId && nextEntry.rootConversationId) {
       prev.rootConversationId = nextEntry.rootConversationId;
+    }
+    if (!prev.hasSubagentSpec && nextEntry.hasSubagentSpec) {
+      prev.hasSubagentSpec = true;
     }
     if (!prev.accountName && nextEntry.accountName) prev.accountName = nextEntry.accountName;
     if (
@@ -215,6 +219,7 @@ function cliUsageReadLedgerEntries(candidateDirs, entriesMap) {
               workspaceUri: String(meta.workspaceUri || '').trim(),
               parentConversationId: String(meta.parentConversationId || '').trim().toLowerCase(),
               rootConversationId: String(meta.rootConversationId || '').trim().toLowerCase(),
+              hasSubagentSpec: Boolean(meta.subagentSpec),
               archived: Boolean(row.is_archived || meta.archived),
               lastModifiedMs: metaModMs,
               _rowUpdatedAtMs: Number(row.updated_at_ms || 0),
@@ -284,6 +289,7 @@ function cliUsageReadLedgerEntries(candidateDirs, entriesMap) {
           workspaceUri: String(rawEntry.workspaceUri || '').trim(),
           parentConversationId: String(rawEntry.parentConversationId || '').trim().toLowerCase(),
           rootConversationId: String(rawEntry.rootConversationId || '').trim().toLowerCase(),
+          hasSubagentSpec: Boolean(rawEntry.subagentSpec),
           archived: Boolean(rawEntry.archived),
           lastModifiedMs,
           _ledgerSyncedMs: lastModifiedMs,
@@ -590,6 +596,18 @@ export function loadCliUsageDataset({
     const existing = entriesMap.get(cidLower);
     if (!existing) continue;
     if (!existing.archived) {
+      const isStandaloneForkRoot =
+        !summary.isSideQuestion &&
+        Boolean(summary.forkParentConversationId) &&
+        !summary.parentConversationId &&
+        !(summary.rootConversationId && summary.rootConversationId !== cidLower) &&
+        !summary.subagentSpec &&
+        !sqInfo?.parentConversationId &&
+        !existing.hasSubagentSpec;
+      if (isStandaloneForkRoot) {
+        existing.parentConversationId = '';
+        existing.rootConversationId = '';
+      }
       if (summary.title) existing.title = summary.title;
       if (summary.workspaceUri && !existing.workspaceUri) {
         existing.workspaceUri = summary.workspaceUri;

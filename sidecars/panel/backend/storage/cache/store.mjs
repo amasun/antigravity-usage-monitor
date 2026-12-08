@@ -583,7 +583,12 @@ export function createTrajectoryCacheStore({
       if (entry && typeof entry === 'object') {
         const isStillCold = Boolean(entry.steps?._isColdSlimSteps === true);
         tcsDefineHiddenProp(entry, '_coldSteps', isStillCold);
-        tcsAttachEntryStepFlags(entry, entry._stepFlags || null);
+        const preservedFlags =
+          entry._stepFlags ||
+          (isStillCold && prevEntry && prevEntry.steps === entry.steps
+            ? prevEntry._stepFlags || null
+            : null);
+        tcsAttachEntryStepFlags(entry, preservedFlags);
         if (prevEntry && prevEntry.steps === entry.steps && prevEntry._accountingRev > 0) {
           tcsDefineHiddenProp(entry, '_accountingRev', prevEntry._accountingRev);
         } else {
