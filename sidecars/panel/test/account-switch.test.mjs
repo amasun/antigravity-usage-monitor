@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict';
-import { spawn } from 'node:child_process';
+import { spawn, spawnSync } from 'node:child_process';
 import { existsSync } from 'node:fs';
 import { mkdir, mkdtemp, readFile, rm, rmdir, unlink, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
@@ -2451,4 +2451,223 @@ test('auto-switch: resolves active/rising breached pool (> threshold), picks bes
   assert.equal(cooldownRes.switched, false);
   assert.equal(cooldownRes.reason, 'cooldown');
   assert.equal(switchCalls.length, 1);
+});
+
+function assertNoCaseInsensitiveDuplicateKeys(value, path = '$') {
+  if (Array.isArray(value)) {
+    value.forEach((item, index) => assertNoCaseInsensitiveDuplicateKeys(item, `${path}[${index}]`));
+    return;
+  }
+  if (!value || typeof value !== 'object') return;
+  const seen = new Map();
+  for (const [key, child] of Object.entries(value)) {
+    const lower = key.toLowerCase();
+    assert.equal(
+      seen.has(lower),
+      false,
+      `Case-insensitive duplicate key "${key}" collides with "${seen.get(lower)}" at ${path}`
+    );
+    seen.set(lower, key);
+    assertNoCaseInsensitiveDuplicateKeys(child, `${path}.${key}`);
+  }
+}
+
+test('Issue #125: win32 switch strips proxyProfile.envSet to avoid PowerShell 5.1 duplicate keys while preserving POSIX envSet', async () => {
+  const savedCred = normalizeAccountCredential('1//issue125-refresh-token-1234567890');
+  const manualProxySettings = {
+    networkProxyMode: 'manual',
+    networkProxyUrl: 'http://127.0.0.1:7890',
+    networkProxyBypass: 'localhost,127.0.0.1,::1,*.corp.local',
+    networkProxyForceHttp1: true,
+  };
+
+  async function captureSwitchRequest(platform, settings, env = {}) {
+    let captured = null;
+    const res = await handleAccountCredentialAction(
+      { action: 'switch', email: 'proxy-user@example.com' },
+      {
+        platform,
+        getSettings: () => settings,
+        env,
+        resolveCredential: async (cred) => ({ email: 'proxy-user@example.com', credential: cred }),
+        store: async (req) => {
+          if (req.action === 'read') return { credential: savedCred };
+          if (req.action === 'scheduleSwitch') {
+            captured = req;
+            return { scheduled: true, accounts: ['proxy-user@example.com'], selectedEmail: req.email };
+          }
+          return { error: 'storeFailed' };
+        },
+      }
+    );
+    assert.equal(res.restarting, true);
+    assert.ok(captured, `Expected scheduleSwitch request on ${platform}`);
+    return captured;
+  }
+
+  // 1. win32 with active manual proxy omits envSet, keeps all PS1 proxy fields, and has zero case-insensitive key collisions
+  const winActiveReq = await captureSwitchRequest('win32', manualProxySettings);
+  assert.equal(Object.hasOwn(winActiveReq.proxyProfile, 'envSet'), false);
+  assert.deepEqual(Object.keys(winActiveReq.proxyProfile).sort(), [
+    'active',
+    'bypass',
+    'chromiumBypass',
+    'chromiumServer',
+    'clearManaged',
+    'forceHttp1',
+    'specKey',
+    'url',
+  ]);
+  assert.equal(winActiveReq.proxyProfile.active, true);
+  assert.equal(winActiveReq.proxyProfile.clearManaged, false);
+  assert.equal(winActiveReq.proxyProfile.url, 'http://127.0.0.1:7890');
+  assert.equal(winActiveReq.proxyProfile.bypass, 'localhost,127.0.0.1,::1,*.corp.local');
+  assert.ok(winActiveReq.proxyProfile.specKey.startsWith('manual|'));
+  assert.equal(winActiveReq.proxyProfile.forceHttp1, true);
+  assert.equal(winActiveReq.proxyProfile.chromiumServer, 'http://127.0.0.1:7890');
+  assert.equal(winActiveReq.proxyProfile.chromiumBypass, 'localhost;127.0.0.1;[::1];*.corp.local');
+  assertNoCaseInsensitiveDuplicateKeys(winActiveReq);
+
+  // 2. win32 disabling proxy while previously managed still forwards clearManaged=true without envSet
+  const winClearReq = await captureSwitchRequest(
+    'win32',
+    { networkProxyMode: 'off' },
+    { USAGE_MONITOR_PROXY_SPEC: 'manual|deadbeef|localhost|auto' }
+  );
+  assert.equal(Object.hasOwn(winClearReq.proxyProfile, 'envSet'), false);
+  assert.equal(winClearReq.proxyProfile.active, false);
+  assert.equal(winClearReq.proxyProfile.clearManaged, true);
+  assertNoCaseInsensitiveDuplicateKeys(winClearReq);
+
+  // 3. Non-win32 platforms (darwin & linux) preserve full proxyProfile including envSet & chromiumArgs
+  for (const posixPlatform of ['darwin', 'linux']) {
+    const posixReq = await captureSwitchRequest(posixPlatform, manualProxySettings);
+    assert.equal(posixReq.proxyProfile.active, true);
+    assert.equal(posixReq.proxyProfile.envSet?.HTTP_PROXY, 'http://127.0.0.1:7890');
+    assert.equal(posixReq.proxyProfile.envSet?.http_proxy, 'http://127.0.0.1:7890');
+    assert.equal(posixReq.proxyProfile.envSet?.HTTPS_PROXY, 'http://127.0.0.1:7890');
+    assert.equal(posixReq.proxyProfile.envSet?.https_proxy, 'http://127.0.0.1:7890');
+    assert.ok(Array.isArray(posixReq.proxyProfile.chromiumArgs) && posixReq.proxyProfile.chromiumArgs.length === 2);
+  }
+
+  // 4. On Windows, verify PowerShell 5.1 AST parse, live ConvertFrom-Json round-trip, and runWindowsCredentialStore defense-in-depth
+  if (process.platform === 'win32') {
+    const ps1Path = fileURLToPath(new URL('../backend/accounts/account-credentials.ps1', import.meta.url));
+    const psExe = join(
+      process.env.SystemRoot || 'C:\\Windows',
+      'System32',
+      'WindowsPowerShell',
+      'v1.0',
+      'powershell.exe'
+    );
+
+    const parseCheck = spawnSync(
+      psExe,
+      [
+        '-NoProfile',
+        '-NonInteractive',
+        '-Command',
+        '$errs = $null; [void][System.Management.Automation.Language.Parser]::ParseFile($env:AGY_PS1_PATH, [ref]$null, [ref]$errs); if ($errs.Count -gt 0) { $errs | ForEach-Object { [Console]::Error.WriteLine($_.Message) }; exit 1 }',
+      ],
+      { env: { ...process.env, AGY_PS1_PATH: ps1Path }, encoding: 'utf8', windowsHide: true, timeout: 10000 }
+    );
+    assert.equal(parseCheck.status, 0, `account-credentials.ps1 failed PowerShell ParseFile: ${parseCheck.stderr}`);
+
+    const jsonRoundTrip = spawnSync(
+      psExe,
+      [
+        '-NoProfile',
+        '-NonInteractive',
+        '-Command',
+        '$obj = ConvertFrom-Json -InputObject ([Console]::In.ReadToEnd()); ConvertTo-Json -InputObject $obj.proxyProfile -Compress',
+      ],
+      { input: JSON.stringify(winActiveReq), encoding: 'utf8', windowsHide: true, timeout: 10000 }
+    );
+    assert.equal(jsonRoundTrip.status, 0, `Windows PowerShell ConvertFrom-Json failed: ${jsonRoundTrip.stderr}`);
+    const parsedProxy = JSON.parse(jsonRoundTrip.stdout.trim());
+    assert.equal(parsedProxy.active, true);
+    assert.equal(parsedProxy.clearManaged, false);
+    assert.equal(parsedProxy.url, 'http://127.0.0.1:7890');
+    assert.equal(parsedProxy.bypass, 'localhost,127.0.0.1,::1,*.corp.local');
+    assert.equal(parsedProxy.forceHttp1, true);
+    assert.equal(parsedProxy.chromiumServer, 'http://127.0.0.1:7890');
+    assert.equal(parsedProxy.chromiumBypass, 'localhost;127.0.0.1;[::1];*.corp.local');
+
+    // Negative check: raw unprojected POSIX payload with envSet triggers the exact PS 5.1 duplicate-key crash
+    const darwinReq = await captureSwitchRequest('darwin', manualProxySettings);
+    const rawFailCheck = spawnSync(
+      psExe,
+      [
+        '-NoProfile',
+        '-NonInteractive',
+        '-Command',
+        '$ErrorActionPreference = "Stop"; [void](ConvertFrom-Json -InputObject ([Console]::In.ReadToEnd()))',
+      ],
+      { input: JSON.stringify(darwinReq), encoding: 'utf8', windowsHide: true, timeout: 10000 }
+    );
+    assert.notEqual(rawFailCheck.status, 0, 'Unprojected envSet payload must fail PowerShell 5.1 ConvertFrom-Json');
+
+    // Defense-in-depth: runWindowsCredentialStore sanitizes raw proxyProfile even if called directly
+    const dir = await mkdtemp(fileURLToPath(new URL('../.account-proxy-test-', import.meta.url)));
+    const vault = join(dir, 'test.dpapi');
+    try {
+      const listRes = await runWindowsCredentialStore({
+        action: 'list',
+        vault,
+        proxyProfile: darwinReq.proxyProfile,
+      });
+      assert.deepEqual(listRes, { accounts: [], selectedEmail: '', quotas: {} });
+    } finally {
+      await unlink(vault).catch((err) => {
+        if (err.code !== 'ENOENT') throw err;
+      });
+      await rmdir(dir);
+    }
+  }
+});
+
+test('Issue #125: account-credentials.ps1 enforces hub-first multi-round Stop-AccountClients and hidden Schedule-AccountSwitch', async () => {
+  const ps1Path = fileURLToPath(new URL('../backend/accounts/account-credentials.ps1', import.meta.url));
+  const ps1Source = await readFile(ps1Path, 'utf8');
+
+  // 1. Stop-AccountClients: re-enumerates live targets across multiple rounds, kills hubs & agy-node.cmd wrappers before clients
+  assert.match(ps1Source, /function Get-LiveSwitchTargets\(/);
+  assert.match(ps1Source, /agy-node\\\.cmd/);
+  const stopBlockMatch = /function Stop-AccountClients\s*\{([\s\S]*?)\n\}\r?\n\r?\nfunction Start-AccountClients/.exec(
+    ps1Source
+  );
+  assert.ok(stopBlockMatch, 'Stop-AccountClients function block must exist');
+  const stopBlock = stopBlockMatch[1];
+  assert.match(stopBlock, /CloseMainWindow\(\)/);
+  assert.match(stopBlock, /for\s*\(\$round\s*=\s*0;\s*\$round\s*-lt\s*\$maxRounds;\s*\$round\+\+\)/);
+  assert.match(stopBlock, /Get-LiveSwitchTargets/);
+  const hubKillIdx = stopBlock.indexOf('foreach ($hub in $liveHubs)');
+  const wrapperKillIdx = stopBlock.indexOf('foreach ($wrapper in $liveWrappers)');
+  const clientKillIdx = stopBlock.indexOf('foreach ($client in $liveClients)');
+  assert.ok(
+    hubKillIdx > 0 && wrapperKillIdx > hubKillIdx && clientKillIdx > wrapperKillIdx,
+    'Stop-AccountClients must kill live hubs -> agy-node.cmd wrappers -> target clients in order'
+  );
+
+  // 2. Schedule-AccountSwitch: prefers Shell.Application (SW_HIDE=0), attaches Win32_ProcessStartup(ShowWindow=0) to WMI, and hides Start-Process fallback
+  assert.match(
+    ps1Source,
+    /New-CimInstance\s+-ClassName\s+Win32_ProcessStartup\s+-Property\s+@\{\s*ShowWindow\s*=\s*\[uint16\]0\s*\}\s+-ClientOnly/
+  );
+  assert.match(ps1Source, /ProcessStartupInformation\s*=\s*\$startup/);
+  const schedBlockMatch = /function Schedule-AccountSwitch\(\$request\)\s*\{([\s\S]*?)\n\}\r?\n\r?\nfunction Add-NativeCredentialType/.exec(
+    ps1Source
+  );
+  assert.ok(schedBlockMatch, 'Schedule-AccountSwitch function block must exist');
+  const schedBlock = schedBlockMatch[1];
+  assert.match(schedBlock, /Get-Process\s+-Name\s+'explorer'/);
+  assert.match(schedBlock, /Shell\.Application/);
+  assert.match(schedBlock, /ShellExecute\(\$shell,\s*\$argLine,\s*'',\s*'open',\s*0\)/);
+  assert.match(schedBlock, /Invoke-HiddenWmiProcess\s+\$command/);
+  assert.match(schedBlock, /Start-Process\s+-FilePath\s+\$shell\s+-ArgumentList\s+\$argLine\s+-WindowStyle\s+Hidden/);
+  assert.doesNotMatch(
+    schedBlock,
+    /Invoke-CimMethod\s+-ClassName\s+Win32_Process\s+-MethodName\s+Create\s+-Arguments\s+@\{\s*CommandLine\s*=/,
+    'Schedule-AccountSwitch must never call Win32_Process.Create without ProcessStartupInformation(ShowWindow=0)'
+  );
 });
