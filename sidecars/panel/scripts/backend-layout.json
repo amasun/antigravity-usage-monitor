@@ -947,6 +947,7 @@
     "Response",
     "SidecarApp",
     "basename",
+    "chmodSync",
     "closeSync",
     "console",
     "cpSync",

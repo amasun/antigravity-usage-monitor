@@ -12279,6 +12279,59 @@ html[data-standalone="true"] .app-shell {
   word-break: break-word;
 }
 
+.cloud-update-alert {
+  display: flex;
+  align-items: flex-start;
+  gap: var(--space-2);
+  padding: 7px var(--space-3);
+  border-radius: var(--radius-sm);
+  background: color-mix(in srgb, var(--metric-danger) 12%, var(--modern-surface-subtle));
+  color: var(--metric-danger);
+  font-size: var(--fs-sm);
+  line-height: 1.45;
+}
+
+.cloud-update-alert[hidden] {
+  display: none !important;
+}
+
+.cloud-update-alert.is-warn {
+  background: color-mix(in srgb, var(--metric-warn) 12%, var(--modern-surface-subtle));
+  color: var(--metric-warn);
+}
+
+.cloud-update-alert > .svg-icon {
+  flex-shrink: 0;
+  margin-top: 2px;
+}
+
+.cloud-update-alert-text {
+  flex: 1 1 0;
+  min-width: 0;
+  word-break: break-word;
+}
+
+.cloud-update-alert-close {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  flex-shrink: 0;
+  width: 20px;
+  height: 20px;
+  padding: 0;
+  border: none;
+  border-radius: var(--radius-xs);
+  background: transparent;
+  color: currentColor;
+  opacity: 0.72;
+  cursor: pointer;
+}
+
+.cloud-update-alert-close:hover {
+  opacity: 1;
+  background: var(--surface-hover);
+}
+
 /* --- src/styles/overlay.css --- */
 :host(.wm-capsule-host) {
   --ui-font-scale: 1 !important;

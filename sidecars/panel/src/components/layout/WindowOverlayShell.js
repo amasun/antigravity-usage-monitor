@@ -42,7 +42,7 @@ import { fetchTelemetry, selectConversation, setOverlayStepsDemand, startAsyncTe
 import { getDefaultCtxInspectorAgentId, resolveOverlayCtxInspectorAgentId, resolveScopedConversation } from '../../domain/telemetrySelectors.js';
 import { telemetryStore } from '../../store/telemetryState.js';
 import { triggerPluginUpdate } from '../../store/maintenanceActions.js';
-import { uiStore } from '../../store/uiStore.js';
+import { navigateToPluginUpdateFailure, uiStore } from '../../store/uiStore.js';
 
 import { CAPSULE_HOST_ID, PORTAL_HOST_ID, attachShadowStyles, computeCapsuleLayoutMode } from './overlayHostAnchors.js';
 
@@ -237,13 +237,17 @@ export function mountWindowOverlay() {
             const res = await triggerPluginUpdate();
             if (disposed) return;
             if (!res?.ok) {
-              uiStore.setState({ activeView: 'settings' });
+              navigateToPluginUpdateFailure(res?.message || t('settings.gen.updateSkippedMsg'), {
+                tone: res?.skipped ? 'warn' : 'error',
+              });
               setPopoverOpen(true);
             }
           } catch (error) {
             console.error('Overlay plugin update failed', error);
             if (!disposed) {
-              uiStore.setState({ activeView: 'settings' });
+              navigateToPluginUpdateFailure(error?.message || t('settings.gen.updateFailedMsg'), {
+                tone: 'error',
+              });
               setPopoverOpen(true);
             }
           } finally {
