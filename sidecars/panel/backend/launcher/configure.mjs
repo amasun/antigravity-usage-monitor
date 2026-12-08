@@ -3,6 +3,8 @@
 import { homedir } from 'node:os';
 import {
   buildSanitizedDesktopRelaunchEnv,
+  detectCurrentHostProduct,
+  detectCurrentHostProductFromAncestors,
   discoverRunningHostExecutable,
   isBlockedInTestSandbox,
   normalizeLauncherProduct,
@@ -133,7 +135,19 @@ export async function triggerDesktopHostRelaunch({
     return { ok: false, status: 403, error: 'Disabled in test sandbox' };
   }
 
-  const normPref = String(preferredProduct || 'auto').trim().toLowerCase();
+  const rawPref = String(preferredProduct || 'auto').trim().toLowerCase();
+  let normPref =
+    rawPref === 'ide' || rawPref === 'desktop'
+      ? rawPref
+      : detectCurrentHostProduct({ env, platform, homeDir, existsFn });
+  if (!normPref) {
+    normPref =
+      (await detectCurrentHostProductFromAncestors({
+        env,
+        platform,
+        execFileFn,
+      })) || 'auto';
+  }
   let hostInfo = { found: false, kind: '', executablePath: '', appBundlePath: '' };
   if (normPref === 'auto') {
     hostInfo = resolveDesktopHostExecutable({

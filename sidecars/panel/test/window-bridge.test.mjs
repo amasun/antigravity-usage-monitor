@@ -115,29 +115,33 @@ test('DevToolsActivePort parsing, cross-platform discovery (2.0 + IDE), and stri
   assert.equal(winPaths[3], path.join('C:\\Local', 'Antigravity IDE', 'DevToolsActivePort'));
 
   const macPaths = resolveDevToolsPortCandidates({}, 'darwin', '/Users/dev');
-  assert.equal(macPaths.length, 6);
+  assert.equal(macPaths.length, 7);
   assert.equal(
     macPaths[0],
     path.join('/Users/dev', 'Library', 'Application Support', 'Antigravity', 'DevToolsActivePort')
   );
   assert.equal(
     macPaths[1],
-    path.join('/Users/dev', 'Library', 'Application Support', 'Antigravity IDE', 'DevToolsActivePort')
+    path.join('/Users/dev', 'Library', 'Application Support', 'Antigravity Desktop', 'DevToolsActivePort')
   );
   assert.equal(
     macPaths[2],
-    path.join('/Users/dev', 'Library', 'Application Support', 'antigravity', 'DevToolsActivePort')
+    path.join('/Users/dev', 'Library', 'Application Support', 'Antigravity IDE', 'DevToolsActivePort')
   );
   assert.equal(
     macPaths[3],
-    path.join('/Users/dev', 'Library', 'Application Support', 'antigravity-ide', 'DevToolsActivePort')
+    path.join('/Users/dev', 'Library', 'Application Support', 'antigravity', 'DevToolsActivePort')
   );
   assert.equal(
     macPaths[4],
-    path.join('/Users/dev', '.config', 'Antigravity', 'DevToolsActivePort')
+    path.join('/Users/dev', 'Library', 'Application Support', 'antigravity-ide', 'DevToolsActivePort')
   );
   assert.equal(
     macPaths[5],
+    path.join('/Users/dev', '.config', 'Antigravity', 'DevToolsActivePort')
+  );
+  assert.equal(
+    macPaths[6],
     path.join('/Users/dev', '.config', 'Antigravity IDE', 'DevToolsActivePort')
   );
 
@@ -6635,7 +6639,10 @@ test('Issue #26: Antigravity Desktop 2.33.0+ automatic shortcut/launcher provisi
     assert.match(macSpawnArgs.args[1], /if osascript .* then .* is_alive.* fi/);
     assert.match(macSpawnArgs.args[1], /kill -TERM \$pids/);
     assert.match(macSpawnArgs.args[1], /kill -KILL \$pids/);
-    assert.match(macSpawnArgs.args[1], /open -a "\$AGY_RELAUNCH_APP" --args --remote-debugging-port=0/);
+    assert.match(
+      macSpawnArgs.args[1],
+      /open -n -a "\$AGY_RELAUNCH_APP" --args --remote-debugging-port=0 .* \|\| open -a "\$AGY_RELAUNCH_APP" --args --remote-debugging-port=0/
+    );
 
     // macOS TCC-blocked osascript falls back to ps -axo comm= and derives custom .app name
     let macPsFallbackSpawn = null;

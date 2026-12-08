@@ -789,7 +789,7 @@ export async function relaunchPosixHost(
           'if [ -n "$GODEBUG" ]; then set -- "$@" --env "GODEBUG=$GODEBUG"; fi',
           `open -n -a "$AGY_RELAUNCH_APP" "$@" --args ${debugArgPart ? `${debugArgPart} ` : ''}"--proxy-server=$p_chrome" "--proxy-bypass-list=$p_cbypass" >/dev/null 2>&1 || open -n -a "$AGY_RELAUNCH_APP" --args ${debugArgPart ? `${debugArgPart} ` : ''}"--proxy-server=$p_chrome" "--proxy-bypass-list=$p_cbypass" >/dev/null 2>&1`,
         ].join('; ')
-      : `open -a "$AGY_RELAUNCH_APP"${debugArgPart ? ` --args ${debugArgPart}` : ''} >/dev/null 2>&1`;
+      : `open -n -a "$AGY_RELAUNCH_APP"${debugArgPart ? ` --args ${debugArgPart}` : ''} >/dev/null 2>&1 || open -a "$AGY_RELAUNCH_APP"${debugArgPart ? ` --args ${debugArgPart}` : ''} >/dev/null 2>&1`;
     const shScript = [
       'sleep 0.45',
       'find_main_pids() { if [ -n "$AGY_BUNDLE_MACOS" ]; then ps -axo pid=,command= 2>/dev/null | awk -v self="$$" \'BEGIN { pat = ENVIRON["AGY_BUNDLE_MACOS"] } $1 != self && index($0, pat) > 0 && tolower($0) !~ /helper/ { print $1 }\'; else pgrep -ax "$AGY_APP_NAME" 2>/dev/null || true; fi; }',

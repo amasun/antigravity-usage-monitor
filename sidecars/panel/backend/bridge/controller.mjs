@@ -21,7 +21,12 @@ import { getDefaultCloudCodeProxy } from './cloudcode-proxy.mjs';
 import { createDevToolsPortProber } from '../host/devtools-port-probe.mjs';
 import { createIdeRemoteSshCoordinator } from '../remote/ide-ssh.mjs';
 import { createLocalVsCodeSupportCache } from '../host/vscode-support.mjs';
-import { resolveDesktopHostExecutable } from '../launcher/common.mjs';
+import {
+  createCurrentHostProductResolver,
+  detectCurrentHostProduct,
+  resolveEffectiveBridgeLauncherFlags,
+  resolvePreferredBridgeTargetProduct,
+} from '../launcher/common.mjs';
 import { inspectMacOsLaunchWrapperStatus } from '../launcher/posix.mjs';
 import { getHostThemeSignature } from '../../shared/host-theme.mjs';
 import { loadJson, saveJson } from '../storage/cache/json-files.mjs';
@@ -81,6 +86,7 @@ export function createWindowBridgeController(options) {
     launcherRecheckIntervalMs = 15 * 60 * 1000,
     launcherExecFileFn = null,
     launcherFsOps = null,
+    ancestorHostProbeFn = null,
     allowDesktopLauncherInTest = false,
     existsHostFn = existsSync,
     WebSocketImpl = globalThis.WebSocket,
@@ -165,6 +171,7 @@ export function createWindowBridgeController(options) {
   launcherState.vsCodeLauncherProvisioned = false;
   launcherState.hostLauncherPromise = null;
   launcherState.argvUpdatedThisBoot = false;
+  launcherState.desktopLauncherUpdatedThisBoot = false;
   launcherState.argvConfigured = false;
   launcherState.launcherConfigured = false;
   launcherState.hasReadOnlyShortcuts = false;
@@ -174,36 +181,28 @@ export function createWindowBridgeController(options) {
   launcherState.managedLaunchersActive = false;
   launcherState.lastObservedUserAutoLaunch = null;
   launcherState.lastStalePortDetected = false;
-  const desktopExecInfo = resolveDesktopHostExecutable({
-    env,
-    platform,
-    homeDir,
-    existsFn: existsHostFn,
-    preferredProduct: 'desktop',
-  });
-  const ideExecInfo = resolveDesktopHostExecutable({
-    env,
-    platform,
-    homeDir,
-    existsFn: existsHostFn,
-    preferredProduct: 'ide',
-  });
-  const hostExecInfo = desktopExecInfo.found ? desktopExecInfo : ideExecInfo;
-  launcherState.lastTargetProduct = !desktopExecInfo.found && ideExecInfo.found ? 'ide' : 'auto';
+  launcherState.lastLiveProducts = [];
+  launcherState.lastStaleProducts = [];
   // Windows / macOS / Linux 均支持从运行中宿主进程动态反查路径（含自定义盘符与 AppImage），自定义安装路径亦可一键重拉
-  const canRelaunch = Boolean(
-    hostExecInfo.found ||
-      ((platform === 'win32' || platform === 'darwin' || platform === 'linux') &&
-        options?.existsHostFn === undefined)
-  );
-  function resolveEffectiveReadOnlyShortcuts(targetProd = launcherState.lastTargetProduct) {
-    if (!launcherState.hasReadOnlyShortcuts) return false;
-    if (launcherState.hasReadOnlySplit) {
-      if (targetProd === 'ide') return launcherState.hasReadOnlyIde;
-      if (targetProd === 'desktop') return launcherState.hasReadOnlyDesktop;
-    }
-    return launcherState.hasReadOnlyShortcuts;
-  }
+  const hostProductResolver = createCurrentHostProductResolver({
+    env,
+    platform,
+    homeDir,
+    existsFn: existsHostFn,
+    allowDynamicRelaunchFallback: options?.existsHostFn === undefined,
+    execFileFn: launcherExecFileFn,
+    probeFn: ancestorHostProbeFn,
+    onResolved: (prod) => {
+      launcherState.lastTargetProduct = prod;
+    },
+  });
+  const { desktopExecInfo, ideExecInfo } = hostProductResolver;
+  const getCurrentHostProduct = hostProductResolver.get;
+  const ensureCurrentHostProductResolved = hostProductResolver.ensure;
+  const getCanRelaunch = hostProductResolver.getCanRelaunch;
+  launcherState.lastTargetProduct = hostProductResolver.initialTargetProduct();
+  const resolveEffectiveLauncherFlags = (targetProd = launcherState.lastTargetProduct) =>
+    resolveEffectiveBridgeLauncherFlags(launcherState, targetProd);
   function readMacWrapperSnapshot() {
     if (platform !== 'darwin') {
       return { exists: false, desktopExists: false, ideExists: false, paths: [] };
@@ -224,26 +223,22 @@ export function createWindowBridgeController(options) {
   }
   function computeLeaseSignature(st, themeObj) {
     const hostThemeSig = getHostThemeSignature(themeObj);
-    return `${st.state}:${st.aliveCount}:${st.targets}:${st.argvUpdatedThisBoot ? 1 : 0}:${st.launcherConfigured ? 1 : 0}:${st.hasReadOnlyShortcuts ? 1 : 0}:${st.stalePortDetected ? 1 : 0}:${st.targetProduct || 'auto'}:${st.canRelaunch ? 1 : 0}:${hostThemeSig}`;
+    const liveProdSig = Array.isArray(launcherState.lastLiveProducts)
+      ? launcherState.lastLiveProducts.join(',')
+      : '';
+    const staleProdSig = Array.isArray(launcherState.lastStaleProducts)
+      ? launcherState.lastStaleProducts.join(',')
+      : '';
+    return `${st.state}:${st.aliveCount}:${st.targets}:${st.argvUpdatedThisBoot ? 1 : 0}:${st.launcherConfigured ? 1 : 0}:${st.hasReadOnlyShortcuts ? 1 : 0}:${st.stalePortDetected ? 1 : 0}:${st.targetProduct || 'auto'}:${st.canRelaunch ? 1 : 0}:${liveProdSig}:${staleProdSig}:${hostThemeSig}`;
   }
   function resolvePreferredTargetProduct(probeReport) {
-    const staleList = (Array.isArray(probeReport?.staleProducts) ? probeReport.staleProducts : []).filter(
-      (p) => p !== 'vscode'
-    );
-    const liveList = (Array.isArray(probeReport?.liveProducts) ? probeReport.liveProducts : []).filter(
-      (p) => p !== 'vscode'
-    );
-    if (staleList.includes('ide') && !staleList.includes('desktop')) return 'ide';
-    if (staleList.includes('desktop') && !staleList.includes('ide')) return 'desktop';
-    if (liveList.includes('desktop') && !liveList.includes('ide') && (ideExecInfo.found || launcherState.argvConfigured)) {
-      return 'ide';
-    }
-    if (liveList.includes('ide') && !liveList.includes('desktop') && desktopExecInfo.found) {
-      return 'desktop';
-    }
-    if (!desktopExecInfo.found && (ideExecInfo.found || launcherState.argvConfigured)) return 'ide';
-    if (desktopExecInfo.found && !ideExecInfo.found && !launcherState.argvConfigured) return 'desktop';
-    return 'auto';
+    return resolvePreferredBridgeTargetProduct({
+      currentHostProduct: getCurrentHostProduct(),
+      probeReport,
+      desktopFound: desktopExecInfo.found,
+      ideFound: ideExecInfo.found,
+      argvConfigured: launcherState.argvConfigured,
+    });
   }
   const hostRole =
     explicitHostRole === 'sidecar' || explicitHostRole === 'daemon'
@@ -408,7 +403,7 @@ export function createWindowBridgeController(options) {
     macDesktopWrapperExists: initialMacWrapper.desktopExists,
     macIdeWrapperExists: initialMacWrapper.ideExists,
     macWrapperPaths: initialMacWrapper.paths,
-    canRelaunch,
+    canRelaunch: getCanRelaunch(),
     updatedAtMs: 0,
   };
   const contextState = { hadContextWindows: false };
@@ -498,8 +493,10 @@ export function createWindowBridgeController(options) {
     isPidAlive,
     canPreemptExternalLeader,
     readMacWrapperSnapshot,
-    resolveEffectiveReadOnlyShortcuts,
-    canRelaunch,
+    resolveEffectiveLauncherFlags,
+    getCurrentHostProduct,
+    ensureCurrentHostProductResolved,
+    getCanRelaunch,
     touchSelfPeerInLease,
     computeLeaseSignature,
     saveLeaseWithPeers,
@@ -547,23 +544,23 @@ export function createWindowBridgeController(options) {
   function updateBridgeStatus(nextState, { enabled = true, aliveCount = 0, targets = 0, leasedBySelf = false, bundleVersion = '', prevLease = null } = {}) {
     const macSnap = readMacWrapperSnapshot();
     const targetProd = launcherState.lastTargetProduct || 'auto';
-    const effectiveReadOnly = resolveEffectiveReadOnlyShortcuts(targetProd);
+    const launcherFlags = resolveEffectiveLauncherFlags(targetProd);
     leaseState.lastBridgeStatus = {
       state: nextState,
       enabled: Boolean(enabled),
       aliveCount: Number(aliveCount || 0),
       targets: Number(targets || 0),
-      argvUpdatedThisBoot: Boolean(launcherState.argvUpdatedThisBoot),
-      argvConfigured: Boolean(launcherState.argvConfigured || launcherState.launcherConfigured),
-      launcherConfigured: Boolean(launcherState.launcherConfigured || launcherState.argvConfigured),
-      hasReadOnlyShortcuts: Boolean(effectiveReadOnly),
+      argvUpdatedThisBoot: launcherFlags.argvUpdatedThisBoot,
+      argvConfigured: launcherFlags.argvConfigured,
+      launcherConfigured: launcherFlags.launcherConfigured,
+      hasReadOnlyShortcuts: launcherFlags.hasReadOnlyShortcuts,
       stalePortDetected: Boolean(launcherState.lastStalePortDetected),
       targetProduct: targetProd,
       macWrapperExists: macSnap.exists,
       macDesktopWrapperExists: macSnap.desktopExists,
       macIdeWrapperExists: macSnap.ideExists,
       macWrapperPaths: macSnap.paths,
-      canRelaunch: Boolean(canRelaunch),
+      canRelaunch: Boolean(getCanRelaunch()),
       updatedAtMs: Date.now(),
     };
     if (leasedBySelf && leaseFilePath) {
@@ -585,6 +582,8 @@ export function createWindowBridgeController(options) {
             hasReadOnlyShortcuts: leaseState.lastBridgeStatus.hasReadOnlyShortcuts,
             stalePortDetected: leaseState.lastBridgeStatus.stalePortDetected,
             targetProduct: leaseState.lastBridgeStatus.targetProduct,
+            liveProducts: Array.isArray(launcherState.lastLiveProducts) ? launcherState.lastLiveProducts : [],
+            staleProducts: Array.isArray(launcherState.lastStaleProducts) ? launcherState.lastStaleProducts : [],
             canRelaunch: leaseState.lastBridgeStatus.canRelaunch,
             ...(themeState.lastDetectedHostTheme ? { hostTheme: themeState.lastDetectedHostTheme } : {}),
             updatedAtMs: Date.now(),
@@ -612,6 +611,9 @@ export function createWindowBridgeController(options) {
       });
       if (targetEnabled) {
         launcherState.managedLaunchersActive = true;
+        if (desktopRes.updated) {
+          launcherState.desktopLauncherUpdatedThisBoot = true;
+        }
         if (ideRes.updated || desktopRes.updated) {
           launcherState.argvUpdatedThisBoot = true;
         }
@@ -634,6 +636,7 @@ export function createWindowBridgeController(options) {
         launcherState.lastLauncherProvisionAtMs = Date.now();
       } else {
         launcherState.managedLaunchersActive = false;
+        launcherState.desktopLauncherUpdatedThisBoot = false;
         launcherState.argvConfigured = Boolean(ideRes.alreadyConfigured);
         launcherState.launcherConfigured = false;
         launcherState.hasReadOnlyShortcuts = false;
@@ -1124,7 +1127,7 @@ export function getDefaultWindowBridgeStatus() {
       launcherConfigured: false,
       hasReadOnlyShortcuts: false,
       stalePortDetected: false,
-      targetProduct: 'auto',
+      targetProduct: detectCurrentHostProduct() || 'auto',
       macWrapperExists: Boolean(macSnap.exists),
       macDesktopWrapperExists: Boolean(macSnap.desktopExists),
       macIdeWrapperExists: Boolean(macSnap.ideExists),
