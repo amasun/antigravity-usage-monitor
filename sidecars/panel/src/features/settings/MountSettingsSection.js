@@ -42,6 +42,7 @@ import { applyCanvasSlotSelection } from '../../components/settings/CanvasSlotMe
 import { CollapsibleSection } from '../../components/settings/CollapsibleSection.js';
 import { StageRuleEditor } from '../../components/settings/StageRuleEditor.js';
 import { CustomNumberInput } from '../../components/ui/CustomNumberInput.js';
+import { CustomScrollbar } from '../../components/ui/CustomScrollbar.js';
 import { CustomSelect } from '../../components/ui/CustomSelect.js';
 import { SegmentedControl } from '../../components/ui/SegmentedControl.js';
 import { ToggleSwitch } from '../../components/ui/ToggleSwitch.js';
@@ -469,6 +470,10 @@ export function MountSettingsSection({
   // Live hover preview panel mounted right beneath the capsule preview
   const liveHoverTitleEl = h('span', { text: '' });
   const liveHoverBodyEl = h('div', { className: 'wm-hover-widgets' });
+  const liveHoverScrollbar = CustomScrollbar({
+    contentEl: liveHoverBodyEl,
+    className: 'mount-live-hover-scroll-host is-compact-scroll',
+  });
   const liveHoverCardEl = h(
     'div',
     {
@@ -476,7 +481,7 @@ export function MountSettingsSection({
       onMouseenter: () => cancelMountHoverHide(),
       onMouseleave: () => scheduleMountHoverHide(),
     },
-    [h('div', { className: 'mount-live-hover-head' }, [liveHoverTitleEl]), liveHoverBodyEl]
+    [h('div', { className: 'mount-live-hover-head' }, [liveHoverTitleEl]), liveHoverScrollbar.el]
   );
   const liveHoverHostEl = h('div', { className: 'mount-live-hover-host', hidden: true }, [
     liveHoverCardEl,
@@ -518,6 +523,8 @@ export function MountSettingsSection({
     const isMenuOpen = Boolean(editingSlotKey && canvasMenu.isOpen?.());
     if (!isMenuOpen) {
       resetMountLiveHoverPosition();
+      liveHoverScrollbar.refresh({ sync: true });
+      liveHoverScrollbar.refresh();
       return;
     }
     const stageRect = mountPreviewStageEl?.getBoundingClientRect?.();
@@ -529,6 +536,8 @@ export function MountSettingsSection({
       !(menuRect.width > 0 && menuRect.height > 0)
     ) {
       patchClasses(liveHoverHostEl, { 'is-beside-menu': true });
+      liveHoverScrollbar.refresh({ sync: true });
+      liveHoverScrollbar.refresh();
       return;
     }
     const bound = resolvePopupBoundaryRect(mountPreviewStageEl) || stageRect;
@@ -586,6 +595,8 @@ export function MountSettingsSection({
         liveHoverCardEl.style.maxHeight = `${fallbackMaxH}px`;
       }
     }
+    liveHoverScrollbar.refresh({ sync: true });
+    liveHoverScrollbar.refresh();
   }
 
   function hideMountLiveHover() {
@@ -1144,6 +1155,7 @@ export function MountSettingsSection({
   function destroy() {
     cancelMountHoverHide();
     destroyLiveHoverWidget();
+    liveHoverScrollbar.destroy();
     mountBridgeNotice.destroy();
     capsulePreviewWidget.destroy();
     capsuleHoverModeToggle.destroy();

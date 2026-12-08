@@ -43,12 +43,14 @@ export const CustomScrollbar = defineComponent({
       const overflow = scrollHeight - clientHeight;
 
       if (overflow <= 1 || clientHeight <= 0) {
+        patchClasses(hostEl, { 'has-scroll-overflow': false });
         patchClasses(railEl, { 'is-inactive': true });
         patchStyleVar(thumbEl, '--thumb-h', '0px');
         patchStyleVar(thumbEl, '--thumb-y', '0px');
         return;
       }
 
+      patchClasses(hostEl, { 'has-scroll-overflow': true });
       patchClasses(railEl, { 'is-inactive': false });
       const railHeight = Math.max(24, clientHeight - 4);
       const thumbHeight = Math.max(24, Math.round((clientHeight / scrollHeight) * railHeight));
@@ -115,6 +117,7 @@ export const CustomScrollbar = defineComponent({
     railEl.addEventListener('mousedown', (e) => {
       if (e.target === thumbEl) return;
       e.preventDefault();
+      e.stopPropagation();
       const rect = railEl.getBoundingClientRect ? railEl.getBoundingClientRect() : null;
       if (!rect || rect.height <= 0) return;
       const clickOffset = (e.clientY || 0) - rect.top;
@@ -122,6 +125,9 @@ export const CustomScrollbar = defineComponent({
       const overflow = Math.max(0, (contentEl.scrollHeight || 0) - (contentEl.clientHeight || 0));
       contentEl.scrollTop = Math.round(ratio * overflow);
       syncThumb();
+    });
+    railEl.addEventListener('click', (e) => {
+      e.stopPropagation();
     });
 
     contentEl.addEventListener('scroll', onContentScroll, { passive: true });
@@ -168,8 +174,12 @@ export const CustomScrollbar = defineComponent({
       refs: { contentEl, railEl, thumbEl },
       onPropsChange: scheduleSyncThumb,
       methods: {
-        refresh() {
-          scheduleSyncThumb();
+        refresh(opts) {
+          if (opts?.sync) {
+            syncThumb();
+          } else {
+            scheduleSyncThumb();
+          }
         },
       },
     };

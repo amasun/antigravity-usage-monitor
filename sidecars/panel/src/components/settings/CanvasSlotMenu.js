@@ -20,6 +20,7 @@ import {
 import { positionFloatingPopup, resolvePopupBoundaryRect } from '../../core/geometry.js';
 import { t } from '../../i18n/index.js';
 import { createSvgIcon } from '../../icons/SvgIcon.js';
+import { CustomScrollbar } from '../ui/CustomScrollbar.js';
 
 /**
  * Pure list mutation for canvas slot click-to-replace / click-to-swap:
@@ -69,12 +70,20 @@ export const CanvasSlotMenu = defineComponent({
       className: 'select-options-list canvas-menu-options',
       onMouseleave: () => activeConfig?.onHoverOption?.(null),
     });
+    const optionsScrollbar = CustomScrollbar({
+      contentEl: optionsListEl,
+      className: 'canvas-menu-options-scroll-host is-compact-scroll',
+    });
     const afterSlotEl = h('div', { className: 'canvas-menu-after', hidden: true });
     const bodyScrollEl = h('div', { className: 'canvas-menu-body-scroll' }, [
       beforeSlotEl,
-      optionsListEl,
+      optionsScrollbar.el,
       afterSlotEl,
     ]);
+    const bodyScrollbar = CustomScrollbar({
+      contentEl: bodyScrollEl,
+      className: 'canvas-menu-body-scroll-host is-compact-scroll',
+    });
 
     const removeLabelEl = h('span', { className: 'canvas-menu-remove-label', text: '' });
     const removeMetaEl = h('span', {
@@ -108,7 +117,7 @@ export const CanvasSlotMenu = defineComponent({
         hidden: true,
         onKeydown: handleKeydown,
       },
-      [headerEl, bodyScrollEl, footerEl]
+      [headerEl, bodyScrollbar.el, footerEl]
     );
 
     function syncActiveAnchorClass(nextActive) {
@@ -169,6 +178,10 @@ export const CanvasSlotMenu = defineComponent({
         minFlipSpace: 140,
         align: activeConfig.align || 'left',
       });
+      optionsScrollbar.refresh({ sync: true });
+      bodyScrollbar.refresh({ sync: true });
+      optionsScrollbar.refresh();
+      bodyScrollbar.refresh();
       activeConfig?.onLayout?.(menuEl);
     }
 
@@ -249,9 +262,11 @@ export const CanvasSlotMenu = defineComponent({
       if (mode === 'inspect' && rawOptions.length === 0) {
         visibleOptions = [];
         patchAttr(optionsListEl, 'hidden', true);
+        patchAttr(optionsScrollbar.el, 'hidden', true);
         return;
       }
       patchAttr(optionsListEl, 'hidden', false);
+      patchAttr(optionsScrollbar.el, 'hidden', false);
 
       visibleOptions =
         mode === 'add'
@@ -324,6 +339,8 @@ export const CanvasSlotMenu = defineComponent({
           patchAttr(el, 'data-value', opt.value);
         },
       });
+      optionsScrollbar.refresh();
+      bodyScrollbar.refresh();
     }
 
     function selectOption(opt) {
@@ -428,6 +445,7 @@ export const CanvasSlotMenu = defineComponent({
 
       const hasBodyContent = hasBefore || hasAfter || visibleOptions.length > 0;
       patchAttr(bodyScrollEl, 'hidden', !hasBodyContent);
+      patchAttr(bodyScrollbar.el, 'hidden', !hasBodyContent);
       patchAttr(menuEl, 'data-menu-mode', mode);
       patchAttr(menuEl, 'hidden', false);
       patchClasses(menuEl, {
@@ -451,6 +469,9 @@ export const CanvasSlotMenu = defineComponent({
       visibleOptions = [];
       focusedIndex = -1;
       patchAttr(bodyScrollEl, 'hidden', false);
+      patchAttr(bodyScrollbar.el, 'hidden', false);
+      optionsListEl.scrollTop = 0;
+      bodyScrollEl.scrollTop = 0;
       patchAttr(menuEl, 'hidden', true);
       patchClasses(menuEl, {
         'is-open': false,
@@ -464,6 +485,8 @@ export const CanvasSlotMenu = defineComponent({
 
     onCleanup(() => {
       close();
+      optionsScrollbar.destroy();
+      bodyScrollbar.destroy();
     });
 
     return {

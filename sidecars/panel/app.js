@@ -30442,6 +30442,169 @@ inputEl.focus?.();
 return { createSearchInput };
 })();
 
+// --- src/components/ui/CustomScrollbar.js ---
+const { CustomScrollbar } = (() => {
+const CustomScrollbar = defineComponent({
+name: 'CustomScrollbar',
+setup({getProps,onCleanup}){
+const contentEl = getProps().contentEl || h('div');
+contentEl.classList.add('custom-scroll-content');
+const thumbEl = h('div',{className: 'scrollbar-thumb'});
+const railEl = h(
+'div',
+{
+className: 'scrollbar-rail is-inactive',
+'aria-hidden': 'true',
+},
+[thumbEl]
+);
+const hostEl = h(
+'div',
+{
+className: `custom-scroll-host ${getProps().className || ''}`.trim(),
+},
+[contentEl,railEl]
+);
+let isDragging = false;
+let dragStartY = 0;
+let dragStartScrollTop = 0;
+let scrollRafId = 0;
+function syncThumb(){
+const scrollHeight = Number(contentEl.scrollHeight || 0);
+const clientHeight = Number(contentEl.clientHeight || 0);
+const scrollTop = Number(contentEl.scrollTop || 0);
+const overflow = scrollHeight - clientHeight;
+if(overflow <= 1 || clientHeight <= 0){
+patchClasses(hostEl,{'has-scroll-overflow': false});
+patchClasses(railEl,{'is-inactive': true});
+patchStyleVar(thumbEl,'--thumb-h','0px');
+patchStyleVar(thumbEl,'--thumb-y','0px');
+return;
+}
+patchClasses(hostEl,{'has-scroll-overflow': true});
+patchClasses(railEl,{'is-inactive': false});
+const railHeight = Math.max(24,clientHeight - 4);
+const thumbHeight = Math.max(24,Math.round((clientHeight / scrollHeight)* railHeight));
+const maxThumbTop = Math.max(0,railHeight - thumbHeight);
+const ratio = Math.max(0,Math.min(1,scrollTop / overflow));
+const thumbTop = Math.round(ratio * maxThumbTop);
+patchStyleVar(thumbEl,'--thumb-h',`${thumbHeight}px`);
+patchStyleVar(thumbEl,'--thumb-y',`${thumbTop}px`);
+}
+function onContentScroll(){
+if(isDragging || typeof requestAnimationFrame !== 'function'){
+syncThumb();
+return;
+}
+if(scrollRafId)return;
+scrollRafId = requestAnimationFrame(()=>{
+scrollRafId = 0;
+syncThumb();
+});
+}
+function onDocMouseMove(e){
+if(!isDragging)return;
+const clientHeight = Number(contentEl.clientHeight || 0);
+const scrollHeight = Number(contentEl.scrollHeight || 0);
+const overflow = scrollHeight - clientHeight;
+if(overflow <= 1)return;
+const railHeight = Math.max(24,clientHeight - 4);
+const thumbHeight = Math.max(24,Math.round((clientHeight / scrollHeight)* railHeight));
+const maxThumbTop = Math.max(1,railHeight - thumbHeight);
+const deltaY =(e.clientY || 0)- dragStartY;
+const scrollDelta =(deltaY / maxThumbTop)* overflow;
+contentEl.scrollTop = Math.max(0,Math.min(overflow,dragStartScrollTop + scrollDelta));
+syncThumb();
+}
+function onDocMouseUp(){
+if(!isDragging)return;
+isDragging = false;
+patchClasses(railEl,{'is-dragging': false});
+if(typeof document !== 'undefined'){
+document.removeEventListener('mousemove',onDocMouseMove);
+document.removeEventListener('mouseup',onDocMouseUp);
+}
+}
+thumbEl.addEventListener('mousedown',(e)=>{
+e.preventDefault();
+e.stopPropagation();
+isDragging = true;
+dragStartY = e.clientY || 0;
+dragStartScrollTop = Number(contentEl.scrollTop || 0);
+patchClasses(railEl,{'is-dragging': true});
+if(typeof document !== 'undefined'){
+document.addEventListener('mousemove',onDocMouseMove);
+document.addEventListener('mouseup',onDocMouseUp);
+}
+});
+railEl.addEventListener('mousedown',(e)=>{
+if(e.target === thumbEl)return;
+e.preventDefault();
+e.stopPropagation();
+const rect = railEl.getBoundingClientRect ? railEl.getBoundingClientRect(): null;
+if(!rect || rect.height <= 0)return;
+const clickOffset =(e.clientY || 0)- rect.top;
+const ratio = Math.max(0,Math.min(1,clickOffset / rect.height));
+const overflow = Math.max(0,(contentEl.scrollHeight || 0)-(contentEl.clientHeight || 0));
+contentEl.scrollTop = Math.round(ratio * overflow);
+syncThumb();
+});
+railEl.addEventListener('click',(e)=>{
+e.stopPropagation();
+});
+contentEl.addEventListener('scroll',onContentScroll,{passive: true});
+hostEl.addEventListener('mouseenter',syncThumb);
+let resizeObserver = null;
+if(typeof ResizeObserver !== 'undefined'){
+resizeObserver = new ResizeObserver(()=> syncThumb());
+resizeObserver.observe(hostEl);
+resizeObserver.observe(contentEl);
+}
+syncThumb();
+onCleanup(()=>{
+onDocMouseUp();
+if(scrollRafId && typeof cancelAnimationFrame === 'function'){
+cancelAnimationFrame(scrollRafId);
+scrollRafId = 0;
+}
+contentEl.removeEventListener('scroll',onContentScroll);
+hostEl.removeEventListener('mouseenter',syncThumb);
+if(resizeObserver){
+resizeObserver.disconnect();
+}
+});
+let pendingSync = false;
+function scheduleSyncThumb(){
+if(typeof queueMicrotask === 'function'){
+if(pendingSync)return;
+pendingSync = true;
+queueMicrotask(()=>{
+pendingSync = false;
+syncThumb();
+});
+} else{
+syncThumb();
+}
+}
+return{
+el: hostEl,
+refs:{contentEl,railEl,thumbEl},
+onPropsChange: scheduleSyncThumb,
+methods:{
+refresh(opts){
+if(opts?.sync){
+syncThumb();
+} else{
+scheduleSyncThumb();
+}
+},
+},
+};
+},
+});
+return { CustomScrollbar };
+})();
+
 // --- src/components/ui/CustomSelect.js ---
 const { filterSelectOptionsByQuery, CustomSelect } = (() => {
 function normalizeMultiSelection(rawValue,options =[],allValue = ''){
@@ -30550,6 +30713,10 @@ const searchWrap = searchBox.el;
 const searchInput = searchBox.inputEl;
 const searchClearBtn = searchBox.clearBtnEl;
 const optionsListEl = h('div',{className: 'select-options-list'});
+const optionsScrollbar = CustomScrollbar({
+contentEl: optionsListEl,
+className: 'select-options-scroll-host is-compact-scroll',
+});
 const emptyHintEl = h('div',{
 className: 'select-empty text-muted',
 hidden: true,
@@ -30562,7 +30729,7 @@ className: 'select-menu',
 role: 'listbox',
 hidden: true,
 },
-[searchWrap,optionsListEl,emptyHintEl]
+[searchWrap,optionsScrollbar.el,emptyHintEl]
 );
 const initialClass =[
 'custom-select',
@@ -30606,6 +30773,8 @@ gap: 4,
 maxHeight: isSearchActiveForOptions(getProps().options ||[])? 268 : 220,
 minFlipSpace: 140,
 });
+optionsScrollbar.refresh({sync: true});
+optionsScrollbar.refresh();
 }
 let boundReposition = false;
 function handleViewportChange(e){
@@ -30772,7 +30941,9 @@ patchAttr(searchClearBtn,'hidden',!searchQuery);
 patchAttr(searchClearBtn,'aria-label',t('select.clearSearch'));
 }
 patchText(emptyHintEl,t('select.noMatches'));
-patchAttr(emptyHintEl,'hidden',!showSearch || visibleOpts.length > 0);
+const showEmpty = showSearch && visibleOpts.length === 0;
+patchAttr(emptyHintEl,'hidden',!showEmpty);
+patchAttr(optionsScrollbar.el,'hidden',showEmpty);
 const selSet = getSelectedSet();
 patchAttr(menuEl,'aria-multiselectable',multiple ? 'true' : null);
 patchKeyedList(optionsListEl,visibleOpts,{
@@ -30838,6 +31009,9 @@ patchAttr(el,'aria-selected',selected ? 'true' : 'false');
 patchAttr(el,'data-value',opt.value);
 },
 });
+if(isOpen){
+optionsScrollbar.refresh();
+}
 }
 function syncTriggerAndMenu(){
 const{
@@ -30907,9 +31081,13 @@ document.addEventListener('click',handleDocClick,true);
 onCleanup(()=>{
 setRepositionListeners(false);
 document.removeEventListener('click',handleDocClick,true);
+optionsScrollbar.destroy();
 });
 } else{
-onCleanup(()=> setRepositionListeners(false));
+onCleanup(()=>{
+setRepositionListeners(false);
+optionsScrollbar.destroy();
+});
 }
 syncTriggerAndMenu();
 return{
@@ -32634,159 +32812,6 @@ close:()=> togglePopover(false),
 },
 });
 return { CustomDateTimePicker };
-})();
-
-// --- src/components/ui/CustomScrollbar.js ---
-const { CustomScrollbar } = (() => {
-const CustomScrollbar = defineComponent({
-name: 'CustomScrollbar',
-setup({getProps,onCleanup}){
-const contentEl = getProps().contentEl || h('div');
-contentEl.classList.add('custom-scroll-content');
-const thumbEl = h('div',{className: 'scrollbar-thumb'});
-const railEl = h(
-'div',
-{
-className: 'scrollbar-rail is-inactive',
-'aria-hidden': 'true',
-},
-[thumbEl]
-);
-const hostEl = h(
-'div',
-{
-className: `custom-scroll-host ${getProps().className || ''}`.trim(),
-},
-[contentEl,railEl]
-);
-let isDragging = false;
-let dragStartY = 0;
-let dragStartScrollTop = 0;
-let scrollRafId = 0;
-function syncThumb(){
-const scrollHeight = Number(contentEl.scrollHeight || 0);
-const clientHeight = Number(contentEl.clientHeight || 0);
-const scrollTop = Number(contentEl.scrollTop || 0);
-const overflow = scrollHeight - clientHeight;
-if(overflow <= 1 || clientHeight <= 0){
-patchClasses(railEl,{'is-inactive': true});
-patchStyleVar(thumbEl,'--thumb-h','0px');
-patchStyleVar(thumbEl,'--thumb-y','0px');
-return;
-}
-patchClasses(railEl,{'is-inactive': false});
-const railHeight = Math.max(24,clientHeight - 4);
-const thumbHeight = Math.max(24,Math.round((clientHeight / scrollHeight)* railHeight));
-const maxThumbTop = Math.max(0,railHeight - thumbHeight);
-const ratio = Math.max(0,Math.min(1,scrollTop / overflow));
-const thumbTop = Math.round(ratio * maxThumbTop);
-patchStyleVar(thumbEl,'--thumb-h',`${thumbHeight}px`);
-patchStyleVar(thumbEl,'--thumb-y',`${thumbTop}px`);
-}
-function onContentScroll(){
-if(isDragging || typeof requestAnimationFrame !== 'function'){
-syncThumb();
-return;
-}
-if(scrollRafId)return;
-scrollRafId = requestAnimationFrame(()=>{
-scrollRafId = 0;
-syncThumb();
-});
-}
-function onDocMouseMove(e){
-if(!isDragging)return;
-const clientHeight = Number(contentEl.clientHeight || 0);
-const scrollHeight = Number(contentEl.scrollHeight || 0);
-const overflow = scrollHeight - clientHeight;
-if(overflow <= 1)return;
-const railHeight = Math.max(24,clientHeight - 4);
-const thumbHeight = Math.max(24,Math.round((clientHeight / scrollHeight)* railHeight));
-const maxThumbTop = Math.max(1,railHeight - thumbHeight);
-const deltaY =(e.clientY || 0)- dragStartY;
-const scrollDelta =(deltaY / maxThumbTop)* overflow;
-contentEl.scrollTop = Math.max(0,Math.min(overflow,dragStartScrollTop + scrollDelta));
-syncThumb();
-}
-function onDocMouseUp(){
-if(!isDragging)return;
-isDragging = false;
-patchClasses(railEl,{'is-dragging': false});
-if(typeof document !== 'undefined'){
-document.removeEventListener('mousemove',onDocMouseMove);
-document.removeEventListener('mouseup',onDocMouseUp);
-}
-}
-thumbEl.addEventListener('mousedown',(e)=>{
-e.preventDefault();
-e.stopPropagation();
-isDragging = true;
-dragStartY = e.clientY || 0;
-dragStartScrollTop = Number(contentEl.scrollTop || 0);
-patchClasses(railEl,{'is-dragging': true});
-if(typeof document !== 'undefined'){
-document.addEventListener('mousemove',onDocMouseMove);
-document.addEventListener('mouseup',onDocMouseUp);
-}
-});
-railEl.addEventListener('mousedown',(e)=>{
-if(e.target === thumbEl)return;
-e.preventDefault();
-const rect = railEl.getBoundingClientRect ? railEl.getBoundingClientRect(): null;
-if(!rect || rect.height <= 0)return;
-const clickOffset =(e.clientY || 0)- rect.top;
-const ratio = Math.max(0,Math.min(1,clickOffset / rect.height));
-const overflow = Math.max(0,(contentEl.scrollHeight || 0)-(contentEl.clientHeight || 0));
-contentEl.scrollTop = Math.round(ratio * overflow);
-syncThumb();
-});
-contentEl.addEventListener('scroll',onContentScroll,{passive: true});
-hostEl.addEventListener('mouseenter',syncThumb);
-let resizeObserver = null;
-if(typeof ResizeObserver !== 'undefined'){
-resizeObserver = new ResizeObserver(()=> syncThumb());
-resizeObserver.observe(hostEl);
-resizeObserver.observe(contentEl);
-}
-syncThumb();
-onCleanup(()=>{
-onDocMouseUp();
-if(scrollRafId && typeof cancelAnimationFrame === 'function'){
-cancelAnimationFrame(scrollRafId);
-scrollRafId = 0;
-}
-contentEl.removeEventListener('scroll',onContentScroll);
-hostEl.removeEventListener('mouseenter',syncThumb);
-if(resizeObserver){
-resizeObserver.disconnect();
-}
-});
-let pendingSync = false;
-function scheduleSyncThumb(){
-if(typeof queueMicrotask === 'function'){
-if(pendingSync)return;
-pendingSync = true;
-queueMicrotask(()=>{
-pendingSync = false;
-syncThumb();
-});
-} else{
-syncThumb();
-}
-}
-return{
-el: hostEl,
-refs:{contentEl,railEl,thumbEl},
-onPropsChange: scheduleSyncThumb,
-methods:{
-refresh(){
-scheduleSyncThumb();
-},
-},
-};
-},
-});
-return { CustomScrollbar };
 })();
 
 // --- src/components/ui/SessionVirtualList.js ---
@@ -42060,8 +42085,13 @@ rowChildren.push(h('div',{className: 'ctx-detail-sub text-mono',text: subText}))
 }
 return h('div',{className: 'ctx-detail-row'},rowChildren);
 });
-nodes.push(h('div',{className: 'ctx-detail-list'},listRows));
-return nodes;
+const listEl = h('div',{className: 'ctx-detail-list'},listRows);
+const listScrollbar = CustomScrollbar({
+contentEl: listEl,
+className: 'ctx-detail-scroll-host is-compact-scroll',
+});
+nodes.push(listScrollbar.el);
+return{nodes,scrollbar: listScrollbar};
 }
 const ContextWindowWidget = defineComponent({
 name: 'ContextWindowWidget',
@@ -42137,8 +42167,15 @@ let activeLegendEntry = null;
 let activePopoverKind = null;
 let activePopoverKey = '';
 let activePopoverSig = '';
+let activeDetailScrollbar = null;
 let legendOpenTimer = null;
 let ctxPanel = null;
+const destroyActiveDetailScrollbar =()=>{
+if(activeDetailScrollbar){
+activeDetailScrollbar.destroy();
+activeDetailScrollbar = null;
+}
+};
 const cancelLegendOpenIntent =()=>{
 if(legendOpenTimer){
 clearTimeout(legendOpenTimer);
@@ -42147,6 +42184,7 @@ legendOpenTimer = null;
 };
 const clearActiveLegendHighlight =()=>{
 cancelLegendOpenIntent();
+destroyActiveDetailScrollbar();
 if(activeLegendEntry){
 patchClasses(activeLegendEntry.labelEl,{'is-detail-hover': false});
 activeLegendEntry = null;
@@ -42186,6 +42224,7 @@ return;
 activePopoverKind = 'segment';
 activePopoverKey = ch.key;
 activePopoverSig = nextSig;
+destroyActiveDetailScrollbar();
 hoverPopover.show({
 anchorEl: slotEl,
 contentNodes: buildCtxSegmentHoverContent({
@@ -42231,14 +42270,17 @@ return;
 activePopoverKind = 'legend';
 activePopoverKey = entry.ch.key;
 activePopoverSig = nextSig;
-hoverPopover.show({
-anchorEl: entry.labelEl,
-contentNodes: buildCtxLegendHoverContent({
+destroyActiveDetailScrollbar();
+const built = buildCtxLegendHoverContent({
 ch: entry.ch,
 val,
 pct,
 details,
-}),
+});
+activeDetailScrollbar = built.scrollbar;
+hoverPopover.show({
+anchorEl: entry.labelEl,
+contentNodes: built.nodes,
 interactive: true,
 preferAbove: true,
 align: 'left',
@@ -42246,6 +42288,8 @@ gap: 6,
 maxHeight: 240,
 extraClasses:{'is-rich-detail': true},
 });
+activeDetailScrollbar.refresh({sync: true});
+activeDetailScrollbar.refresh();
 };
 const scheduleLegendHover =(entry)=>{
 if(!hoverPopover || !entry)return;
@@ -42872,6 +42916,7 @@ ro.observe(ctxPanel);
 }
 onCleanup(()=>{
 cancelLegendOpenIntent();
+destroyActiveDetailScrollbar();
 clearCtxExpandAnim();
 if(ro)ro.disconnect();
 ctxSegmentBar.destroy();
@@ -44271,6 +44316,10 @@ className: 'quota-rate-pop-account',
 text: t('quota.ratePopAccountCurrent'),
 });
 const ratePopBodyEl = h('div',{className: 'quota-rate-pop-body'});
+const ratePopScrollbar = CustomScrollbar({
+contentEl: ratePopBodyEl,
+className: 'quota-rate-scroll-host is-compact-scroll',
+});
 const ratePopoverEl = h(
 'div',
 {
@@ -44280,7 +44329,7 @@ hidden: true,
 },
 [
 h('div',{className: 'quota-rate-pop-head'},[ratePopTitleEl,ratePopAccountEl]),
-ratePopBodyEl,
+ratePopScrollbar.el,
 ]
 );
 ratePopoverEl.hidden = true;
@@ -44300,6 +44349,10 @@ ratePopoverEl.hidden = !next;
 patchAttr(ratePopoverEl,'hidden',!next);
 patchAttr(rateHelpBtn,'aria-expanded',next ? 'true' : 'false');
 patchClasses(rateHelpBtn,{'is-open': next});
+if(next){
+ratePopScrollbar.refresh({sync: true});
+ratePopScrollbar.refresh();
+}
 };
 const openRatePop =()=>{
 cancelRatePopClose();
@@ -44348,6 +44401,7 @@ ratePopoverEl.addEventListener?.('mouseenter',openRatePop);
 ratePopoverEl.addEventListener?.('mouseleave',scheduleRatePopClose);
 onCleanup?.(()=>{
 cancelRatePopClose();
+ratePopScrollbar.destroy();
 });
 function syncRatePopoverContent(data){
 const sig = buildRatePopoverSig(data);
@@ -44482,6 +44536,9 @@ h('div',{className: 'quota-rate-pop-empty',text: t('quota.ratePopEmpty')})
 for(const grp of populatedGroups){
 ratePopBodyEl.appendChild(grp);
 }
+}
+if(ratePopOpen){
+ratePopScrollbar.refresh();
 }
 }
 const poolsListEl = h(
@@ -53494,12 +53551,20 @@ const optionsListEl = h('div',{
 className: 'select-options-list canvas-menu-options',
 onMouseleave:()=> activeConfig?.onHoverOption?.(null),
 });
+const optionsScrollbar = CustomScrollbar({
+contentEl: optionsListEl,
+className: 'canvas-menu-options-scroll-host is-compact-scroll',
+});
 const afterSlotEl = h('div',{className: 'canvas-menu-after',hidden: true});
 const bodyScrollEl = h('div',{className: 'canvas-menu-body-scroll'},[
 beforeSlotEl,
-optionsListEl,
+optionsScrollbar.el,
 afterSlotEl,
 ]);
+const bodyScrollbar = CustomScrollbar({
+contentEl: bodyScrollEl,
+className: 'canvas-menu-body-scroll-host is-compact-scroll',
+});
 const removeLabelEl = h('span',{className: 'canvas-menu-remove-label',text: ''});
 const removeMetaEl = h('span',{
 className: 'canvas-menu-remove-meta text-muted',
@@ -53531,7 +53596,7 @@ tabindex: '-1',
 hidden: true,
 onKeydown: handleKeydown,
 },
-[headerEl,bodyScrollEl,footerEl]
+[headerEl,bodyScrollbar.el,footerEl]
 );
 function syncActiveAnchorClass(nextActive){
 const anchor = activeConfig?.anchorEl;
@@ -53587,6 +53652,10 @@ maxWidth: resolvePairedMaxWidth(hostEl),
 minFlipSpace: 140,
 align: activeConfig.align || 'left',
 });
+optionsScrollbar.refresh({sync: true});
+bodyScrollbar.refresh({sync: true});
+optionsScrollbar.refresh();
+bodyScrollbar.refresh();
 activeConfig?.onLayout?.(menuEl);
 }
 function handleViewportChange(e){
@@ -53661,9 +53730,11 @@ const swapTag = t('settings.str.canvasSwapMeta');
 if(mode === 'inspect' && rawOptions.length === 0){
 visibleOptions =[];
 patchAttr(optionsListEl,'hidden',true);
+patchAttr(optionsScrollbar.el,'hidden',true);
 return;
 }
 patchAttr(optionsListEl,'hidden',false);
+patchAttr(optionsScrollbar.el,'hidden',false);
 visibleOptions =
 mode === 'add'
 ? rawOptions.filter((opt)=> !usedSet.has(opt.value)&& !opt.disabled)
@@ -53733,6 +53804,8 @@ patchAttr(el,'aria-disabled',isDisabled ? 'true' : null);
 patchAttr(el,'data-value',opt.value);
 },
 });
+optionsScrollbar.refresh();
+bodyScrollbar.refresh();
 }
 function selectOption(opt){
 if(!activeConfig || !opt)return;
@@ -53828,6 +53901,7 @@ renderOptions();
 }
 const hasBodyContent = hasBefore || hasAfter || visibleOptions.length > 0;
 patchAttr(bodyScrollEl,'hidden',!hasBodyContent);
+patchAttr(bodyScrollbar.el,'hidden',!hasBodyContent);
 patchAttr(menuEl,'data-menu-mode',mode);
 patchAttr(menuEl,'hidden',false);
 patchClasses(menuEl,{
@@ -53850,6 +53924,9 @@ activeConfig = null;
 visibleOptions =[];
 focusedIndex = -1;
 patchAttr(bodyScrollEl,'hidden',false);
+patchAttr(bodyScrollbar.el,'hidden',false);
+optionsListEl.scrollTop = 0;
+bodyScrollEl.scrollTop = 0;
 patchAttr(menuEl,'hidden',true);
 patchClasses(menuEl,{
 'is-open': false,
@@ -53862,6 +53939,8 @@ setGlobalListeners(false);
 }
 onCleanup(()=>{
 close();
+optionsScrollbar.destroy();
+bodyScrollbar.destroy();
 });
 return{
 el: menuEl,
@@ -63801,6 +63880,10 @@ for(const fn of disposers)fn();
 
 const liveHoverTitleEl = h('span',{text: ''});
 const liveHoverBodyEl = h('div',{className: 'wm-hover-widgets'});
+const liveHoverScrollbar = CustomScrollbar({
+contentEl: liveHoverBodyEl,
+className: 'mount-live-hover-scroll-host is-compact-scroll',
+});
 const liveHoverCardEl = h(
 'div',
 {
@@ -63808,7 +63891,7 @@ className: 'mount-live-hover-card',
 onMouseenter:()=> cancelMountHoverHide(),
 onMouseleave:()=> scheduleMountHoverHide(),
 },
-[h('div',{className: 'mount-live-hover-head'},[liveHoverTitleEl]),liveHoverBodyEl]
+[h('div',{className: 'mount-live-hover-head'},[liveHoverTitleEl]),liveHoverScrollbar.el]
 );
 const liveHoverHostEl = h('div',{className: 'mount-live-hover-host',hidden: true},[
 liveHoverCardEl,
@@ -63846,6 +63929,8 @@ if(!liveHoverHostEl || liveHoverHostEl.hasAttribute('hidden'))return;
 const isMenuOpen = Boolean(editingSlotKey && canvasMenu.isOpen?.());
 if(!isMenuOpen){
 resetMountLiveHoverPosition();
+liveHoverScrollbar.refresh({sync: true});
+liveHoverScrollbar.refresh();
 return;
 }
 const stageRect = mountPreviewStageEl?.getBoundingClientRect?.();
@@ -63857,6 +63942,8 @@ if(
 !(menuRect.width > 0 && menuRect.height > 0)
 ){
 patchClasses(liveHoverHostEl,{'is-beside-menu': true});
+liveHoverScrollbar.refresh({sync: true});
+liveHoverScrollbar.refresh();
 return;
 }
 const bound = resolvePopupBoundaryRect(mountPreviewStageEl)|| stageRect;
@@ -63914,6 +64001,8 @@ if(liveHoverCardEl?.style){
 liveHoverCardEl.style.maxHeight = `${fallbackMaxH}px`;
 }
 }
+liveHoverScrollbar.refresh({sync: true});
+liveHoverScrollbar.refresh();
 }
 function hideMountLiveHover(){
 cancelMountHoverHide();
@@ -64448,6 +64537,7 @@ patchAttr(mountSection.el,'hidden',!next);
 function destroy(){
 cancelMountHoverHide();
 destroyLiveHoverWidget();
+liveHoverScrollbar.destroy();
 mountBridgeNotice.destroy();
 capsulePreviewWidget.destroy();
 capsuleHoverModeToggle.destroy();
@@ -75359,6 +75449,14 @@ multiPinBadge,
 ]),
 multiRunningMetaEl,
 ]);
+const multiBodyEl = h('div',{className: 'wm-multi-body'},[
+multiEmptyEl,
+multiRunningWidget.el,
+]);
+const multiScrollbar = CustomScrollbar({
+contentEl: multiBodyEl,
+className: 'wm-multi-scroll-host is-compact-scroll',
+});
 const multiPanelEl = h(
 'div',
 {
@@ -75380,7 +75478,7 @@ scheduleMultiHoverClose();
 }
 },
 },
-[multiHeaderEl,multiEmptyEl,multiRunningWidget.el]
+[multiHeaderEl,multiScrollbar.el]
 );
 const hoverMotionCoordinator = createHoverMotionCoordinator();
 const hoverMotion = createHoverSurfaceMotion({
@@ -75407,7 +75505,7 @@ return getEffectiveCapsuleHoverMode()=== 'slot' && activeHoverSlotKey
 :[hoverWidgetsContainer];
 }
 function getMultiContentEls(){
-return[multiHeaderEl,multiEmptyEl,multiRunningWidget.el];
+return[multiHeaderEl,multiScrollbar.el];
 }
 function getCurrentHoverAnchorX(){
 if(getEffectiveCapsuleHoverMode()=== 'slot' && activeHoverSlotEl){
@@ -75543,6 +75641,7 @@ frameId = requestAnimationFrame(()=>{
 layoutFrames.delete(frameId);
 if(isDisposed()||(refreshScrollbars && !popoverOpen))return;
 positionFloatingElements();
+if(multiOpen)multiScrollbar.refresh();
 if(refreshScrollbars)refreshActiveViewScrollbars();
 });
 layoutFrames.add(frameId);
@@ -75590,6 +75689,7 @@ if(wasMultiOpen){
 renderCapsuleTelemetry();
 multiRunningWidget.refs.resumeTicker();
 positionFloatingElements();
+multiScrollbar.refresh({sync: true});
 return;
 }
 if(!handoff && !pinned){
@@ -75609,6 +75709,7 @@ onMeasureAndPosition:()=>{
 renderCapsuleTelemetry();
 multiRunningWidget.refs.resumeTicker();
 positionFloatingElements();
+multiScrollbar.refresh({sync: true});
 },
 });
 if(!multiMotion.isMorphing()){
@@ -75619,6 +75720,7 @@ multiMotion.prepareFreshOpen({instant});
 renderCapsuleTelemetry();
 multiRunningWidget.refs.resumeTicker();
 positionFloatingElements();
+multiScrollbar.refresh({sync: true});
 queueLayoutSync();
 }
 } else{
@@ -75787,6 +75889,7 @@ multiRunningWidget.refs.update({
 items: rawRunningList,
 hostRouteConversationId,
 });
+multiScrollbar.refresh();
 if(wasEmpty !== isEmpty){
 morphMultiLayoutChange();
 }
@@ -75961,6 +76064,7 @@ scope.add(()=> hoverMotion.destroy());
 scope.add(()=> multiMotion.destroy());
 scope.add(()=> hoverMotionCoordinator.clear());
 scope.add(()=> multiRunningWidget.destroy());
+scope.add(()=> multiScrollbar.destroy());
 scope.add(()=> hoverWidgetHost.destroy());
 scope.add(()=> destroySingleSlotWidget());
 scope.add(()=> appInstance?.destroy());
