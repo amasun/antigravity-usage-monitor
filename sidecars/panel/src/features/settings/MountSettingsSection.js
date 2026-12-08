@@ -3,6 +3,7 @@
  */
 import { isSameList, hasUnusedOption, createCanvasAddSlot } from './structurePreviewControls.js';
 import { h, patchAttr, patchClasses, patchText } from '../../core/domPatch.js';
+import { resolvePopupBoundaryRect } from '../../core/geometry.js';
 import { t } from '../../i18n/index.js';
 import { getCapsuleMetricOptions } from '../../registries/metricRegistry.js';
 import { createDynamicWidgetHost } from '../../registries/widgetRegistry.js';
@@ -41,6 +42,7 @@ import { applyCanvasSlotSelection } from '../../components/settings/CanvasSlotMe
 import { CollapsibleSection } from '../../components/settings/CollapsibleSection.js';
 import { StageRuleEditor } from '../../components/settings/StageRuleEditor.js';
 import { CustomNumberInput } from '../../components/ui/CustomNumberInput.js';
+import { CustomScrollbar } from '../../components/ui/CustomScrollbar.js';
 import { CustomSelect } from '../../components/ui/CustomSelect.js';
 import { SegmentedControl } from '../../components/ui/SegmentedControl.js';
 import { ToggleSwitch } from '../../components/ui/ToggleSwitch.js';
@@ -350,11 +352,13 @@ export function MountSettingsSection({
       afterContent.push(stageEd.el);
     }
 
+    const hasSidePreview = draftCapsuleHoverMode !== 'off';
     const opened = canvasMenu.open({
       anchorEl,
       mode: 'replace',
       wide: true,
-      align: draftCapsuleHoverMode !== 'off' ? 'host-left' : 'left',
+      besidePreview: hasSidePreview,
+      align: hasSidePreview ? 'host-left' : 'left',
       ignoreOutsideEls: [liveHoverHostEl],
       title: t('settings.str.canvasSwitchMetricTitle'),
       currentValue: slotKey,
@@ -466,6 +470,10 @@ export function MountSettingsSection({
   // Live hover preview panel mounted right beneath the capsule preview
   const liveHoverTitleEl = h('span', { text: '' });
   const liveHoverBodyEl = h('div', { className: 'wm-hover-widgets' });
+  const liveHoverScrollbar = CustomScrollbar({
+    contentEl: liveHoverBodyEl,
+    className: 'mount-live-hover-scroll-host is-compact-scroll',
+  });
   const liveHoverCardEl = h(
     'div',
     {
@@ -473,7 +481,7 @@ export function MountSettingsSection({
       onMouseenter: () => cancelMountHoverHide(),
       onMouseleave: () => scheduleMountHoverHide(),
     },
-    [h('div', { className: 'mount-live-hover-head' }, [liveHoverTitleEl]), liveHoverBodyEl]
+    [h('div', { className: 'mount-live-hover-head' }, [liveHoverTitleEl]), liveHoverScrollbar.el]
   );
   const liveHoverHostEl = h('div', { className: 'mount-live-hover-host', hidden: true }, [
     liveHoverCardEl,
@@ -504,6 +512,9 @@ export function MountSettingsSection({
     liveHoverHostEl.style.top = '';
     liveHoverHostEl.style.width = '';
     liveHoverHostEl.style.maxWidth = '';
+    if (liveHoverCardEl?.style) {
+      liveHoverCardEl.style.maxHeight = '';
+    }
     patchClasses(liveHoverHostEl, { 'is-beside-menu': false });
   }
 
@@ -512,6 +523,8 @@ export function MountSettingsSection({
     const isMenuOpen = Boolean(editingSlotKey && canvasMenu.isOpen?.());
     if (!isMenuOpen) {
       resetMountLiveHoverPosition();
+      liveHoverScrollbar.refresh({ sync: true });
+      liveHoverScrollbar.refresh();
       return;
     }
     const stageRect = mountPreviewStageEl?.getBoundingClientRect?.();
@@ -523,34 +536,67 @@ export function MountSettingsSection({
       !(menuRect.width > 0 && menuRect.height > 0)
     ) {
       patchClasses(liveHoverHostEl, { 'is-beside-menu': true });
+      liveHoverScrollbar.refresh({ sync: true });
+      liveHoverScrollbar.refresh();
       return;
     }
-    const gap = 8;
-    const availRight = Math.floor(stageRect.right - menuRect.right - gap);
-    const availLeft = Math.floor(menuRect.left - stageRect.left - gap);
-    const topOffset = Math.max(0, Math.round(menuRect.top - stageRect.top));
+    const bound = resolvePopupBoundaryRect(mountPreviewStageEl) || stageRect;
+    const margin = bound === stageRect ? 0 : 6;
+    const gap = 6;
+    const safeLeft = bound.left + margin;
+    const safeRight = bound.right - margin;
+    const safeTop = bound.top + margin;
+    const safeBottom = bound.bottom - margin;
+    const availRight = Math.floor(safeRight - menuRect.right - gap);
+    const availLeft = Math.floor(menuRect.left - safeLeft - gap);
+    const clampedTop = Math.max(safeTop, menuRect.top);
+    const topOffset = Math.round(clampedTop - stageRect.top);
+    const sideMaxH = Math.max(140, Math.min(440, Math.floor(safeBottom - clampedTop)));
+    const minSideW = 196;
     patchClasses(liveHoverHostEl, { 'is-beside-menu': true });
-    if (availRight >= 210) {
+    if (availRight >= minSideW) {
       const leftOffset = Math.round(menuRect.right - stageRect.left + gap);
       liveHoverHostEl.style.top = `${topOffset}px`;
       liveHoverHostEl.style.left = `${leftOffset}px`;
       liveHoverHostEl.style.right = 'auto';
       liveHoverHostEl.style.width = `${availRight}px`;
       liveHoverHostEl.style.maxWidth = `${availRight}px`;
-    } else if (availLeft >= 210) {
+      if (liveHoverCardEl?.style) {
+        liveHoverCardEl.style.maxHeight = `${sideMaxH}px`;
+      }
+    } else if (availLeft >= minSideW) {
+      const leftOffset = Math.round(safeLeft - stageRect.left);
       liveHoverHostEl.style.top = `${topOffset}px`;
-      liveHoverHostEl.style.left = '0px';
+      liveHoverHostEl.style.left = `${leftOffset}px`;
       liveHoverHostEl.style.right = 'auto';
       liveHoverHostEl.style.width = `${availLeft}px`;
       liveHoverHostEl.style.maxWidth = `${availLeft}px`;
+      if (liveHoverCardEl?.style) {
+        liveHoverCardEl.style.maxHeight = `${sideMaxH}px`;
+      }
     } else {
-      const belowTop = Math.round(menuRect.bottom - stageRect.top + gap);
-      liveHoverHostEl.style.top = `${belowTop}px`;
-      liveHoverHostEl.style.left = '0px';
-      liveHoverHostEl.style.right = '0px';
-      liveHoverHostEl.style.width = '100%';
-      liveHoverHostEl.style.maxWidth = '100%';
+      const fullW = Math.max(160, Math.floor(safeRight - safeLeft));
+      const spaceBelowMenu = Math.max(0, Math.floor(safeBottom - menuRect.bottom - gap));
+      const spaceAboveMenu = Math.max(0, Math.floor(menuRect.top - safeTop - gap));
+      const placeAbove = spaceBelowMenu < 160 && spaceAboveMenu > spaceBelowMenu;
+      const fallbackTop = placeAbove
+        ? Math.round(safeTop - stageRect.top)
+        : Math.round(menuRect.bottom - stageRect.top + gap);
+      const fallbackMaxH = Math.max(
+        120,
+        Math.min(440, placeAbove ? spaceAboveMenu : spaceBelowMenu)
+      );
+      liveHoverHostEl.style.top = `${fallbackTop}px`;
+      liveHoverHostEl.style.left = `${Math.round(safeLeft - stageRect.left)}px`;
+      liveHoverHostEl.style.right = 'auto';
+      liveHoverHostEl.style.width = `${fullW}px`;
+      liveHoverHostEl.style.maxWidth = `${fullW}px`;
+      if (liveHoverCardEl?.style) {
+        liveHoverCardEl.style.maxHeight = `${fallbackMaxH}px`;
+      }
     }
+    liveHoverScrollbar.refresh({ sync: true });
+    liveHoverScrollbar.refresh();
   }
 
   function hideMountLiveHover() {
@@ -1109,6 +1155,7 @@ export function MountSettingsSection({
   function destroy() {
     cancelMountHoverHide();
     destroyLiveHoverWidget();
+    liveHoverScrollbar.destroy();
     mountBridgeNotice.destroy();
     capsulePreviewWidget.destroy();
     capsuleHoverModeToggle.destroy();

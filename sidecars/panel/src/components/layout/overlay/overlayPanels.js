@@ -7,6 +7,7 @@ import { App } from '../../../App.js';
 import { h, patchAttr, patchClasses, patchText } from '../../../core/domPatch.js';
 import { t } from '../../../i18n/index.js';
 import { createSvgIcon } from '../../../icons/SvgIcon.js';
+import { CustomScrollbar } from '../../ui/CustomScrollbar.js';
 import { ContextWindowWidget } from '../../widgets/ContextWindowWidget.js';
 import { LiveActivityWidget } from '../../widgets/LiveActivityWidget.js';
 import { MetricMatrixWidget } from '../../widgets/MetricMatrixWidget.js';
@@ -377,6 +378,15 @@ export function createOverlayPanels({ capsuleBtn, multiBtn, topbarUpdateBtn, car
     multiRunningMetaEl,
   ]);
 
+  const multiBodyEl = h('div', { className: 'wm-multi-body' }, [
+    multiEmptyEl,
+    multiRunningWidget.el,
+  ]);
+  const multiScrollbar = CustomScrollbar({
+    contentEl: multiBodyEl,
+    className: 'wm-multi-scroll-host is-compact-scroll',
+  });
+
   const multiPanelEl = h(
     'div',
     {
@@ -398,7 +408,7 @@ export function createOverlayPanels({ capsuleBtn, multiBtn, topbarUpdateBtn, car
         }
       },
     },
-    [multiHeaderEl, multiEmptyEl, multiRunningWidget.el]
+    [multiHeaderEl, multiScrollbar.el]
   );
 
   const hoverMotionCoordinator = createHoverMotionCoordinator();
@@ -428,7 +438,7 @@ export function createOverlayPanels({ capsuleBtn, multiBtn, topbarUpdateBtn, car
   }
 
   function getMultiContentEls() {
-    return [multiHeaderEl, multiEmptyEl, multiRunningWidget.el];
+    return [multiHeaderEl, multiScrollbar.el];
   }
 
   function getCurrentHoverAnchorX() {
@@ -573,6 +583,7 @@ export function createOverlayPanels({ capsuleBtn, multiBtn, topbarUpdateBtn, car
       layoutFrames.delete(frameId);
       if (isDisposed() || (refreshScrollbars && !popoverOpen)) return;
       positionFloatingElements();
+      if (multiOpen) multiScrollbar.refresh();
       if (refreshScrollbars) refreshActiveViewScrollbars();
     });
     layoutFrames.add(frameId);
@@ -621,6 +632,7 @@ export function createOverlayPanels({ capsuleBtn, multiBtn, topbarUpdateBtn, car
         renderCapsuleTelemetry();
         multiRunningWidget.refs.resumeTicker();
         positionFloatingElements();
+        multiScrollbar.refresh({ sync: true });
         return;
       }
       if (!handoff && !pinned) {
@@ -640,6 +652,7 @@ export function createOverlayPanels({ capsuleBtn, multiBtn, topbarUpdateBtn, car
             renderCapsuleTelemetry();
             multiRunningWidget.refs.resumeTicker();
             positionFloatingElements();
+            multiScrollbar.refresh({ sync: true });
           },
         });
         if (!multiMotion.isMorphing()) {
@@ -650,6 +663,7 @@ export function createOverlayPanels({ capsuleBtn, multiBtn, topbarUpdateBtn, car
         renderCapsuleTelemetry();
         multiRunningWidget.refs.resumeTicker();
         positionFloatingElements();
+        multiScrollbar.refresh({ sync: true });
         queueLayoutSync();
       }
     } else {
@@ -822,6 +836,7 @@ export function createOverlayPanels({ capsuleBtn, multiBtn, topbarUpdateBtn, car
       items: rawRunningList,
       hostRouteConversationId,
     });
+    multiScrollbar.refresh();
     if (wasEmpty !== isEmpty) {
       morphMultiLayoutChange();
     }
@@ -1008,6 +1023,7 @@ export function createOverlayPanels({ capsuleBtn, multiBtn, topbarUpdateBtn, car
   scope.add(() => multiMotion.destroy());
   scope.add(() => hoverMotionCoordinator.clear());
   scope.add(() => multiRunningWidget.destroy());
+  scope.add(() => multiScrollbar.destroy());
   scope.add(() => hoverWidgetHost.destroy());
   scope.add(() => destroySingleSlotWidget());
   scope.add(() => appInstance?.destroy());
