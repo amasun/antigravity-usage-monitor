@@ -293,11 +293,16 @@ export function applyHostI18nInPage(
     return undefined;
   }
 
-  function translateTextWithMatchers(rawText, matchers) {
+  function translateTextWithMatchers(rawText, matchers, element) {
     if (typeof rawText !== 'string' || !rawText || rawText.length > MAX_EXACT_LEN) return null;
     const normalizedRaw = rawText.includes('\r') ? rawText.replace(/\r\n/g, '\n') : rawText;
     const trimmed = normalizedRaw.trim();
     if (!trimmed || trimmed.length > MAX_EXACT_LEN) return null;
+    // 区分上下文弹窗中的剩余容量与免费版方案
+    if (trimmed === 'Free' && element?.closest?.('[data-testid="context-usage-panel"]')) {
+      const remaining = matchers.exactMap.get('Remaining');
+      if (remaining) return normalizedRaw.replace('Free', () => remaining);
+    }
     if (trimmed.length <= 160 && matchers.missCache.has(trimmed)) return null;
 
     let translatedCore = matchers.exactMap.get(trimmed);
@@ -500,7 +505,7 @@ export function applyHostI18nInPage(
           state.textRecords.delete(node);
         }
 
-        const nextVal = translateTextWithMatchers(origVal, state.matchers);
+        const nextVal = translateTextWithMatchers(origVal, state.matchers, node.parentElement);
         if (nextVal !== null && nextVal !== origVal) {
           state.textRecords.set(node, { orig: origVal, translated: nextVal });
           state.isMutating = true;
@@ -542,7 +547,7 @@ export function applyHostI18nInPage(
           }
         }
         const combinedOrig = origs.join('');
-        const combinedTranslated = translateTextWithMatchers(combinedOrig, state.matchers);
+        const combinedTranslated = translateTextWithMatchers(combinedOrig, state.matchers, run[0].parentElement);
         if (combinedTranslated !== null && combinedTranslated !== combinedOrig) {
           const runGroup = { nodes: run.slice() };
           state.isMutating = true;
@@ -598,7 +603,7 @@ export function applyHostI18nInPage(
             origVal = curVal;
             attrMap.delete(attrName);
           }
-          const nextVal = translateTextWithMatchers(origVal, state.matchers);
+          const nextVal = translateTextWithMatchers(origVal, state.matchers, el);
           if (nextVal !== null && nextVal !== origVal) {
             if (!attrMap) {
               attrMap = new Map();
