@@ -1655,6 +1655,12 @@ export const CAPSULE_PCT_SLOT_KEYS = Object.freeze([
   'claude_weekly',
 ]);
 export const CAPSULE_GRAPHIC_MODES = Object.freeze(['ring', 'bar', 'text']);
+export const CAPSULE_CONTEXT_HOVER_LEGEND_MODES = Object.freeze([
+  'detailed_list',
+  'detailed',
+  'hidden',
+]);
+export const DEFAULT_CAPSULE_CONTEXT_HOVER_LEGEND_MODE = 'detailed_list';
 export const CLI_GRAPHIC_MODES = Object.freeze(['pill', 'bar', 'text']);
 export const SLOT_DENSITY_MODES = Object.freeze(['full', 'compact']);
 
@@ -1900,6 +1906,13 @@ export function normalizeMultiSessionCapsuleStyle(raw) {
   return DEFAULT_MULTI_SESSION_CAPSULE_STYLE;
 }
 
+export function normalizeCapsuleContextHoverLegendMode(raw) {
+  const val = String(raw ?? '').trim().toLowerCase();
+  if (val === 'detailed') return 'detailed';
+  if (val === 'hidden') return 'hidden';
+  return DEFAULT_CAPSULE_CONTEXT_HOVER_LEGEND_MODE;
+}
+
 export function getDefaultCapsuleSlotConfig(slotKey) {
   const hasRingDefault =
     slotKey === 'context' ||
@@ -1909,10 +1922,14 @@ export function getDefaultCapsuleSlotConfig(slotKey) {
     slotKey === 'argon_weekly' ||
     slotKey === 'claude_5h' ||
     slotKey === 'claude_weekly';
-  return {
+  const base = {
     density: 'full',
     graphic: hasRingDefault ? 'ring' : 'text',
   };
+  if (slotKey === 'context') {
+    base.hoverLegendMode = DEFAULT_CAPSULE_CONTEXT_HOVER_LEGEND_MODE;
+  }
+  return base;
 }
 
 export function resolveCapsuleSlotConfig(slotKey, settings = null) {
@@ -1923,6 +1940,10 @@ export function resolveCapsuleSlotConfig(slotKey, settings = null) {
   const canGraphic = CAPSULE_PCT_SLOT_KEYS.includes(slotKey);
   const graphic =
     canGraphic && CAPSULE_GRAPHIC_MODES.includes(raw.graphic) ? raw.graphic : def.graphic;
+  if (slotKey === 'context') {
+    const hoverLegendMode = normalizeCapsuleContextHoverLegendMode(raw.hoverLegendMode);
+    return { density, graphic, hoverLegendMode };
+  }
   return { density, graphic };
 }
 
@@ -1938,8 +1959,13 @@ export function normalizeCapsuleSlotConfigs(raw) {
     const canGraphic = CAPSULE_PCT_SLOT_KEYS.includes(key);
     const graphic =
       canGraphic && CAPSULE_GRAPHIC_MODES.includes(val.graphic) ? val.graphic : def.graphic;
-    if (density !== def.density || graphic !== def.graphic) {
-      out[key] = { density, graphic };
+    const hoverLegendMode =
+      key === 'context'
+        ? normalizeCapsuleContextHoverLegendMode(val.hoverLegendMode)
+        : undefined;
+    const legendChanged = key === 'context' && hoverLegendMode !== def.hoverLegendMode;
+    if (density !== def.density || graphic !== def.graphic || legendChanged) {
+      out[key] = legendChanged ? { density, graphic, hoverLegendMode } : { density, graphic };
     }
   }
   return out;

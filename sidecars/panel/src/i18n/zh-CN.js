@@ -1568,6 +1568,7 @@ export const I18N_MESSAGES_ZH_CN = Object.freeze({
   'settings.str.densityFull': '繁（完整）',
   'settings.str.densityCompact': '简（极简）',
   'settings.str.slotGraphicLabel': '图形样式',
+  'settings.str.slotContextLegendLabel': '单项悬停明细',
   'settings.str.graphicRing': '圆环',
   'settings.str.graphicBar': '进度条',
   'settings.str.graphicPill': '胶囊块',

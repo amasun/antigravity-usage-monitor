@@ -1568,6 +1568,7 @@ export const I18N_MESSAGES_VI_VN = Object.freeze({
   'settings.str.densityFull': 'Đầy đủ',
   'settings.str.densityCompact': 'Tối giản',
   'settings.str.slotGraphicLabel': 'Kiểu đồ họa',
+  'settings.str.slotContextLegendLabel': 'Chi tiết hover đơn',
   'settings.str.graphicRing': 'Vòng tròn',
   'settings.str.graphicBar': 'Thanh',
   'settings.str.graphicPill': 'Viên thuốc',

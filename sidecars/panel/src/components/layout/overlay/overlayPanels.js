@@ -849,6 +849,7 @@ export function createOverlayPanels({ capsuleBtn, multiBtn, topbarUpdateBtn, car
         if (targetKind === 'ctx') {
           singleSlotWidget = ContextWindowWidget({
             mode: 'hover',
+            singleSlot: true,
             interactiveInspector: false,
             hoverInteractive: true,
             isVisibleFn: () => Boolean(tooltipOpen && !isDisposed()),

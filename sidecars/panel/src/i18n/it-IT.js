@@ -1568,6 +1568,7 @@ export const I18N_MESSAGES_IT_IT = Object.freeze({
   'settings.str.densityFull': 'Completa',
   'settings.str.densityCompact': 'Compatta',
   'settings.str.slotGraphicLabel': 'Stile grafico',
+  'settings.str.slotContextLegendLabel': 'Dettagli hover singolo',
   'settings.str.graphicRing': 'Anello',
   'settings.str.graphicBar': 'Barra',
   'settings.str.graphicPill': 'Capsula',
