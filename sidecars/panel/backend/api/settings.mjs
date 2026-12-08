@@ -189,9 +189,7 @@ export function executeSettingsAction(data) {
   const networkProxyChanged =
     String(updated.networkProxyMode || 'system') !== String(current.networkProxyMode || 'system') ||
     String(updated.networkProxyUrl || '') !== String(current.networkProxyUrl || '') ||
-    String(updated.networkProxyBypass || '') !== String(current.networkProxyBypass || '') ||
-    Boolean(updated.networkProxyForceHttp1) !== Boolean(current.networkProxyForceHttp1) ||
-    Boolean(updated.networkProxyAutoRelaunch) !== Boolean(current.networkProxyAutoRelaunch);
+    String(updated.networkProxyBypass || '') !== String(current.networkProxyBypass || '');
   const affectsBackendTelemetry =
     updated.weeklyLimitMode !== current.weeklyLimitMode ||
     updated.weeklyTokenBudget !== current.weeklyTokenBudget ||

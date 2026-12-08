@@ -33,10 +33,6 @@ import { homedir } from 'node:os';
 import { isAccountPlatformSupported } from './keyring.mjs';
 import { isAllowedOAuthClientId, loadNativeOAuthClients } from './oauth/native-clients.mjs';
 import { join } from 'node:path';
-import { lsRuntimeEndpoint } from '../core/environment.mjs';
-import { loadSettings } from '../settings/store.mjs';
-import { NETWORK_PROXY_MANAGED_ENV_KEY } from '../proxy/system-proxy.mjs';
-import { resolveHostLaunchProxyProfileForSettings } from '../proxy/host-profile.mjs';
 import { recordAccountQuotaSnapshot, removeAccountQuotaHistory } from '../quota/account-history.mjs';
 import { resolveGoogleCredential, retrieveCredentialQuota } from './oauth/requests.mjs';
 import { spawn } from 'node:child_process';
@@ -189,26 +185,8 @@ export function serializeVaultCredential(credential) {
   });
 }
 
-function buildWindowsSwitchProxyProfile(profile) {
-  if (!profile || typeof profile !== 'object') return null;
-  return {
-    active: Boolean(profile.active),
-    clearManaged: Boolean(profile.clearManaged),
-    url: typeof profile.url === 'string' ? profile.url : '',
-    bypass: typeof profile.bypass === 'string' ? profile.bypass : '',
-    specKey: typeof profile.specKey === 'string' ? profile.specKey : '',
-    forceHttp1: Boolean(profile.forceHttp1),
-    chromiumServer: typeof profile.chromiumServer === 'string' ? profile.chromiumServer : '',
-    chromiumBypass: typeof profile.chromiumBypass === 'string' ? profile.chromiumBypass : '',
-  };
-}
-
 export function runWindowsCredentialStore(request) {
   const scriptPath = ACCOUNT_CREDENTIALS_SCRIPT_FILE;
-  const serializedRequest =
-    request && typeof request === 'object' && request.proxyProfile && typeof request.proxyProfile === 'object'
-      ? { ...request, proxyProfile: buildWindowsSwitchProxyProfile(request.proxyProfile) }
-      : request;
   const shell = join(
     process.env.SystemRoot || 'C:/Windows',
     'System32',
@@ -255,7 +233,7 @@ export function runWindowsCredentialStore(request) {
         reject(err);
       }
     });
-    child.stdin.end(JSON.stringify(serializedRequest), 'utf8');
+    child.stdin.end(JSON.stringify(request), 'utf8');
   });
 }
 
@@ -391,8 +369,6 @@ export async function handleAccountCredentialAction(
     resolveCredential = resolveGoogleCredential,
     getQuota = retrieveCredentialQuota,
     login = accountLoginController,
-    getSettings = loadSettings,
-    env = process.env,
   } = {}
 ) {
   if (!isAccountPlatformSupported(platform)) {
@@ -854,29 +830,12 @@ export async function handleAccountCredentialAction(
       fallbackEmail: email,
       maxBytes: platform === 'darwin' ? 1900 : 2560,
     });
-    let switchProxyProfile = null;
-    const hasCustomSettings = getSettings !== loadSettings;
-    if (lsRuntimeEndpoint.addr !== 'test.invalid' || !store || hasCustomSettings) {
-      const savedSettings = getSettings();
-      const { profile: candidateProfile } = await resolveHostLaunchProxyProfileForSettings(
-        savedSettings,
-        { platform, env, forceRefresh: true }
-      );
-      const hadManagedInEnv = Boolean(String(env?.[NETWORK_PROXY_MANAGED_ENV_KEY] || '').trim());
-      if (candidateProfile.active || hadManagedInEnv) {
-        switchProxyProfile =
-          platform === 'win32'
-            ? buildWindowsSwitchProxyProfile(candidateProfile)
-            : candidateProfile;
-      }
-    }
     const updated = await runStore({
       action: 'scheduleSwitch',
       email,
       credential: hostSwitchCredential,
       vaultCredential: sealedCurrent.stored,
       expectedCredential: saved.credential,
-      ...(switchProxyProfile ? { proxyProfile: switchProxyProfile } : {}),
       ...(sealedCurrent.vaultUnlocked
         ? { vaultUnlocked: true, expectedSecuritySalt: sealedCurrent.expectedSecuritySalt }
         : {}),

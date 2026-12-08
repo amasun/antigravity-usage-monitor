@@ -649,7 +649,7 @@ export const SettingsOtherTab = defineComponent({
       riskyFeaturesRow,
     ]);
 
-    // --- Card 1.2: 应用代理（常规设置，位于运行设置上方） ---
+    // --- Card 1.2: 插件代理（常规设置，位于运行设置上方） ---
     const networkProxyCard = NetworkProxyCard({
       onLayoutChange: () => getProps().onLayoutChange?.(),
     });
@@ -1370,7 +1370,6 @@ export const SettingsOtherTab = defineComponent({
       networkProxyCard.refs.update({
         settings,
         networkProxy: latestNetworkProxy,
-        hostPlatform: latestHostPlatform,
       });
     }
 
