@@ -1,6 +1,18 @@
 {
   "base": [
     {
+      "source": "^(\\d+(?:\\.\\d+)?)% left$",
+      "flags": "",
+      "replace": "剩餘 $1%",
+      "hint": "% left"
+    },
+    {
+      "source": "^(\\d+(?:\\.\\d+)?)% used$",
+      "flags": "",
+      "replace": "已用 $1%",
+      "hint": "% used"
+    },
+    {
       "source": "^Thought for (\\d+(?:\\.\\d+)?(?:ms|s|m|h))$",
       "flags": "",
       "replace": "已思考 $1",
@@ -6195,6 +6207,12 @@
   ],
   "light": [
     {
+      "source": "^(\\d+(?:\\.\\d+)?[KM]?) of (\\d+(?:\\.\\d+)?[KM]?) tokens$",
+      "flags": "",
+      "replace": "$1 / $2 Token",
+      "hint": "of"
+    },
+    {
       "source": "^(\\d+) plugins? installed$",
       "flags": "i",
       "replace": "已安裝 $1 個 Plugin",
@@ -7114,6 +7132,12 @@
     }
   ],
   "deep": [
+    {
+      "source": "^(\\d+(?:\\.\\d+)?[KM]?) of (\\d+(?:\\.\\d+)?[KM]?) tokens$",
+      "flags": "",
+      "replace": "$1 / $2 詞元",
+      "hint": "of"
+    },
     {
       "source": "^(\\d+) plugins? installed$",
       "flags": "i",
