@@ -42,6 +42,13 @@ import {
   normalizePluginUpdateMode,
   normalizePopoverWidth,
   normalizePopoverWidthMode,
+  normalizePromptCacheAlertEnabled,
+  normalizePromptCacheDesktopNotify,
+  normalizePromptCacheFamilyTtlSec,
+  normalizePromptCacheMinContextPct,
+  normalizePromptCacheModelTtlSec,
+  normalizePromptCacheOverlayAlert,
+  normalizePromptCacheWarnBeforeSec,
   normalizeQuotaDisplayMode,
   normalizeQuotaPaceMarker,
   normalizeQuotaResetTimeFormat,
@@ -162,6 +169,13 @@ const PORTABLE_SETTING_DESCRIPTORS = Object.freeze([
   normField('autoConfigureLaunch', normalizeAutoConfigureLaunch),
   normField('enableRemoteSshTelemetry', normalizeEnableRemoteSshTelemetry),
   boolField('detectExternalQuotaUsage', false),
+  normField('promptCacheAlertEnabled', normalizePromptCacheAlertEnabled),
+  normField('promptCacheMinContextPct', normalizePromptCacheMinContextPct),
+  normField('promptCacheWarnBeforeSec', normalizePromptCacheWarnBeforeSec),
+  normField('promptCacheOverlayAlert', normalizePromptCacheOverlayAlert),
+  normField('promptCacheDesktopNotify', normalizePromptCacheDesktopNotify),
+  normField('promptCacheFamilyTtlSec', normalizePromptCacheFamilyTtlSec),
+  normField('promptCacheModelTtlSec', normalizePromptCacheModelTtlSec),
   {
     exportTo: (src, out) => {
       const mode = normalizeTopbarMultiSessionMode(

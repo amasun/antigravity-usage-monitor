@@ -9,6 +9,7 @@ import {
   trackEndpointRequestStart,
 } from '../upstream/endpoints.mjs';
 import { callLsRpc, getContextModelCatalog } from '../upstream/rpc.mjs';
+import { clearPromptCacheDesktopAlerts } from './telemetry.mjs';
 import { clearTelemetryBuilderMemo, inFlightRequests } from '../telemetry/service.mjs';
 import {
   collectHostI18nUntranslatedFromActiveTargets,
@@ -206,6 +207,12 @@ export function executeSettingsAction(data) {
   }
   if (affectsBackendTelemetry) {
     clearTelemetryBuilderMemo();
+  }
+  if (
+    updated.promptCacheAlertEnabled !== true ||
+    updated.promptCacheDesktopNotify !== true
+  ) {
+    clearPromptCacheDesktopAlerts();
   }
   void notifyOverlaySettingsChanged(updated);
   if (

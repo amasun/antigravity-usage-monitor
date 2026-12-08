@@ -915,6 +915,125 @@ export function getRightSidebarLeftEdge(vw, options = undefined) {
 }
 
 /**
+ * 定位当前宿主聊天主区域的视口边界 (`paneRect`) 与底部输入框卡片边界 (`composerRect`)，
+ * 供主会话 Prompt Cache 临期边缘光影与输入框上方悬浮提醒条精准贴合，绝不篡改宿主 DOM。
+ *
+ * @param {Element | null} [capsuleNode=null]
+ * @param {Element | null} [portalNode=null]
+ * @returns {{ paneRect: { left: number, top: number, right: number, bottom: number, width: number, height: number }, composerRect: { left: number, top: number, right: number, bottom: number, width: number, height: number } | null }}
+ */
+export function resolveHostChatAlertGeometry(capsuleNode = null, portalNode = null) {
+  const vw = Number(typeof window !== 'undefined' ? window.innerWidth || 1280 : 1280);
+  const vh = Number(typeof window !== 'undefined' ? window.innerHeight || 800 : 800);
+
+  let paneLeft = 0;
+  let paneRight = vw;
+  let paneTop = 0;
+  const paneBottom = vh;
+
+  if (!isIdeExtensionChatFrame()) {
+    const leftEdge = getLeftSidebarRightEdge(vw);
+    const rightEdge = getRightSidebarLeftEdge(vw);
+    if (leftEdge > 0 && leftEdge < vw - 220) {
+      paneLeft = leftEdge;
+    }
+    if (rightEdge > paneLeft + 220) {
+      paneRight = Math.min(vw, rightEdge);
+    }
+    const tbEl = findHostTitlebar();
+    if (tbEl && !isNodeOrAncestorHidden(tbEl) && tbEl.getBoundingClientRect) {
+      const tr = tbEl.getBoundingClientRect();
+      if (tr.bottom > 0 && tr.bottom <= 72 && tr.width >= 200) {
+        paneTop = Math.round(tr.bottom);
+      }
+    }
+  }
+
+  const paneRect = {
+    left: Math.max(0, Math.round(paneLeft)),
+    top: Math.max(0, Math.round(paneTop)),
+    right: Math.min(vw, Math.round(paneRight)),
+    bottom: Math.round(paneBottom),
+    width: Math.max(200, Math.round(paneRight - paneLeft)),
+    height: Math.max(160, Math.round(paneBottom - paneTop)),
+  };
+
+  let composerRect = null;
+  if (typeof document !== 'undefined' && typeof document.querySelectorAll === 'function') {
+    const capEl = capsuleNode || document.getElementById?.(CAPSULE_HOST_ID) || null;
+    const porEl = portalNode || document.getElementById?.(PORTAL_HOST_ID) || null;
+    const desc = findHostComposerAutoTarget(capEl, porEl);
+    const cardRect = desc?.titlebar?.getBoundingClientRect?.();
+    if (
+      cardRect &&
+      cardRect.width >= 180 &&
+      cardRect.height >= 36 &&
+      cardRect.height <= Math.min(440, paneRect.height * 0.72) &&
+      cardRect.top >= paneRect.top + 32 &&
+      cardRect.bottom <= vh + 8
+    ) {
+      composerRect = {
+        left: Math.round(cardRect.left),
+        top: Math.round(cardRect.top),
+        right: Math.round(cardRect.right),
+        bottom: Math.round(cardRect.bottom),
+        width: Math.round(cardRect.width),
+        height: Math.round(cardRect.height),
+      };
+    } else {
+      const rawEditors = querySimpleSelectorList(document, [
+        'textarea',
+        '[contenteditable="true"]',
+        '[role="textbox"]',
+        '[data-lexical-editor]',
+        '.ProseMirror',
+      ]);
+      let best = null;
+      let bestScore = -Infinity;
+      for (const ed of rawEditors) {
+        if (!ed || capEl?.contains?.(ed) || porEl?.contains?.(ed)) continue;
+        if (isNodeHiddenByStyle(ed) || hasExcludedComposerAncestor(ed)) continue;
+        const er = resolveComposerEditorRect(ed);
+        if (!er || er.width < 160 || er.height < 16 || er.height > 360) continue;
+        if (er.top < paneRect.top + 40 || er.bottom > vh + 8) continue;
+        const score = er.bottom + er.width * 0.25;
+        if (score > bestScore) {
+          bestScore = score;
+          let boxRect = er;
+          let p = ed.parentElement || ed.parentNode;
+          for (let d = 0; d < 4 && p && p !== document.body; d += 1) {
+            const pr = p.getBoundingClientRect?.();
+            if (
+              pr &&
+              pr.width >= er.width &&
+              pr.width <= paneRect.width - 8 &&
+              pr.height >= er.height &&
+              pr.height <= Math.min(340, paneRect.height * 0.65)
+            ) {
+              boxRect = pr;
+            }
+            p = p.parentElement || p.parentNode;
+          }
+          best = boxRect;
+        }
+      }
+      if (best) {
+        composerRect = {
+          left: Math.round(best.left),
+          top: Math.round(best.top),
+          right: Math.round(best.right),
+          bottom: Math.round(best.bottom),
+          width: Math.round(best.width),
+          height: Math.round(best.height),
+        };
+      }
+    }
+  }
+
+  return { paneRect, composerRect };
+}
+
+/**
  * 在主窗口挂载双栖顶栏胶囊和完整四标签悬浮面板，并注册 `window.__AGUsageMonitorOverlay` 生命周期句柄。
  */
 const CAPSULE_EXCLUDED_CSS_SECTIONS = new Set([

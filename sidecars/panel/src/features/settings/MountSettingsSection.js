@@ -155,6 +155,7 @@ export function MountSettingsSection({
   sharedStyleBus = null,
 }) {
   let visible = false;
+  let latestSettings = null;
   let latestWindowBridge = null;
   let latestHostPlatform = 'win32';
   let latestQuotas = null;
@@ -234,6 +235,8 @@ export function MountSettingsSection({
     const options = getCapsuleMetricOptions({
       quotas: latestQuotas,
       selectedSlots: draftTopbarSlots,
+      settings: latestSettings,
+      includeCacheTtl: true,
     });
     const disposers = [];
     const afterContent = [];
@@ -612,7 +615,7 @@ export function MountSettingsSection({
     }
 
     // Single-slot hover mode ('slot')
-    const isCtx = slotKey === 'context';
+    const isCtx = slotKey === 'context' || slotKey === 'cache_ttl';
     const isQuota =
       slotKey === 'quota_auto' ||
       slotKey === 'gemini_5h' ||
@@ -701,6 +704,8 @@ export function MountSettingsSection({
       const options = getCapsuleMetricOptions({
         quotas: latestQuotas,
         selectedSlots: draftTopbarSlots,
+        settings: latestSettings,
+        includeCacheTtl: true,
       });
       canvasMenu.open({
         anchorEl: btnEl,
@@ -1014,6 +1019,8 @@ export function MountSettingsSection({
     const capsuleOptions = getCapsuleMetricOptions({
       quotas: latestQuotas,
       selectedSlots: draftTopbarSlots,
+      settings: latestSettings,
+      includeCacheTtl: true,
     });
     mountAddSlot.setState({
       visible:
@@ -1060,6 +1067,7 @@ export function MountSettingsSection({
   }
 
   function renderSettings(settings, { windowBridge, hostPlatform, quotas }) {
+    latestSettings = settings;
     latestWindowBridge = windowBridge;
     latestHostPlatform = hostPlatform;
     latestQuotas = quotas;
