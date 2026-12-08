@@ -251,9 +251,11 @@ export const BridgeStatusNotice = defineComponent({
     function syncActionButtons() {
       const wb = lastPayload.windowBridge;
       const plat = String(lastPayload.hostPlatform || '').trim().toLowerCase();
-      const canRelaunch = wb?.canRelaunch !== false;
+      const isRemoteHost = Boolean(wb?.isRemoteHost);
+      const canRelaunch = !isRemoteHost && wb?.canRelaunch !== false;
       const needsAuth = Boolean(wb?.hasReadOnlyShortcuts);
       const isIdeTarget = String(wb?.targetProduct || '') === 'ide';
+      patchAttr(actionsRowEl, 'hidden', isRemoteHost);
       patchAttr(relaunchBtnEl, 'hidden', !canRelaunch);
       patchAttr(relaunchBtnEl, 'disabled', relaunchState === 'relaunching');
       patchText(
@@ -269,7 +271,7 @@ export const BridgeStatusNotice = defineComponent({
                 : t('settings.bridge.relaunchBtn')
       );
 
-      const showMacWrapperBtn = plat === 'darwin';
+      const showMacWrapperBtn = !isRemoteHost && plat === 'darwin';
       const wrapperExists = isTargetMacWrapperPresent(wb);
       patchAttr(macWrapperBtnEl, 'hidden', !showMacWrapperBtn);
       patchAttr(macWrapperBtnEl, 'disabled', macWrapperBusy);
@@ -294,6 +296,7 @@ export const BridgeStatusNotice = defineComponent({
                 : t('settings.bridge.macCreateWrapperBtn')
       );
 
+      patchAttr(copyBtnEl, 'hidden', isRemoteHost);
       const isCopied = copyFeedback.isCopied(true);
       patchSvgIcon(copyBtnIconEl, isCopied ? 'check' : 'copy');
       patchText(
@@ -313,36 +316,53 @@ export const BridgeStatusNotice = defineComponent({
     function render() {
       const wb = lastPayload.windowBridge;
       const state = String(wb?.state || '').trim();
+      const aliveCount = Number(wb?.aliveCount || 0);
       if (state === 'active') {
         dismissed = false;
       }
+      const isRemoteHost = Boolean(wb?.isRemoteHost);
       const shouldShow =
         !dismissed &&
         Boolean(lastPayload.visible) &&
         !isWindowOverlayMode() &&
+        (!isRemoteHost || aliveCount === 0) &&
         (state === 'no_devtools_port' || state === 'cdp_unreachable');
 
       patchAttr(rootEl, 'hidden', !shouldShow);
       if (!shouldShow) return;
 
       const plat = String(lastPayload.hostPlatform || '').trim().toLowerCase();
+      const isWslRemote = Boolean(wb?.isWslRemote || wb?.remoteKind === 'wsl');
       const hasReadOnlyShortcuts = Boolean(wb?.hasReadOnlyShortcuts);
       const isStalePort = Boolean(wb?.stalePortDetected);
-      const isMacDesktop = plat === 'darwin' && !wb?.argvConfigured;
-      const isAutoConfigured = Boolean(
-        wb?.launcherConfigured || wb?.argvUpdatedThisBoot || wb?.argvConfigured
-      );
-      const useRestartTheme = !hasReadOnlyShortcuts && (isAutoConfigured || isMacDesktop);
+      const isMacDesktop = !isRemoteHost && plat === 'darwin' && !wb?.argvConfigured;
+      const isAutoConfigured =
+        !isRemoteHost &&
+        Boolean(wb?.launcherConfigured || wb?.argvUpdatedThisBoot || wb?.argvConfigured);
+      const useRestartTheme =
+        isRemoteHost || (!hasReadOnlyShortcuts && (isAutoConfigured || isMacDesktop));
 
       patchClasses(rootEl, {
         'is-restart': useRestartTheme,
         'is-warn': !useRestartTheme,
+        'is-remote': isRemoteHost,
       });
-      patchSvgIcon(headIconEl, useRestartTheme ? 'refresh' : 'warning');
+      patchSvgIcon(headIconEl, isRemoteHost ? 'terminal' : useRestartTheme ? 'refresh' : 'warning');
 
       let titleText = '';
       let bodyText = '';
-      if (hasReadOnlyShortcuts) {
+      if (isRemoteHost) {
+        titleText = contextMode
+          ? isWslRemote
+            ? t('settings.bridge.ctxRemoteWslTitle')
+            : t('settings.bridge.ctxRemoteSshTitle')
+          : isWslRemote
+            ? t('settings.bridge.remoteWslTitle')
+            : t('settings.bridge.remoteSshTitle');
+        bodyText = contextMode
+          ? t('settings.bridge.ctxRemoteBody')
+          : t('settings.bridge.remoteBody');
+      } else if (hasReadOnlyShortcuts) {
         titleText = contextMode
           ? t('settings.bridge.ctxReadOnlyTitle')
           : t('settings.bridge.readOnlyTitle');
@@ -411,6 +431,7 @@ export const BridgeStatusNotice = defineComponent({
         macWrapperBtnEl,
         copyBtnEl,
         dismissBtnEl,
+        actionsRowEl,
       },
     };
   },

@@ -71,6 +71,9 @@ export function createWindowSyncRunner({
   getCurrentHostProduct,
   ensureCurrentHostProductResolved,
   getCanRelaunch,
+  isRemoteHost = false,
+  isWslRemote = false,
+  remoteHostKind = '',
   touchSelfPeerInLease,
   computeLeaseSignature,
   saveLeaseWithPeers,
@@ -206,17 +209,25 @@ export function createWindowSyncRunner({
           const followerTargetProd = String(
             ownHostProduct || lease?.targetProduct || launcherState.lastTargetProduct || 'auto'
           );
-          leaseState.lastBridgeStatus = resolveFollowerBridgeStatus({
-            lease,
-            ownHostProduct,
-            lastTargetProduct: launcherState.lastTargetProduct,
-            lastStalePortDetected: launcherState.lastStalePortDetected,
-            enabled,
-            antigravityNeedsCdp,
-            localLauncherFlags: resolveEffectiveLauncherFlags(followerTargetProd),
-            macFollowerSnap: readMacWrapperSnapshot(),
-            canRelaunch,
-          });
+          leaseState.lastBridgeStatus = {
+            ...resolveFollowerBridgeStatus({
+              lease,
+              ownHostProduct,
+              lastTargetProduct: launcherState.lastTargetProduct,
+              lastStalePortDetected: launcherState.lastStalePortDetected,
+              enabled,
+              antigravityNeedsCdp,
+              localLauncherFlags: resolveEffectiveLauncherFlags(followerTargetProd),
+              macFollowerSnap: readMacWrapperSnapshot(),
+              canRelaunch,
+            }),
+            isRemoteHost:
+              typeof lease?.isRemoteHost === 'boolean' ? lease.isRemoteHost : Boolean(isRemoteHost),
+            isWslRemote:
+              typeof lease?.isWslRemote === 'boolean' ? lease.isWslRemote : Boolean(isWslRemote),
+            remoteKind:
+              typeof lease?.remoteKind === 'string' ? lease.remoteKind : String(remoteHostKind || ''),
+          };
           if (lease?.hostTheme) {
             const hydratedTheme = recordLiveCdpHostTheme(lease.hostTheme, { persist: false });
             if (hydratedTheme) themeState.lastDetectedHostTheme = hydratedTheme;
@@ -238,6 +249,9 @@ export function createWindowSyncRunner({
         stalePortDetected: Boolean(launcherState.lastStalePortDetected),
         targetProduct: topTargetProd,
         canRelaunch: Boolean(canRelaunch),
+        isRemoteHost: Boolean(isRemoteHost),
+        isWslRemote: Boolean(isWslRemote),
+        remoteKind: String(remoteHostKind || ''),
       };
       const topSig = computeLeaseSignature(topLeaseStatus, themeState.lastDetectedHostTheme);
       if (
@@ -265,6 +279,9 @@ export function createWindowSyncRunner({
             liveProducts: Array.isArray(launcherState.lastLiveProducts) ? launcherState.lastLiveProducts : [],
             staleProducts: Array.isArray(launcherState.lastStaleProducts) ? launcherState.lastStaleProducts : [],
             canRelaunch: topLeaseStatus.canRelaunch,
+            isRemoteHost: topLeaseStatus.isRemoteHost,
+            isWslRemote: topLeaseStatus.isWslRemote,
+            remoteKind: topLeaseStatus.remoteKind,
             ...(themeState.lastDetectedHostTheme ? { hostTheme: themeState.lastDetectedHostTheme } : {}),
             updatedAtMs: Date.now(),
           },
@@ -307,6 +324,7 @@ export function createWindowSyncRunner({
     const transitionedAutoLaunchOff = launcherState.lastObservedUserAutoLaunch === true && !userAutoLaunch;
     launcherState.lastObservedUserAutoLaunch = userAutoLaunch;
     if (
+      !isRemoteHost &&
       autoConfigureIdeArgv &&
       !userAutoLaunch &&
       (transitionedAutoLaunchOff || launcherState.managedLaunchersActive) &&
@@ -316,7 +334,7 @@ export function createWindowSyncRunner({
         () => {}
       );
     }
-    if (autoConfigureIdeArgv) {
+    if (!isRemoteHost && autoConfigureIdeArgv) {
       if (
         (!userAutoLaunch || !localVsCodeSupport.hasAnySupport) &&
         (transitionedAutoLaunchOff || launcherState.vsCodeLauncherProvisioned || launcherState.lastVsCodeLauncherProvisionAtMs > 0)
@@ -355,6 +373,7 @@ export function createWindowSyncRunner({
     reconcileLauncherSettings();
 
     const shouldCheckLaunchers =
+      !isRemoteHost &&
       antigravityNeedsCdp &&
       autoConfigureIdeArgv &&
       userAutoLaunch &&

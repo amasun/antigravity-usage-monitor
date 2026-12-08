@@ -23,7 +23,7 @@ import {
 import { configureWindowsLaunchEntries, relaunchWindowsHost } from './windows.mjs';
 import { configureLinuxLaunchEntries, relaunchPosixHost } from './posix.mjs';
 import { classifyDevToolsPortProduct } from '../host/devtools-port-probe.mjs';
-import { lsRuntimeEndpoint } from '../core/environment.mjs';
+import { detectRemoteHostEnvironment, lsRuntimeEndpoint } from '../core/environment.mjs';
 import { loadSettings } from '../settings/store.mjs';
 import { NETWORK_PROXY_MANAGED_ENV_KEY } from '../proxy/system-proxy.mjs';
 import {
@@ -80,6 +80,21 @@ export async function ensureDesktopLaunchEntriesConfigured({
     };
   }
 
+  const remoteHost = detectRemoteHostEnvironment({ env, platform });
+  if (remoteHost.isRemoteHost) {
+    return {
+      checked: false,
+      updated: false,
+      alreadyConfigured: false,
+      configured: false,
+      hasReadOnlyShortcuts: false,
+      updatedPaths: [],
+      configuredPaths: [],
+      readOnlyPaths: [],
+      reason: remoteHost.isWslRemote ? 'wsl_remote_skipped' : 'remote_host_skipped',
+    };
+  }
+
   const ops = {
     existsFn: fsOps?.existsFn || existsSync,
     readFn: fsOps?.readFn || readFileSync,
@@ -133,6 +148,21 @@ export async function triggerDesktopHostRelaunch({
 } = {}) {
   if (isBlockedInTestSandbox(allowInTest)) {
     return { ok: false, status: 403, error: 'Disabled in test sandbox' };
+  }
+
+  const remoteHost = detectRemoteHostEnvironment({ env, platform });
+  if (remoteHost.isRemoteHost) {
+    return {
+      ok: false,
+      status: 400,
+      errorCode: 'unsupported_remote_host',
+      isRemoteHost: true,
+      isWslRemote: remoteHost.isWslRemote,
+      remoteKind: remoteHost.remoteKind,
+      error: remoteHost.isWslRemote
+        ? 'Host relaunch is unavailable inside WSL; manage window mount from the local Windows host'
+        : 'Host relaunch is unavailable in a remote SSH environment; manage window mount from your local host',
+    };
   }
 
   const rawPref = String(preferredProduct || 'auto').trim().toLowerCase();
