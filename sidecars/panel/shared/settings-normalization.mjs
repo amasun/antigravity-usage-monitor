@@ -215,7 +215,6 @@ export const DEFAULT_STEP_TABLE_COLUMNS = Object.freeze([
   'tokens_combo',
   'cache',
   'cost',
-  'time',
 ]);
 
 export const DEFAULT_STEP_TOKEN_COMBO_FORMAT = 'context:in:cache';

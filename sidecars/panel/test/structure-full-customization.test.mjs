@@ -574,7 +574,6 @@ test('5. SettingsGeneralTab layout preset dropdown (apply/save/delete), Structur
       'tokens_combo',
       'cache',
       'cost',
-      'time',
     ]);
 
     // Apply built-in 'compact_focus' preset via StructurePresetBar dropdown
