@@ -30,6 +30,10 @@ import {
   resolveCapsuleSlotConfig,
   resolveEffectiveModuleConfigs,
 } from '../../../shared/settings-normalization.mjs';
+import {
+  evaluatePromptCacheStatus,
+  formatPromptCacheCountdown,
+} from '../../../shared/telemetry-display-rules.mjs';
 import { ContextSegmentMeter } from './ContextSegmentMeter.js';
 
 const CTX_PILL_BASE_PAD_PX = 14;
@@ -355,6 +359,13 @@ export const ContextWindowWidget = defineComponent({
     });
     bindSubEditable(ctxAgentBadge, 'agentBadge');
 
+    const ctxCachePillTextEl = h('span', { className: 'ctx-cache-ttl-text', text: '' });
+    const ctxCachePillEl = h(
+      'span',
+      { className: 'ctx-cache-ttl-pill text-mono', hidden: true },
+      [createSvgIcon('clock', { size: 10 }), ctxCachePillTextEl]
+    );
+
     const ctxCapSpan = h('span', { className: 'ctx-header-cap', text: '0 / 256.0k' });
     const ctxSummarySep = h('span', { className: 'ctx-header-sep', text: ' ' });
     const ctxPctSpan = h('span', { className: 'ctx-header-pct', text: '(0%)' });
@@ -369,6 +380,7 @@ export const ContextWindowWidget = defineComponent({
       titleIconEl,
       titleTextEl,
       ctxAgentBadge,
+      ctxCachePillEl,
     ]);
     const panelMetaEl = h('span', { className: 'panel-meta' }, [ctxSummaryText]);
     const panelHeaderEl = h('div', { className: 'panel-header' }, [panelTitleEl, panelMetaEl]);
@@ -639,8 +651,71 @@ export const ContextWindowWidget = defineComponent({
     let ctxPillsExpanded = false;
     let isCollapsingCtxPills = false;
     let ctxCollapseTimer = null;
+    let cacheTickTimer = null;
     let lastCascadeId = '';
     let cachedBarWidth = 0;
+
+    function stopCacheTicker() {
+      if (cacheTickTimer) {
+        clearInterval(cacheTickTimer);
+        cacheTickTimer = null;
+      }
+    }
+
+    function syncPromptCachePill(data, { showHeader, isMainScope } = {}) {
+      const promptCache = data?.activeConversation?.promptCache || null;
+      const ev = evaluatePromptCacheStatus(promptCache, data?.settings);
+      const visible =
+        Boolean(showHeader) &&
+        Boolean(isMainScope) &&
+        ev.enabled &&
+        (ev.state === 'warm' || ev.state === 'expiring' || ev.state === 'expired');
+      patchAttr(ctxCachePillEl, 'hidden', !visible);
+      if (!visible) {
+        stopCacheTicker();
+        return false;
+      }
+      const remText = formatPromptCacheCountdown(ev.remainingSec);
+      const pillLabel =
+        ev.state === 'expired'
+          ? t('ctx.cacheExpired')
+          : ev.state === 'expiring'
+            ? t('ctx.cacheExpiring', { time: remText })
+            : t('ctx.cacheWarm', { time: remText });
+      const ttlLabel = formatPromptCacheCountdown(ev.ttlSec);
+      const elapsedLabel = formatPromptCacheCountdown(ev.elapsedSec);
+      const tipText = t('ctx.cacheTooltip', {
+        model: ev.modelLabel || ev.modelFamily || t('fmt.unknownModel'),
+        ttl: ttlLabel,
+        elapsed: elapsedLabel,
+      });
+      patchText(ctxCachePillTextEl, pillLabel);
+      patchAttr(ctxCachePillEl, 'title', tipText);
+      patchClasses(ctxCachePillEl, {
+        'is-warm': ev.state === 'warm',
+        'is-expiring': ev.state === 'expiring',
+        'is-expired': ev.state === 'expired',
+      });
+      const shouldTick = !preview && (ev.state === 'warm' || ev.state === 'expiring');
+      if (shouldTick && !cacheTickTimer) {
+        cacheTickTimer = setInterval(() => {
+          if (!latestData) {
+            stopCacheTicker();
+            return;
+          }
+          const curScope = resolveScopedConversation(latestData, 'all', getCtxAgentId());
+          const curMain = !curScope.ctxAgent || Boolean(curScope.ctxAgent.isMain);
+          const curCfg = resolveEffectiveModuleConfigs(widgetMode, latestData.settings).context;
+          syncPromptCachePill(latestData, {
+            showHeader: curCfg.showHeader !== false,
+            isMainScope: curMain,
+          });
+        }, 1000);
+      } else if (!shouldTick) {
+        stopCacheTicker();
+      }
+      return true;
+    }
 
     function clearCtxExpandAnim() {
       if (ctxCollapseTimer) {
@@ -667,6 +742,8 @@ export const ContextWindowWidget = defineComponent({
       patchText(titleTextEl, t('module.context'));
 
       if (!data) {
+        stopCacheTicker();
+        patchAttr(ctxCachePillEl, 'hidden', true);
         hoverPopover?.hide();
         if (curLocale !== lastLocale) {
           lastLocale = curLocale;
@@ -739,10 +816,17 @@ export const ContextWindowWidget = defineComponent({
         }
       }
 
+      const isMainScope = !ctxAgent || Boolean(ctxAgent.isMain);
+      const showCachePill = syncPromptCachePill(data, { showHeader, isMainScope });
+
       const showInlineMeta = showHeader && (showCapacity || showPct);
       patchAttr(panelMetaEl, 'hidden', !showInlineMeta);
-      patchAttr(panelTitleEl, 'hidden', !showTitle && !showAgentBadge);
-      patchAttr(panelHeaderEl, 'hidden', !showHeader || (!showTitle && !showAgentBadge && !showInlineMeta));
+      patchAttr(panelTitleEl, 'hidden', !showTitle && !showAgentBadge && !showCachePill);
+      patchAttr(
+        panelHeaderEl,
+        'hidden',
+        !showHeader || (!showTitle && !showAgentBadge && !showCachePill && !showInlineMeta)
+      );
       patchClasses(ctxPanel, {
         'is-headerless': !showHeader,
       });
@@ -1171,6 +1255,7 @@ export const ContextWindowWidget = defineComponent({
     }
 
     onCleanup(() => {
+      stopCacheTicker();
       cancelLegendOpenIntent();
       destroyActiveDetailScrollbar();
       clearCtxExpandAnim();
@@ -1183,6 +1268,7 @@ export const ContextWindowWidget = defineComponent({
       refs: {
         update,
         ctxSegmentBar,
+        ctxCachePillEl,
         ...(hoverPopover ? { hoverPopoverEl: hoverPopover.el } : {}),
       },
     };

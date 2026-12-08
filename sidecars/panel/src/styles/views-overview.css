@@ -2606,3 +2606,41 @@
   min-height: 82px;
   padding: 9px 11px;
 }
+
+/* --- 上下文窗口头部：主会话 Prompt Cache 临期参考徽章 --- */
+.ctx-cache-ttl-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  padding: 1px 6px;
+  border-radius: var(--radius-pill);
+  font-size: var(--fs-2xs);
+  line-height: 1.4;
+  white-space: nowrap;
+  flex-shrink: 0;
+  background: var(--modern-surface-subtle);
+  color: var(--text-secondary);
+}
+
+.ctx-cache-ttl-pill[hidden] {
+  display: none !important;
+}
+
+.ctx-cache-ttl-pill.is-warm {
+  background: color-mix(in srgb, var(--metric-ok) 13%, var(--modern-surface-subtle));
+  color: var(--metric-ok);
+}
+
+.ctx-cache-ttl-pill.is-expiring {
+  background: color-mix(in srgb, var(--metric-warn) 16%, var(--modern-surface-subtle));
+  color: var(--metric-warn);
+}
+
+.ctx-cache-ttl-pill.is-expired {
+  background: color-mix(in srgb, var(--metric-danger) 14%, var(--modern-surface-subtle));
+  color: var(--metric-danger);
+}
+
+.ctx-cache-ttl-pill > .svg-icon {
+  flex-shrink: 0;
+}

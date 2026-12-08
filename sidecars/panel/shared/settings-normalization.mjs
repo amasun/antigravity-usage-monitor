@@ -103,6 +103,7 @@ export const TOPBAR_SLOT_KEYS = Object.freeze([
   'cost',
   'session_cost',
   'cache_hit',
+  'cache_ttl',
   'session_tokens',
   'quota_auto',
   'gemini_5h',
@@ -2492,4 +2493,222 @@ export function isNetworkProxyFeatureActive(settings) {
   if (mode === 'system') return true;
   if (mode === 'manual') return Boolean(normalizeNetworkProxyUrl(settings.networkProxyUrl));
   return false;
+}
+
+// ---------------------------------------------------------------------------
+// 主会话 Prompt Cache 临期预警设置（纯本地估算、默认关闭、在运行设置中手动开启）
+// ---------------------------------------------------------------------------
+
+export const DEFAULT_PROMPT_CACHE_ALERT_ENABLED = false;
+export const DEFAULT_PROMPT_CACHE_MIN_CONTEXT_PCT = 50;
+export const PROMPT_CACHE_MIN_CONTEXT_PCT_PRESETS = Object.freeze([
+  0,
+  20,
+  30,
+  40,
+  50,
+  60,
+  70,
+  80,
+  90,
+]);
+export const DEFAULT_PROMPT_CACHE_WARN_BEFORE_SEC = 60;
+export const PROMPT_CACHE_WARN_BEFORE_PRESETS = Object.freeze([30, 60, 90, 120, 180]);
+export const DEFAULT_PROMPT_CACHE_OVERLAY_ALERT = true;
+export const DEFAULT_PROMPT_CACHE_DESKTOP_NOTIFY = false;
+export const PROMPT_CACHE_FAMILIES = Object.freeze(['Claude', 'Gemini', 'GPT', 'Other']);
+export const DEFAULT_PROMPT_CACHE_FAMILY_TTL_SEC = Object.freeze({
+  Claude: 300,
+  Gemini: 300,
+  GPT: 300,
+  Other: 0,
+});
+export const PROMPT_CACHE_TTL_PRESET_SECONDS = Object.freeze([
+  0,
+  120,
+  180,
+  240,
+  300,
+  480,
+  600,
+  900,
+  1800,
+  3600,
+]);
+export const MIN_PROMPT_CACHE_TTL_SEC = 60;
+export const MAX_PROMPT_CACHE_TTL_SEC = 7200;
+const MAX_PROMPT_CACHE_MODEL_OVERRIDES = 128;
+const PROMPT_CACHE_MODEL_KEY_RE =
+  /^(?:model:[a-z0-9][a-z0-9._-]{0,119}|MODEL_[A-Z0-9_]{1,120})$/;
+
+export function normalizePromptCacheAlertEnabled(val) {
+  return val === true;
+}
+
+export function normalizePromptCacheMinContextPct(val) {
+  if (val === undefined || val === null || val === '') {
+    return DEFAULT_PROMPT_CACHE_MIN_CONTEXT_PCT;
+  }
+  const num = Number(val);
+  if (!Number.isFinite(num) || num < 0) return DEFAULT_PROMPT_CACHE_MIN_CONTEXT_PCT;
+  return Math.min(100, Math.round(num));
+}
+
+export function normalizePromptCacheWarnBeforeSec(val) {
+  if (val === undefined || val === null || val === '') {
+    return DEFAULT_PROMPT_CACHE_WARN_BEFORE_SEC;
+  }
+  const num = Number(val);
+  if (!Number.isFinite(num) || num <= 0) return DEFAULT_PROMPT_CACHE_WARN_BEFORE_SEC;
+  return Math.max(15, Math.min(600, Math.round(num)));
+}
+
+export function normalizePromptCacheOverlayAlert(val) {
+  return val !== false;
+}
+
+export function normalizePromptCacheDesktopNotify(val) {
+  return val === true;
+}
+
+export function normalizePromptCacheTtlSeconds(val, fallback = null) {
+  if (val === undefined || val === null || val === '') return fallback;
+  const num = Number(val);
+  if (!Number.isFinite(num) || num < 0) return fallback;
+  if (num === 0) return 0;
+  return Math.max(MIN_PROMPT_CACHE_TTL_SEC, Math.min(MAX_PROMPT_CACHE_TTL_SEC, Math.round(num)));
+}
+
+export function normalizePromptCacheFamilyTtlSec(raw) {
+  const src = raw && typeof raw === 'object' && !Array.isArray(raw) ? raw : {};
+  const out = {};
+  for (const family of PROMPT_CACHE_FAMILIES) {
+    const defVal = DEFAULT_PROMPT_CACHE_FAMILY_TTL_SEC[family];
+    const parsed = normalizePromptCacheTtlSeconds(src[family], defVal);
+    out[family] = parsed === null ? defVal : parsed;
+  }
+  return out;
+}
+
+export function normalizePromptCacheModelTtlSec(raw) {
+  const src = raw && typeof raw === 'object' && !Array.isArray(raw) ? raw : {};
+  const out = {};
+  let count = 0;
+  for (const [rawKey, rawVal] of Object.entries(src)) {
+    if (count >= MAX_PROMPT_CACHE_MODEL_OVERRIDES) break;
+    const key = String(rawKey || '').trim();
+    if (!PROMPT_CACHE_MODEL_KEY_RE.test(key)) continue;
+    const parsed = normalizePromptCacheTtlSeconds(rawVal, null);
+    if (parsed === null) continue;
+    out[key] = parsed;
+    count += 1;
+  }
+  return out;
+}
+
+export function normalizePromptCacheFamilyName(rawFamily) {
+  const text = String(rawFamily || '').trim().toLowerCase();
+  if (text === 'claude' || text.includes('anthropic')) return 'Claude';
+  if (text === 'gemini' || text.includes('google')) return 'Gemini';
+  if (text === 'gpt' || text.includes('openai')) return 'GPT';
+  return 'Other';
+}
+
+/**
+ * 将主会话模型标识归一为与上下文窗口配置一致的 `model:<baseId>` 模型组 ID
+ * （例如 `gemini-4-carbon-high` -> `model:gemini-4-carbon`、`claude-opus-5-5-max` -> `model:claude-opus-5-5`）。
+ *
+ * @param {{ modelKey?: string, modelUpstream?: string, modelLabel?: string }} [info]
+ * @returns {string}
+ */
+export function derivePromptCacheModelGroupId({
+  modelKey = '',
+  modelUpstream = '',
+  modelLabel = '',
+} = {}) {
+  const cleanUpstream = String(modelUpstream || '')
+    .trim()
+    .replace(/·(?:压缩|Compact)\s*$/iu, '')
+    .replace(/\s*\[[^\]]+\]\s*$/, '')
+    .trim()
+    .toLowerCase();
+  const pickSlug = (raw) => {
+    const s = String(raw || '').trim().toLowerCase();
+    if (!s || /^model_placeholder_/i.test(s) || s === 'unknown') return '';
+    const stripped = s
+      .replace(/-(?:extra-high|extra-low|low|medium|high|xhigh|extra|max)$/i, '')
+      .replace(/[^a-z0-9._-]+/g, '-')
+      .replace(/-+/g, '-')
+      .replace(/^-+|-+$/g, '');
+    return stripped && /^[a-z0-9][a-z0-9._-]{0,119}$/.test(stripped) ? `model:${stripped}` : '';
+  };
+  const fromUpstream = pickSlug(cleanUpstream);
+  if (fromUpstream) return fromUpstream;
+
+  const cleanKey = String(modelKey || '').trim();
+  if (/^MODEL_[A-Z0-9_]{1,120}$/.test(cleanKey) && cleanKey !== 'MODEL_UNSPECIFIED' && cleanKey !== 'MODEL_UNKNOWN') {
+    return cleanKey;
+  }
+  const fromKey = pickSlug(cleanKey);
+  if (fromKey) return fromKey;
+
+  const cleanLabel = String(modelLabel || '')
+    .trim()
+    .replace(/\s*\[[^\]]+\]\s*$/, '')
+    .replace(/\s*\((?:Max|XHigh|High|Medium|Low|Extra[ -]High|Extra[ -]Low|Extra)\)\s*$/i, '')
+    .trim();
+  return pickSlug(cleanLabel);
+}
+
+/**
+ * 按「模型组精确覆盖 > 原始模型键覆盖 > 模型家族默认」解析主会话当前模型的参考缓存时间（秒）。
+ *
+ * @param {{ modelGroupId?: string, modelKey?: string, modelFamily?: string } | null | undefined} info
+ * @param {Record<string, unknown> | null | undefined} settings
+ * @returns {{ ttlSec: number, source: 'model' | 'family' | 'disabled', family: string, familyDefaultSec: number }}
+ */
+export function resolvePromptCacheTtlSec(info, settings = null) {
+  const family = normalizePromptCacheFamilyName(info?.modelFamily);
+  const familyMap = normalizePromptCacheFamilyTtlSec(settings?.promptCacheFamilyTtlSec);
+  const modelMap = normalizePromptCacheModelTtlSec(settings?.promptCacheModelTtlSec);
+  const familyDefaultSec = Number(familyMap[family] ?? 0);
+  const groupId = String(info?.modelGroupId || '').trim();
+  const modelKey = String(info?.modelKey || '').trim();
+
+  if (groupId && Object.prototype.hasOwnProperty.call(modelMap, groupId)) {
+    const val = Number(modelMap[groupId]);
+    return {
+      ttlSec: val,
+      source: val > 0 ? 'model' : 'disabled',
+      family,
+      familyDefaultSec,
+    };
+  }
+  if (groupId.endsWith('-thinking')) {
+    const baseGroupId = groupId.slice(0, -'-thinking'.length);
+    if (baseGroupId && Object.prototype.hasOwnProperty.call(modelMap, baseGroupId)) {
+      const val = Number(modelMap[baseGroupId]);
+      return {
+        ttlSec: val,
+        source: val > 0 ? 'model' : 'disabled',
+        family,
+        familyDefaultSec,
+      };
+    }
+  }
+  if (modelKey && Object.prototype.hasOwnProperty.call(modelMap, modelKey)) {
+    const val = Number(modelMap[modelKey]);
+    return {
+      ttlSec: val,
+      source: val > 0 ? 'model' : 'disabled',
+      family,
+      familyDefaultSec,
+    };
+  }
+  return {
+    ttlSec: familyDefaultSec,
+    source: familyDefaultSec > 0 ? 'family' : 'disabled',
+    family,
+    familyDefaultSec,
+  };
 }

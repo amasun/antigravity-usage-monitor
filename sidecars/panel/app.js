@@ -2,7 +2,7 @@
 'use strict';
 
 // --- shared/settings-normalization.mjs ---
-const { SUPPORTED_LOCALE_ENTRIES, SUPPORTED_LOCALES, SUPPORTED_LANGUAGES, THEME_ACCENT_KEYS, FONT_SCALE_KEYS, TOPBAR_SLOT_KEYS, DEFAULT_TOPBAR_SLOTS, MIN_TOPBAR_SLOTS, MAX_TOPBAR_SLOTS, DEFAULT_CLI_STATUSLINE_SLOTS, MIN_CLI_STATUSLINE_SLOTS, MAX_CLI_STATUSLINE_SLOTS, CLI_STATUSLINE_PRESETS, OVERVIEW_MODULE_KEYS, DEFAULT_OVERVIEW_MODULES, DEFAULT_HOVER_MODULES, METRIC_CARD_STYLES, HOVER_METRIC_STYLES, DEFAULT_OVERVIEW_METRIC_STYLE, DEFAULT_HOVER_METRIC_STYLE, DEFAULT_HOVER_SYNC_OVERVIEW_METRICS, MAX_LARGE_METRIC_SLOTS, METRIC_GRID_COLS, METRIC_GRID_ROWS, DEFAULT_METRIC_ROWS, DEFAULT_OVERVIEW_METRIC_ROWS, DEFAULT_HOVER_METRIC_ROWS, METRIC_CARD_SIZES, DEFAULT_OVERVIEW_METRIC_SIZES, DEFAULT_HOVER_METRIC_SIZES, METRIC_TEXT_MODES, DEFAULT_METRIC_TEXT_MODE, DEFAULT_OVERVIEW_METRIC_TEXT_MODE, DEFAULT_HOVER_METRIC_TEXT_MODE, MAX_OVERVIEW_METRICS, OVERVIEW_METRIC_KEYS, DEFAULT_OVERVIEW_METRICS, DEFAULT_HOVER_METRICS, STEP_TABLE_COLUMN_KEYS, DEFAULT_STEP_TABLE_COLUMNS, DEFAULT_STEP_TOKEN_COMBO_FORMAT, STEP_TOKEN_SEGMENT_ALIASES, POPOVER_WIDTH_MODES, MIN_POPOVER_WIDTH, MAX_POPOVER_WIDTH, DEFAULT_POPOVER_WIDTH, resolveLocaleFromLanguageTag, normalizeLanguageSetting, normalizeThemeAccent, normalizeFontScale, normalizeModelDisplayMode, normalizePopoverWidthMode, normalizePopoverWidth, parseStepTokenComboSegments, normalizeStepTokenComboFormat, normalizePluginUpdateMode, normalizeWindowMountMode, VSCODE_MOUNT_MODES, DEFAULT_VSCODE_MOUNT_MODE, normalizeVsCodeMountMode, normalizeWeeklyLimitMode, normalizeTopbarCapsuleSlots, normalizeCliStatusLineSlots, resolveEffectiveCliStatusLineSlots, normalizeOverviewMetrics, normalizeOverviewModules, normalizeHoverModules, normalizeMetricCardStyle, normalizeOverviewMetricStyle, normalizeHoverMetricStyle, normalizeMetricGridRows, normalizeOverviewMetricRows, normalizeHoverMetricRows, normalizeMetricCardSize, normalizeMetricCardSizes, normalizeOverviewMetricSizes, normalizeHoverMetricSizes, normalizeMetricTextMode, normalizeOverviewMetricTextMode, normalizeHoverMetricTextMode, deriveMetricCardStyleFromLayout, packMetricBentoLayout, normalizeHoverSyncOverviewMetrics, normalizeHoverMetrics, resolveEffectiveMetricMatrixConfig, normalizeStepTableColumns, normalizeStandalonePort, normalizeModernUi, CONTEXT_AGENT_MODES, DEFAULT_CONTEXT_AGENT_MODE, TOPBAR_MULTI_SESSION_MODES, DEFAULT_TOPBAR_MULTI_SESSION_MODE, normalizeTopbarMultiSessionMode, isTopbarMultiSessionVisible, QUOTA_DISPLAY_MODES, DEFAULT_QUOTA_DISPLAY_MODE, normalizeQuotaDisplayMode, QUOTA_RESET_TIME_FORMATS, DEFAULT_QUOTA_RESET_TIME_FORMAT, normalizeQuotaResetTimeFormat, QUOTA_PACE_MARKER_MODES, DEFAULT_QUOTA_PACE_MARKER, normalizeQuotaPaceMarker, ACCOUNT_QUOTA_REFRESH_MINUTES, DEFAULT_ACCOUNT_QUOTA_REFRESH_MINUTES, normalizeAccountQuotaRefreshMinutes, ACCOUNT_AUTO_SWITCH_THRESHOLDS, DEFAULT_ACCOUNT_AUTO_SWITCH_THRESHOLD, normalizeAccountAutoSwitchThreshold, normalizeContextAgentMode, normalizeExperimentalQuotaReservation, normalizeExperimentalModernUi, normalizeAutoConfigureLaunch, normalizeEnableRemoteSshTelemetry, normalizeEnableCliUsageHook, normalizeDeveloperModeEnabled, normalizeRiskyFeaturesEnabled, isRiskyFeaturesGateOpen, isContextWindowFeatureActive, isAccountSwitchFeatureActive, STAGE_COLOR_TOKENS, METRIC_STAGE_FAMILY_KEYS, METRIC_STAGE_FAMILY_DEFS, CONTEXT_UI_CHANNEL_KEYS, QUOTA_LEGEND_ITEM_KEYS, CAPSULE_HOVER_MODES, DEFAULT_CAPSULE_HOVER_MODE, DEFAULT_HOVER_INTERACTIVE, CAPSULE_CLICK_ACTIONS, DEFAULT_CAPSULE_CLICK_ACTION, MULTI_SESSION_CAPSULE_STYLES, DEFAULT_MULTI_SESSION_CAPSULE_STYLE, CAPSULE_PCT_SLOT_KEYS, CAPSULE_GRAPHIC_MODES, CAPSULE_CONTEXT_HOVER_LEGEND_MODES, DEFAULT_CAPSULE_CONTEXT_HOVER_LEGEND_MODE, CLI_GRAPHIC_MODES, SLOT_DENSITY_MODES, STEP_COLORABLE_COLUMN_KEYS, STEP_UNIT_COLUMN_KEYS, MAX_CUSTOM_STRUCTURE_PRESETS, DEFAULT_MODULE_CONFIGS, DEFAULT_HOVER_MODULE_CONFIGS, cloneDefaultHoverModuleConfigs, normalizeStageColorValue, getDefaultMetricStageRule, normalizeSingleMetricStageRule, isDefaultMetricStageRule, normalizeMetricStageRules, resolveMetricStageRule, resolveMetricStageFamilyForKey, normalizeContextChannelColors, normalizeCapsuleHoverMode, normalizeHoverInteractive, normalizeCapsuleClickAction, normalizeMultiSessionCapsuleStyle, normalizeCapsuleContextHoverLegendMode, getDefaultCapsuleSlotConfig, resolveCapsuleSlotConfig, normalizeCapsuleSlotConfigs, getDefaultCliSlotConfig, resolveCliSlotConfig, normalizeCliSlotConfigs, normalizeModuleConfigs, normalizeHoverModuleConfigs, resolveEffectiveModuleConfigs, normalizeStepColumnConfigs, normalizeStructurePresetSnapshot, normalizeStructurePresets, BUILT_IN_STRUCTURE_PRESETS, NETWORK_PROXY_MODES, DEFAULT_NETWORK_PROXY_MODE, DEFAULT_NETWORK_PROXY_BYPASS, normalizeNetworkProxyMode, formatNetworkProxyHost, normalizeNetworkProxyUrl, isValidNetworkProxyUrl, maskNetworkProxyUrl, normalizeNetworkProxyBypass, isValidNetworkProxyBypass, isNetworkProxyGateOpen, isNetworkProxyFeatureActive } = (() => {
+const { SUPPORTED_LOCALE_ENTRIES, SUPPORTED_LOCALES, SUPPORTED_LANGUAGES, THEME_ACCENT_KEYS, FONT_SCALE_KEYS, TOPBAR_SLOT_KEYS, DEFAULT_TOPBAR_SLOTS, MIN_TOPBAR_SLOTS, MAX_TOPBAR_SLOTS, DEFAULT_CLI_STATUSLINE_SLOTS, MIN_CLI_STATUSLINE_SLOTS, MAX_CLI_STATUSLINE_SLOTS, CLI_STATUSLINE_PRESETS, OVERVIEW_MODULE_KEYS, DEFAULT_OVERVIEW_MODULES, DEFAULT_HOVER_MODULES, METRIC_CARD_STYLES, HOVER_METRIC_STYLES, DEFAULT_OVERVIEW_METRIC_STYLE, DEFAULT_HOVER_METRIC_STYLE, DEFAULT_HOVER_SYNC_OVERVIEW_METRICS, MAX_LARGE_METRIC_SLOTS, METRIC_GRID_COLS, METRIC_GRID_ROWS, DEFAULT_METRIC_ROWS, DEFAULT_OVERVIEW_METRIC_ROWS, DEFAULT_HOVER_METRIC_ROWS, METRIC_CARD_SIZES, DEFAULT_OVERVIEW_METRIC_SIZES, DEFAULT_HOVER_METRIC_SIZES, METRIC_TEXT_MODES, DEFAULT_METRIC_TEXT_MODE, DEFAULT_OVERVIEW_METRIC_TEXT_MODE, DEFAULT_HOVER_METRIC_TEXT_MODE, MAX_OVERVIEW_METRICS, OVERVIEW_METRIC_KEYS, DEFAULT_OVERVIEW_METRICS, DEFAULT_HOVER_METRICS, STEP_TABLE_COLUMN_KEYS, DEFAULT_STEP_TABLE_COLUMNS, DEFAULT_STEP_TOKEN_COMBO_FORMAT, STEP_TOKEN_SEGMENT_ALIASES, POPOVER_WIDTH_MODES, MIN_POPOVER_WIDTH, MAX_POPOVER_WIDTH, DEFAULT_POPOVER_WIDTH, resolveLocaleFromLanguageTag, normalizeLanguageSetting, normalizeThemeAccent, normalizeFontScale, normalizeModelDisplayMode, normalizePopoverWidthMode, normalizePopoverWidth, parseStepTokenComboSegments, normalizeStepTokenComboFormat, normalizePluginUpdateMode, normalizeWindowMountMode, VSCODE_MOUNT_MODES, DEFAULT_VSCODE_MOUNT_MODE, normalizeVsCodeMountMode, normalizeWeeklyLimitMode, normalizeTopbarCapsuleSlots, normalizeCliStatusLineSlots, resolveEffectiveCliStatusLineSlots, normalizeOverviewMetrics, normalizeOverviewModules, normalizeHoverModules, normalizeMetricCardStyle, normalizeOverviewMetricStyle, normalizeHoverMetricStyle, normalizeMetricGridRows, normalizeOverviewMetricRows, normalizeHoverMetricRows, normalizeMetricCardSize, normalizeMetricCardSizes, normalizeOverviewMetricSizes, normalizeHoverMetricSizes, normalizeMetricTextMode, normalizeOverviewMetricTextMode, normalizeHoverMetricTextMode, deriveMetricCardStyleFromLayout, packMetricBentoLayout, normalizeHoverSyncOverviewMetrics, normalizeHoverMetrics, resolveEffectiveMetricMatrixConfig, normalizeStepTableColumns, normalizeStandalonePort, normalizeModernUi, CONTEXT_AGENT_MODES, DEFAULT_CONTEXT_AGENT_MODE, TOPBAR_MULTI_SESSION_MODES, DEFAULT_TOPBAR_MULTI_SESSION_MODE, normalizeTopbarMultiSessionMode, isTopbarMultiSessionVisible, QUOTA_DISPLAY_MODES, DEFAULT_QUOTA_DISPLAY_MODE, normalizeQuotaDisplayMode, QUOTA_RESET_TIME_FORMATS, DEFAULT_QUOTA_RESET_TIME_FORMAT, normalizeQuotaResetTimeFormat, QUOTA_PACE_MARKER_MODES, DEFAULT_QUOTA_PACE_MARKER, normalizeQuotaPaceMarker, ACCOUNT_QUOTA_REFRESH_MINUTES, DEFAULT_ACCOUNT_QUOTA_REFRESH_MINUTES, normalizeAccountQuotaRefreshMinutes, ACCOUNT_AUTO_SWITCH_THRESHOLDS, DEFAULT_ACCOUNT_AUTO_SWITCH_THRESHOLD, normalizeAccountAutoSwitchThreshold, normalizeContextAgentMode, normalizeExperimentalQuotaReservation, normalizeExperimentalModernUi, normalizeAutoConfigureLaunch, normalizeEnableRemoteSshTelemetry, normalizeEnableCliUsageHook, normalizeDeveloperModeEnabled, normalizeRiskyFeaturesEnabled, isRiskyFeaturesGateOpen, isContextWindowFeatureActive, isAccountSwitchFeatureActive, STAGE_COLOR_TOKENS, METRIC_STAGE_FAMILY_KEYS, METRIC_STAGE_FAMILY_DEFS, CONTEXT_UI_CHANNEL_KEYS, QUOTA_LEGEND_ITEM_KEYS, CAPSULE_HOVER_MODES, DEFAULT_CAPSULE_HOVER_MODE, DEFAULT_HOVER_INTERACTIVE, CAPSULE_CLICK_ACTIONS, DEFAULT_CAPSULE_CLICK_ACTION, MULTI_SESSION_CAPSULE_STYLES, DEFAULT_MULTI_SESSION_CAPSULE_STYLE, CAPSULE_PCT_SLOT_KEYS, CAPSULE_GRAPHIC_MODES, CAPSULE_CONTEXT_HOVER_LEGEND_MODES, DEFAULT_CAPSULE_CONTEXT_HOVER_LEGEND_MODE, CLI_GRAPHIC_MODES, SLOT_DENSITY_MODES, STEP_COLORABLE_COLUMN_KEYS, STEP_UNIT_COLUMN_KEYS, MAX_CUSTOM_STRUCTURE_PRESETS, DEFAULT_MODULE_CONFIGS, DEFAULT_HOVER_MODULE_CONFIGS, cloneDefaultHoverModuleConfigs, normalizeStageColorValue, getDefaultMetricStageRule, normalizeSingleMetricStageRule, isDefaultMetricStageRule, normalizeMetricStageRules, resolveMetricStageRule, resolveMetricStageFamilyForKey, normalizeContextChannelColors, normalizeCapsuleHoverMode, normalizeHoverInteractive, normalizeCapsuleClickAction, normalizeMultiSessionCapsuleStyle, normalizeCapsuleContextHoverLegendMode, getDefaultCapsuleSlotConfig, resolveCapsuleSlotConfig, normalizeCapsuleSlotConfigs, getDefaultCliSlotConfig, resolveCliSlotConfig, normalizeCliSlotConfigs, normalizeModuleConfigs, normalizeHoverModuleConfigs, resolveEffectiveModuleConfigs, normalizeStepColumnConfigs, normalizeStructurePresetSnapshot, normalizeStructurePresets, BUILT_IN_STRUCTURE_PRESETS, NETWORK_PROXY_MODES, DEFAULT_NETWORK_PROXY_MODE, DEFAULT_NETWORK_PROXY_BYPASS, normalizeNetworkProxyMode, formatNetworkProxyHost, normalizeNetworkProxyUrl, isValidNetworkProxyUrl, maskNetworkProxyUrl, normalizeNetworkProxyBypass, isValidNetworkProxyBypass, isNetworkProxyGateOpen, isNetworkProxyFeatureActive, DEFAULT_PROMPT_CACHE_ALERT_ENABLED, DEFAULT_PROMPT_CACHE_MIN_CONTEXT_PCT, PROMPT_CACHE_MIN_CONTEXT_PCT_PRESETS, DEFAULT_PROMPT_CACHE_WARN_BEFORE_SEC, PROMPT_CACHE_WARN_BEFORE_PRESETS, DEFAULT_PROMPT_CACHE_OVERLAY_ALERT, DEFAULT_PROMPT_CACHE_DESKTOP_NOTIFY, PROMPT_CACHE_FAMILIES, DEFAULT_PROMPT_CACHE_FAMILY_TTL_SEC, PROMPT_CACHE_TTL_PRESET_SECONDS, MIN_PROMPT_CACHE_TTL_SEC, MAX_PROMPT_CACHE_TTL_SEC, normalizePromptCacheAlertEnabled, normalizePromptCacheMinContextPct, normalizePromptCacheWarnBeforeSec, normalizePromptCacheOverlayAlert, normalizePromptCacheDesktopNotify, normalizePromptCacheTtlSeconds, normalizePromptCacheFamilyTtlSec, normalizePromptCacheModelTtlSec, normalizePromptCacheFamilyName, derivePromptCacheModelGroupId, resolvePromptCacheTtlSec } = (() => {
 const SUPPORTED_LOCALE_ENTRIES = Object.freeze([
 Object.freeze({
 locale: 'zh-CN',
@@ -99,6 +99,7 @@ const TOPBAR_SLOT_KEYS = Object.freeze([
 'cost',
 'session_cost',
 'cache_hit',
+'cache_ttl',
 'session_tokens',
 'quota_auto',
 'gemini_5h',
@@ -2005,7 +2006,195 @@ if(mode === 'system')return true;
 if(mode === 'manual')return Boolean(normalizeNetworkProxyUrl(settings.networkProxyUrl));
 return false;
 }
-return { SUPPORTED_LOCALE_ENTRIES, SUPPORTED_LOCALES, SUPPORTED_LANGUAGES, THEME_ACCENT_KEYS, FONT_SCALE_KEYS, TOPBAR_SLOT_KEYS, DEFAULT_TOPBAR_SLOTS, MIN_TOPBAR_SLOTS, MAX_TOPBAR_SLOTS, DEFAULT_CLI_STATUSLINE_SLOTS, MIN_CLI_STATUSLINE_SLOTS, MAX_CLI_STATUSLINE_SLOTS, CLI_STATUSLINE_PRESETS, OVERVIEW_MODULE_KEYS, DEFAULT_OVERVIEW_MODULES, DEFAULT_HOVER_MODULES, METRIC_CARD_STYLES, HOVER_METRIC_STYLES, DEFAULT_OVERVIEW_METRIC_STYLE, DEFAULT_HOVER_METRIC_STYLE, DEFAULT_HOVER_SYNC_OVERVIEW_METRICS, MAX_LARGE_METRIC_SLOTS, METRIC_GRID_COLS, METRIC_GRID_ROWS, DEFAULT_METRIC_ROWS, DEFAULT_OVERVIEW_METRIC_ROWS, DEFAULT_HOVER_METRIC_ROWS, METRIC_CARD_SIZES, DEFAULT_OVERVIEW_METRIC_SIZES, DEFAULT_HOVER_METRIC_SIZES, METRIC_TEXT_MODES, DEFAULT_METRIC_TEXT_MODE, DEFAULT_OVERVIEW_METRIC_TEXT_MODE, DEFAULT_HOVER_METRIC_TEXT_MODE, MAX_OVERVIEW_METRICS, OVERVIEW_METRIC_KEYS, DEFAULT_OVERVIEW_METRICS, DEFAULT_HOVER_METRICS, STEP_TABLE_COLUMN_KEYS, DEFAULT_STEP_TABLE_COLUMNS, DEFAULT_STEP_TOKEN_COMBO_FORMAT, STEP_TOKEN_SEGMENT_ALIASES, POPOVER_WIDTH_MODES, MIN_POPOVER_WIDTH, MAX_POPOVER_WIDTH, DEFAULT_POPOVER_WIDTH, resolveLocaleFromLanguageTag, normalizeLanguageSetting, normalizeThemeAccent, normalizeFontScale, normalizeModelDisplayMode, normalizePopoverWidthMode, normalizePopoverWidth, parseStepTokenComboSegments, normalizeStepTokenComboFormat, normalizePluginUpdateMode, normalizeWindowMountMode, VSCODE_MOUNT_MODES, DEFAULT_VSCODE_MOUNT_MODE, normalizeVsCodeMountMode, normalizeWeeklyLimitMode, normalizeTopbarCapsuleSlots, normalizeCliStatusLineSlots, resolveEffectiveCliStatusLineSlots, normalizeOverviewMetrics, normalizeOverviewModules, normalizeHoverModules, normalizeMetricCardStyle, normalizeOverviewMetricStyle, normalizeHoverMetricStyle, normalizeMetricGridRows, normalizeOverviewMetricRows, normalizeHoverMetricRows, normalizeMetricCardSize, normalizeMetricCardSizes, normalizeOverviewMetricSizes, normalizeHoverMetricSizes, normalizeMetricTextMode, normalizeOverviewMetricTextMode, normalizeHoverMetricTextMode, deriveMetricCardStyleFromLayout, packMetricBentoLayout, normalizeHoverSyncOverviewMetrics, normalizeHoverMetrics, resolveEffectiveMetricMatrixConfig, normalizeStepTableColumns, normalizeStandalonePort, normalizeModernUi, CONTEXT_AGENT_MODES, DEFAULT_CONTEXT_AGENT_MODE, TOPBAR_MULTI_SESSION_MODES, DEFAULT_TOPBAR_MULTI_SESSION_MODE, normalizeTopbarMultiSessionMode, isTopbarMultiSessionVisible, QUOTA_DISPLAY_MODES, DEFAULT_QUOTA_DISPLAY_MODE, normalizeQuotaDisplayMode, QUOTA_RESET_TIME_FORMATS, DEFAULT_QUOTA_RESET_TIME_FORMAT, normalizeQuotaResetTimeFormat, QUOTA_PACE_MARKER_MODES, DEFAULT_QUOTA_PACE_MARKER, normalizeQuotaPaceMarker, ACCOUNT_QUOTA_REFRESH_MINUTES, DEFAULT_ACCOUNT_QUOTA_REFRESH_MINUTES, normalizeAccountQuotaRefreshMinutes, ACCOUNT_AUTO_SWITCH_THRESHOLDS, DEFAULT_ACCOUNT_AUTO_SWITCH_THRESHOLD, normalizeAccountAutoSwitchThreshold, normalizeContextAgentMode, normalizeExperimentalQuotaReservation, normalizeExperimentalModernUi, normalizeAutoConfigureLaunch, normalizeEnableRemoteSshTelemetry, normalizeEnableCliUsageHook, normalizeDeveloperModeEnabled, normalizeRiskyFeaturesEnabled, isRiskyFeaturesGateOpen, isContextWindowFeatureActive, isAccountSwitchFeatureActive, STAGE_COLOR_TOKENS, METRIC_STAGE_FAMILY_KEYS, METRIC_STAGE_FAMILY_DEFS, CONTEXT_UI_CHANNEL_KEYS, QUOTA_LEGEND_ITEM_KEYS, CAPSULE_HOVER_MODES, DEFAULT_CAPSULE_HOVER_MODE, DEFAULT_HOVER_INTERACTIVE, CAPSULE_CLICK_ACTIONS, DEFAULT_CAPSULE_CLICK_ACTION, MULTI_SESSION_CAPSULE_STYLES, DEFAULT_MULTI_SESSION_CAPSULE_STYLE, CAPSULE_PCT_SLOT_KEYS, CAPSULE_GRAPHIC_MODES, CAPSULE_CONTEXT_HOVER_LEGEND_MODES, DEFAULT_CAPSULE_CONTEXT_HOVER_LEGEND_MODE, CLI_GRAPHIC_MODES, SLOT_DENSITY_MODES, STEP_COLORABLE_COLUMN_KEYS, STEP_UNIT_COLUMN_KEYS, MAX_CUSTOM_STRUCTURE_PRESETS, DEFAULT_MODULE_CONFIGS, DEFAULT_HOVER_MODULE_CONFIGS, cloneDefaultHoverModuleConfigs, normalizeStageColorValue, getDefaultMetricStageRule, normalizeSingleMetricStageRule, isDefaultMetricStageRule, normalizeMetricStageRules, resolveMetricStageRule, resolveMetricStageFamilyForKey, normalizeContextChannelColors, normalizeCapsuleHoverMode, normalizeHoverInteractive, normalizeCapsuleClickAction, normalizeMultiSessionCapsuleStyle, normalizeCapsuleContextHoverLegendMode, getDefaultCapsuleSlotConfig, resolveCapsuleSlotConfig, normalizeCapsuleSlotConfigs, getDefaultCliSlotConfig, resolveCliSlotConfig, normalizeCliSlotConfigs, normalizeModuleConfigs, normalizeHoverModuleConfigs, resolveEffectiveModuleConfigs, normalizeStepColumnConfigs, normalizeStructurePresetSnapshot, normalizeStructurePresets, BUILT_IN_STRUCTURE_PRESETS, NETWORK_PROXY_MODES, DEFAULT_NETWORK_PROXY_MODE, DEFAULT_NETWORK_PROXY_BYPASS, normalizeNetworkProxyMode, formatNetworkProxyHost, normalizeNetworkProxyUrl, isValidNetworkProxyUrl, maskNetworkProxyUrl, normalizeNetworkProxyBypass, isValidNetworkProxyBypass, isNetworkProxyGateOpen, isNetworkProxyFeatureActive };
+
+const DEFAULT_PROMPT_CACHE_ALERT_ENABLED = false;
+const DEFAULT_PROMPT_CACHE_MIN_CONTEXT_PCT = 50;
+const PROMPT_CACHE_MIN_CONTEXT_PCT_PRESETS = Object.freeze([
+0,
+20,
+30,
+40,
+50,
+60,
+70,
+80,
+90,
+]);
+const DEFAULT_PROMPT_CACHE_WARN_BEFORE_SEC = 60;
+const PROMPT_CACHE_WARN_BEFORE_PRESETS = Object.freeze([30,60,90,120,180]);
+const DEFAULT_PROMPT_CACHE_OVERLAY_ALERT = true;
+const DEFAULT_PROMPT_CACHE_DESKTOP_NOTIFY = false;
+const PROMPT_CACHE_FAMILIES = Object.freeze(['Claude','Gemini','GPT','Other']);
+const DEFAULT_PROMPT_CACHE_FAMILY_TTL_SEC = Object.freeze({
+Claude: 300,
+Gemini: 300,
+GPT: 300,
+Other: 0,
+});
+const PROMPT_CACHE_TTL_PRESET_SECONDS = Object.freeze([
+0,
+120,
+180,
+240,
+300,
+480,
+600,
+900,
+1800,
+3600,
+]);
+const MIN_PROMPT_CACHE_TTL_SEC = 60;
+const MAX_PROMPT_CACHE_TTL_SEC = 7200;
+const MAX_PROMPT_CACHE_MODEL_OVERRIDES = 128;
+const PROMPT_CACHE_MODEL_KEY_RE =
+/^(?:model:[a-z0-9][a-z0-9._-]{0,119}|MODEL_[A-Z0-9_]{1,120})$/;
+function normalizePromptCacheAlertEnabled(val){
+return val === true;
+}
+function normalizePromptCacheMinContextPct(val){
+if(val === undefined || val === null || val === ''){
+return DEFAULT_PROMPT_CACHE_MIN_CONTEXT_PCT;
+}
+const num = Number(val);
+if(!Number.isFinite(num)|| num < 0)return DEFAULT_PROMPT_CACHE_MIN_CONTEXT_PCT;
+return Math.min(100,Math.round(num));
+}
+function normalizePromptCacheWarnBeforeSec(val){
+if(val === undefined || val === null || val === ''){
+return DEFAULT_PROMPT_CACHE_WARN_BEFORE_SEC;
+}
+const num = Number(val);
+if(!Number.isFinite(num)|| num <= 0)return DEFAULT_PROMPT_CACHE_WARN_BEFORE_SEC;
+return Math.max(15,Math.min(600,Math.round(num)));
+}
+function normalizePromptCacheOverlayAlert(val){
+return val !== false;
+}
+function normalizePromptCacheDesktopNotify(val){
+return val === true;
+}
+function normalizePromptCacheTtlSeconds(val,fallback = null){
+if(val === undefined || val === null || val === '')return fallback;
+const num = Number(val);
+if(!Number.isFinite(num)|| num < 0)return fallback;
+if(num === 0)return 0;
+return Math.max(MIN_PROMPT_CACHE_TTL_SEC,Math.min(MAX_PROMPT_CACHE_TTL_SEC,Math.round(num)));
+}
+function normalizePromptCacheFamilyTtlSec(raw){
+const src = raw && typeof raw === 'object' && !Array.isArray(raw)? raw :{};
+const out ={};
+for(const family of PROMPT_CACHE_FAMILIES){
+const defVal = DEFAULT_PROMPT_CACHE_FAMILY_TTL_SEC[family];
+const parsed = normalizePromptCacheTtlSeconds(src[family],defVal);
+out[family]= parsed === null ? defVal : parsed;
+}
+return out;
+}
+function normalizePromptCacheModelTtlSec(raw){
+const src = raw && typeof raw === 'object' && !Array.isArray(raw)? raw :{};
+const out ={};
+let count = 0;
+for(const[rawKey,rawVal]of Object.entries(src)){
+if(count >= MAX_PROMPT_CACHE_MODEL_OVERRIDES)break;
+const key = String(rawKey || '').trim();
+if(!PROMPT_CACHE_MODEL_KEY_RE.test(key))continue;
+const parsed = normalizePromptCacheTtlSeconds(rawVal,null);
+if(parsed === null)continue;
+out[key]= parsed;
+count += 1;
+}
+return out;
+}
+function normalizePromptCacheFamilyName(rawFamily){
+const text = String(rawFamily || '').trim().toLowerCase();
+if(text === 'claude' || text.includes('anthropic'))return 'Claude';
+if(text === 'gemini' || text.includes('google'))return 'Gemini';
+if(text === 'gpt' || text.includes('openai'))return 'GPT';
+return 'Other';
+}
+
+function derivePromptCacheModelGroupId({
+modelKey = '',
+modelUpstream = '',
+modelLabel = '',
+} ={}){
+const cleanUpstream = String(modelUpstream || '')
+.trim()
+.replace(/·(?:压缩|Compact)\s*$/iu,'')
+.replace(/\s*\[[^\]]+\]\s*$/,'')
+.trim()
+.toLowerCase();
+const pickSlug =(raw)=>{
+const s = String(raw || '').trim().toLowerCase();
+if(!s || /^model_placeholder_/i.test(s)|| s === 'unknown')return '';
+const stripped = s
+.replace(/-(?:extra-high|extra-low|low|medium|high|xhigh|extra|max)$/i,'')
+.replace(/[^a-z0-9._-]+/g,'-')
+.replace(/-+/g,'-')
+.replace(/^-+|-+$/g,'');
+return stripped && /^[a-z0-9][a-z0-9._-]{0,119}$/.test(stripped)? `model:${stripped}` : '';
+};
+const fromUpstream = pickSlug(cleanUpstream);
+if(fromUpstream)return fromUpstream;
+const cleanKey = String(modelKey || '').trim();
+if(/^MODEL_[A-Z0-9_]{1,120}$/.test(cleanKey)&& cleanKey !== 'MODEL_UNSPECIFIED' && cleanKey !== 'MODEL_UNKNOWN'){
+return cleanKey;
+}
+const fromKey = pickSlug(cleanKey);
+if(fromKey)return fromKey;
+const cleanLabel = String(modelLabel || '')
+.trim()
+.replace(/\s*\[[^\]]+\]\s*$/,'')
+.replace(/\s*\((?:Max|XHigh|High|Medium|Low|Extra[ -]High|Extra[ -]Low|Extra)\)\s*$/i,'')
+.trim();
+return pickSlug(cleanLabel);
+}
+
+function resolvePromptCacheTtlSec(info,settings = null){
+const family = normalizePromptCacheFamilyName(info?.modelFamily);
+const familyMap = normalizePromptCacheFamilyTtlSec(settings?.promptCacheFamilyTtlSec);
+const modelMap = normalizePromptCacheModelTtlSec(settings?.promptCacheModelTtlSec);
+const familyDefaultSec = Number(familyMap[family]?? 0);
+const groupId = String(info?.modelGroupId || '').trim();
+const modelKey = String(info?.modelKey || '').trim();
+if(groupId && Object.prototype.hasOwnProperty.call(modelMap,groupId)){
+const val = Number(modelMap[groupId]);
+return{
+ttlSec: val,
+source: val > 0 ? 'model' : 'disabled',
+family,
+familyDefaultSec,
+};
+}
+if(groupId.endsWith('-thinking')){
+const baseGroupId = groupId.slice(0,-'-thinking'.length);
+if(baseGroupId && Object.prototype.hasOwnProperty.call(modelMap,baseGroupId)){
+const val = Number(modelMap[baseGroupId]);
+return{
+ttlSec: val,
+source: val > 0 ? 'model' : 'disabled',
+family,
+familyDefaultSec,
+};
+}
+}
+if(modelKey && Object.prototype.hasOwnProperty.call(modelMap,modelKey)){
+const val = Number(modelMap[modelKey]);
+return{
+ttlSec: val,
+source: val > 0 ? 'model' : 'disabled',
+family,
+familyDefaultSec,
+};
+}
+return{
+ttlSec: familyDefaultSec,
+source: familyDefaultSec > 0 ? 'family' : 'disabled',
+family,
+familyDefaultSec,
+};
+}
+return { SUPPORTED_LOCALE_ENTRIES, SUPPORTED_LOCALES, SUPPORTED_LANGUAGES, THEME_ACCENT_KEYS, FONT_SCALE_KEYS, TOPBAR_SLOT_KEYS, DEFAULT_TOPBAR_SLOTS, MIN_TOPBAR_SLOTS, MAX_TOPBAR_SLOTS, DEFAULT_CLI_STATUSLINE_SLOTS, MIN_CLI_STATUSLINE_SLOTS, MAX_CLI_STATUSLINE_SLOTS, CLI_STATUSLINE_PRESETS, OVERVIEW_MODULE_KEYS, DEFAULT_OVERVIEW_MODULES, DEFAULT_HOVER_MODULES, METRIC_CARD_STYLES, HOVER_METRIC_STYLES, DEFAULT_OVERVIEW_METRIC_STYLE, DEFAULT_HOVER_METRIC_STYLE, DEFAULT_HOVER_SYNC_OVERVIEW_METRICS, MAX_LARGE_METRIC_SLOTS, METRIC_GRID_COLS, METRIC_GRID_ROWS, DEFAULT_METRIC_ROWS, DEFAULT_OVERVIEW_METRIC_ROWS, DEFAULT_HOVER_METRIC_ROWS, METRIC_CARD_SIZES, DEFAULT_OVERVIEW_METRIC_SIZES, DEFAULT_HOVER_METRIC_SIZES, METRIC_TEXT_MODES, DEFAULT_METRIC_TEXT_MODE, DEFAULT_OVERVIEW_METRIC_TEXT_MODE, DEFAULT_HOVER_METRIC_TEXT_MODE, MAX_OVERVIEW_METRICS, OVERVIEW_METRIC_KEYS, DEFAULT_OVERVIEW_METRICS, DEFAULT_HOVER_METRICS, STEP_TABLE_COLUMN_KEYS, DEFAULT_STEP_TABLE_COLUMNS, DEFAULT_STEP_TOKEN_COMBO_FORMAT, STEP_TOKEN_SEGMENT_ALIASES, POPOVER_WIDTH_MODES, MIN_POPOVER_WIDTH, MAX_POPOVER_WIDTH, DEFAULT_POPOVER_WIDTH, resolveLocaleFromLanguageTag, normalizeLanguageSetting, normalizeThemeAccent, normalizeFontScale, normalizeModelDisplayMode, normalizePopoverWidthMode, normalizePopoverWidth, parseStepTokenComboSegments, normalizeStepTokenComboFormat, normalizePluginUpdateMode, normalizeWindowMountMode, VSCODE_MOUNT_MODES, DEFAULT_VSCODE_MOUNT_MODE, normalizeVsCodeMountMode, normalizeWeeklyLimitMode, normalizeTopbarCapsuleSlots, normalizeCliStatusLineSlots, resolveEffectiveCliStatusLineSlots, normalizeOverviewMetrics, normalizeOverviewModules, normalizeHoverModules, normalizeMetricCardStyle, normalizeOverviewMetricStyle, normalizeHoverMetricStyle, normalizeMetricGridRows, normalizeOverviewMetricRows, normalizeHoverMetricRows, normalizeMetricCardSize, normalizeMetricCardSizes, normalizeOverviewMetricSizes, normalizeHoverMetricSizes, normalizeMetricTextMode, normalizeOverviewMetricTextMode, normalizeHoverMetricTextMode, deriveMetricCardStyleFromLayout, packMetricBentoLayout, normalizeHoverSyncOverviewMetrics, normalizeHoverMetrics, resolveEffectiveMetricMatrixConfig, normalizeStepTableColumns, normalizeStandalonePort, normalizeModernUi, CONTEXT_AGENT_MODES, DEFAULT_CONTEXT_AGENT_MODE, TOPBAR_MULTI_SESSION_MODES, DEFAULT_TOPBAR_MULTI_SESSION_MODE, normalizeTopbarMultiSessionMode, isTopbarMultiSessionVisible, QUOTA_DISPLAY_MODES, DEFAULT_QUOTA_DISPLAY_MODE, normalizeQuotaDisplayMode, QUOTA_RESET_TIME_FORMATS, DEFAULT_QUOTA_RESET_TIME_FORMAT, normalizeQuotaResetTimeFormat, QUOTA_PACE_MARKER_MODES, DEFAULT_QUOTA_PACE_MARKER, normalizeQuotaPaceMarker, ACCOUNT_QUOTA_REFRESH_MINUTES, DEFAULT_ACCOUNT_QUOTA_REFRESH_MINUTES, normalizeAccountQuotaRefreshMinutes, ACCOUNT_AUTO_SWITCH_THRESHOLDS, DEFAULT_ACCOUNT_AUTO_SWITCH_THRESHOLD, normalizeAccountAutoSwitchThreshold, normalizeContextAgentMode, normalizeExperimentalQuotaReservation, normalizeExperimentalModernUi, normalizeAutoConfigureLaunch, normalizeEnableRemoteSshTelemetry, normalizeEnableCliUsageHook, normalizeDeveloperModeEnabled, normalizeRiskyFeaturesEnabled, isRiskyFeaturesGateOpen, isContextWindowFeatureActive, isAccountSwitchFeatureActive, STAGE_COLOR_TOKENS, METRIC_STAGE_FAMILY_KEYS, METRIC_STAGE_FAMILY_DEFS, CONTEXT_UI_CHANNEL_KEYS, QUOTA_LEGEND_ITEM_KEYS, CAPSULE_HOVER_MODES, DEFAULT_CAPSULE_HOVER_MODE, DEFAULT_HOVER_INTERACTIVE, CAPSULE_CLICK_ACTIONS, DEFAULT_CAPSULE_CLICK_ACTION, MULTI_SESSION_CAPSULE_STYLES, DEFAULT_MULTI_SESSION_CAPSULE_STYLE, CAPSULE_PCT_SLOT_KEYS, CAPSULE_GRAPHIC_MODES, CAPSULE_CONTEXT_HOVER_LEGEND_MODES, DEFAULT_CAPSULE_CONTEXT_HOVER_LEGEND_MODE, CLI_GRAPHIC_MODES, SLOT_DENSITY_MODES, STEP_COLORABLE_COLUMN_KEYS, STEP_UNIT_COLUMN_KEYS, MAX_CUSTOM_STRUCTURE_PRESETS, DEFAULT_MODULE_CONFIGS, DEFAULT_HOVER_MODULE_CONFIGS, cloneDefaultHoverModuleConfigs, normalizeStageColorValue, getDefaultMetricStageRule, normalizeSingleMetricStageRule, isDefaultMetricStageRule, normalizeMetricStageRules, resolveMetricStageRule, resolveMetricStageFamilyForKey, normalizeContextChannelColors, normalizeCapsuleHoverMode, normalizeHoverInteractive, normalizeCapsuleClickAction, normalizeMultiSessionCapsuleStyle, normalizeCapsuleContextHoverLegendMode, getDefaultCapsuleSlotConfig, resolveCapsuleSlotConfig, normalizeCapsuleSlotConfigs, getDefaultCliSlotConfig, resolveCliSlotConfig, normalizeCliSlotConfigs, normalizeModuleConfigs, normalizeHoverModuleConfigs, resolveEffectiveModuleConfigs, normalizeStepColumnConfigs, normalizeStructurePresetSnapshot, normalizeStructurePresets, BUILT_IN_STRUCTURE_PRESETS, NETWORK_PROXY_MODES, DEFAULT_NETWORK_PROXY_MODE, DEFAULT_NETWORK_PROXY_BYPASS, normalizeNetworkProxyMode, formatNetworkProxyHost, normalizeNetworkProxyUrl, isValidNetworkProxyUrl, maskNetworkProxyUrl, normalizeNetworkProxyBypass, isValidNetworkProxyBypass, isNetworkProxyGateOpen, isNetworkProxyFeatureActive, DEFAULT_PROMPT_CACHE_ALERT_ENABLED, DEFAULT_PROMPT_CACHE_MIN_CONTEXT_PCT, PROMPT_CACHE_MIN_CONTEXT_PCT_PRESETS, DEFAULT_PROMPT_CACHE_WARN_BEFORE_SEC, PROMPT_CACHE_WARN_BEFORE_PRESETS, DEFAULT_PROMPT_CACHE_OVERLAY_ALERT, DEFAULT_PROMPT_CACHE_DESKTOP_NOTIFY, PROMPT_CACHE_FAMILIES, DEFAULT_PROMPT_CACHE_FAMILY_TTL_SEC, PROMPT_CACHE_TTL_PRESET_SECONDS, MIN_PROMPT_CACHE_TTL_SEC, MAX_PROMPT_CACHE_TTL_SEC, normalizePromptCacheAlertEnabled, normalizePromptCacheMinContextPct, normalizePromptCacheWarnBeforeSec, normalizePromptCacheOverlayAlert, normalizePromptCacheDesktopNotify, normalizePromptCacheTtlSeconds, normalizePromptCacheFamilyTtlSec, normalizePromptCacheModelTtlSec, normalizePromptCacheFamilyName, derivePromptCacheModelGroupId, resolvePromptCacheTtlSec };
 })();
 
 // --- shared/currency-catalog.mjs ---
@@ -2158,7 +2347,7 @@ return { DEFAULT_DISPLAY_CURRENCY, LOCALE_DEFAULT_CURRENCY, CURRENCY_CATALOG, SU
 })();
 
 // --- shared/telemetry-display-rules.mjs ---
-const { THIRD_PARTY_POOL_RE, isThirdPartyPoolText, evaluateMetricStage, classifySpeedTier, classifyCacheTier, classifyStepCostTier, classifyTtftTier, formatCompactTokens, formatCompactCapsuleCost, formatCompactCapsuleTtft, formatPctNumber, stripMetricUnitText, hasAnyAvailableQuotaPool, hasClaudeQuotaPool, hasArgonWeeklyQuotaPool, resolveCapsuleQuotaSlotPct, scaleBucketsExact } = (() => {
+const { THIRD_PARTY_POOL_RE, isThirdPartyPoolText, evaluateMetricStage, classifySpeedTier, classifyCacheTier, classifyStepCostTier, classifyTtftTier, formatCompactTokens, formatCompactCapsuleCost, formatCompactCapsuleTtft, formatPctNumber, stripMetricUnitText, hasAnyAvailableQuotaPool, hasClaudeQuotaPool, hasArgonWeeklyQuotaPool, resolveCapsuleQuotaSlotPct, scaleBucketsExact, formatPromptCacheCountdown, formatPromptCacheContextSummary, evaluatePromptCacheStatus } = (() => {
 const THIRD_PARTY_POOL_RE =
 /3p|claude|anthropic|fable|gpt|openai|oss|sonnet|opus|haiku|third[-_\s]?party/i;
 
@@ -2483,7 +2672,137 @@ out[remainders[i % remainders.length].key]+= 1;
 }
 return out;
 }
-return { THIRD_PARTY_POOL_RE, isThirdPartyPoolText, evaluateMetricStage, classifySpeedTier, classifyCacheTier, classifyStepCostTier, classifyTtftTier, formatCompactTokens, formatCompactCapsuleCost, formatCompactCapsuleTtft, formatPctNumber, stripMetricUnitText, hasAnyAvailableQuotaPool, hasClaudeQuotaPool, hasArgonWeeklyQuotaPool, resolveCapsuleQuotaSlotPct, scaleBucketsExact };
+
+function formatPromptCacheCountdown(totalSeconds){
+const sec = Math.max(0,Math.floor(Number(totalSeconds)|| 0));
+if(sec < 60)return `${sec}s`;
+const mins = Math.floor(sec / 60);
+const remSec = sec % 60;
+if(mins < 60){
+return remSec > 0 ? `${mins}m${String(remSec).padStart(2,'0')}s` : `${mins}m`;
+}
+const hrs = Math.floor(mins / 60);
+const remMin = mins % 60;
+return remMin > 0 ? `${hrs}h${String(remMin).padStart(2,'0')}m` : `${hrs}h`;
+}
+function formatPromptCacheContextSummary(contextPct,contextTokens = 0){
+const pctNum = Number(contextPct);
+const tokNum = Math.max(0,Number(contextTokens || 0));
+const hasPct = Number.isFinite(pctNum)&& pctNum > 0;
+const pctStr = hasPct ? `${Math.round(pctNum)}%` : '';
+const tokStr = tokNum > 0 ? formatCompactTokens(tokNum): '';
+if(pctStr && tokStr)return `${pctStr} (${tokStr})`;
+return pctStr || tokStr || '0%';
+}
+
+function evaluatePromptCacheStatus(promptCache,settings = null,nowMs = Date.now()){
+const enabled = normalizePromptCacheAlertEnabled(settings?.promptCacheAlertEnabled);
+const minContextPct = normalizePromptCacheMinContextPct(settings?.promptCacheMinContextPct);
+const configuredWarnSec = normalizePromptCacheWarnBeforeSec(settings?.promptCacheWarnBeforeSec);
+const contextTokens = Math.max(0,Number(promptCache?.contextTokens || 0));
+const contextLimitTokens = Math.max(0,Number(promptCache?.contextLimitTokens || 0));
+const rawPct = Number(promptCache?.contextPct);
+const contextPct =
+Number.isFinite(rawPct)&& rawPct > 0
+? Math.round(rawPct * 10)/ 10
+: contextLimitTokens > 0 && contextTokens > 0
+? Math.round((contextTokens / contextLimitTokens)* 1000)/ 10
+: 0;
+const base ={
+enabled,
+state: 'disabled',
+toneClass: '',
+tier: 'muted',
+ttlSec: 0,
+ttlSource: 'disabled',
+warnBeforeSec: configuredWarnSec,
+minContextPct,
+elapsedSec: 0,
+remainingSec: 0,
+shouldAlert: false,
+cycleKey: '',
+lastTouchMs: 0,
+cascadeId: String(promptCache?.cascadeId || ''),
+title: String(promptCache?.title || ''),
+hasRunningSubagents: Boolean(promptCache?.hasRunningSubagents),
+waitingApproval: Boolean(promptCache?.waitingApproval),
+contextTokens,
+contextPct,
+modelLabel: String(promptCache?.modelLabel || ''),
+modelFamily: String(promptCache?.modelFamily || 'Other'),
+modelGroupId: String(promptCache?.modelGroupId || ''),
+};
+if(!enabled)return base;
+if(!promptCache || typeof promptCache !== 'object'){
+return{...base,state: 'idle_empty'};
+}
+const lastTouchMs = Number(promptCache.lastTouchMs || 0);
+const resolvedTtl = resolvePromptCacheTtlSec(promptCache,settings);
+const ttlSec = resolvedTtl.ttlSec;
+const effectiveWarnSec = ttlSec > 0 ? Math.min(configuredWarnSec,Math.max(15,ttlSec - 10)): configuredWarnSec;
+const common ={
+...base,
+ttlSec,
+ttlSource: resolvedTtl.source,
+warnBeforeSec: effectiveWarnSec,
+lastTouchMs: lastTouchMs > 0 ? Math.floor(lastTouchMs): 0,
+modelFamily: resolvedTtl.family,
+cycleKey:
+promptCache.cascadeId && lastTouchMs > 0
+? `${String(promptCache.cascadeId).toLowerCase()}:${Math.floor(lastTouchMs)}`
+: '',
+};
+if(ttlSec <= 0){
+return{...common,state: 'model_disabled'};
+}
+if(promptCache.isMainRunning === true){
+return{...common,state: 'running',toneClass: 'tone-info',tier: 'info'};
+}
+if(!(lastTouchMs > 0)){
+return{...common,state: 'idle_empty'};
+}
+if(promptCache.lastStepIsCompaction === true){
+return{...common,state: 'compacted'};
+}
+if(minContextPct > 0 && common.contextPct < minContextPct){
+return{...common,state: 'below_threshold'};
+}
+const safeNow = Number.isFinite(Number(nowMs))? Number(nowMs): Date.now();
+const elapsedSec = Math.max(0,Math.floor((safeNow - lastTouchMs)/ 1000));
+const remainingSec = ttlSec - elapsedSec;
+if(remainingSec <= 0){
+return{
+...common,
+state: 'expired',
+toneClass: 'tone-danger',
+tier: 'danger',
+elapsedSec,
+remainingSec: 0,
+shouldAlert: false,
+};
+}
+if(remainingSec <= effectiveWarnSec){
+return{
+...common,
+state: 'expiring',
+toneClass: 'tone-warn',
+tier: 'warn',
+elapsedSec,
+remainingSec,
+shouldAlert: !common.hasRunningSubagents && !common.waitingApproval,
+};
+}
+return{
+...common,
+state: 'warm',
+toneClass: 'tone-good',
+tier: 'good',
+elapsedSec,
+remainingSec,
+shouldAlert: false,
+};
+}
+return { THIRD_PARTY_POOL_RE, isThirdPartyPoolText, evaluateMetricStage, classifySpeedTier, classifyCacheTier, classifyStepCostTier, classifyTtftTier, formatCompactTokens, formatCompactCapsuleCost, formatCompactCapsuleTtft, formatPctNumber, stripMetricUnitText, hasAnyAvailableQuotaPool, hasClaudeQuotaPool, hasArgonWeeklyQuotaPool, resolveCapsuleQuotaSlotPct, scaleBucketsExact, formatPromptCacheCountdown, formatPromptCacheContextSummary, evaluatePromptCacheStatus };
 })();
 
 // --- shared/window-bridge-protocol.mjs ---
@@ -4738,6 +5057,47 @@ const I18N_MESSAGES_ZH_CN = Object.freeze({
 'settings.str.cardUnitModeLabel': '数值单位',
 'settings.str.stepColColorLabel': '该列阶段着色',
 'settings.str.stepColDensityLabel': '单元格单位',
+
+"capMetric.cache_ttl": "缓存剩余 (参考)",
+"fmt.capsuleCacheTtlPrefix": "缓存 ",
+"fmt.capsuleCacheExpiringPrefix": "临期 ",
+"capsule.cacheExpired": "缓存过期",
+"capsule.cacheRunning": "缓存热",
+"ctx.cacheWarm": "热缓存 {time}",
+"ctx.cacheExpiring": "临期 {time}",
+"ctx.cacheExpired": "可能过期",
+"ctx.cacheTooltip": "主会话缓存参考估算：{model} · 配置 TTL {ttl} · 已空闲 {elapsed}（非上游 SLA）",
+"promptCache.alertExpiringTitle": "主会话缓存即将过期（约剩 {time}）",
+"promptCache.alertExpiredTitle": "主会话缓存可能已过期",
+"promptCache.alertMeta": "{model} · 上下文 {ctx} · 本地参考估算",
+"promptCache.copyCompactBtn": "复制 /compact",
+"promptCache.copiedCompactBtn": "已复制",
+"promptCache.copiedCompactToast": "已复制 /compact，可直接粘贴到主会话输入框",
+"promptCache.dismissAlert": "关闭提醒",
+"settings.oth.promptCacheAlertLabel": "主会话缓存临期预警",
+"settings.oth.promptCacheAlertDesc": "追踪空闲主会话的 Prompt Cache 参考剩余时间，临期时主动提醒",
+"settings.oth.promptCacheExpandBtn": "配置",
+"settings.oth.promptCacheCollapseBtn": "收起",
+"settings.oth.promptCacheCollapsedSummary": "已开启 · {pct} · 提前 {warn} 提醒",
+"settings.oth.promptCacheMinCtxLabel": "触发上下文占比",
+"settings.oth.promptCacheMinCtxAny": "不限上下文大小",
+"settings.oth.promptCacheMinCtxPct": "≥ {pct}%",
+"settings.oth.promptCacheWarnBeforeLabel": "临期提前提醒",
+"settings.oth.promptCacheOverlayAlertLabel": "聊天区红光与输入框上方提醒",
+"settings.oth.promptCacheOverlayAlertDesc": "临期时在聊天框边缘泛起淡红光影，并在输入框上方弹出提醒",
+"settings.oth.promptCacheDesktopNotifyLabel": "系统桌面通知",
+"settings.oth.promptCacheDesktopNotifyDesc": "切出宿主窗口或最小化时通过系统通知提醒",
+"settings.oth.promptCacheModelTargetLabel": "配置对象（家族 / 模型）",
+"settings.oth.promptCacheTtlLabel": "参考缓存时长（TTL）",
+"settings.oth.promptCacheTtlOff": "关闭",
+"settings.oth.promptCacheTtlMinutes": "{count} 分钟",
+"settings.oth.promptCacheTtlSeconds": "{count} 秒",
+"settings.oth.promptCacheTtlInheritOption": "跟随家族默认（{duration}）",
+"settings.oth.promptCacheTtlInheritMeta": "跟随 · {duration}",
+"settings.oth.promptCacheTtlCustomMeta": "自定义 · {duration}",
+"settings.oth.promptCacheFamilyDefault": "{family} 家族默认",
+"settings.oth.promptCacheFamilyOther": "其他模型默认",
+"settings.oth.promptCacheEstimateHint": "仅追踪空闲主会话（排除子代理、蜂群和旁路提问）。倒计时按最后一次有效模型请求时间本地推算，上游隐式缓存无固定 SLA。",
 });
 return { I18N_MESSAGES_ZH_CN };
 })();
@@ -6262,6 +6622,47 @@ const I18N_MESSAGES_ZH_TW = Object.freeze({
 'settings.str.cardUnitModeLabel': '數值單位',
 'settings.str.stepColColorLabel': '該欄階段著色',
 'settings.str.stepColDensityLabel': '儲存格單位',
+
+"capMetric.cache_ttl": "快取剩餘 (參考)",
+"fmt.capsuleCacheTtlPrefix": "快取 ",
+"fmt.capsuleCacheExpiringPrefix": "臨期 ",
+"capsule.cacheExpired": "快取過期",
+"capsule.cacheRunning": "快取熱",
+"ctx.cacheWarm": "熱快取 {time}",
+"ctx.cacheExpiring": "臨期 {time}",
+"ctx.cacheExpired": "可能過期",
+"ctx.cacheTooltip": "主會話快取參考估算：{model} · 設定 TTL {ttl} · 已閒置 {elapsed}（非上游 SLA）",
+"promptCache.alertExpiringTitle": "主會話快取即將過期（約剩 {time}）",
+"promptCache.alertExpiredTitle": "主會話快取可能已過期",
+"promptCache.alertMeta": "{model} · 上下文 {ctx} · 本機參考估算",
+"promptCache.copyCompactBtn": "複製 /compact",
+"promptCache.copiedCompactBtn": "已複製",
+"promptCache.copiedCompactToast": "已複製 /compact，可直接貼到主會話輸入框",
+"promptCache.dismissAlert": "關閉提醒",
+"settings.oth.promptCacheAlertLabel": "主會話快取臨期預警",
+"settings.oth.promptCacheAlertDesc": "追蹤空閒主會話的 Prompt Cache 參考剩餘時間，臨期時主動提醒",
+"settings.oth.promptCacheExpandBtn": "設定",
+"settings.oth.promptCacheCollapseBtn": "收合",
+"settings.oth.promptCacheCollapsedSummary": "已開啟 · {pct} · 提前 {warn} 提醒",
+"settings.oth.promptCacheMinCtxLabel": "觸發上下文佔比",
+"settings.oth.promptCacheMinCtxAny": "不限上下文大小",
+"settings.oth.promptCacheMinCtxPct": "≥ {pct}%",
+"settings.oth.promptCacheWarnBeforeLabel": "臨期提前提醒",
+"settings.oth.promptCacheOverlayAlertLabel": "聊天區紅光與輸入框上方提醒",
+"settings.oth.promptCacheOverlayAlertDesc": "臨期時在聊天框邊緣泛起淡紅光影，並在輸入框上方彈出提醒",
+"settings.oth.promptCacheDesktopNotifyLabel": "系統桌面通知",
+"settings.oth.promptCacheDesktopNotifyDesc": "切出宿主視窗或最小化時透過系統通知提醒",
+"settings.oth.promptCacheModelTargetLabel": "設定對象（家族 / 模型）",
+"settings.oth.promptCacheTtlLabel": "參考快取時長（TTL）",
+"settings.oth.promptCacheTtlOff": "關閉",
+"settings.oth.promptCacheTtlMinutes": "{count} 分鐘",
+"settings.oth.promptCacheTtlSeconds": "{count} 秒",
+"settings.oth.promptCacheTtlInheritOption": "跟隨家族預設（{duration}）",
+"settings.oth.promptCacheTtlInheritMeta": "跟隨 · {duration}",
+"settings.oth.promptCacheTtlCustomMeta": "自訂 · {duration}",
+"settings.oth.promptCacheFamilyDefault": "{family} 家族預設",
+"settings.oth.promptCacheFamilyOther": "其他模型預設",
+"settings.oth.promptCacheEstimateHint": "僅追蹤閒置主會話（排除子代理、蜂群與旁路提問）。倒數依最後一次有效模型請求時間本機推算，上游隱式快取無固定 SLA。",
 });
 return { I18N_MESSAGES_ZH_TW };
 })();
@@ -7811,6 +8212,47 @@ const I18N_MESSAGES_EN_US = Object.freeze({
 'settings.str.cardUnitModeLabel': 'Value Units',
 'settings.str.stepColColorLabel': 'Stage Coloring',
 'settings.str.stepColDensityLabel': 'Cell Units',
+
+"capMetric.cache_ttl": "Cache TTL (Est.)",
+"fmt.capsuleCacheTtlPrefix": "TTL ",
+"fmt.capsuleCacheExpiringPrefix": "Exp ",
+"capsule.cacheExpired": "Cold",
+"capsule.cacheRunning": "Warm",
+"ctx.cacheWarm": "Warm {time}",
+"ctx.cacheExpiring": "Expiring {time}",
+"ctx.cacheExpired": "Likely Cold",
+"ctx.cacheTooltip": "Main session cache estimate: {model} · Configured TTL {ttl} · Idle {elapsed} (local heuristic, not an upstream SLA)",
+"promptCache.alertExpiringTitle": "Main session cache expiring (~{time} left)",
+"promptCache.alertExpiredTitle": "Main session cache likely expired",
+"promptCache.alertMeta": "{model} · Context {ctx} · Local estimate",
+"promptCache.copyCompactBtn": "Copy /compact",
+"promptCache.copiedCompactBtn": "Copied",
+"promptCache.copiedCompactToast": "Copied /compact — paste into your main chat input",
+"promptCache.dismissAlert": "Dismiss alert",
+"settings.oth.promptCacheAlertLabel": "Main Session Cache Expiry Alert",
+"settings.oth.promptCacheAlertDesc": "Tracks estimated Prompt Cache lifetime on idle main sessions and alerts before expiry",
+"settings.oth.promptCacheExpandBtn": "Configure",
+"settings.oth.promptCacheCollapseBtn": "Collapse",
+"settings.oth.promptCacheCollapsedSummary": "Enabled · {pct} · warn {warn} before expiry",
+"settings.oth.promptCacheMinCtxLabel": "Min context usage",
+"settings.oth.promptCacheMinCtxAny": "Any context size",
+"settings.oth.promptCacheMinCtxPct": "≥ {pct}%",
+"settings.oth.promptCacheWarnBeforeLabel": "Warn Before Expiry",
+"settings.oth.promptCacheOverlayAlertLabel": "Chat glow & composer alert",
+"settings.oth.promptCacheOverlayAlertDesc": "Show a soft red edge glow around the chat pane and an alert above the input box",
+"settings.oth.promptCacheDesktopNotifyLabel": "OS Desktop Notification",
+"settings.oth.promptCacheDesktopNotifyDesc": "Notifies via native desktop alert when away from the host window",
+"settings.oth.promptCacheModelTargetLabel": "Target (Family / Model)",
+"settings.oth.promptCacheTtlLabel": "Reference Cache TTL",
+"settings.oth.promptCacheTtlOff": "Off",
+"settings.oth.promptCacheTtlMinutes": "{count} min",
+"settings.oth.promptCacheTtlSeconds": "{count} sec",
+"settings.oth.promptCacheTtlInheritOption": "Follow family default ({duration})",
+"settings.oth.promptCacheTtlInheritMeta": "Inherit · {duration}",
+"settings.oth.promptCacheTtlCustomMeta": "Custom · {duration}",
+"settings.oth.promptCacheFamilyDefault": "{family} Family Default",
+"settings.oth.promptCacheFamilyOther": "Other Models Default",
+"settings.oth.promptCacheEstimateHint": "Tracks idle main sessions only (excludes subagents, swarm workers, and side questions). Timers are local estimates from the last valid LLM call, not an upstream SLA.",
 });
 return { I18N_MESSAGES_EN_US };
 })();
@@ -9335,6 +9777,47 @@ const I18N_MESSAGES_JA_JP = Object.freeze({
 'settings.str.cardUnitModeLabel': '単位表示',
 'settings.str.stepColColorLabel': '列の段階カラー',
 'settings.str.stepColDensityLabel': 'セル単位',
+
+"capMetric.cache_ttl": "キャッシュ残時間 (参考)",
+"fmt.capsuleCacheTtlPrefix": "TTL ",
+"fmt.capsuleCacheExpiringPrefix": "期限 ",
+"capsule.cacheExpired": "期限切れ",
+"capsule.cacheRunning": "ウォーム",
+"ctx.cacheWarm": "温キャッシュ {time}",
+"ctx.cacheExpiring": "期限間近 {time}",
+"ctx.cacheExpired": "失効の可能性",
+"ctx.cacheTooltip": "メインセッションのキャッシュ推定: {model} · 設定 TTL {ttl} · アイドル {elapsed}（ローカル推定であり上流 SLA ではありません）",
+"promptCache.alertExpiringTitle": "メインセッションのキャッシュ期限間近（残り約 {time}）",
+"promptCache.alertExpiredTitle": "メインセッションのキャッシュが失効した可能性があります",
+"promptCache.alertMeta": "{model} · コンテキスト {ctx} · ローカル参考推定",
+"promptCache.copyCompactBtn": "/compact をコピー",
+"promptCache.copiedCompactBtn": "コピー済み",
+"promptCache.copiedCompactToast": "/compact をコピーしました。メイン入力欄に貼り付けて実行できます",
+"promptCache.dismissAlert": "通知を閉じる",
+"settings.oth.promptCacheAlertLabel": "メインセッションキャッシュ期限警告",
+"settings.oth.promptCacheAlertDesc": "待機中のメインセッションの Prompt Cache 残り時間を推定し、期限前に通知します",
+"settings.oth.promptCacheExpandBtn": "設定",
+"settings.oth.promptCacheCollapseBtn": "閉じる",
+"settings.oth.promptCacheCollapsedSummary": "有効 · {pct} · {warn} 前に通知",
+"settings.oth.promptCacheMinCtxLabel": "最小コンテキスト使用率",
+"settings.oth.promptCacheMinCtxAny": "制限なし",
+"settings.oth.promptCacheMinCtxPct": "≥ {pct}%",
+"settings.oth.promptCacheWarnBeforeLabel": "事前警告タイミング",
+"settings.oth.promptCacheOverlayAlertLabel": "チャット枠の赤発光と入力欄上の通知",
+"settings.oth.promptCacheOverlayAlertDesc": "期限間近にチャット領域の縁を淡い赤で光らせ、入力欄の上に通知を表示します",
+"settings.oth.promptCacheDesktopNotifyLabel": "OS デスクトップ通知",
+"settings.oth.promptCacheDesktopNotifyDesc": "ウィンドウを離れた際にシステムのデスクトップ通知でお知らせします",
+"settings.oth.promptCacheModelTargetLabel": "設定対象（ファミリー / モデル）",
+"settings.oth.promptCacheTtlLabel": "参考キャッシュ時間（TTL）",
+"settings.oth.promptCacheTtlOff": "オフ",
+"settings.oth.promptCacheTtlMinutes": "{count} 分",
+"settings.oth.promptCacheTtlSeconds": "{count} 秒",
+"settings.oth.promptCacheTtlInheritOption": "ファミリー既定に従う（{duration}）",
+"settings.oth.promptCacheTtlInheritMeta": "継承 · {duration}",
+"settings.oth.promptCacheTtlCustomMeta": "カスタム · {duration}",
+"settings.oth.promptCacheFamilyDefault": "{family} ファミリー既定",
+"settings.oth.promptCacheFamilyOther": "その他モデル既定",
+"settings.oth.promptCacheEstimateHint": "アイドル中のメインセッションのみ監視します（サブエージェント・スウォーム・サイド質問は除外）。最後の有効なモデル呼び出し時刻からのローカル推定であり、上流 SLA ではありません。",
 });
 return { I18N_MESSAGES_JA_JP };
 })();
@@ -10859,6 +11342,47 @@ const I18N_MESSAGES_KO_KR = Object.freeze({
 'settings.str.cardUnitModeLabel': '수치 단위',
 'settings.str.stepColColorLabel': '열 단계 색상',
 'settings.str.stepColDensityLabel': '셀 단위',
+
+"capMetric.cache_ttl": "캐시 잔여 (참고)",
+"fmt.capsuleCacheTtlPrefix": "TTL ",
+"fmt.capsuleCacheExpiringPrefix": "만료 ",
+"capsule.cacheExpired": "만료됨",
+"capsule.cacheRunning": "유지중",
+"ctx.cacheWarm": "캐시 활성 {time}",
+"ctx.cacheExpiring": "만료 임박 {time}",
+"ctx.cacheExpired": "만료 추정",
+"ctx.cacheTooltip": "메인 세션 캐시 참고 추정: {model} · 설정 TTL {ttl} · 유휴 {elapsed} (로컬 추정치, 업스트림 SLA 아님)",
+"promptCache.alertExpiringTitle": "메인 세션 캐시 만료 임박 (약 {time} 남음)",
+"promptCache.alertExpiredTitle": "메인 세션 캐시가 만료되었을 수 있습니다",
+"promptCache.alertMeta": "{model} · 컨텍스트 {ctx} · 로컬 참고 추정",
+"promptCache.copyCompactBtn": "/compact 복사",
+"promptCache.copiedCompactBtn": "복사됨",
+"promptCache.copiedCompactToast": "/compact 복사됨 — 메인 입력창에 붙여넣어 실행하세요",
+"promptCache.dismissAlert": "알림 닫기",
+"settings.oth.promptCacheAlertLabel": "메인 세션 캐시 만료 경고",
+"settings.oth.promptCacheAlertDesc": "유휴 메인 세션의 Prompt Cache 예상 잔여 시간을 추적해 만료 전 알려줍니다",
+"settings.oth.promptCacheExpandBtn": "설정",
+"settings.oth.promptCacheCollapseBtn": "접기",
+"settings.oth.promptCacheCollapsedSummary": "켜짐 · {pct} · 만료 {warn} 전 알림",
+"settings.oth.promptCacheMinCtxLabel": "최소 컨텍스트 비율",
+"settings.oth.promptCacheMinCtxAny": "제한 없음",
+"settings.oth.promptCacheMinCtxPct": "≥ {pct}%",
+"settings.oth.promptCacheWarnBeforeLabel": "만료 사전 알림",
+"settings.oth.promptCacheOverlayAlertLabel": "채팅 테두리 붉은 빛 및 입력창 상단 알림",
+"settings.oth.promptCacheOverlayAlertDesc": "만료 임박 시 채팅 영역 테두리에 은은한 붉은 빛을 띄우고 입력창 위에 알림을 표시합니다",
+"settings.oth.promptCacheDesktopNotifyLabel": "OS 데스크톱 알림",
+"settings.oth.promptCacheDesktopNotifyDesc": "호스트 창을 벗어나거나 최소화했을 때 시스템 알림으로 알려줍니다",
+"settings.oth.promptCacheModelTargetLabel": "대상 (패밀리 / 모델)",
+"settings.oth.promptCacheTtlLabel": "참고 캐시 유지 시간 (TTL)",
+"settings.oth.promptCacheTtlOff": "끔",
+"settings.oth.promptCacheTtlMinutes": "{count}분",
+"settings.oth.promptCacheTtlSeconds": "{count}초",
+"settings.oth.promptCacheTtlInheritOption": "패밀리 기본값 따름 ({duration})",
+"settings.oth.promptCacheTtlInheritMeta": "상속 · {duration}",
+"settings.oth.promptCacheTtlCustomMeta": "사용자 지정 · {duration}",
+"settings.oth.promptCacheFamilyDefault": "{family} 패밀리 기본값",
+"settings.oth.promptCacheFamilyOther": "기타 모델 기본값",
+"settings.oth.promptCacheEstimateHint": "유휴 메인 세션만 추적합니다(서브에이전트·스웜·사이드 질문 제외). 마지막 유효 모델 호출 시각 기준 로컬 추정치이며 업스트림 SLA가 아닙니다.",
 });
 return { I18N_MESSAGES_KO_KR };
 })();
@@ -12383,6 +12907,47 @@ const I18N_MESSAGES_DE_DE = Object.freeze({
 'settings.str.cardUnitModeLabel': 'Einheiten',
 'settings.str.stepColColorLabel': 'Stufenfärbung',
 'settings.str.stepColDensityLabel': 'Zelleneinheit',
+
+"capMetric.cache_ttl": "Cache-TTL (Schätz.)",
+"fmt.capsuleCacheTtlPrefix": "TTL ",
+"fmt.capsuleCacheExpiringPrefix": "Läuft ab ",
+"capsule.cacheExpired": "Kalt",
+"capsule.cacheRunning": "Warm",
+"ctx.cacheWarm": "Warm {time}",
+"ctx.cacheExpiring": "Läuft ab {time}",
+"ctx.cacheExpired": "Wohl kalt",
+"ctx.cacheTooltip": "Cache-Schätzung (Hauptsitzung): {model} · TTL {ttl} · Leerlauf {elapsed} (lokale Schätzung, kein Upstream-SLA)",
+"promptCache.alertExpiringTitle": "Cache der Hauptsitzung läuft bald ab (~{time})",
+"promptCache.alertExpiredTitle": "Cache der Hauptsitzung vermutlich abgelaufen",
+"promptCache.alertMeta": "{model} · Kontext {ctx} · Lokale Schätzung",
+"promptCache.copyCompactBtn": "/compact kopieren",
+"promptCache.copiedCompactBtn": "Kopiert",
+"promptCache.copiedCompactToast": "/compact kopiert – einfach im Hauptchat einfügen",
+"promptCache.dismissAlert": "Hinweis schließen",
+"settings.oth.promptCacheAlertLabel": "Cache-Ablaufwarnung (Hauptsitzung)",
+"settings.oth.promptCacheAlertDesc": "Verfolgt die geschätzte Prompt-Cache-Laufzeit inaktiver Hauptsitzungen und warnt vor Ablauf",
+"settings.oth.promptCacheExpandBtn": "Konfigurieren",
+"settings.oth.promptCacheCollapseBtn": "Einklappen",
+"settings.oth.promptCacheCollapsedSummary": "Aktiv · {pct} · Warnung {warn} vorher",
+"settings.oth.promptCacheMinCtxLabel": "Min. Kontextauslastung",
+"settings.oth.promptCacheMinCtxAny": "Beliebige Größe",
+"settings.oth.promptCacheMinCtxPct": "≥ {pct}%",
+"settings.oth.promptCacheWarnBeforeLabel": "Vorwarnzeit",
+"settings.oth.promptCacheOverlayAlertLabel": "Chat-Randleuchten & Hinweis über Eingabefeld",
+"settings.oth.promptCacheOverlayAlertDesc": "Zeigt ein sanft rotes Leuchten am Chat-Rand und einen Hinweis direkt über dem Eingabefeld",
+"settings.oth.promptCacheDesktopNotifyLabel": "System-Desktopbenachrichtigung",
+"settings.oth.promptCacheDesktopNotifyDesc": "Sendet eine native Desktop-Benachrichtigung, wenn das Host-Fenster im Hintergrund ist",
+"settings.oth.promptCacheModelTargetLabel": "Ziel (Familie / Modell)",
+"settings.oth.promptCacheTtlLabel": "Referenz-Cache-TTL",
+"settings.oth.promptCacheTtlOff": "Aus",
+"settings.oth.promptCacheTtlMinutes": "{count} Min.",
+"settings.oth.promptCacheTtlSeconds": "{count} Sek.",
+"settings.oth.promptCacheTtlInheritOption": "Familienstandard ({duration})",
+"settings.oth.promptCacheTtlInheritMeta": "Standard · {duration}",
+"settings.oth.promptCacheTtlCustomMeta": "Eigene · {duration}",
+"settings.oth.promptCacheFamilyDefault": "{family}-Familienstandard",
+"settings.oth.promptCacheFamilyOther": "Standard übrige Modelle",
+"settings.oth.promptCacheEstimateHint": "Verfolgt nur inaktive Hauptsitzungen (ohne Subagenten, Swarm-Worker und Nebenfragen). Lokale Schätzung ab dem letzten gültigen Modellaufruf, kein Upstream-SLA.",
 });
 return { I18N_MESSAGES_DE_DE };
 })();
@@ -13907,6 +14472,47 @@ const I18N_MESSAGES_FR_FR = Object.freeze({
 'settings.str.cardUnitModeLabel': 'Unités',
 'settings.str.stepColColorLabel': 'Couleur par palier',
 'settings.str.stepColDensityLabel': 'Unité de cellule',
+
+"capMetric.cache_ttl": "TTL cache (est.)",
+"fmt.capsuleCacheTtlPrefix": "TTL ",
+"fmt.capsuleCacheExpiringPrefix": "Exp. ",
+"capsule.cacheExpired": "Froid",
+"capsule.cacheRunning": "Chaud",
+"ctx.cacheWarm": "Chaud {time}",
+"ctx.cacheExpiring": "Expire {time}",
+"ctx.cacheExpired": "Prob. expiré",
+"ctx.cacheTooltip": "Estimation cache session principale : {model} · TTL {ttl} · Inactif {elapsed} (estimation locale, pas un SLA)",
+"promptCache.alertExpiringTitle": "Cache de la session principale bientôt expiré (~{time})",
+"promptCache.alertExpiredTitle": "Cache de la session principale probablement expiré",
+"promptCache.alertMeta": "{model} · Contexte {ctx} · Estimation locale",
+"promptCache.copyCompactBtn": "Copier /compact",
+"promptCache.copiedCompactBtn": "Copié",
+"promptCache.copiedCompactToast": "/compact copié — collez-le dans la saisie principale",
+"promptCache.dismissAlert": "Fermer l’alerte",
+"settings.oth.promptCacheAlertLabel": "Alerte d’expiration du cache principal",
+"settings.oth.promptCacheAlertDesc": "Suit la durée estimée du Prompt Cache des sessions principales inactives et alerte avant expiration",
+"settings.oth.promptCacheExpandBtn": "Configurer",
+"settings.oth.promptCacheCollapseBtn": "Réduire",
+"settings.oth.promptCacheCollapsedSummary": "Activé · {pct} · alerte {warn} avant",
+"settings.oth.promptCacheMinCtxLabel": "Contexte minimal",
+"settings.oth.promptCacheMinCtxAny": "Toute taille",
+"settings.oth.promptCacheMinCtxPct": "≥ {pct}%",
+"settings.oth.promptCacheWarnBeforeLabel": "Prévenir avant expiration",
+"settings.oth.promptCacheOverlayAlertLabel": "Halo rouge & alerte au-dessus de la saisie",
+"settings.oth.promptCacheOverlayAlertDesc": "Affiche un halo rouge discret autour du chat et une alerte juste au-dessus du champ de saisie",
+"settings.oth.promptCacheDesktopNotifyLabel": "Notification bureau système",
+"settings.oth.promptCacheDesktopNotifyDesc": "Envoie une notification bureau native lorsque la fenêtre hôte est en arrière-plan",
+"settings.oth.promptCacheModelTargetLabel": "Cible (famille / modèle)",
+"settings.oth.promptCacheTtlLabel": "Durée de cache de référence (TTL)",
+"settings.oth.promptCacheTtlOff": "Désactivé",
+"settings.oth.promptCacheTtlMinutes": "{count} min",
+"settings.oth.promptCacheTtlSeconds": "{count} s",
+"settings.oth.promptCacheTtlInheritOption": "Défaut famille ({duration})",
+"settings.oth.promptCacheTtlInheritMeta": "Hérité · {duration}",
+"settings.oth.promptCacheTtlCustomMeta": "Perso · {duration}",
+"settings.oth.promptCacheFamilyDefault": "Défaut famille {family}",
+"settings.oth.promptCacheFamilyOther": "Défaut autres modèles",
+"settings.oth.promptCacheEstimateHint": "Suit uniquement les sessions principales inactives (exclut sous-agents, swarm et questions annexes). Estimation locale depuis le dernier appel LLM valide, sans SLA amont.",
 });
 return { I18N_MESSAGES_FR_FR };
 })();
@@ -15456,6 +16062,47 @@ const I18N_MESSAGES_VI_VN = Object.freeze({
 'settings.str.cardUnitModeLabel': 'Đơn vị giá trị',
 'settings.str.stepColColorLabel': 'Tô màu theo mức',
 'settings.str.stepColDensityLabel': 'Đơn vị ô',
+
+"capMetric.cache_ttl": "TTL Cache (Ước tính)",
+"fmt.capsuleCacheTtlPrefix": "TTL ",
+"fmt.capsuleCacheExpiringPrefix": "Sắp hết ",
+"capsule.cacheExpired": "Hết hạn",
+"capsule.cacheRunning": "Nóng",
+"ctx.cacheWarm": "Cache nóng {time}",
+"ctx.cacheExpiring": "Sắp hết {time}",
+"ctx.cacheExpired": "Có thể hết",
+"ctx.cacheTooltip": "Ước tính cache phiên chính: {model} · TTL cấu hình {ttl} · Rảnh {elapsed} (ước lượng cục bộ, không phải SLA)",
+"promptCache.alertExpiringTitle": "Cache phiên chính sắp hết hạn (còn ~{time})",
+"promptCache.alertExpiredTitle": "Cache phiên chính có thể đã hết hạn",
+"promptCache.alertMeta": "{model} · Ngữ cảnh {ctx} · Ước tính cục bộ",
+"promptCache.copyCompactBtn": "Sao chép /compact",
+"promptCache.copiedCompactBtn": "Đã sao chép",
+"promptCache.copiedCompactToast": "Đã sao chép /compact — dán vào ô nhập phiên chính để chạy",
+"promptCache.dismissAlert": "Đóng cảnh báo",
+"settings.oth.promptCacheAlertLabel": "Cảnh báo sắp hết hạn Cache phiên chính",
+"settings.oth.promptCacheAlertDesc": "Theo dõi thời gian ước tính của Prompt Cache trên phiên chính đang nhàn rỗi và cảnh báo trước khi hết hạn",
+"settings.oth.promptCacheExpandBtn": "Cấu hình",
+"settings.oth.promptCacheCollapseBtn": "Thu gọn",
+"settings.oth.promptCacheCollapsedSummary": "Đang bật · {pct} · báo trước {warn}",
+"settings.oth.promptCacheMinCtxLabel": "Ngưỡng ngữ cảnh tối thiểu",
+"settings.oth.promptCacheMinCtxAny": "Không giới hạn",
+"settings.oth.promptCacheMinCtxPct": "≥ {pct}%",
+"settings.oth.promptCacheWarnBeforeLabel": "Cảnh báo sớm trước",
+"settings.oth.promptCacheOverlayAlertLabel": "Viền đỏ khung chat & cảnh báo trên ô nhập",
+"settings.oth.promptCacheOverlayAlertDesc": "Tỏa ánh đỏ dịu quanh viền khung chat và hiện cảnh báo ngay phía trên ô nhập liệu",
+"settings.oth.promptCacheDesktopNotifyLabel": "Thông báo hệ điều hành",
+"settings.oth.promptCacheDesktopNotifyDesc": "Gửi thông báo hệ thống khi rời khỏi hoặc thu nhỏ cửa sổ ứng dụng",
+"settings.oth.promptCacheModelTargetLabel": "Đối tượng (Nhóm / Mô hình)",
+"settings.oth.promptCacheTtlLabel": "Thời lượng Cache tham khảo (TTL)",
+"settings.oth.promptCacheTtlOff": "Tắt",
+"settings.oth.promptCacheTtlMinutes": "{count} phút",
+"settings.oth.promptCacheTtlSeconds": "{count} giây",
+"settings.oth.promptCacheTtlInheritOption": "Theo mặc định nhóm ({duration})",
+"settings.oth.promptCacheTtlInheritMeta": "Kế thừa · {duration}",
+"settings.oth.promptCacheTtlCustomMeta": "Tùy chỉnh · {duration}",
+"settings.oth.promptCacheFamilyDefault": "Mặc định nhóm {family}",
+"settings.oth.promptCacheFamilyOther": "Mặc định mô hình khác",
+"settings.oth.promptCacheEstimateHint": "Chỉ theo dõi phiên chính đang rảnh (loại trừ subagent, swarm và câu hỏi phụ). Đồng hồ ước tính cục bộ từ lần gọi LLM hợp lệ cuối cùng, không phải SLA.",
 });
 return { I18N_MESSAGES_VI_VN };
 })();
@@ -17005,6 +17652,47 @@ const I18N_MESSAGES_RU_RU = Object.freeze({
 'settings.str.cardUnitModeLabel': 'Единицы',
 'settings.str.stepColColorLabel': 'Цвет по уровням',
 'settings.str.stepColDensityLabel': 'Единицы ячейки',
+
+"capMetric.cache_ttl": "TTL кэша (оценка)",
+"fmt.capsuleCacheTtlPrefix": "TTL ",
+"fmt.capsuleCacheExpiringPrefix": "Истек. ",
+"capsule.cacheExpired": "Остыл",
+"capsule.cacheRunning": "Тёплый",
+"ctx.cacheWarm": "Тёплый {time}",
+"ctx.cacheExpiring": "Истекает {time}",
+"ctx.cacheExpired": "Вероятно остыл",
+"ctx.cacheTooltip": "Оценка кэша основной сессии: {model} · TTL {ttl} · Простой {elapsed} (локальная оценка, не SLA)",
+"promptCache.alertExpiringTitle": "Кэш основной сессии скоро истечёт (~{time})",
+"promptCache.alertExpiredTitle": "Кэш основной сессии, вероятно, истёк",
+"promptCache.alertMeta": "{model} · Контекст {ctx} · Локальная оценка",
+"promptCache.copyCompactBtn": "Копировать /compact",
+"promptCache.copiedCompactBtn": "Скопировано",
+"promptCache.copiedCompactToast": "/compact скопирован — вставьте в поле ввода основной сессии",
+"promptCache.dismissAlert": "Закрыть уведомление",
+"settings.oth.promptCacheAlertLabel": "Предупреждение об истечении кэша основной сессии",
+"settings.oth.promptCacheAlertDesc": "Отслеживает примерное время жизни Prompt Cache в неактивной основной сессии и предупреждает до истечения",
+"settings.oth.promptCacheExpandBtn": "Настроить",
+"settings.oth.promptCacheCollapseBtn": "Свернуть",
+"settings.oth.promptCacheCollapsedSummary": "Вкл. · {pct} · за {warn} до истечения",
+"settings.oth.promptCacheMinCtxLabel": "Мин. заполнение контекста",
+"settings.oth.promptCacheMinCtxAny": "Любой размер",
+"settings.oth.promptCacheMinCtxPct": "≥ {pct}%",
+"settings.oth.promptCacheWarnBeforeLabel": "Предупреждать за",
+"settings.oth.promptCacheOverlayAlertLabel": "Красное свечение чата и баннер над вводом",
+"settings.oth.promptCacheOverlayAlertDesc": "Подсвечивает края чата мягким красным свечением и показывает предупреждение над полем ввода",
+"settings.oth.promptCacheDesktopNotifyLabel": "Системное уведомление ОС",
+"settings.oth.promptCacheDesktopNotifyDesc": "Отправляет системное уведомление, когда окно приложения свёрнуто или в фоне",
+"settings.oth.promptCacheModelTargetLabel": "Цель (семейство / модель)",
+"settings.oth.promptCacheTtlLabel": "Ориентировочный TTL кэша",
+"settings.oth.promptCacheTtlOff": "Выкл.",
+"settings.oth.promptCacheTtlMinutes": "{count} мин",
+"settings.oth.promptCacheTtlSeconds": "{count} сек",
+"settings.oth.promptCacheTtlInheritOption": "По умолчанию семейства ({duration})",
+"settings.oth.promptCacheTtlInheritMeta": "Наследует · {duration}",
+"settings.oth.promptCacheTtlCustomMeta": "Свой · {duration}",
+"settings.oth.promptCacheFamilyDefault": "Семейство {family}",
+"settings.oth.promptCacheFamilyOther": "Другие модели",
+"settings.oth.promptCacheEstimateHint": "Отслеживаются только простаивающие основные сессии (исключая субагентов, swarm и побочные вопросы). Отсчёт ведётся локально от последнего валидного вызова LLM и не является SLA провайдера.",
 });
 return { I18N_MESSAGES_RU_RU };
 })();
@@ -18554,6 +19242,47 @@ const I18N_MESSAGES_IT_IT = Object.freeze({
 'settings.str.cardUnitModeLabel': 'Unità valore',
 'settings.str.stepColColorLabel': 'Colore a fasce',
 'settings.str.stepColDensityLabel': 'Unità cella',
+
+"capMetric.cache_ttl": "TTL cache (stima)",
+"fmt.capsuleCacheTtlPrefix": "TTL ",
+"fmt.capsuleCacheExpiringPrefix": "Scade ",
+"capsule.cacheExpired": "Fredda",
+"capsule.cacheRunning": "Calda",
+"ctx.cacheWarm": "Calda {time}",
+"ctx.cacheExpiring": "In scadenza {time}",
+"ctx.cacheExpired": "Prob. scaduta",
+"ctx.cacheTooltip": "Stima cache sessione principale: {model} · TTL {ttl} · Inattiva {elapsed} (stima locale, non SLA upstream)",
+"promptCache.alertExpiringTitle": "Cache sessione principale in scadenza (~{time})",
+"promptCache.alertExpiredTitle": "Cache sessione principale probabilmente scaduta",
+"promptCache.alertMeta": "{model} · Contesto {ctx} · Stima locale",
+"promptCache.copyCompactBtn": "Copia /compact",
+"promptCache.copiedCompactBtn": "Copiato",
+"promptCache.copiedCompactToast": "/compact copiato — incollalo nella chat principale",
+"promptCache.dismissAlert": "Chiudi avviso",
+"settings.oth.promptCacheAlertLabel": "Avviso scadenza cache sessione principale",
+"settings.oth.promptCacheAlertDesc": "Monitora la durata stimata del Prompt Cache nelle sessioni principali inattive e avvisa prima della scadenza",
+"settings.oth.promptCacheExpandBtn": "Configura",
+"settings.oth.promptCacheCollapseBtn": "Comprimi",
+"settings.oth.promptCacheCollapsedSummary": "Attivo · {pct} · avviso {warn} prima",
+"settings.oth.promptCacheMinCtxLabel": "Contesto minimo",
+"settings.oth.promptCacheMinCtxAny": "Qualsiasi dimensione",
+"settings.oth.promptCacheMinCtxPct": "≥ {pct}%",
+"settings.oth.promptCacheWarnBeforeLabel": "Avvisa in anticipo",
+"settings.oth.promptCacheOverlayAlertLabel": "Bagliore rosso chat e avviso sopra input",
+"settings.oth.promptCacheOverlayAlertDesc": "Mostra un tenue bagliore rosso ai bordi della chat e un avviso sopra la casella di testo",
+"settings.oth.promptCacheDesktopNotifyLabel": "Notifica desktop di sistema",
+"settings.oth.promptCacheDesktopNotifyDesc": "Invia una notifica desktop nativa quando la finestra host è in background",
+"settings.oth.promptCacheModelTargetLabel": "Target (Famiglia / Modello)",
+"settings.oth.promptCacheTtlLabel": "TTL cache di riferimento",
+"settings.oth.promptCacheTtlOff": "Disattivato",
+"settings.oth.promptCacheTtlMinutes": "{count} min",
+"settings.oth.promptCacheTtlSeconds": "{count} sec",
+"settings.oth.promptCacheTtlInheritOption": "Predefinito famiglia ({duration})",
+"settings.oth.promptCacheTtlInheritMeta": "Eredita · {duration}",
+"settings.oth.promptCacheTtlCustomMeta": "Personalizzato · {duration}",
+"settings.oth.promptCacheFamilyDefault": "Predefinito famiglia {family}",
+"settings.oth.promptCacheFamilyOther": "Predefinito altri modelli",
+"settings.oth.promptCacheEstimateHint": "Monitora solo sessioni principali inattive (esclusi subagent, swarm e domande laterali). Il timer è una stima locale dall’ultima chiamata LLM valida, non uno SLA upstream.",
 });
 return { I18N_MESSAGES_IT_IT };
 })();
@@ -23023,6 +23752,13 @@ normField('standalonePort',normalizeStandalonePort),
 normField('autoConfigureLaunch',normalizeAutoConfigureLaunch),
 normField('enableRemoteSshTelemetry',normalizeEnableRemoteSshTelemetry),
 boolField('detectExternalQuotaUsage',false),
+normField('promptCacheAlertEnabled',normalizePromptCacheAlertEnabled),
+normField('promptCacheMinContextPct',normalizePromptCacheMinContextPct),
+normField('promptCacheWarnBeforeSec',normalizePromptCacheWarnBeforeSec),
+normField('promptCacheOverlayAlert',normalizePromptCacheOverlayAlert),
+normField('promptCacheDesktopNotify',normalizePromptCacheDesktopNotify),
+normField('promptCacheFamilyTtlSec',normalizePromptCacheFamilyTtlSec),
+normField('promptCacheModelTtlSec',normalizePromptCacheModelTtlSec),
 {
 exportTo:(src,out)=>{
 const mode = normalizeTopbarMultiSessionMode(
@@ -38735,12 +39471,21 @@ return { createModelFitChart };
 // --- src/registries/metricRegistry.js ---
 const { CAPSULE_METRIC_KEYS, getCapsuleMetricOptions, getOverviewMetricOptions, splitMetricValueAndUnit, resolveAdaptiveSparklineSpec, extractOverviewMetricSeries, buildSparklineGeometry, resolveQuotaCapsuleSummary, resolveSpecificQuotaSlotSummary, resolveCapsuleMetricPresentation, resolveOverviewMetricCell } = (() => {
 const CAPSULE_METRIC_KEYS = TOPBAR_SLOT_KEYS;
-function getCapsuleMetricOptions({quotas = null,selectedSlots =[]} ={}){
+function getCapsuleMetricOptions({
+quotas = null,
+selectedSlots =[],
+settings = null,
+includeCacheTtl = false,
+} ={}){
 const selectedSet = new Set(Array.isArray(selectedSlots)? selectedSlots :[]);
 const showArgonWeekly = hasArgonWeeklyQuotaPool(quotas)|| selectedSet.has('argon_weekly');
 const hideClaudeSlots = hasAnyAvailableQuotaPool(quotas)&& !hasClaudeQuotaPool(quotas);
+const showCacheTtl =
+(includeCacheTtl && settings?.promptCacheAlertEnabled === true)||
+selectedSet.has('cache_ttl');
 return CAPSULE_METRIC_KEYS.filter((key)=>{
 if(key === 'argon_weekly')return showArgonWeekly;
+if(key === 'cache_ttl')return showCacheTtl;
 if((key === 'claude_5h' || key === 'claude_weekly')&& hideClaudeSlots){
 return selectedSet.has(key);
 }
@@ -39379,6 +40124,59 @@ customHex: stage?.customHex || '',
 running: false,
 warn: stage?.tier === 'warn',
 danger: stage?.tier === 'danger',
+};
+}
+if(metricKey === 'cache_ttl'){
+const extraSegCls = isCompact ? ' is-slot-compact' : '';
+const ev = slotCtx.hasTelemetry
+? evaluatePromptCacheStatus(slotCtx.promptCache,effSettings)
+: null;
+let text = '--';
+let prefix = isCompact ? '' : t('fmt.capsuleCacheTtlPrefix');
+let toneClass = '';
+let running = false;
+let warn = false;
+let danger = false;
+if(ev && ev.enabled){
+if(ev.state === 'warm'){
+text = formatPromptCacheCountdown(ev.remainingSec);
+toneClass = 'tone-good';
+} else if(ev.state === 'expiring'){
+text = formatPromptCacheCountdown(ev.remainingSec);
+prefix = isCompact ? '' : t('fmt.capsuleCacheExpiringPrefix');
+toneClass = 'tone-warn';
+warn = true;
+} else if(ev.state === 'expired'){
+text = t('capsule.cacheExpired');
+prefix = '';
+toneClass = 'tone-danger';
+danger = true;
+} else if(ev.state === 'running'){
+text = t('capsule.cacheRunning');
+prefix = '';
+toneClass = 'tone-info';
+running = true;
+}
+}
+return{
+hidden: false,
+metric: 'cache_ttl',
+segClass: `wm-cap-slot wm-seg-cache-ttl${extraSegCls}`,
+textClass: 'wm-slot-text wm-cache-ttl-text',
+showRing: false,
+showBar: false,
+barPct: 0,
+hideText: false,
+isCompact,
+graphic: 'text',
+dashOffset: ringCircumference,
+prefix,
+text,
+toneClass,
+customHex: '',
+running,
+warn,
+danger,
 };
 }
 if(metricKey === 'session_tokens'){
@@ -41884,6 +42682,12 @@ hidden: true,
 text: t('fmt.mainAgent'),
 });
 bindSubEditable(ctxAgentBadge,'agentBadge');
+const ctxCachePillTextEl = h('span',{className: 'ctx-cache-ttl-text',text: ''});
+const ctxCachePillEl = h(
+'span',
+{className: 'ctx-cache-ttl-pill text-mono',hidden: true},
+[createSvgIcon('clock',{size: 10}),ctxCachePillTextEl]
+);
 const ctxCapSpan = h('span',{className: 'ctx-header-cap',text: '0 / 256.0k'});
 const ctxSummarySep = h('span',{className: 'ctx-header-sep',text: ' '});
 const ctxPctSpan = h('span',{className: 'ctx-header-pct',text: '(0%)'});
@@ -41898,6 +42702,7 @@ const panelTitleEl = h('span',{className: 'panel-title'},[
 titleIconEl,
 titleTextEl,
 ctxAgentBadge,
+ctxCachePillEl,
 ]);
 const panelMetaEl = h('span',{className: 'panel-meta'},[ctxSummaryText]);
 const panelHeaderEl = h('div',{className: 'panel-header'},[panelTitleEl,panelMetaEl]);
@@ -42150,8 +42955,69 @@ let latestData = null;
 let ctxPillsExpanded = false;
 let isCollapsingCtxPills = false;
 let ctxCollapseTimer = null;
+let cacheTickTimer = null;
 let lastCascadeId = '';
 let cachedBarWidth = 0;
+function stopCacheTicker(){
+if(cacheTickTimer){
+clearInterval(cacheTickTimer);
+cacheTickTimer = null;
+}
+}
+function syncPromptCachePill(data,{showHeader,isMainScope} ={}){
+const promptCache = data?.activeConversation?.promptCache || null;
+const ev = evaluatePromptCacheStatus(promptCache,data?.settings);
+const visible =
+Boolean(showHeader)&&
+Boolean(isMainScope)&&
+ev.enabled &&
+(ev.state === 'warm' || ev.state === 'expiring' || ev.state === 'expired');
+patchAttr(ctxCachePillEl,'hidden',!visible);
+if(!visible){
+stopCacheTicker();
+return false;
+}
+const remText = formatPromptCacheCountdown(ev.remainingSec);
+const pillLabel =
+ev.state === 'expired'
+? t('ctx.cacheExpired')
+: ev.state === 'expiring'
+? t('ctx.cacheExpiring',{time: remText})
+: t('ctx.cacheWarm',{time: remText});
+const ttlLabel = formatPromptCacheCountdown(ev.ttlSec);
+const elapsedLabel = formatPromptCacheCountdown(ev.elapsedSec);
+const tipText = t('ctx.cacheTooltip',{
+model: ev.modelLabel || ev.modelFamily || t('fmt.unknownModel'),
+ttl: ttlLabel,
+elapsed: elapsedLabel,
+});
+patchText(ctxCachePillTextEl,pillLabel);
+patchAttr(ctxCachePillEl,'title',tipText);
+patchClasses(ctxCachePillEl,{
+'is-warm': ev.state === 'warm',
+'is-expiring': ev.state === 'expiring',
+'is-expired': ev.state === 'expired',
+});
+const shouldTick = !preview &&(ev.state === 'warm' || ev.state === 'expiring');
+if(shouldTick && !cacheTickTimer){
+cacheTickTimer = setInterval(()=>{
+if(!latestData){
+stopCacheTicker();
+return;
+}
+const curScope = resolveScopedConversation(latestData,'all',getCtxAgentId());
+const curMain = !curScope.ctxAgent || Boolean(curScope.ctxAgent.isMain);
+const curCfg = resolveEffectiveModuleConfigs(widgetMode,latestData.settings).context;
+syncPromptCachePill(latestData,{
+showHeader: curCfg.showHeader !== false,
+isMainScope: curMain,
+});
+},1000);
+} else if(!shouldTick){
+stopCacheTicker();
+}
+return true;
+}
 function clearCtxExpandAnim(){
 if(ctxCollapseTimer){
 clearTimeout(ctxCollapseTimer);
@@ -42175,6 +43041,8 @@ latestData = data || null;
 const curLocale = getEffectiveLocale();
 patchText(titleTextEl,t('module.context'));
 if(!data){
+stopCacheTicker();
+patchAttr(ctxCachePillEl,'hidden',true);
 hoverPopover?.hide();
 if(curLocale !== lastLocale){
 lastLocale = curLocale;
@@ -42240,10 +43108,16 @@ if(interactiveInspector){
 patchAttr(ctxAgentBadge,'title',badgeFullText);
 }
 }
+const isMainScope = !ctxAgent || Boolean(ctxAgent.isMain);
+const showCachePill = syncPromptCachePill(data,{showHeader,isMainScope});
 const showInlineMeta = showHeader &&(showCapacity || showPct);
 patchAttr(panelMetaEl,'hidden',!showInlineMeta);
-patchAttr(panelTitleEl,'hidden',!showTitle && !showAgentBadge);
-patchAttr(panelHeaderEl,'hidden',!showHeader ||(!showTitle && !showAgentBadge && !showInlineMeta));
+patchAttr(panelTitleEl,'hidden',!showTitle && !showAgentBadge && !showCachePill);
+patchAttr(
+panelHeaderEl,
+'hidden',
+!showHeader ||(!showTitle && !showAgentBadge && !showCachePill && !showInlineMeta)
+);
 patchClasses(ctxPanel,{
 'is-headerless': !showHeader,
 });
@@ -42656,6 +43530,7 @@ update({data: latestData});
 ro.observe(ctxPanel);
 }
 onCleanup(()=>{
+stopCacheTicker();
 cancelLegendOpenIntent();
 destroyActiveDetailScrollbar();
 clearCtxExpandAnim();
@@ -42667,6 +43542,7 @@ el: ctxPanel,
 refs:{
 update,
 ctxSegmentBar,
+ctxCachePillEl,
 ...(hoverPopover ?{hoverPopoverEl: hoverPopover.el} :{}),
 },
 };
@@ -48336,6 +49212,7 @@ Number(capActive.stepCount || 0)> 0
 : null,
 latestPromptTokens: capActive.latestPromptTokens ?? null,
 sessionTokens,
+promptCache: activeConv.promptCache || null,
 quotas: data.quotas,
 };
 }
@@ -53129,6 +54006,22 @@ activeConversation:{
 cascadeId: 'mock-preview-conv',
 title: sessionTitle,
 hasSubagents: true,
+promptCache:{
+cascadeId: 'mock-preview-conv',
+title: sessionTitle,
+isMainRunning: false,
+hasRunningSubagents: false,
+waitingApproval: false,
+lastTouchMs: Date.now()- 80_000,
+lastStepIsCompaction: false,
+contextTokens: mainContext.totalTokens,
+contextLimitTokens: mainContext.limitTokens,
+contextPct: mainContext.usedPct,
+modelKey: 'MODEL_PLACEHOLDER_M429',
+modelGroupId: 'model:gemini-4-carbon',
+modelFamily: 'Gemini',
+modelLabel: 'Gemini 4 Carbon',
+},
 agents:[mainAgent,subAgent1],
 aggregated,
 recentSteps: mockSteps,
@@ -55747,6 +56640,497 @@ refreshLabels,
 },
 });
 return { NetworkProxyCard };
+})();
+
+// --- src/components/settings/PromptCacheAlertConfig.js ---
+const { PromptCacheAlertConfig } = (() => {
+function inferModelGroupFamily(model){
+const combined = `${model?.id || ''} ${model?.label || ''}`.toLowerCase();
+if(/claude|anthropic|opus|sonnet|haiku|fable/.test(combined))return 'Claude';
+if(/gpt|openai|\bo[134](?:[-_\s]|$)/.test(combined))return 'GPT';
+if(/gemini|carbon|argon|neon|hydrogen|helix|flash|orchestrator/.test(combined))return 'Gemini';
+return normalizePromptCacheFamilyName(model?.family);
+}
+function formatTtlDurationLabel(sec){
+const n = Number(sec || 0);
+if(n <= 0)return t('settings.oth.promptCacheTtlOff');
+if(n % 60 === 0){
+return t('settings.oth.promptCacheTtlMinutes',{count: Math.round(n / 60)});
+}
+return t('settings.oth.promptCacheTtlSeconds',{count: Math.round(n)});
+}
+function getFamilyDisplayLabel(family){
+if(family === 'Other')return t('settings.oth.promptCacheFamilyOther');
+return t('settings.oth.promptCacheFamilyDefault',{family});
+}
+const PromptCacheAlertConfig = defineComponent({
+name: 'PromptCacheAlertConfig',
+setup({getProps,onCleanup}){
+let disposed = false;
+let latestSettings = null;
+let availableModels =[];
+let draftEnabled = false;
+let draftMinContextPct = DEFAULT_PROMPT_CACHE_MIN_CONTEXT_PCT;
+let draftWarnBeforeSec = 60;
+let draftOverlayAlert = true;
+let draftDesktopNotify = false;
+let draftFamilyTtlSec ={...DEFAULT_PROMPT_CACHE_FAMILY_TTL_SEC};
+let draftModelTtlSec ={};
+let selectedTargetKey = 'family:Claude';
+let isExpanded = false;
+const savePatch = async(patch)=>{
+const fn = getProps?.()?.onSavePatch;
+if(typeof fn === 'function'){
+await fn(patch);
+}
+};
+const toggleLabelEl = h('span',{
+className: 'settings-action-title',
+text: t('settings.oth.promptCacheAlertLabel'),
+});
+const toggleDescEl = h('span',{
+className: 'settings-action-desc',
+text: t('settings.oth.promptCacheAlertDesc'),
+});
+const expandBtnTextEl = h('span',{text: t('settings.oth.promptCacheExpandBtn')});
+const expandChevronEl = createSvgIcon('chevron-down',{size: 11});
+const expandBtn = h(
+'button',
+{
+type: 'button',
+className: 'btn-secondary prompt-cache-expand-btn',
+'aria-expanded': 'false',
+hidden: true,
+onClick:(e)=>{
+e?.stopPropagation?.();
+if(!draftEnabled)return;
+isExpanded = !isExpanded;
+renderControls();
+getProps?.()?.onLayoutChange?.();
+},
+},
+[expandBtnTextEl,expandChevronEl]
+);
+const enableToggle = ToggleSwitch({
+modelValue: 'off',
+ariaLabelKey: 'settings.oth.promptCacheAlertLabel',
+preset: 'enable',
+onUpdateModelValue: async(val)=>{
+const nextEnabled = val === 'on';
+draftEnabled = nextEnabled;
+if(!nextEnabled){
+isExpanded = false;
+}
+renderControls();
+getProps?.()?.onLayoutChange?.();
+await savePatch({promptCacheAlertEnabled: nextEnabled});
+},
+});
+const masterActionsEl = h('div',{className: 'prompt-cache-master-actions'},[
+expandBtn,
+enableToggle.el,
+]);
+const masterRowEl = h('div',{className: 'settings-action-block'},[
+h('div',{className: 'settings-action-info'},[toggleLabelEl,toggleDescEl]),
+masterActionsEl,
+]);
+const minCtxLabelEl = h('span',{
+className: 'form-label',
+text: t('settings.oth.promptCacheMinCtxLabel'),
+});
+const minCtxSelect = CustomSelect({
+ariaLabel: t('settings.oth.promptCacheMinCtxLabel'),
+modelValue: String(DEFAULT_PROMPT_CACHE_MIN_CONTEXT_PCT),
+options:[],
+onUpdateModelValue: async(val)=>{
+const nextVal = normalizePromptCacheMinContextPct(Number(val));
+draftMinContextPct = nextVal;
+renderControls();
+await savePatch({promptCacheMinContextPct: nextVal});
+},
+});
+const minCtxRowEl = SettingRow({
+label: minCtxLabelEl,
+control: minCtxSelect.el,
+inline: true,
+}).el;
+const warnBeforeLabelEl = h('span',{
+className: 'form-label',
+text: t('settings.oth.promptCacheWarnBeforeLabel'),
+});
+const warnBeforeSelect = CustomSelect({
+ariaLabel: t('settings.oth.promptCacheWarnBeforeLabel'),
+modelValue: '60',
+options:[],
+onUpdateModelValue: async(val)=>{
+const nextVal = normalizePromptCacheWarnBeforeSec(Number(val));
+draftWarnBeforeSec = nextVal;
+renderControls();
+await savePatch({promptCacheWarnBeforeSec: nextVal});
+},
+});
+const warnBeforeRowEl = SettingRow({
+label: warnBeforeLabelEl,
+control: warnBeforeSelect.el,
+inline: true,
+}).el;
+const overlayAlertLabelEl = h('span',{
+className: 'form-label',
+text: t('settings.oth.promptCacheOverlayAlertLabel'),
+});
+const overlayAlertDescEl = h('span',{
+className: 'settings-action-desc',
+text: t('settings.oth.promptCacheOverlayAlertDesc'),
+});
+const overlayAlertToggle = ToggleSwitch({
+modelValue: 'on',
+ariaLabelKey: 'settings.oth.promptCacheOverlayAlertLabel',
+preset: 'enable',
+onUpdateModelValue: async(val)=>{
+const nextVal = val === 'on';
+draftOverlayAlert = nextVal;
+renderControls();
+await savePatch({promptCacheOverlayAlert: nextVal});
+},
+});
+const overlayAlertRowEl = h('div',{className: 'settings-action-block prompt-cache-subrow'},[
+h('div',{className: 'settings-action-info'},[overlayAlertLabelEl,overlayAlertDescEl]),
+overlayAlertToggle.el,
+]);
+const desktopNotifyLabelEl = h('span',{
+className: 'form-label',
+text: t('settings.oth.promptCacheDesktopNotifyLabel'),
+});
+const desktopNotifyDescEl = h('span',{
+className: 'settings-action-desc',
+text: t('settings.oth.promptCacheDesktopNotifyDesc'),
+});
+const desktopNotifyToggle = ToggleSwitch({
+modelValue: 'off',
+ariaLabelKey: 'settings.oth.promptCacheDesktopNotifyLabel',
+preset: 'enable',
+onUpdateModelValue: async(val)=>{
+const nextVal = val === 'on';
+draftDesktopNotify = nextVal;
+renderControls();
+await savePatch({promptCacheDesktopNotify: nextVal});
+},
+});
+const desktopNotifyRowEl = h('div',{className: 'settings-action-block prompt-cache-subrow'},[
+h('div',{className: 'settings-action-info'},[desktopNotifyLabelEl,desktopNotifyDescEl]),
+desktopNotifyToggle.el,
+]);
+const targetLabelEl = h('span',{
+className: 'form-label',
+text: t('settings.oth.promptCacheModelTargetLabel'),
+});
+const targetSelect = CustomSelect({
+className: 'prompt-cache-target-select',
+ariaLabel: t('settings.oth.promptCacheModelTargetLabel'),
+searchable: true,
+searchThreshold: 6,
+modelValue: selectedTargetKey,
+options:[],
+onUpdateModelValue:(val)=>{
+if(!val)return;
+selectedTargetKey = String(val);
+renderControls();
+},
+});
+const targetRowEl = SettingRow({
+label: targetLabelEl,
+control: targetSelect.el,
+inline: true,
+}).el;
+const ttlLabelEl = h('span',{
+className: 'form-label',
+text: t('settings.oth.promptCacheTtlLabel'),
+});
+const ttlSelect = CustomSelect({
+ariaLabel: t('settings.oth.promptCacheTtlLabel'),
+modelValue: '300',
+options:[],
+onUpdateModelValue: async(val)=>{
+const raw = String(val || '');
+if(selectedTargetKey.startsWith('family:')){
+const family = selectedTargetKey.slice('family:'.length);
+const nextFamily ={
+...draftFamilyTtlSec,
+[family]: Number(raw)=== 0 ? 0 : Math.max(60,Math.round(Number(raw)|| 300)),
+};
+draftFamilyTtlSec = normalizePromptCacheFamilyTtlSec(nextFamily);
+renderControls();
+await savePatch({promptCacheFamilyTtlSec: draftFamilyTtlSec});
+return;
+}
+const modelId = selectedTargetKey;
+const nextModels ={...draftModelTtlSec};
+if(raw === 'inherit'){
+delete nextModels[modelId];
+} else{
+nextModels[modelId]= Number(raw)=== 0 ? 0 : Math.max(60,Math.round(Number(raw)|| 300));
+}
+draftModelTtlSec = normalizePromptCacheModelTtlSec(nextModels);
+renderControls();
+await savePatch({promptCacheModelTtlSec: draftModelTtlSec});
+},
+});
+const ttlRowEl = SettingRow({
+label: ttlLabelEl,
+control: ttlSelect.el,
+inline: true,
+}).el;
+const estimateHintEl = h('span',{
+className: 'settings-hint-text prompt-cache-estimate-hint',
+text: t('settings.oth.promptCacheEstimateHint'),
+});
+const configBoxEl = h('div',{className: 'prompt-cache-config-box',hidden: true},[
+minCtxRowEl,
+warnBeforeRowEl,
+overlayAlertRowEl,
+desktopNotifyRowEl,
+targetRowEl,
+ttlRowEl,
+estimateHintEl,
+]);
+const rootEl = h('div',{className: 'prompt-cache-settings-group'},[
+masterRowEl,
+configBoxEl,
+]);
+function collectTargetEntries(){
+const entries = PROMPT_CACHE_FAMILIES.map((family)=>({
+key: `family:${family}`,
+kind: 'family',
+family,
+label: getFamilyDisplayLabel(family),
+}));
+const seenModelIds = new Set();
+for(const m of Array.isArray(availableModels)? availableModels :[]){
+const id = String(m?.id || '').trim();
+if(!id || seenModelIds.has(id))continue;
+seenModelIds.add(id);
+entries.push({
+key: id,
+kind: 'model',
+family: inferModelGroupFamily(m),
+label: String(m.label || id.replace(/^model:/,'')),
+});
+}
+for(const savedId of Object.keys(draftModelTtlSec ||{})){
+if(seenModelIds.has(savedId))continue;
+seenModelIds.add(savedId);
+entries.push({
+key: savedId,
+kind: 'model',
+family: inferModelGroupFamily({id: savedId}),
+label: savedId.replace(/^model:/,''),
+});
+}
+return entries;
+}
+function buildCompactSummaryText(){
+const pctText =
+draftMinContextPct <= 0
+? t('settings.oth.promptCacheMinCtxAny')
+: t('settings.oth.promptCacheMinCtxPct',{pct: draftMinContextPct});
+const warnText = t('settings.oth.promptCacheTtlSeconds',{count: draftWarnBeforeSec});
+return t('settings.oth.promptCacheCollapsedSummary',{
+pct: pctText,
+warn: warnText,
+});
+}
+function renderControls(){
+if(disposed)return;
+enableToggle.setProps({modelValue: draftEnabled ? 'on' : 'off'});
+if(!draftEnabled){
+isExpanded = false;
+}
+const showBox = draftEnabled && isExpanded;
+patchAttr(expandBtn,'hidden',!draftEnabled);
+patchAttr(expandBtn,'aria-expanded',showBox ? 'true' : 'false');
+patchText(
+expandBtnTextEl,
+showBox
+? t('settings.oth.promptCacheCollapseBtn')
+: t('settings.oth.promptCacheExpandBtn')
+);
+patchSvgIcon(expandChevronEl,showBox ? 'chevron-up' : 'chevron-down');
+patchText(
+toggleDescEl,
+draftEnabled && !showBox
+? buildCompactSummaryText()
+: t('settings.oth.promptCacheAlertDesc')
+);
+const wasHidden = configBoxEl.hasAttribute('hidden');
+patchAttr(configBoxEl,'hidden',!showBox);
+if(!showBox){
+minCtxSelect.close();
+warnBeforeSelect.close();
+targetSelect.close();
+ttlSelect.close();
+if(!wasHidden)getProps?.()?.onLayoutChange?.();
+return;
+}
+const minCtxValues = PROMPT_CACHE_MIN_CONTEXT_PCT_PRESETS.includes(draftMinContextPct)
+?[...PROMPT_CACHE_MIN_CONTEXT_PCT_PRESETS]
+:[...PROMPT_CACHE_MIN_CONTEXT_PCT_PRESETS,draftMinContextPct].sort((a,b)=> a - b);
+minCtxSelect.setProps({
+ariaLabel: t('settings.oth.promptCacheMinCtxLabel'),
+modelValue: String(draftMinContextPct),
+options: minCtxValues.map((val)=>({
+value: String(val),
+label:
+val <= 0
+? t('settings.oth.promptCacheMinCtxAny')
+: t('settings.oth.promptCacheMinCtxPct',{pct: val}),
+})),
+});
+const warnValues = PROMPT_CACHE_WARN_BEFORE_PRESETS.includes(draftWarnBeforeSec)
+?[...PROMPT_CACHE_WARN_BEFORE_PRESETS]
+:[...PROMPT_CACHE_WARN_BEFORE_PRESETS,draftWarnBeforeSec].sort((a,b)=> a - b);
+warnBeforeSelect.setProps({
+ariaLabel: t('settings.oth.promptCacheWarnBeforeLabel'),
+modelValue: String(draftWarnBeforeSec),
+options: warnValues.map((sec)=>({
+value: String(sec),
+label: t('settings.oth.promptCacheTtlSeconds',{count: sec}),
+})),
+});
+overlayAlertToggle.setProps({modelValue: draftOverlayAlert ? 'on' : 'off'});
+desktopNotifyToggle.setProps({modelValue: draftDesktopNotify ? 'on' : 'off'});
+const targets = collectTargetEntries();
+if(!targets.some((item)=> item.key === selectedTargetKey)){
+selectedTargetKey = 'family:Claude';
+}
+const activeTarget = targets.find((item)=> item.key === selectedTargetKey)|| targets[0];
+targetSelect.setProps({
+ariaLabel: t('settings.oth.promptCacheModelTargetLabel'),
+modelValue: activeTarget.key,
+options: targets.map((item)=>{
+if(item.kind === 'family'){
+const sec = Number(draftFamilyTtlSec[item.family]?? 0);
+return{
+value: item.key,
+label: item.label,
+meta: formatTtlDurationLabel(sec),
+};
+}
+const hasOverride = Object.prototype.hasOwnProperty.call(draftModelTtlSec,item.key);
+const famSec = Number(draftFamilyTtlSec[item.family]?? 0);
+const meta = hasOverride
+? Number(draftModelTtlSec[item.key])<= 0
+? t('settings.oth.promptCacheTtlOff')
+: t('settings.oth.promptCacheTtlCustomMeta',{
+duration: formatTtlDurationLabel(draftModelTtlSec[item.key]),
+})
+: t('settings.oth.promptCacheTtlInheritMeta',{
+duration: formatTtlDurationLabel(famSec),
+});
+return{
+value: item.key,
+label: item.label,
+meta,
+};
+}),
+});
+const isFamily = activeTarget.kind === 'family';
+const famSec = Number(draftFamilyTtlSec[activeTarget.family]?? 0);
+const hasOverride = !isFamily && Object.prototype.hasOwnProperty.call(draftModelTtlSec,activeTarget.key);
+const activeTtlVal = isFamily
+? String(famSec)
+: hasOverride
+? String(draftModelTtlSec[activeTarget.key])
+: 'inherit';
+const numericVal = activeTtlVal !== 'inherit' ? Number(activeTtlVal): null;
+const presetSeconds =
+numericVal !== null &&
+Number.isFinite(numericVal)&&
+!PROMPT_CACHE_TTL_PRESET_SECONDS.includes(numericVal)
+?[...PROMPT_CACHE_TTL_PRESET_SECONDS,numericVal].sort((a,b)=> a - b)
+:[...PROMPT_CACHE_TTL_PRESET_SECONDS];
+const ttlOptions =[];
+if(!isFamily){
+ttlOptions.push({
+value: 'inherit',
+label: t('settings.oth.promptCacheTtlInheritOption',{
+duration: formatTtlDurationLabel(famSec),
+}),
+});
+}
+for(const sec of presetSeconds){
+ttlOptions.push({
+value: String(sec),
+label: formatTtlDurationLabel(sec),
+});
+}
+ttlSelect.setProps({
+ariaLabel: t('settings.oth.promptCacheTtlLabel'),
+modelValue: activeTtlVal,
+options: ttlOptions,
+});
+if(wasHidden)getProps?.()?.onLayoutChange?.();
+}
+function update({settings,models} ={}){
+if(Array.isArray(models)){
+availableModels = models;
+}
+if(settings && typeof settings === 'object'){
+latestSettings = settings;
+draftEnabled = normalizePromptCacheAlertEnabled(settings.promptCacheAlertEnabled);
+draftMinContextPct = normalizePromptCacheMinContextPct(
+settings.promptCacheMinContextPct
+);
+draftWarnBeforeSec = normalizePromptCacheWarnBeforeSec(settings.promptCacheWarnBeforeSec);
+draftOverlayAlert = normalizePromptCacheOverlayAlert(settings.promptCacheOverlayAlert);
+draftDesktopNotify = normalizePromptCacheDesktopNotify(settings.promptCacheDesktopNotify);
+draftFamilyTtlSec = normalizePromptCacheFamilyTtlSec(settings.promptCacheFamilyTtlSec);
+draftModelTtlSec = normalizePromptCacheModelTtlSec(settings.promptCacheModelTtlSec);
+}
+renderControls();
+}
+function refreshLabels(){
+patchText(toggleLabelEl,t('settings.oth.promptCacheAlertLabel'));
+patchText(toggleDescEl,t('settings.oth.promptCacheAlertDesc'));
+patchText(minCtxLabelEl,t('settings.oth.promptCacheMinCtxLabel'));
+patchText(warnBeforeLabelEl,t('settings.oth.promptCacheWarnBeforeLabel'));
+patchText(overlayAlertLabelEl,t('settings.oth.promptCacheOverlayAlertLabel'));
+patchText(overlayAlertDescEl,t('settings.oth.promptCacheOverlayAlertDesc'));
+patchText(desktopNotifyLabelEl,t('settings.oth.promptCacheDesktopNotifyLabel'));
+patchText(desktopNotifyDescEl,t('settings.oth.promptCacheDesktopNotifyDesc'));
+patchText(targetLabelEl,t('settings.oth.promptCacheModelTargetLabel'));
+patchText(ttlLabelEl,t('settings.oth.promptCacheTtlLabel'));
+patchText(estimateHintEl,t('settings.oth.promptCacheEstimateHint'));
+if(latestSettings)renderControls();
+}
+onCleanup(()=>{
+disposed = true;
+enableToggle.destroy();
+minCtxSelect.destroy();
+warnBeforeSelect.destroy();
+overlayAlertToggle.destroy();
+desktopNotifyToggle.destroy();
+targetSelect.destroy();
+ttlSelect.destroy();
+});
+return{
+el: rootEl,
+refs:{
+enableToggle,
+expandBtn,
+configBoxEl,
+minCtxSelect,
+warnBeforeSelect,
+overlayAlertToggle,
+desktopNotifyToggle,
+targetSelect,
+ttlSelect,
+update,
+refreshLabels,
+},
+};
+},
+});
+return { PromptCacheAlertConfig };
 })();
 
 // --- src/features/sessions/sessionManagerController.js ---
@@ -62196,6 +63580,15 @@ text: isCompact ? String(pct): t('fmt.cliCache',{pct}),
 pillPct: showBar ? pct : null,
 };
 }
+case 'cache_ttl':{
+return{
+prefix: isCompact ? '' : t('fmt.capsuleCacheTtlPrefix'),
+text: '3m40s',
+tone: 'good',
+customHex: '',
+pillPct: null,
+};
+}
 case 'session_tokens':{
 const tokStr = Number.isFinite(Number(safeCtx.sessionTokens))
 ? formatTokens(Number(safeCtx.sessionTokens))
@@ -62938,6 +64331,7 @@ refreshCliPreview,
 sharedStyleBus = null,
 }){
 let visible = false;
+let latestSettings = null;
 let latestWindowBridge = null;
 let latestHostPlatform = 'win32';
 let latestQuotas = null;
@@ -63013,6 +64407,8 @@ function openTopbarSlotMenu(slotIdx,slotKey,anchorEl){
 const options = getCapsuleMetricOptions({
 quotas: latestQuotas,
 selectedSlots: draftTopbarSlots,
+settings: latestSettings,
+includeCacheTtl: true,
 });
 const disposers =[];
 const afterContent =[];
@@ -63417,7 +64813,7 @@ positionMountLiveHover();
 return;
 }
 
-const isCtx = slotKey === 'context';
+const isCtx = slotKey === 'context' || slotKey === 'cache_ttl';
 const isQuota =
 slotKey === 'quota_auto' ||
 slotKey === 'gemini_5h' ||
@@ -63504,6 +64900,8 @@ if(draftTopbarSlots.length >= 5)return;
 const options = getCapsuleMetricOptions({
 quotas: latestQuotas,
 selectedSlots: draftTopbarSlots,
+settings: latestSettings,
+includeCacheTtl: true,
 });
 canvasMenu.open({
 anchorEl: btnEl,
@@ -63804,6 +65202,8 @@ ariaLabel: t('settings.str.capsuleClickActionLabel'),
 const capsuleOptions = getCapsuleMetricOptions({
 quotas: latestQuotas,
 selectedSlots: draftTopbarSlots,
+settings: latestSettings,
+includeCacheTtl: true,
 });
 mountAddSlot.setState({
 visible:
@@ -63848,6 +65248,7 @@ capsuleSlotConfigs: draftCapsuleSlotConfigs,
 };
 }
 function renderSettings(settings,{windowBridge,hostPlatform,quotas}){
+latestSettings = settings;
 latestWindowBridge = windowBridge;
 latestHostPlatform = hostPlatform;
 latestQuotas = quotas;
@@ -66586,6 +67987,10 @@ detectExternalQuotaToggle.setProps({modelValue: nextEnabled ? 'on' : 'off'});
 await savePreferencePatch({detectExternalQuotaUsage: nextEnabled},showHostFeedback);
 },
 });
+const promptCacheConfig = PromptCacheAlertConfig({
+onLayoutChange:()=> getProps().onLayoutChange?.(),
+onSavePatch:(patch)=> savePreferencePatch(patch,showHostFeedback),
+});
 const cliUsageHookLabelEl = h('span',{
 className: 'settings-action-title',
 text: t('settings.str.cliUsageHookToggle'),
@@ -66720,6 +68125,7 @@ detectExternalQuotaDescEl,
 ]),
 detectExternalQuotaToggle.el,
 ]),
+promptCacheConfig.el,
 cliUsageHookRow,
 macWrapperCleanRow,
 ],
@@ -67659,6 +69065,7 @@ modelValue: draftDetectExternalQuotaUsage ? 'on' : 'off',
 cliUsageHookToggle.setProps({
 modelValue: draftEnableCliUsageHook ? 'on' : 'off',
 });
+promptCacheConfig.refs.update({settings,models: contextWindowModels});
 syncHostIntegrationRows();
 quotaReserveToggle.setProps({
 modelValue: draftExperimentalQuotaReservation ? 'on' : 'off',
@@ -67695,6 +69102,7 @@ modelValue: draftDetectExternalQuotaUsage ? 'on' : 'off',
 cliUsageHookToggle.setProps({
 modelValue: draftEnableCliUsageHook ? 'on' : 'off',
 });
+promptCacheConfig.refs.refreshLabels();
 syncHostIntegrationRows();
 patchText(expTitleEl,t('settings.oth.expTitle'));
 patchText(quotaReserveLabelEl,t('settings.oth.quotaReserveLabel'));
@@ -67743,6 +69151,7 @@ stepModelSelect.destroy();
 autoLaunchToggle.destroy();
 remoteSshToggle.destroy();
 detectExternalQuotaToggle.destroy();
+promptCacheConfig.destroy();
 cliUsageHookToggle.destroy();
 quotaReserveToggle.destroy();
 developerModeToggle.destroy();
@@ -67761,6 +69170,7 @@ stepModelSelect,
 autoLaunchToggle,
 remoteSshToggle,
 detectExternalQuotaToggle,
+promptCacheConfig,
 cliUsageHookRow,
 cliUsageHookToggle,
 cliUsageHookDescEl,
@@ -72358,11 +73768,83 @@ uiStore.setState({ctxInspectorAgentId: nextMode});
 }
 }
 syncContextAgentModeFromSettings(telemetryStore.getState().telemetry?.settings);
+
+let standaloneCacheTickTimer = null;
+const notifiedStandaloneCacheCycles = new Set();
+function stopStandaloneCacheTicker(){
+if(standaloneCacheTickTimer){
+clearInterval(standaloneCacheTickTimer);
+standaloneCacheTickTimer = null;
+}
+}
+function checkStandalonePromptCacheAlert(){
+if(isWindowOverlayMode()){
+stopStandaloneCacheTicker();
+return;
+}
+const telemetry = telemetryStore.getState().telemetry;
+const settings = telemetry?.settings;
+const promptCache = telemetry?.activeConversation?.promptCache || null;
+const ev = evaluatePromptCacheStatus(promptCache,settings);
+const overlayAlertEnabled = normalizePromptCacheOverlayAlert(settings?.promptCacheOverlayAlert);
+if(!ev.enabled || !overlayAlertEnabled || !ev.cycleKey){
+stopStandaloneCacheTicker();
+return;
+}
+if(ev.shouldAlert && !notifiedStandaloneCacheCycles.has(ev.cycleKey)){
+notifiedStandaloneCacheCycles.add(ev.cycleKey);
+while(notifiedStandaloneCacheCycles.size > 32){
+const oldest = notifiedStandaloneCacheCycles.values().next().value;
+if(!oldest)break;
+notifiedStandaloneCacheCycles.delete(oldest);
+}
+showUiToast({
+message: t('promptCache.alertExpiringTitle',{
+time: formatPromptCacheCountdown(ev.remainingSec),
+}),
+detail: t('promptCache.alertMeta',{
+model: ev.modelLabel || ev.modelFamily || t('fmt.unknownModel'),
+ctx: formatPromptCacheContextSummary(ev.contextPct,ev.contextTokens),
+}),
+actionLabel: t('promptCache.copyCompactBtn'),
+onAction:()=>{
+void copyPlainTextToClipboard('/compact').then((ok)=>{
+if(ok){
+showUiToast({
+message: t('promptCache.copiedCompactToast'),
+tone: 'ok',
+durationMs: 2200,
+});
+}
+});
+},
+tone: 'warn',
+durationMs: 12000,
+});
+}
+const shouldTick =
+(ev.state === 'warm' || ev.state === 'expiring')&&
+!notifiedStandaloneCacheCycles.has(ev.cycleKey);
+if(shouldTick && !standaloneCacheTickTimer){
+standaloneCacheTickTimer = setInterval(()=>{
+checkStandalonePromptCacheAlert();
+},1000);
+} else if(!shouldTick){
+stopStandaloneCacheTicker();
+}
+}
 const unsubStepCount = telemetryStore.subscribe(
 (st)=>({
 stepCount: st.telemetry?.activeConversation?.stepCount ?? 0,
 totalStepsAllAgents: st.telemetry?.activeConversation?.totalStepsAllAgents ?? 0,
 subagentCount: st.telemetry?.activeConversation?.subagentCount ?? 0,
+promptCache: st.telemetry?.activeConversation?.promptCache ?? null,
+promptCacheAlertEnabled: st.telemetry?.settings?.promptCacheAlertEnabled,
+promptCacheOverlayAlert: st.telemetry?.settings?.promptCacheOverlayAlert,
+promptCacheMinContextPct: st.telemetry?.settings?.promptCacheMinContextPct,
+promptCacheWarnBeforeSec: st.telemetry?.settings?.promptCacheWarnBeforeSec,
+promptCacheFamilyTtlSec: st.telemetry?.settings?.promptCacheFamilyTtlSec,
+promptCacheModelTtlSec: st.telemetry?.settings?.promptCacheModelTtlSec,
 windowMountMode: st.telemetry?.settings?.windowMountMode,
 enableWindowOverlay: st.telemetry?.settings?.enableWindowOverlay,
 contextAgentMode: st.telemetry?.settings?.contextAgentMode,
@@ -72378,8 +73860,10 @@ hostPlatform: st.telemetry?.hostPlatform,
 syncContextAgentModeFromSettings(telemetryStore.getState().telemetry?.settings);
 syncStepsBadge();
 syncGlobalBridgeBanner();
+checkStandalonePromptCacheAlert();
 }
 );
+checkStandalonePromptCacheAlert();
 const unsubScopeBadge = uiStore.subscribe(
 (st)=> st.selectedAgentScope,
 ()=> syncStepsBadge()
@@ -72398,6 +73882,7 @@ patchAttr(bannerSlotEl,'hidden',globalBridgeNotice.el.hasAttribute('hidden'));
 }
 );
 onCleanup(()=>{
+stopStandaloneCacheTicker();
 toastComponent.destroy();
 unsubUi();
 unsubStepCount();
@@ -72432,7 +73917,7 @@ return { App };
 })();
 
 // --- src/components/layout/overlayHostAnchors.js ---
-const { CAPSULE_HOST_ID, PORTAL_HOST_ID, computeCapsuleLayoutMode, isImmediatelyBeforeNode, isIdeExtensionChatFrame, resolveActiveDockTarget, findNativeTopRightAnchor, getLeftSidebarRightEdge, getRightSidebarLayoutElements, getRightSidebarLeftEdge, attachShadowStyles } = (() => {
+const { CAPSULE_HOST_ID, PORTAL_HOST_ID, computeCapsuleLayoutMode, isImmediatelyBeforeNode, isIdeExtensionChatFrame, resolveActiveDockTarget, findNativeTopRightAnchor, getLeftSidebarRightEdge, getRightSidebarLayoutElements, getRightSidebarLeftEdge, resolveHostChatAlertGeometry, attachShadowStyles } = (() => {
 const CAPSULE_HOST_ID = 'ag-usage-monitor-capsule';
 const PORTAL_HOST_ID = 'ag-usage-monitor-portal';
 
@@ -73263,6 +74748,112 @@ return Math.floor(tr.right);
 return 0;
 }
 
+function resolveHostChatAlertGeometry(capsuleNode = null,portalNode = null){
+const vw = Number(typeof window !== 'undefined' ? window.innerWidth || 1280 : 1280);
+const vh = Number(typeof window !== 'undefined' ? window.innerHeight || 800 : 800);
+let paneLeft = 0;
+let paneRight = vw;
+let paneTop = 0;
+const paneBottom = vh;
+if(!isIdeExtensionChatFrame()){
+const leftEdge = getLeftSidebarRightEdge(vw);
+const rightEdge = getRightSidebarLeftEdge(vw);
+if(leftEdge > 0 && leftEdge < vw - 220){
+paneLeft = leftEdge;
+}
+if(rightEdge > paneLeft + 220){
+paneRight = Math.min(vw,rightEdge);
+}
+const tbEl = findHostTitlebar();
+if(tbEl && !isNodeOrAncestorHidden(tbEl)&& tbEl.getBoundingClientRect){
+const tr = tbEl.getBoundingClientRect();
+if(tr.bottom > 0 && tr.bottom <= 72 && tr.width >= 200){
+paneTop = Math.round(tr.bottom);
+}
+}
+}
+const paneRect ={
+left: Math.max(0,Math.round(paneLeft)),
+top: Math.max(0,Math.round(paneTop)),
+right: Math.min(vw,Math.round(paneRight)),
+bottom: Math.round(paneBottom),
+width: Math.max(200,Math.round(paneRight - paneLeft)),
+height: Math.max(160,Math.round(paneBottom - paneTop)),
+};
+let composerRect = null;
+if(typeof document !== 'undefined' && typeof document.querySelectorAll === 'function'){
+const capEl = capsuleNode || document.getElementById?.(CAPSULE_HOST_ID)|| null;
+const porEl = portalNode || document.getElementById?.(PORTAL_HOST_ID)|| null;
+const desc = findHostComposerAutoTarget(capEl,porEl);
+const cardRect = desc?.titlebar?.getBoundingClientRect?.();
+if(
+cardRect &&
+cardRect.width >= 180 &&
+cardRect.height >= 36 &&
+cardRect.height <= Math.min(440,paneRect.height * 0.72)&&
+cardRect.top >= paneRect.top + 32 &&
+cardRect.bottom <= vh + 8
+){
+composerRect ={
+left: Math.round(cardRect.left),
+top: Math.round(cardRect.top),
+right: Math.round(cardRect.right),
+bottom: Math.round(cardRect.bottom),
+width: Math.round(cardRect.width),
+height: Math.round(cardRect.height),
+};
+} else{
+const rawEditors = querySimpleSelectorList(document,[
+'textarea',
+'[contenteditable="true"]',
+'[role="textbox"]',
+'[data-lexical-editor]',
+'.ProseMirror',
+]);
+let best = null;
+let bestScore = -Infinity;
+for(const ed of rawEditors){
+if(!ed || capEl?.contains?.(ed)|| porEl?.contains?.(ed))continue;
+if(isNodeHiddenByStyle(ed)|| hasExcludedComposerAncestor(ed))continue;
+const er = resolveComposerEditorRect(ed);
+if(!er || er.width < 160 || er.height < 16 || er.height > 360)continue;
+if(er.top < paneRect.top + 40 || er.bottom > vh + 8)continue;
+const score = er.bottom + er.width * 0.25;
+if(score > bestScore){
+bestScore = score;
+let boxRect = er;
+let p = ed.parentElement || ed.parentNode;
+for(let d = 0;d < 4 && p && p !== document.body;d += 1){
+const pr = p.getBoundingClientRect?.();
+if(
+pr &&
+pr.width >= er.width &&
+pr.width <= paneRect.width - 8 &&
+pr.height >= er.height &&
+pr.height <= Math.min(340,paneRect.height * 0.65)
+){
+boxRect = pr;
+}
+p = p.parentElement || p.parentNode;
+}
+best = boxRect;
+}
+}
+if(best){
+composerRect ={
+left: Math.round(best.left),
+top: Math.round(best.top),
+right: Math.round(best.right),
+bottom: Math.round(best.bottom),
+width: Math.round(best.width),
+height: Math.round(best.height),
+};
+}
+}
+}
+return{paneRect,composerRect};
+}
+
 const CAPSULE_EXCLUDED_CSS_SECTIONS = new Set([
 'src/styles/views-overview.css',
 'src/styles/views-consumption.css',
@@ -73315,7 +74906,7 @@ const styleEl = document.createElement('style');
 styleEl.textContent = slimCapsule ? buildSlimCapsuleCss(fullCss): fullCss;
 shadowRoot.appendChild(styleEl);
 }
-return { CAPSULE_HOST_ID, PORTAL_HOST_ID, computeCapsuleLayoutMode, isImmediatelyBeforeNode, isIdeExtensionChatFrame, resolveActiveDockTarget, findNativeTopRightAnchor, getLeftSidebarRightEdge, getRightSidebarLayoutElements, getRightSidebarLeftEdge, attachShadowStyles };
+return { CAPSULE_HOST_ID, PORTAL_HOST_ID, computeCapsuleLayoutMode, isImmediatelyBeforeNode, isIdeExtensionChatFrame, resolveActiveDockTarget, findNativeTopRightAnchor, getLeftSidebarRightEdge, getRightSidebarLayoutElements, getRightSidebarLeftEdge, resolveHostChatAlertGeometry, attachShadowStyles };
 })();
 
 // --- src/components/layout/overlay/overlayPlacement.js ---
@@ -74556,7 +76147,7 @@ return normalizeHoverInteractive(telemetryStore.getState().telemetry?.settings?.
 }
 function resolveSlotHoverKind(slotKey){
 if(!slotKey)return '';
-if(slotKey === 'context')return 'ctx';
+if(slotKey === 'context' || slotKey === 'cache_ttl')return 'ctx';
 if(
 slotKey === 'quota_auto' ||
 slotKey === 'gemini_5h' ||
@@ -76235,12 +77826,206 @@ renderCapsuleTelemetry,inspectSessionInMonitor,
 scope.add(panels.destroy);
 const{popoverEl,hoverTipEl,multiPanelEl} = panels.elements;
 const{setPopoverOpen,setTooltipOpen,setMultiOpen,recordPointerCoords,scheduleMultiHoverClose,isPointerInMultiZone,isPointerStillInCapsule,refreshActiveViewScrollbars,schedulePopoverLayoutSync,renderMultiRunningPanel,renderHoverWidgets} = panels;
-const theme = createOverlayTheme({capsuleHost,portalHost,panelElements:[popoverEl,hoverTipEl,multiPanelEl],isDisposed:()=> disposed,getSettings:()=> telemetryStore.getState().telemetry?.settings});
+
+const cacheAlertTitleEl = h('div',{className: 'wm-cache-alert-title',text: ''});
+const cacheAlertMetaEl = h('div',{className: 'wm-cache-alert-meta text-mono',text: ''});
+const cacheAlertCopyTextEl = h('span',{text: t('promptCache.copyCompactBtn')});
+let activeCacheAlertCycleKey = '';
+let cacheAlertCopyTimer = null;
+let cacheTickTimer = null;
+const dismissedCacheAlertCycles = new Set();
+function rememberDismissedCacheCycle(cycleKey){
+if(!cycleKey)return;
+if(dismissedCacheAlertCycles.has(cycleKey))dismissedCacheAlertCycles.delete(cycleKey);
+dismissedCacheAlertCycles.add(cycleKey);
+while(dismissedCacheAlertCycles.size > 32){
+const oldest = dismissedCacheAlertCycles.values().next().value;
+if(!oldest)break;
+dismissedCacheAlertCycles.delete(oldest);
+}
+}
+function stopCacheTickTimer(){
+if(cacheTickTimer){
+clearInterval(cacheTickTimer);
+cacheTickTimer = null;
+}
+}
+function hideCacheAlertToast({markDismissed = false} ={}){
+if(markDismissed && activeCacheAlertCycleKey){
+rememberDismissedCacheCycle(activeCacheAlertCycleKey);
+}
+activeCacheAlertCycleKey = '';
+if(cacheAlertCopyTimer){
+clearTimeout(cacheAlertCopyTimer);
+cacheAlertCopyTimer = null;
+}
+patchText(cacheAlertCopyTextEl,t('promptCache.copyCompactBtn'));
+patchAttr(cacheAlertGlowEl,'hidden',true);
+patchAttr(cacheAlertToastEl,'hidden',true);
+}
+const cacheAlertCopyBtn = h(
+'button',
+{
+type: 'button',
+className: 'wm-cache-alert-copy-btn',
+onClick: async(e)=>{
+e?.stopPropagation?.();
+const ok = await copyPlainTextToClipboard('/compact');
+if(disposed)return;
+if(ok){
+patchText(cacheAlertCopyTextEl,t('promptCache.copiedCompactBtn'));
+if(cacheAlertCopyTimer)clearTimeout(cacheAlertCopyTimer);
+cacheAlertCopyTimer = setTimeout(()=>{
+cacheAlertCopyTimer = null;
+if(!disposed)patchText(cacheAlertCopyTextEl,t('promptCache.copyCompactBtn'));
+},1800);
+}
+},
+},
+[createSvgIcon('copy',{size: 11}),cacheAlertCopyTextEl]
+);
+const cacheAlertCloseBtn = h(
+'button',
+{
+type: 'button',
+className: 'wm-cache-alert-close-btn',
+'aria-label': t('promptCache.dismissAlert'),
+title: t('promptCache.dismissAlert'),
+onClick:(e)=>{
+e?.stopPropagation?.();
+hideCacheAlertToast({markDismissed: true});
+},
+},
+[createSvgIcon('close',{size: 11})]
+);
+const cacheAlertGlowEl = h('div',{
+className: 'wm-cache-alert-glow',
+'aria-hidden': 'true',
+hidden: true,
+});
+const cacheAlertToastEl = h(
+'div',
+{
+className: 'wm-cache-alert-toast',
+role: 'status',
+'aria-live': 'polite',
+hidden: true,
+},
+[
+createSvgIcon('warning',{size: 14,className: 'wm-cache-alert-icon'}),
+h('div',{className: 'wm-cache-alert-body'},[cacheAlertTitleEl,cacheAlertMetaEl]),
+h('div',{className: 'wm-cache-alert-actions'},[cacheAlertCopyBtn,cacheAlertCloseBtn]),
+]
+);
+scope.add(()=>{
+stopCacheTickTimer();
+if(cacheAlertCopyTimer){
+clearTimeout(cacheAlertCopyTimer);
+cacheAlertCopyTimer = null;
+}
+});
+function positionCacheAlertElements(){
+if(disposed || cacheAlertToastEl.hasAttribute('hidden'))return;
+const vh = Number(typeof window !== 'undefined' ? window.innerHeight || 800 : 800);
+const{paneRect,composerRect} = resolveHostChatAlertGeometry(capsuleHost,portalHost);
+if(cacheAlertGlowEl.style){
+cacheAlertGlowEl.style.left = `${paneRect.left}px`;
+cacheAlertGlowEl.style.top = `${paneRect.top}px`;
+cacheAlertGlowEl.style.width = `${paneRect.width}px`;
+cacheAlertGlowEl.style.height = `${paneRect.height}px`;
+}
+if(cacheAlertToastEl.style){
+const availW = Math.max(240,paneRect.width - 24);
+const maxBarW = composerRect
+? Math.max(260,Math.min(composerRect.width,availW,520))
+: Math.min(availW,460);
+const rawCenterX = composerRect
+? composerRect.left + composerRect.width / 2
+: paneRect.left + paneRect.width / 2;
+const halfMin = Math.min(maxBarW / 2,availW / 2);
+const clampedCenterX = Math.max(
+paneRect.left + 12 + halfMin,
+Math.min(paneRect.right - 12 - halfMin,rawCenterX)
+);
+const bottomPx = composerRect
+? Math.max(18,Math.min(vh - paneRect.top - 72,Math.round(vh - composerRect.top + 10)))
+: 24;
+cacheAlertToastEl.style.left = `${Math.round(clampedCenterX)}px`;
+cacheAlertToastEl.style.bottom = `${bottomPx}px`;
+cacheAlertToastEl.style.maxWidth = `${Math.round(maxBarW)}px`;
+}
+}
+function syncOverlayPromptCacheAlert(telemetry){
+const promptCache = telemetry?.activeConversation?.promptCache || null;
+const settings = telemetry?.settings || null;
+const ev = evaluatePromptCacheStatus(promptCache,settings);
+const overlayAlertEnabled = normalizePromptCacheOverlayAlert(settings?.promptCacheOverlayAlert);
+const needLiveTick =
+ev.enabled &&
+!document.hidden &&
+(ev.state === 'warm' || ev.state === 'expiring');
+if(needLiveTick && !cacheTickTimer){
+cacheTickTimer = setInterval(()=>{
+if(disposed || document.hidden){
+stopCacheTickTimer();
+return;
+}
+renderCapsuleTelemetry();
+},1000);
+} else if(!needLiveTick){
+stopCacheTickTimer();
+}
+if(!ev.enabled || !overlayAlertEnabled || !ev.cycleKey){
+hideCacheAlertToast();
+return;
+}
+const canKeepVisibleExpired =
+ev.state === 'expired' &&
+activeCacheAlertCycleKey === ev.cycleKey &&
+!dismissedCacheAlertCycles.has(ev.cycleKey);
+const shouldShowExpiring =
+ev.shouldAlert && !dismissedCacheAlertCycles.has(ev.cycleKey);
+if(!shouldShowExpiring && !canKeepVisibleExpired){
+hideCacheAlertToast();
+return;
+}
+activeCacheAlertCycleKey = ev.cycleKey;
+const titleText =
+ev.state === 'expired'
+? t('promptCache.alertExpiredTitle')
+: t('promptCache.alertExpiringTitle',{
+time: formatPromptCacheCountdown(ev.remainingSec),
+});
+const metaText = t('promptCache.alertMeta',{
+model: ev.modelLabel || ev.modelFamily || t('fmt.unknownModel'),
+ctx: formatPromptCacheContextSummary(ev.contextPct,ev.contextTokens),
+});
+patchText(cacheAlertTitleEl,titleText);
+patchText(cacheAlertMetaEl,metaText);
+patchClasses(cacheAlertGlowEl,{
+'is-expired': ev.state === 'expired',
+});
+patchClasses(cacheAlertToastEl,{
+'is-expired': ev.state === 'expired',
+});
+patchAttr(cacheAlertGlowEl,'hidden',false);
+patchAttr(cacheAlertToastEl,'hidden',false);
+positionCacheAlertElements();
+}
+const theme = createOverlayTheme({
+capsuleHost,
+portalHost,
+panelElements:[popoverEl,hoverTipEl,multiPanelEl,cacheAlertGlowEl,cacheAlertToastEl],
+isDisposed:()=> disposed,
+getSettings:()=> telemetryStore.getState().telemetry?.settings,
+});
 scope.add(theme.dispose);
 const{syncPortalAppearance,ensureWorkbenchThemeObserved} = theme;
+portalShadow.appendChild(cacheAlertGlowEl);
 portalShadow.appendChild(multiPanelEl);
 portalShadow.appendChild(hoverTipEl);
 portalShadow.appendChild(popoverEl);
+portalShadow.appendChild(cacheAlertToastEl);
 syncPortalAppearance(initialSettings);
 (document.body || document.documentElement).appendChild(portalHost);
 
@@ -76277,6 +78062,7 @@ patchClasses(multiBtn,{'is-running': false,'is-waiting': false});
 patchCapsuleOdometerText(multiLabel,t('capsule.multiZero'),{resetKey: 'multi'});
 panels.renderLoadingMulti();
 applyCapsuleSlots(slotKeys,{hasTelemetry: false});
+syncOverlayPromptCacheAlert(null);
 return;
 }
 const overlayCtxAgentId = resolveOverlayCtxInspectorAgentId(
@@ -76359,6 +78145,7 @@ patchClasses(capsuleBtn,{
 'is-slot-hover-mode': isSlotHoverMode,
 });
 applyCapsuleSlots(slotKeys,slotCtx);
+syncOverlayPromptCacheAlert(telemetry);
 const updateMode = normalizeClientUpdateMode(
 telemetry.settings?.pluginUpdateMode,
 telemetry.settings?.autoUpdatePlugin
@@ -76447,6 +78234,11 @@ patchAttr(multiBtn,'aria-label',t('capsule.ariaMulti'));
 patchAttr(capsuleBtn,'aria-label',t('capsule.ariaMonitor'));
 patchAttr(topbarUpdateBtn,'aria-label',t('capsule.ariaUpdateTitle'));
 patchAttr(topbarUpdateBtn,'title',t('capsule.ariaUpdateTitle'));
+patchAttr(cacheAlertCloseBtn,'aria-label',t('promptCache.dismissAlert'));
+patchAttr(cacheAlertCloseBtn,'title',t('promptCache.dismissAlert'));
+if(!cacheAlertCopyTimer){
+patchText(cacheAlertCopyTextEl,t('promptCache.copyCompactBtn'));
+}
 panels.refreshLocale();
 renderCapsuleTelemetry();
 }
@@ -76510,12 +78302,16 @@ if(panels.multiOpen && !panels.multiPinned){
 setMultiOpen(false);
 }
 };
-const onWindowResize =()=> updateResponsiveLayout();
+const onWindowResize =()=>{
+updateResponsiveLayout();
+positionCacheAlertElements();
+};
 const onPopState =()=> syncHostRouteIfChanged();
 const onDocFocusIn =()=> syncHostRouteIfChanged();
 const onVisibilityChange =()=>{
 if(document.hidden){
 uiStore.setState({monitorVisible: false});
+stopCacheTickTimer();
 panels.pauseMultiTicker();
 panels.clearPointer();
 if(panels.tooltipOpen){
@@ -76528,7 +78324,7 @@ return;
 }
 if(!document.hidden && !disposed){
 uiStore.setState({monitorVisible: panels.popoverOpen});
-if(panels.multiOpen)renderCapsuleTelemetry();
+renderCapsuleTelemetry();
 syncHostRouteIfChanged();
 }
 };
@@ -76558,6 +78354,7 @@ scheduleDockSync();
 } else{
 placement.syncHostLayout();
 }
+positionCacheAlertElements();
 }
 function scheduleHostDomMutationCheck(){
 if(disposed)return;

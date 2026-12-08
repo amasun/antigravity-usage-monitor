@@ -3864,3 +3864,59 @@
   opacity: 1;
   background: var(--surface-hover);
 }
+
+/* --- 运行设置：主会话 Prompt Cache 临期预警 --- */
+.prompt-cache-settings-group {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-2);
+}
+
+.prompt-cache-master-actions {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  flex-shrink: 0;
+}
+
+.prompt-cache-expand-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 3px;
+  min-height: calc(24px * var(--ui-font-scale, 1));
+  padding: 2px 8px;
+  font-size: var(--fs-xs);
+  white-space: nowrap;
+}
+
+.prompt-cache-expand-btn[hidden] {
+  display: none !important;
+}
+
+.prompt-cache-config-box {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  margin-top: 2px;
+  padding: 4px 0 2px 12px;
+  background: transparent;
+  border-left: 2px solid var(--border-subtle);
+}
+
+.prompt-cache-config-box[hidden] {
+  display: none !important;
+}
+
+.prompt-cache-subrow {
+  padding-top: 2px;
+}
+
+.prompt-cache-target-select {
+  min-width: 0;
+  max-width: 240px;
+}
+
+.prompt-cache-estimate-hint {
+  margin-top: 2px;
+  line-height: 1.45;
+}

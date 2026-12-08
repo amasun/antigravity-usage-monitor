@@ -1,6 +1,7 @@
 /** @fileoverview Agent 指标、子代理分类、家族 turns/summary 和会话 assembly LRU。 */
 
 import { LOCAL_ENDPOINT_ID } from '../../shared/window-bridge-protocol.mjs';
+import { derivePromptCacheModelGroupId } from '../../shared/settings-normalization.mjs';
 import { buildScopedModelBreakdown } from '../usage/calculation.mjs';
 import {
   enrichActiveConversationSteps,
@@ -24,6 +25,77 @@ const conversationAssemblyCache = new Map();
 export function roundSessionCost(val) {
   if (!Number.isFinite(val) || val <= 0) return 0;
   return val < 0.01 ? +val.toFixed(4) : +val.toFixed(2);
+}
+
+function buildMainPromptCacheAnchor({
+  cascadeId,
+  title,
+  mainAgentTelemetry,
+  enrichedActiveSteps,
+  context,
+  subAgentTelemetries,
+}) {
+  const steps = Array.isArray(enrichedActiveSteps) ? enrichedActiveSteps : [];
+  let latestLiveStep = null;
+  let lastTouchStep = null;
+  for (let i = steps.length - 1; i >= 0; i -= 1) {
+    const st = steps[i];
+    if (!st || st.isReverted) continue;
+    if (!latestLiveStep) {
+      latestLiveStep = st;
+    }
+    if (
+      !st.isFailedAttemptStep &&
+      !st.isImageGenStep &&
+      Number(st.createdAtMs) > 0 &&
+      Number(st.inputTokens || 0) + Number(st.cacheReadTokens || 0) > 0
+    ) {
+      lastTouchStep = st;
+      break;
+    }
+  }
+  const lastTouchMs = lastTouchStep ? Math.floor(Number(lastTouchStep.createdAtMs)) : 0;
+  const modelKey = String(lastTouchStep?.modelKey || '');
+  const modelUpstream = String(
+    lastTouchStep?.baseModelUpstream ||
+      lastTouchStep?.modelUpstream ||
+      mainAgentTelemetry?.activeModelUpstream ||
+      ''
+  );
+  const modelLabel = String(
+    lastTouchStep?.baseModelLabel ||
+      lastTouchStep?.modelLabel ||
+      mainAgentTelemetry?.activeBaseModelLabel ||
+      mainAgentTelemetry?.activeModelLabel ||
+      ''
+  );
+  const modelFamily = String(lastTouchStep?.family || 'Other');
+  const modelGroupId = derivePromptCacheModelGroupId({
+    modelKey,
+    modelUpstream,
+    modelLabel,
+  });
+  return {
+    cascadeId: String(cascadeId || ''),
+    title: String(title || ''),
+    isMainRunning: mainAgentTelemetry?.isRunning === true,
+    hasRunningSubagents: Array.isArray(subAgentTelemetries)
+      ? subAgentTelemetries.some((ag) => ag?.isRunning === true)
+      : false,
+    waitingApproval: Boolean(mainAgentTelemetry?.liveActivity?.waitingApproval),
+    lastTouchMs,
+    lastStepIsCompaction: Boolean(latestLiveStep?.isCompactionStep),
+    contextTokens: Math.max(0, Number(context?.totalTokens || 0)),
+    contextLimitTokens: Math.max(
+      0,
+      Number(context?.compactionLimitTokens || context?.limitTokens || 256000)
+    ),
+    contextPct: Math.max(0, Number(context?.usedPct || 0)),
+    modelKey,
+    modelGroupId,
+    modelFamily,
+    modelLabel,
+  };
 }
 
 function snapshotFallbackUpstreams(fallbackModelKeys, upstream) {
@@ -799,6 +871,15 @@ export function buildActiveConversationAssembly({
       ? allCombinedEnrichedSteps[allCombinedEnrichedSteps.length - 1]
       : latestEnriched;
 
+  const mainPromptCache = buildMainPromptCacheAnchor({
+    cascadeId: activeCascadeId,
+    title: activeConvSummary?.title || '',
+    mainAgentTelemetry,
+    enrichedActiveSteps,
+    context,
+    subAgentTelemetries,
+  });
+
   const activeConversation = {
     cascadeId: activeCascadeId,
     title: activeConvSummary?.title || '当前会话',
@@ -806,6 +887,7 @@ export function buildActiveConversationAssembly({
     isRunning: activeConvSummary?.status === 'CASCADE_RUN_STATUS_RUNNING',
     status: activeConvSummary?.status || 'IDLE',
     liveActivity: mainAgentTelemetry.liveActivity || null,
+    promptCache: mainPromptCache,
     stepCount: mainAgentTelemetry.stepCount,
     hasSubagents: subAgentTelemetries.length > 0,
     subagentCount: subAgentTelemetries.length,

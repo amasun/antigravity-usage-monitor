@@ -114,7 +114,7 @@ export function createOverlayPanels({ capsuleBtn, multiBtn, topbarUpdateBtn, car
 
   function resolveSlotHoverKind(slotKey) {
     if (!slotKey) return '';
-    if (slotKey === 'context') return 'ctx';
+    if (slotKey === 'context' || slotKey === 'cache_ttl') return 'ctx';
     if (
       slotKey === 'quota_auto' ||
       slotKey === 'gemini_5h' ||
