@@ -25,6 +25,7 @@ import {
   formatUsd,
   resolveMetricStageStyle,
 } from '../../core/formatters.js';
+import { CustomScrollbar } from '../ui/CustomScrollbar.js';
 import { createHoverPopover } from '../ui/HoverPopover.js';
 import { createSvgIcon, SVG_NS } from '../../icons/SvgIcon.js';
 import { getEffectiveLocale, t } from '../../i18n/index.js';
@@ -1506,6 +1507,10 @@ export const QuotaPoolsWidget = defineComponent({
       text: t('quota.ratePopAccountCurrent'),
     });
     const ratePopBodyEl = h('div', { className: 'quota-rate-pop-body' });
+    const ratePopScrollbar = CustomScrollbar({
+      contentEl: ratePopBodyEl,
+      className: 'quota-rate-scroll-host is-compact-scroll',
+    });
     const ratePopoverEl = h(
       'div',
       {
@@ -1515,7 +1520,7 @@ export const QuotaPoolsWidget = defineComponent({
       },
       [
         h('div', { className: 'quota-rate-pop-head' }, [ratePopTitleEl, ratePopAccountEl]),
-        ratePopBodyEl,
+        ratePopScrollbar.el,
       ]
     );
     ratePopoverEl.hidden = true;
@@ -1538,6 +1543,10 @@ export const QuotaPoolsWidget = defineComponent({
       patchAttr(ratePopoverEl, 'hidden', !next);
       patchAttr(rateHelpBtn, 'aria-expanded', next ? 'true' : 'false');
       patchClasses(rateHelpBtn, { 'is-open': next });
+      if (next) {
+        ratePopScrollbar.refresh({ sync: true });
+        ratePopScrollbar.refresh();
+      }
     };
 
     const openRatePop = () => {
@@ -1590,6 +1599,7 @@ export const QuotaPoolsWidget = defineComponent({
     ratePopoverEl.addEventListener?.('mouseleave', scheduleRatePopClose);
     onCleanup?.(() => {
       cancelRatePopClose();
+      ratePopScrollbar.destroy();
     });
 
     function syncRatePopoverContent(data) {
@@ -1735,6 +1745,9 @@ export const QuotaPoolsWidget = defineComponent({
         for (const grp of populatedGroups) {
           ratePopBodyEl.appendChild(grp);
         }
+      }
+      if (ratePopOpen) {
+        ratePopScrollbar.refresh();
       }
     }
 

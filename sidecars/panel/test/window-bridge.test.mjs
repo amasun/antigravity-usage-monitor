@@ -1391,7 +1391,16 @@ test('Compiled app.js mounts dual Shadow DOM hosts, tracks /c/<uuid> routes, pro
     const multiPanelEl = portalHost.shadowRoot.querySelector('.wm-multi-panel');
     const hoverTipEl = portalHost.shadowRoot.querySelector('.wm-hover-tip');
     assert.ok(multiPanelEl, 'Multi-session floating panel mounted in portal shadow root');
-    assert.equal(multiPanelEl.children.length, 3, 'Single-layer online sessions panel (header + empty state + running list)');
+    assert.equal(multiPanelEl.children.length, 2, 'Online sessions panel keeps header pinned above compact CustomScrollbar host');
+    assert.ok(
+      multiPanelEl.querySelector('.wm-multi-scroll-host.is-compact-scroll > .scrollbar-rail'),
+      'Online sessions panel exposes compact CustomScrollbar rail'
+    );
+    assert.equal(
+      multiPanelEl.querySelector('.wm-multi-body')?.children.length,
+      2,
+      'Online sessions scrollable body contains empty state + running list'
+    );
 
     multiBtn.dispatchEvent({ type: 'mouseenter', clientX: 930, clientY: 18 });
     assert.equal(ov.isMultiOpen(), true);

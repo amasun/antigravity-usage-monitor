@@ -16,6 +16,7 @@ import {
 import { positionAnchoredPopup } from '../../core/geometry.js';
 import { t } from '../../i18n/index.js';
 import { createSvgIcon, patchSvgIcon } from '../../icons/SvgIcon.js';
+import { CustomScrollbar } from './CustomScrollbar.js';
 import { createSearchInput } from './SearchInput.js';
 
 function normalizeMultiSelection(rawValue, options = [], allValue = '') {
@@ -131,6 +132,10 @@ export const CustomSelect = defineComponent({
     const searchClearBtn = searchBox.clearBtnEl;
 
     const optionsListEl = h('div', { className: 'select-options-list' });
+    const optionsScrollbar = CustomScrollbar({
+      contentEl: optionsListEl,
+      className: 'select-options-scroll-host is-compact-scroll',
+    });
     const emptyHintEl = h('div', {
       className: 'select-empty text-muted',
       hidden: true,
@@ -144,7 +149,7 @@ export const CustomSelect = defineComponent({
         role: 'listbox',
         hidden: true,
       },
-      [searchWrap, optionsListEl, emptyHintEl]
+      [searchWrap, optionsScrollbar.el, emptyHintEl]
     );
 
     const initialClass = [
@@ -194,6 +199,8 @@ export const CustomSelect = defineComponent({
         maxHeight: isSearchActiveForOptions(getProps().options || []) ? 268 : 220,
         minFlipSpace: 140,
       });
+      optionsScrollbar.refresh({ sync: true });
+      optionsScrollbar.refresh();
     }
 
     let boundReposition = false;
@@ -370,7 +377,9 @@ export const CustomSelect = defineComponent({
         patchAttr(searchClearBtn, 'aria-label', t('select.clearSearch'));
       }
       patchText(emptyHintEl, t('select.noMatches'));
-      patchAttr(emptyHintEl, 'hidden', !showSearch || visibleOpts.length > 0);
+      const showEmpty = showSearch && visibleOpts.length === 0;
+      patchAttr(emptyHintEl, 'hidden', !showEmpty);
+      patchAttr(optionsScrollbar.el, 'hidden', showEmpty);
       const selSet = getSelectedSet();
       patchAttr(menuEl, 'aria-multiselectable', multiple ? 'true' : null);
       patchKeyedList(optionsListEl, visibleOpts, {
@@ -436,6 +445,9 @@ export const CustomSelect = defineComponent({
           patchAttr(el, 'data-value', opt.value);
         },
       });
+      if (isOpen) {
+        optionsScrollbar.refresh();
+      }
     }
 
     function syncTriggerAndMenu() {
@@ -511,9 +523,13 @@ export const CustomSelect = defineComponent({
       onCleanup(() => {
         setRepositionListeners(false);
         document.removeEventListener('click', handleDocClick, true);
+        optionsScrollbar.destroy();
       });
     } else {
-      onCleanup(() => setRepositionListeners(false));
+      onCleanup(() => {
+        setRepositionListeners(false);
+        optionsScrollbar.destroy();
+      });
     }
 
     syncTriggerAndMenu();

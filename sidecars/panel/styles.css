@@ -1080,17 +1080,16 @@ html[data-standalone="true"] .app-shell {
   right: 0;
   min-width: 210px;
   max-height: 220px;
-  overflow-y: auto;
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
   border: none;
   padding: 4px;
   z-index: 60;
 }
 
 .select-menu.has-search {
-  display: flex;
-  flex-direction: column;
   max-height: 268px;
-  overflow: hidden;
 }
 
 .ui-search-wrap {
@@ -1177,15 +1176,19 @@ html[data-standalone="true"] .app-shell {
   box-shadow: 0 0 0 1.5px color-mix(in srgb, var(--accent-primary) 50%, transparent);
 }
 
+.select-options-scroll-host {
+  flex: 1 1 auto;
+  min-height: 0;
+}
+
+.select-options-scroll-host[hidden] {
+  display: none !important;
+}
+
 .select-options-list {
   display: flex;
   flex-direction: column;
   min-height: 0;
-}
-
-.select-menu.has-search .select-options-list {
-  flex: 1;
-  overflow-y: auto;
 }
 
 .select-empty {
@@ -2628,6 +2631,38 @@ html[data-standalone="true"] .app-shell {
 .scrollbar-rail:hover .scrollbar-thumb,
 .scrollbar-rail.is-dragging .scrollbar-thumb {
   background: color-mix(in srgb, var(--accent-primary) 72%, transparent);
+}
+
+.custom-scroll-host.is-compact-scroll {
+  flex-direction: column;
+  align-items: stretch;
+}
+
+.custom-scroll-host.is-compact-scroll > .custom-scroll-content {
+  flex: 1 1 auto;
+  width: 100%;
+  min-width: 0;
+  min-height: 0;
+  padding-right: 0;
+  overscroll-behavior: contain;
+}
+
+.custom-scroll-host.is-compact-scroll.has-scroll-overflow > .custom-scroll-content {
+  padding-right: 7px;
+}
+
+.custom-scroll-host.is-compact-scroll > .scrollbar-rail {
+  opacity: 0.95;
+  background: color-mix(in srgb, var(--border-hairline) 48%, transparent);
+}
+
+.custom-scroll-host.is-compact-scroll > .scrollbar-rail > .scrollbar-thumb {
+  background: color-mix(in srgb, var(--text-secondary) 44%, transparent);
+}
+
+.custom-scroll-host.is-compact-scroll > .scrollbar-rail:hover > .scrollbar-thumb,
+.custom-scroll-host.is-compact-scroll > .scrollbar-rail.is-dragging > .scrollbar-thumb {
+  background: color-mix(in srgb, var(--accent-primary) 78%, transparent);
 }
 
 .cloud-actions-row {
@@ -4592,6 +4627,11 @@ html[data-standalone="true"] .app-shell {
   min-width: 0;
 }
 
+.quota-rate-scroll-host {
+  max-height: min(300px, 58vh);
+  min-height: 0;
+}
+
 .quota-rate-pop-body {
   display: flex;
   flex-direction: column;
@@ -4880,6 +4920,13 @@ html[data-standalone="true"] .app-shell {
   white-space: nowrap;
 }
 
+.ctx-detail-scroll-host {
+  flex: 1 1 auto;
+  min-height: 0;
+  max-height: 196px;
+  border-top: 1px solid var(--modern-surface-hover);
+}
+
 .ctx-detail-list {
   display: flex;
   flex-direction: column;
@@ -4889,7 +4936,6 @@ html[data-standalone="true"] .app-shell {
   max-height: 196px;
   overflow-y: auto;
   padding-top: 5px;
-  border-top: 1px solid var(--modern-surface-hover);
 }
 
 .ctx-detail-row {
@@ -9177,8 +9223,23 @@ html[data-standalone="true"] .app-shell {
   letter-spacing: 0.01em;
 }
 
+.canvas-menu-options-scroll-host {
+  flex: 1 1 auto;
+  min-height: 0;
+}
+
+.canvas-menu-options-scroll-host[hidden],
+.canvas-menu-body-scroll-host[hidden] {
+  display: none !important;
+}
+
+.canvas-menu-body-scroll-host {
+  flex: 1 1 auto;
+  min-height: 0;
+}
+
 .canvas-menu-options {
-  flex: 1;
+  flex: 1 1 auto;
   min-height: 0;
   overflow-y: auto;
 }
@@ -9203,6 +9264,11 @@ html[data-standalone="true"] .app-shell {
 
 .canvas-menu-footer[hidden] {
   display: none !important;
+}
+
+.canvas-slot-menu.is-empty-body .canvas-menu-footer {
+  margin-top: 0;
+  border-top: none;
 }
 
 .canvas-menu-remove-btn {
@@ -11522,7 +11588,12 @@ html[data-standalone="true"] .app-shell {
   width: 100%;
   max-width: 100%;
   max-height: 440px;
-  overflow-y: auto;
+  overflow: hidden;
+}
+
+.mount-live-hover-scroll-host {
+  flex: 1 1 auto;
+  min-height: 0;
 }
 
 .mount-live-hover-card.is-single-metric {
@@ -11540,6 +11611,7 @@ html[data-standalone="true"] .app-shell {
   gap: 8px;
   font-size: var(--fs-2xs);
   color: var(--text-muted);
+  flex-shrink: 0;
 }
 
 .preview-capsule-bar[data-preview-layout="compact"] .wm-cap-slot[data-vis-rank="3"],
@@ -11578,8 +11650,35 @@ html[data-standalone="true"] .app-shell {
   max-height: 440px;
 }
 
-.canvas-slot-menu.is-wide-menu .canvas-menu-options {
+.canvas-slot-menu.is-wide-menu.is-beside-preview {
+  min-width: 228px;
+  max-width: 288px;
+}
+
+.canvas-slot-menu.is-beside-preview .canvas-menu-section,
+.canvas-slot-menu.is-beside-preview .stage-rule-editor {
+  padding: 6px 7px;
+}
+
+.canvas-slot-menu.is-beside-preview .canvas-menu-section-row {
+  gap: 6px;
+}
+
+.canvas-slot-menu.is-beside-preview .stage-rule-head {
+  gap: 4px;
+}
+
+.canvas-slot-menu.is-beside-preview .stage-rule-threshold {
+  width: 86px;
+}
+
+.canvas-slot-menu.is-wide-menu .canvas-menu-options-scroll-host {
   flex: 0 1 auto;
+  max-height: 156px;
+}
+
+.canvas-slot-menu.is-wide-menu .canvas-menu-options {
+  flex: 1 1 auto;
   max-height: 156px;
 }
 
@@ -11589,6 +11688,10 @@ html[data-standalone="true"] .app-shell {
   flex: 1 1 auto;
   min-height: 0;
   overflow-y: auto;
+}
+
+.canvas-menu-body-scroll[hidden] {
+  display: none !important;
 }
 
 .canvas-menu-before,
@@ -11605,6 +11708,8 @@ html[data-standalone="true"] .app-shell {
   display: none !important;
 }
 
+.canvas-menu-before:not([hidden]) + .canvas-menu-options-scroll-host:not([hidden]),
+.canvas-menu-options-scroll-host:not([hidden]) + .canvas-menu-after:not([hidden]),
 .canvas-menu-before:not([hidden]) + .canvas-menu-options:not([hidden]),
 .canvas-menu-options:not([hidden]) + .canvas-menu-after:not([hidden]) {
   border-top: 1px solid var(--border-hairline);
@@ -11651,6 +11756,9 @@ html[data-standalone="true"] .app-shell {
   font-weight: 500;
   color: var(--text-secondary);
   white-space: nowrap;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
 }
 
 .canvas-menu-section-hint {
@@ -11712,6 +11820,7 @@ html[data-standalone="true"] .app-shell {
   display: inline-flex;
   align-items: center;
   gap: 4px;
+  min-width: 0;
   font-size: var(--fs-xs);
   font-weight: 600;
   color: var(--text-primary);
@@ -13287,13 +13396,23 @@ html[data-standalone="true"] .app-shell {
   border-radius: 12px;
   box-shadow: var(--shadow-overlay);
   pointer-events: auto;
-  overflow-x: hidden;
-  overflow-y: auto;
+  overflow: hidden;
   -webkit-app-region: no-drag;
   contain: layout style;
   z-index: 2147483002;
   transform-origin: top left;
   animation: anim-modern-pop-in 200ms var(--ease-modern);
+}
+
+.wm-multi-scroll-host {
+  flex: 1 1 auto;
+  min-height: 0;
+}
+
+.wm-multi-body {
+  display: flex;
+  flex-direction: column;
+  min-height: 0;
 }
 
 .wm-multi-panel.is-empty {

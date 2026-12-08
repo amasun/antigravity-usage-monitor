@@ -19,6 +19,7 @@ import {
   formatTokens,
   resolveMetricStageStyle,
 } from '../../core/formatters.js';
+import { CustomScrollbar } from '../ui/CustomScrollbar.js';
 import { createHoverPopover } from '../ui/HoverPopover.js';
 import { resolveModelDisplayInfo } from '../../domain/modelPresentation.js';
 import { createSvgIcon } from '../../icons/SvgIcon.js';
@@ -295,8 +296,13 @@ function buildCtxLegendHoverContent({ ch, val, pct, details }) {
     return h('div', { className: 'ctx-detail-row' }, rowChildren);
   });
 
-  nodes.push(h('div', { className: 'ctx-detail-list' }, listRows));
-  return nodes;
+  const listEl = h('div', { className: 'ctx-detail-list' }, listRows);
+  const listScrollbar = CustomScrollbar({
+    contentEl: listEl,
+    className: 'ctx-detail-scroll-host is-compact-scroll',
+  });
+  nodes.push(listScrollbar.el);
+  return { nodes, scrollbar: listScrollbar };
 }
 
 export const ContextWindowWidget = defineComponent({
@@ -386,8 +392,16 @@ export const ContextWindowWidget = defineComponent({
     let activePopoverKind = null;
     let activePopoverKey = '';
     let activePopoverSig = '';
+    let activeDetailScrollbar = null;
     let legendOpenTimer = null;
     let ctxPanel = null;
+
+    const destroyActiveDetailScrollbar = () => {
+      if (activeDetailScrollbar) {
+        activeDetailScrollbar.destroy();
+        activeDetailScrollbar = null;
+      }
+    };
 
     const cancelLegendOpenIntent = () => {
       if (legendOpenTimer) {
@@ -398,6 +412,7 @@ export const ContextWindowWidget = defineComponent({
 
     const clearActiveLegendHighlight = () => {
       cancelLegendOpenIntent();
+      destroyActiveDetailScrollbar();
       if (activeLegendEntry) {
         patchClasses(activeLegendEntry.labelEl, { 'is-detail-hover': false });
         activeLegendEntry = null;
@@ -440,6 +455,7 @@ export const ContextWindowWidget = defineComponent({
       activePopoverKind = 'segment';
       activePopoverKey = ch.key;
       activePopoverSig = nextSig;
+      destroyActiveDetailScrollbar();
       hoverPopover.show({
         anchorEl: slotEl,
         contentNodes: buildCtxSegmentHoverContent({
@@ -486,14 +502,17 @@ export const ContextWindowWidget = defineComponent({
       activePopoverKind = 'legend';
       activePopoverKey = entry.ch.key;
       activePopoverSig = nextSig;
+      destroyActiveDetailScrollbar();
+      const built = buildCtxLegendHoverContent({
+        ch: entry.ch,
+        val,
+        pct,
+        details,
+      });
+      activeDetailScrollbar = built.scrollbar;
       hoverPopover.show({
         anchorEl: entry.labelEl,
-        contentNodes: buildCtxLegendHoverContent({
-          ch: entry.ch,
-          val,
-          pct,
-          details,
-        }),
+        contentNodes: built.nodes,
         interactive: true,
         preferAbove: true,
         align: 'left',
@@ -501,6 +520,8 @@ export const ContextWindowWidget = defineComponent({
         maxHeight: 240,
         extraClasses: { 'is-rich-detail': true },
       });
+      activeDetailScrollbar.refresh({ sync: true });
+      activeDetailScrollbar.refresh();
     };
 
     const scheduleLegendHover = (entry) => {
@@ -1236,6 +1257,7 @@ export const ContextWindowWidget = defineComponent({
     onCleanup(() => {
       stopCacheTicker();
       cancelLegendOpenIntent();
+      destroyActiveDetailScrollbar();
       clearCtxExpandAnim();
       if (ro) ro.disconnect();
       ctxSegmentBar.destroy();

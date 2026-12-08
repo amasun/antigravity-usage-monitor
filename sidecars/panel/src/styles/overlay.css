@@ -882,13 +882,23 @@
   border-radius: 12px;
   box-shadow: var(--shadow-overlay);
   pointer-events: auto;
-  overflow-x: hidden;
-  overflow-y: auto;
+  overflow: hidden;
   -webkit-app-region: no-drag;
   contain: layout style;
   z-index: 2147483002;
   transform-origin: top left;
   animation: anim-modern-pop-in 200ms var(--ease-modern);
+}
+
+.wm-multi-scroll-host {
+  flex: 1 1 auto;
+  min-height: 0;
+}
+
+.wm-multi-body {
+  display: flex;
+  flex-direction: column;
+  min-height: 0;
 }
 
 .wm-multi-panel.is-empty {

@@ -183,6 +183,39 @@
   background: color-mix(in srgb, var(--accent-primary) 72%, transparent);
 }
 
+/* 紧凑二级菜单/浮层专用滚动条：纵向主轴压缩保障 max-height 内必可滚动，未溢出时零右侧占位，溢出时显式提示位置 */
+.custom-scroll-host.is-compact-scroll {
+  flex-direction: column;
+  align-items: stretch;
+}
+
+.custom-scroll-host.is-compact-scroll > .custom-scroll-content {
+  flex: 1 1 auto;
+  width: 100%;
+  min-width: 0;
+  min-height: 0;
+  padding-right: 0;
+  overscroll-behavior: contain;
+}
+
+.custom-scroll-host.is-compact-scroll.has-scroll-overflow > .custom-scroll-content {
+  padding-right: 7px;
+}
+
+.custom-scroll-host.is-compact-scroll > .scrollbar-rail {
+  opacity: 0.95;
+  background: color-mix(in srgb, var(--border-hairline) 48%, transparent);
+}
+
+.custom-scroll-host.is-compact-scroll > .scrollbar-rail > .scrollbar-thumb {
+  background: color-mix(in srgb, var(--text-secondary) 44%, transparent);
+}
+
+.custom-scroll-host.is-compact-scroll > .scrollbar-rail:hover > .scrollbar-thumb,
+.custom-scroll-host.is-compact-scroll > .scrollbar-rail.is-dragging > .scrollbar-thumb {
+  background: color-mix(in srgb, var(--accent-primary) 78%, transparent);
+}
+
 /* --- 8. 设置表单与按钮控件 (Settings Form & Buttons) --- */
 .cloud-actions-row {
   display: flex;
