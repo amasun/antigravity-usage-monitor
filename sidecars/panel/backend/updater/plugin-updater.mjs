@@ -70,6 +70,7 @@ import {
   formatCorruptedCoreFilesError,
   inspectRequiredPluginFiles,
   normalizeUpdatePathKey,
+  recoverStagedGitFastForwardUpdate,
   runUpdaterExecFile,
   verifyPluginJsSyntax,
 } from './staged-apply.mjs';
@@ -552,6 +553,24 @@ export async function performPluginUpdate({ isAuto = false } = {}) {
           return result;
         }
 
+        if (await recoverStagedGitFastForwardUpdate()) {
+          rebuildActiveCatalog();
+          const currentVersion = readInstalledPluginVersion();
+          const result = {
+            ok: true,
+            mode: 'git',
+            recovered: true,
+            previousVersion,
+            currentVersion,
+            restarting: true,
+            message: `已完成 Git 插件更新恢复 (v${currentVersion})，正在重启面板…`,
+            updatedAtMs: Date.now(),
+          };
+          pluginUpdateState.lastResult = result;
+          scheduleSidecarRestart();
+          return result;
+        }
+
         // 1. 全量工作区检查（包含未跟踪文件 ??）：只要存在任何未提交改动或新增未跟踪文件，立即中止
         let statusRes;
         try {
@@ -729,7 +748,6 @@ export async function performPluginUpdate({ isAuto = false } = {}) {
           oldHeadSha,
           targetSha,
           gitDir,
-          dataDir: DATA_DIR,
           previousVersion,
         });
         rebuildActiveCatalog();

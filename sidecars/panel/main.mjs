@@ -10,9 +10,12 @@
  */
 
 import { Worker } from 'node:worker_threads';
+import { existsSync, readdirSync, readFileSync, rmSync, statSync } from 'node:fs';
+import { basename, dirname, join } from 'node:path';
 import { Response, SidecarApp } from 'sidecar_sdk';
 import { injectHostThemeFallbackIntoHtml } from './shared/host-theme.mjs';
 import { BRIDGE_API_ROUTE_DEFS } from './shared/window-bridge-protocol.mjs';
+import { PLUGIN_ROOT } from './backend/core/paths.mjs';
 import {
   isLocalHostRequest,
   readCachedHostThemeSnapshotSync,
@@ -56,6 +59,63 @@ function createBackendWorker(workerUrl, options) {
   return new Worker(workerUrl, options);
 }
 
+const GIT_UPDATE_CLAIM_UUID_RE = /^[a-f0-9]{8}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{12}$/i;
+
+function resolveMainPluginGitDir(pluginRoot) {
+  if (!pluginRoot || typeof existsSync !== 'function' || typeof statSync !== 'function') return '';
+  const dotGit = join(pluginRoot, '.git');
+  if (!existsSync(dotGit)) return '';
+  try {
+    const st = statSync(dotGit);
+    if (st && typeof st.isFile === 'function' && st.isFile()) {
+      const match = /^gitdir:\s*(.+)$/im.exec(String(readFileSync(dotGit, 'utf8') || ''));
+      const rawDir = match ? match[1].trim() : '';
+      if (!rawDir) return '';
+      if (rawDir.startsWith('/') || /^[a-zA-Z]:[\\/]/.test(rawDir)) return rawDir;
+      return join(pluginRoot, rawDir);
+    }
+  } catch {
+    return '';
+  }
+  return dotGit;
+}
+
+function cleanupExitedWorkerGitUpdateClaims(gitUpdateClaims, gitUpdateClaimDirs, gitUpdateClaimPrefix) {
+  if (typeof rmSync !== 'function') {
+    gitUpdateClaims.clear();
+    gitUpdateClaimDirs.clear();
+    return;
+  }
+  for (const claimPath of gitUpdateClaims) {
+    try {
+      rmSync(claimPath, { force: true });
+    } catch (err) {
+      console.error(`[usage-monitor] 无法清理已退出 Worker 的 Git 更新声明: ${err.message}`);
+    }
+  }
+  gitUpdateClaims.clear();
+  // 即使 Worker 在 postMessage 投递前即被强杀，主线程仍按 PID+threadId 前缀清扫遗留声明，杜绝永久占位。
+  if (typeof readdirSync === 'function' && typeof join === 'function') {
+    const defaultGitDir = typeof PLUGIN_ROOT === 'string' ? resolveMainPluginGitDir(PLUGIN_ROOT) : '';
+    if (defaultGitDir) gitUpdateClaimDirs.add(defaultGitDir);
+    for (const dirPath of gitUpdateClaimDirs) {
+      try {
+        for (const name of readdirSync(dirPath)) {
+          if (
+            name.startsWith(gitUpdateClaimPrefix) &&
+            GIT_UPDATE_CLAIM_UUID_RE.test(name.slice(gitUpdateClaimPrefix.length))
+          ) {
+            rmSync(join(dirPath, name), { force: true });
+          }
+        }
+      } catch {
+        // 忽略目录不可读或已清理异常
+      }
+    }
+  }
+  gitUpdateClaimDirs.clear();
+}
+
 function createBackendWorkerInstance({ isInitialBoot = false } = {}) {
   const workerUrl = new URL('./backend/runtime/sidecar-worker.mjs', import.meta.url);
   // 限制 Electron 宿主中新一轮遥测的临时对象空间，保留历史账本所用的老生代容量。
@@ -64,9 +124,29 @@ function createBackendWorkerInstance({ isInitialBoot = false } = {}) {
     ...(process.versions.electron ? { resourceLimits: { maxYoungGenerationSizeMb: 20 } } : {}),
   };
   const worker = createBackendWorker(workerUrl, workerOptions);
+  const gitUpdateClaims = new Set();
+  const gitUpdateClaimDirs = new Set();
+  const gitUpdateClaimPrefix = `usage-monitor-update-claim-${process.pid}-${worker.threadId}-`;
 
   worker.on('message', (msg) => {
     if (!msg || typeof msg !== 'object') return;
+    if (msg.type === 'git_update_claim' || msg.type === 'git_update_claim_released') {
+      if (typeof msg.path === 'string') {
+        const name = basename(msg.path);
+        if (
+          name.startsWith(gitUpdateClaimPrefix) &&
+          GIT_UPDATE_CLAIM_UUID_RE.test(name.slice(gitUpdateClaimPrefix.length))
+        ) {
+          if (msg.type === 'git_update_claim') {
+            gitUpdateClaims.add(msg.path);
+            gitUpdateClaimDirs.add(dirname(msg.path));
+          } else {
+            gitUpdateClaims.delete(msg.path);
+          }
+        }
+      }
+      return;
+    }
     if (msg.type === 'reload_request') {
       if (worker === activeWorker) {
         void reloadBackendWorker();
@@ -87,6 +167,11 @@ function createBackendWorkerInstance({ isInitialBoot = false } = {}) {
   });
 
   worker.on('exit', () => {
+    try {
+      cleanupExitedWorkerGitUpdateClaims(gitUpdateClaims, gitUpdateClaimDirs, gitUpdateClaimPrefix);
+    } catch {
+      // 声明清扫绝不阻断 Worker 退出后的 RPC 回收与重启流程
+    }
     for (const [id, entry] of pendingWorkerRpcs.entries()) {
       if (entry.worker === worker) {
         pendingWorkerRpcs.delete(id);

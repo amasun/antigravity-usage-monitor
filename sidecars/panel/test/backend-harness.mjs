@@ -277,6 +277,12 @@ export function backendHarness({
     } } : {}),
     process:{pid:12345,platform:'win32',env:{ANTIGRAVITY_EXECUTABLE_DATA_DIR:'/test-data',ANTIGRAVITY_LS_ADDRESS:'test.invalid',ANTIGRAVITY_CSRF_TOKEN:'test'}},
     console:{error:m=>state.errors.push(m)},
+    closeSync:()=>{},
+    fsyncSync:()=>{},
+    openSync:()=>1,
+    parentPort:null,
+    realpathSync:(p)=>p,
+    threadId:0,
     cpSync:(src, dst)=>{
       if (!state.virtualFiles) return;
       const srcKey = vfsKey(src);
@@ -308,6 +314,10 @@ export function backendHarness({
         const staged = pendingTmpWrites.get(key);
         pendingTmpWrites.delete(key);
         commitSave(to, staged);
+      } else if (state.virtualFiles?.has(vfsKey(from))) {
+        const content = state.virtualFiles.get(vfsKey(from));
+        state.virtualFiles.delete(vfsKey(from));
+        commitSave(to, content);
       }
     },
     unlinkSync:(p)=>{
