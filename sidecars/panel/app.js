@@ -2,7 +2,7 @@
 'use strict';
 
 // --- shared/settings-normalization.mjs ---
-const { SUPPORTED_LOCALE_ENTRIES, SUPPORTED_LOCALES, SUPPORTED_LANGUAGES, THEME_ACCENT_KEYS, FONT_SCALE_KEYS, TOPBAR_SLOT_KEYS, DEFAULT_TOPBAR_SLOTS, MIN_TOPBAR_SLOTS, MAX_TOPBAR_SLOTS, DEFAULT_CLI_STATUSLINE_SLOTS, MIN_CLI_STATUSLINE_SLOTS, MAX_CLI_STATUSLINE_SLOTS, CLI_STATUSLINE_PRESETS, OVERVIEW_MODULE_KEYS, DEFAULT_OVERVIEW_MODULES, DEFAULT_HOVER_MODULES, METRIC_CARD_STYLES, HOVER_METRIC_STYLES, DEFAULT_OVERVIEW_METRIC_STYLE, DEFAULT_HOVER_METRIC_STYLE, DEFAULT_HOVER_SYNC_OVERVIEW_METRICS, MAX_LARGE_METRIC_SLOTS, METRIC_GRID_COLS, METRIC_GRID_ROWS, DEFAULT_METRIC_ROWS, DEFAULT_OVERVIEW_METRIC_ROWS, DEFAULT_HOVER_METRIC_ROWS, METRIC_CARD_SIZES, DEFAULT_OVERVIEW_METRIC_SIZES, DEFAULT_HOVER_METRIC_SIZES, METRIC_TEXT_MODES, DEFAULT_METRIC_TEXT_MODE, DEFAULT_OVERVIEW_METRIC_TEXT_MODE, DEFAULT_HOVER_METRIC_TEXT_MODE, MAX_OVERVIEW_METRICS, OVERVIEW_METRIC_KEYS, DEFAULT_OVERVIEW_METRICS, DEFAULT_HOVER_METRICS, STEP_TABLE_COLUMN_KEYS, DEFAULT_STEP_TABLE_COLUMNS, DEFAULT_STEP_TOKEN_COMBO_FORMAT, STEP_TOKEN_SEGMENT_ALIASES, POPOVER_WIDTH_MODES, MIN_POPOVER_WIDTH, MAX_POPOVER_WIDTH, DEFAULT_POPOVER_WIDTH, resolveLocaleFromLanguageTag, normalizeLanguageSetting, normalizeThemeAccent, normalizeFontScale, normalizeModelDisplayMode, normalizePopoverWidthMode, normalizePopoverWidth, parseStepTokenComboSegments, normalizeStepTokenComboFormat, normalizePluginUpdateMode, normalizeWindowMountMode, VSCODE_MOUNT_MODES, DEFAULT_VSCODE_MOUNT_MODE, normalizeVsCodeMountMode, normalizeWeeklyLimitMode, normalizeTopbarCapsuleSlots, normalizeCliStatusLineSlots, resolveEffectiveCliStatusLineSlots, normalizeOverviewMetrics, normalizeOverviewModules, normalizeHoverModules, normalizeMetricCardStyle, normalizeOverviewMetricStyle, normalizeHoverMetricStyle, normalizeMetricGridRows, normalizeOverviewMetricRows, normalizeHoverMetricRows, normalizeMetricCardSize, normalizeMetricCardSizes, normalizeOverviewMetricSizes, normalizeHoverMetricSizes, normalizeMetricTextMode, normalizeOverviewMetricTextMode, normalizeHoverMetricTextMode, deriveMetricCardStyleFromLayout, packMetricBentoLayout, normalizeHoverSyncOverviewMetrics, normalizeHoverMetrics, resolveEffectiveMetricMatrixConfig, normalizeStepTableColumns, normalizeStandalonePort, normalizeModernUi, CONTEXT_AGENT_MODES, DEFAULT_CONTEXT_AGENT_MODE, TOPBAR_MULTI_SESSION_MODES, DEFAULT_TOPBAR_MULTI_SESSION_MODE, normalizeTopbarMultiSessionMode, isTopbarMultiSessionVisible, QUOTA_DISPLAY_MODES, DEFAULT_QUOTA_DISPLAY_MODE, normalizeQuotaDisplayMode, QUOTA_RESET_TIME_FORMATS, DEFAULT_QUOTA_RESET_TIME_FORMAT, normalizeQuotaResetTimeFormat, QUOTA_PACE_MARKER_MODES, DEFAULT_QUOTA_PACE_MARKER, normalizeQuotaPaceMarker, ACCOUNT_QUOTA_REFRESH_MINUTES, DEFAULT_ACCOUNT_QUOTA_REFRESH_MINUTES, normalizeAccountQuotaRefreshMinutes, ACCOUNT_AUTO_SWITCH_THRESHOLDS, DEFAULT_ACCOUNT_AUTO_SWITCH_THRESHOLD, normalizeAccountAutoSwitchThreshold, normalizeContextAgentMode, normalizeExperimentalQuotaReservation, normalizeExperimentalModernUi, normalizeAutoConfigureLaunch, normalizeEnableRemoteSshTelemetry, normalizeEnableCliUsageHook, normalizeDeveloperModeEnabled, normalizeRiskyFeaturesEnabled, isRiskyFeaturesGateOpen, isContextWindowFeatureActive, isAccountSwitchFeatureActive, STAGE_COLOR_TOKENS, METRIC_STAGE_FAMILY_KEYS, METRIC_STAGE_FAMILY_DEFS, CONTEXT_UI_CHANNEL_KEYS, QUOTA_LEGEND_ITEM_KEYS, CAPSULE_HOVER_MODES, DEFAULT_CAPSULE_HOVER_MODE, DEFAULT_HOVER_INTERACTIVE, CAPSULE_CLICK_ACTIONS, DEFAULT_CAPSULE_CLICK_ACTION, MULTI_SESSION_CAPSULE_STYLES, DEFAULT_MULTI_SESSION_CAPSULE_STYLE, CAPSULE_PCT_SLOT_KEYS, CAPSULE_GRAPHIC_MODES, CLI_GRAPHIC_MODES, SLOT_DENSITY_MODES, STEP_COLORABLE_COLUMN_KEYS, STEP_UNIT_COLUMN_KEYS, MAX_CUSTOM_STRUCTURE_PRESETS, DEFAULT_MODULE_CONFIGS, DEFAULT_HOVER_MODULE_CONFIGS, cloneDefaultHoverModuleConfigs, normalizeStageColorValue, getDefaultMetricStageRule, normalizeSingleMetricStageRule, isDefaultMetricStageRule, normalizeMetricStageRules, resolveMetricStageRule, resolveMetricStageFamilyForKey, normalizeContextChannelColors, normalizeCapsuleHoverMode, normalizeHoverInteractive, normalizeCapsuleClickAction, normalizeMultiSessionCapsuleStyle, getDefaultCapsuleSlotConfig, resolveCapsuleSlotConfig, normalizeCapsuleSlotConfigs, getDefaultCliSlotConfig, resolveCliSlotConfig, normalizeCliSlotConfigs, normalizeModuleConfigs, normalizeHoverModuleConfigs, resolveEffectiveModuleConfigs, normalizeStepColumnConfigs, normalizeStructurePresetSnapshot, normalizeStructurePresets, BUILT_IN_STRUCTURE_PRESETS, NETWORK_PROXY_MODES, DEFAULT_NETWORK_PROXY_MODE, DEFAULT_NETWORK_PROXY_BYPASS, normalizeNetworkProxyMode, formatNetworkProxyHost, normalizeNetworkProxyUrl, isValidNetworkProxyUrl, maskNetworkProxyUrl, normalizeNetworkProxyBypass, isValidNetworkProxyBypass, normalizeNetworkProxyForceHttp1, normalizeNetworkProxyAutoRelaunch, isNetworkProxyGateOpen, isNetworkProxyFeatureActive } = (() => {
+const { SUPPORTED_LOCALE_ENTRIES, SUPPORTED_LOCALES, SUPPORTED_LANGUAGES, THEME_ACCENT_KEYS, FONT_SCALE_KEYS, TOPBAR_SLOT_KEYS, DEFAULT_TOPBAR_SLOTS, MIN_TOPBAR_SLOTS, MAX_TOPBAR_SLOTS, DEFAULT_CLI_STATUSLINE_SLOTS, MIN_CLI_STATUSLINE_SLOTS, MAX_CLI_STATUSLINE_SLOTS, CLI_STATUSLINE_PRESETS, OVERVIEW_MODULE_KEYS, DEFAULT_OVERVIEW_MODULES, DEFAULT_HOVER_MODULES, METRIC_CARD_STYLES, HOVER_METRIC_STYLES, DEFAULT_OVERVIEW_METRIC_STYLE, DEFAULT_HOVER_METRIC_STYLE, DEFAULT_HOVER_SYNC_OVERVIEW_METRICS, MAX_LARGE_METRIC_SLOTS, METRIC_GRID_COLS, METRIC_GRID_ROWS, DEFAULT_METRIC_ROWS, DEFAULT_OVERVIEW_METRIC_ROWS, DEFAULT_HOVER_METRIC_ROWS, METRIC_CARD_SIZES, DEFAULT_OVERVIEW_METRIC_SIZES, DEFAULT_HOVER_METRIC_SIZES, METRIC_TEXT_MODES, DEFAULT_METRIC_TEXT_MODE, DEFAULT_OVERVIEW_METRIC_TEXT_MODE, DEFAULT_HOVER_METRIC_TEXT_MODE, MAX_OVERVIEW_METRICS, OVERVIEW_METRIC_KEYS, DEFAULT_OVERVIEW_METRICS, DEFAULT_HOVER_METRICS, STEP_TABLE_COLUMN_KEYS, DEFAULT_STEP_TABLE_COLUMNS, DEFAULT_STEP_TOKEN_COMBO_FORMAT, STEP_TOKEN_SEGMENT_ALIASES, POPOVER_WIDTH_MODES, MIN_POPOVER_WIDTH, MAX_POPOVER_WIDTH, DEFAULT_POPOVER_WIDTH, resolveLocaleFromLanguageTag, normalizeLanguageSetting, normalizeThemeAccent, normalizeFontScale, normalizeModelDisplayMode, normalizePopoverWidthMode, normalizePopoverWidth, parseStepTokenComboSegments, normalizeStepTokenComboFormat, normalizePluginUpdateMode, normalizeWindowMountMode, VSCODE_MOUNT_MODES, DEFAULT_VSCODE_MOUNT_MODE, normalizeVsCodeMountMode, normalizeWeeklyLimitMode, normalizeTopbarCapsuleSlots, normalizeCliStatusLineSlots, resolveEffectiveCliStatusLineSlots, normalizeOverviewMetrics, normalizeOverviewModules, normalizeHoverModules, normalizeMetricCardStyle, normalizeOverviewMetricStyle, normalizeHoverMetricStyle, normalizeMetricGridRows, normalizeOverviewMetricRows, normalizeHoverMetricRows, normalizeMetricCardSize, normalizeMetricCardSizes, normalizeOverviewMetricSizes, normalizeHoverMetricSizes, normalizeMetricTextMode, normalizeOverviewMetricTextMode, normalizeHoverMetricTextMode, deriveMetricCardStyleFromLayout, packMetricBentoLayout, normalizeHoverSyncOverviewMetrics, normalizeHoverMetrics, resolveEffectiveMetricMatrixConfig, normalizeStepTableColumns, normalizeStandalonePort, normalizeModernUi, CONTEXT_AGENT_MODES, DEFAULT_CONTEXT_AGENT_MODE, TOPBAR_MULTI_SESSION_MODES, DEFAULT_TOPBAR_MULTI_SESSION_MODE, normalizeTopbarMultiSessionMode, isTopbarMultiSessionVisible, QUOTA_DISPLAY_MODES, DEFAULT_QUOTA_DISPLAY_MODE, normalizeQuotaDisplayMode, QUOTA_RESET_TIME_FORMATS, DEFAULT_QUOTA_RESET_TIME_FORMAT, normalizeQuotaResetTimeFormat, QUOTA_PACE_MARKER_MODES, DEFAULT_QUOTA_PACE_MARKER, normalizeQuotaPaceMarker, ACCOUNT_QUOTA_REFRESH_MINUTES, DEFAULT_ACCOUNT_QUOTA_REFRESH_MINUTES, normalizeAccountQuotaRefreshMinutes, ACCOUNT_AUTO_SWITCH_THRESHOLDS, DEFAULT_ACCOUNT_AUTO_SWITCH_THRESHOLD, normalizeAccountAutoSwitchThreshold, normalizeContextAgentMode, normalizeExperimentalQuotaReservation, normalizeExperimentalModernUi, normalizeAutoConfigureLaunch, normalizeEnableRemoteSshTelemetry, normalizeEnableCliUsageHook, normalizeDeveloperModeEnabled, normalizeRiskyFeaturesEnabled, isRiskyFeaturesGateOpen, isContextWindowFeatureActive, isAccountSwitchFeatureActive, STAGE_COLOR_TOKENS, METRIC_STAGE_FAMILY_KEYS, METRIC_STAGE_FAMILY_DEFS, CONTEXT_UI_CHANNEL_KEYS, QUOTA_LEGEND_ITEM_KEYS, CAPSULE_HOVER_MODES, DEFAULT_CAPSULE_HOVER_MODE, DEFAULT_HOVER_INTERACTIVE, CAPSULE_CLICK_ACTIONS, DEFAULT_CAPSULE_CLICK_ACTION, MULTI_SESSION_CAPSULE_STYLES, DEFAULT_MULTI_SESSION_CAPSULE_STYLE, CAPSULE_PCT_SLOT_KEYS, CAPSULE_GRAPHIC_MODES, CAPSULE_CONTEXT_HOVER_LEGEND_MODES, DEFAULT_CAPSULE_CONTEXT_HOVER_LEGEND_MODE, CLI_GRAPHIC_MODES, SLOT_DENSITY_MODES, STEP_COLORABLE_COLUMN_KEYS, STEP_UNIT_COLUMN_KEYS, MAX_CUSTOM_STRUCTURE_PRESETS, DEFAULT_MODULE_CONFIGS, DEFAULT_HOVER_MODULE_CONFIGS, cloneDefaultHoverModuleConfigs, normalizeStageColorValue, getDefaultMetricStageRule, normalizeSingleMetricStageRule, isDefaultMetricStageRule, normalizeMetricStageRules, resolveMetricStageRule, resolveMetricStageFamilyForKey, normalizeContextChannelColors, normalizeCapsuleHoverMode, normalizeHoverInteractive, normalizeCapsuleClickAction, normalizeMultiSessionCapsuleStyle, normalizeCapsuleContextHoverLegendMode, getDefaultCapsuleSlotConfig, resolveCapsuleSlotConfig, normalizeCapsuleSlotConfigs, getDefaultCliSlotConfig, resolveCliSlotConfig, normalizeCliSlotConfigs, normalizeModuleConfigs, normalizeHoverModuleConfigs, resolveEffectiveModuleConfigs, normalizeStepColumnConfigs, normalizeStructurePresetSnapshot, normalizeStructurePresets, BUILT_IN_STRUCTURE_PRESETS, NETWORK_PROXY_MODES, DEFAULT_NETWORK_PROXY_MODE, DEFAULT_NETWORK_PROXY_BYPASS, normalizeNetworkProxyMode, formatNetworkProxyHost, normalizeNetworkProxyUrl, isValidNetworkProxyUrl, maskNetworkProxyUrl, normalizeNetworkProxyBypass, isValidNetworkProxyBypass, normalizeNetworkProxyForceHttp1, normalizeNetworkProxyAutoRelaunch, isNetworkProxyGateOpen, isNetworkProxyFeatureActive } = (() => {
 const SUPPORTED_LOCALE_ENTRIES = Object.freeze([
 Object.freeze({
 locale: 'zh-CN',
@@ -1263,6 +1263,12 @@ const CAPSULE_PCT_SLOT_KEYS = Object.freeze([
 'claude_weekly',
 ]);
 const CAPSULE_GRAPHIC_MODES = Object.freeze(['ring','bar','text']);
+const CAPSULE_CONTEXT_HOVER_LEGEND_MODES = Object.freeze([
+'detailed_list',
+'detailed',
+'hidden',
+]);
+const DEFAULT_CAPSULE_CONTEXT_HOVER_LEGEND_MODE = 'detailed_list';
 const CLI_GRAPHIC_MODES = Object.freeze(['pill','bar','text']);
 const SLOT_DENSITY_MODES = Object.freeze(['full','compact']);
 const STEP_COLORABLE_COLUMN_KEYS = Object.freeze([
@@ -1488,6 +1494,12 @@ if(val === 'dot_only' || val === 'dot')return 'dot_only';
 if(val === 'compact_count' || val === 'compact' || val === 'count')return 'compact_count';
 return DEFAULT_MULTI_SESSION_CAPSULE_STYLE;
 }
+function normalizeCapsuleContextHoverLegendMode(raw){
+const val = String(raw ?? '').trim().toLowerCase();
+if(val === 'detailed')return 'detailed';
+if(val === 'hidden')return 'hidden';
+return DEFAULT_CAPSULE_CONTEXT_HOVER_LEGEND_MODE;
+}
 function getDefaultCapsuleSlotConfig(slotKey){
 const hasRingDefault =
 slotKey === 'context' ||
@@ -1497,10 +1509,14 @@ slotKey === 'gemini_weekly' ||
 slotKey === 'argon_weekly' ||
 slotKey === 'claude_5h' ||
 slotKey === 'claude_weekly';
-return{
+const base ={
 density: 'full',
 graphic: hasRingDefault ? 'ring' : 'text',
 };
+if(slotKey === 'context'){
+base.hoverLegendMode = DEFAULT_CAPSULE_CONTEXT_HOVER_LEGEND_MODE;
+}
+return base;
 }
 function resolveCapsuleSlotConfig(slotKey,settings = null){
 const def = getDefaultCapsuleSlotConfig(slotKey);
@@ -1510,6 +1526,10 @@ const density = raw.density === 'compact' ? 'compact' : 'full';
 const canGraphic = CAPSULE_PCT_SLOT_KEYS.includes(slotKey);
 const graphic =
 canGraphic && CAPSULE_GRAPHIC_MODES.includes(raw.graphic)? raw.graphic : def.graphic;
+if(slotKey === 'context'){
+const hoverLegendMode = normalizeCapsuleContextHoverLegendMode(raw.hoverLegendMode);
+return{density,graphic,hoverLegendMode};
+}
 return{density,graphic};
 }
 function normalizeCapsuleSlotConfigs(raw){
@@ -1524,8 +1544,13 @@ const density = val.density === 'compact' ? 'compact' : 'full';
 const canGraphic = CAPSULE_PCT_SLOT_KEYS.includes(key);
 const graphic =
 canGraphic && CAPSULE_GRAPHIC_MODES.includes(val.graphic)? val.graphic : def.graphic;
-if(density !== def.density || graphic !== def.graphic){
-out[key]={density,graphic};
+const hoverLegendMode =
+key === 'context'
+? normalizeCapsuleContextHoverLegendMode(val.hoverLegendMode)
+: undefined;
+const legendChanged = key === 'context' && hoverLegendMode !== def.hoverLegendMode;
+if(density !== def.density || graphic !== def.graphic || legendChanged){
+out[key]= legendChanged ?{density,graphic,hoverLegendMode} :{density,graphic};
 }
 }
 return out;
@@ -1988,7 +2013,7 @@ if(mode === 'system')return true;
 if(mode === 'manual')return Boolean(normalizeNetworkProxyUrl(settings.networkProxyUrl));
 return false;
 }
-return { SUPPORTED_LOCALE_ENTRIES, SUPPORTED_LOCALES, SUPPORTED_LANGUAGES, THEME_ACCENT_KEYS, FONT_SCALE_KEYS, TOPBAR_SLOT_KEYS, DEFAULT_TOPBAR_SLOTS, MIN_TOPBAR_SLOTS, MAX_TOPBAR_SLOTS, DEFAULT_CLI_STATUSLINE_SLOTS, MIN_CLI_STATUSLINE_SLOTS, MAX_CLI_STATUSLINE_SLOTS, CLI_STATUSLINE_PRESETS, OVERVIEW_MODULE_KEYS, DEFAULT_OVERVIEW_MODULES, DEFAULT_HOVER_MODULES, METRIC_CARD_STYLES, HOVER_METRIC_STYLES, DEFAULT_OVERVIEW_METRIC_STYLE, DEFAULT_HOVER_METRIC_STYLE, DEFAULT_HOVER_SYNC_OVERVIEW_METRICS, MAX_LARGE_METRIC_SLOTS, METRIC_GRID_COLS, METRIC_GRID_ROWS, DEFAULT_METRIC_ROWS, DEFAULT_OVERVIEW_METRIC_ROWS, DEFAULT_HOVER_METRIC_ROWS, METRIC_CARD_SIZES, DEFAULT_OVERVIEW_METRIC_SIZES, DEFAULT_HOVER_METRIC_SIZES, METRIC_TEXT_MODES, DEFAULT_METRIC_TEXT_MODE, DEFAULT_OVERVIEW_METRIC_TEXT_MODE, DEFAULT_HOVER_METRIC_TEXT_MODE, MAX_OVERVIEW_METRICS, OVERVIEW_METRIC_KEYS, DEFAULT_OVERVIEW_METRICS, DEFAULT_HOVER_METRICS, STEP_TABLE_COLUMN_KEYS, DEFAULT_STEP_TABLE_COLUMNS, DEFAULT_STEP_TOKEN_COMBO_FORMAT, STEP_TOKEN_SEGMENT_ALIASES, POPOVER_WIDTH_MODES, MIN_POPOVER_WIDTH, MAX_POPOVER_WIDTH, DEFAULT_POPOVER_WIDTH, resolveLocaleFromLanguageTag, normalizeLanguageSetting, normalizeThemeAccent, normalizeFontScale, normalizeModelDisplayMode, normalizePopoverWidthMode, normalizePopoverWidth, parseStepTokenComboSegments, normalizeStepTokenComboFormat, normalizePluginUpdateMode, normalizeWindowMountMode, VSCODE_MOUNT_MODES, DEFAULT_VSCODE_MOUNT_MODE, normalizeVsCodeMountMode, normalizeWeeklyLimitMode, normalizeTopbarCapsuleSlots, normalizeCliStatusLineSlots, resolveEffectiveCliStatusLineSlots, normalizeOverviewMetrics, normalizeOverviewModules, normalizeHoverModules, normalizeMetricCardStyle, normalizeOverviewMetricStyle, normalizeHoverMetricStyle, normalizeMetricGridRows, normalizeOverviewMetricRows, normalizeHoverMetricRows, normalizeMetricCardSize, normalizeMetricCardSizes, normalizeOverviewMetricSizes, normalizeHoverMetricSizes, normalizeMetricTextMode, normalizeOverviewMetricTextMode, normalizeHoverMetricTextMode, deriveMetricCardStyleFromLayout, packMetricBentoLayout, normalizeHoverSyncOverviewMetrics, normalizeHoverMetrics, resolveEffectiveMetricMatrixConfig, normalizeStepTableColumns, normalizeStandalonePort, normalizeModernUi, CONTEXT_AGENT_MODES, DEFAULT_CONTEXT_AGENT_MODE, TOPBAR_MULTI_SESSION_MODES, DEFAULT_TOPBAR_MULTI_SESSION_MODE, normalizeTopbarMultiSessionMode, isTopbarMultiSessionVisible, QUOTA_DISPLAY_MODES, DEFAULT_QUOTA_DISPLAY_MODE, normalizeQuotaDisplayMode, QUOTA_RESET_TIME_FORMATS, DEFAULT_QUOTA_RESET_TIME_FORMAT, normalizeQuotaResetTimeFormat, QUOTA_PACE_MARKER_MODES, DEFAULT_QUOTA_PACE_MARKER, normalizeQuotaPaceMarker, ACCOUNT_QUOTA_REFRESH_MINUTES, DEFAULT_ACCOUNT_QUOTA_REFRESH_MINUTES, normalizeAccountQuotaRefreshMinutes, ACCOUNT_AUTO_SWITCH_THRESHOLDS, DEFAULT_ACCOUNT_AUTO_SWITCH_THRESHOLD, normalizeAccountAutoSwitchThreshold, normalizeContextAgentMode, normalizeExperimentalQuotaReservation, normalizeExperimentalModernUi, normalizeAutoConfigureLaunch, normalizeEnableRemoteSshTelemetry, normalizeEnableCliUsageHook, normalizeDeveloperModeEnabled, normalizeRiskyFeaturesEnabled, isRiskyFeaturesGateOpen, isContextWindowFeatureActive, isAccountSwitchFeatureActive, STAGE_COLOR_TOKENS, METRIC_STAGE_FAMILY_KEYS, METRIC_STAGE_FAMILY_DEFS, CONTEXT_UI_CHANNEL_KEYS, QUOTA_LEGEND_ITEM_KEYS, CAPSULE_HOVER_MODES, DEFAULT_CAPSULE_HOVER_MODE, DEFAULT_HOVER_INTERACTIVE, CAPSULE_CLICK_ACTIONS, DEFAULT_CAPSULE_CLICK_ACTION, MULTI_SESSION_CAPSULE_STYLES, DEFAULT_MULTI_SESSION_CAPSULE_STYLE, CAPSULE_PCT_SLOT_KEYS, CAPSULE_GRAPHIC_MODES, CLI_GRAPHIC_MODES, SLOT_DENSITY_MODES, STEP_COLORABLE_COLUMN_KEYS, STEP_UNIT_COLUMN_KEYS, MAX_CUSTOM_STRUCTURE_PRESETS, DEFAULT_MODULE_CONFIGS, DEFAULT_HOVER_MODULE_CONFIGS, cloneDefaultHoverModuleConfigs, normalizeStageColorValue, getDefaultMetricStageRule, normalizeSingleMetricStageRule, isDefaultMetricStageRule, normalizeMetricStageRules, resolveMetricStageRule, resolveMetricStageFamilyForKey, normalizeContextChannelColors, normalizeCapsuleHoverMode, normalizeHoverInteractive, normalizeCapsuleClickAction, normalizeMultiSessionCapsuleStyle, getDefaultCapsuleSlotConfig, resolveCapsuleSlotConfig, normalizeCapsuleSlotConfigs, getDefaultCliSlotConfig, resolveCliSlotConfig, normalizeCliSlotConfigs, normalizeModuleConfigs, normalizeHoverModuleConfigs, resolveEffectiveModuleConfigs, normalizeStepColumnConfigs, normalizeStructurePresetSnapshot, normalizeStructurePresets, BUILT_IN_STRUCTURE_PRESETS, NETWORK_PROXY_MODES, DEFAULT_NETWORK_PROXY_MODE, DEFAULT_NETWORK_PROXY_BYPASS, normalizeNetworkProxyMode, formatNetworkProxyHost, normalizeNetworkProxyUrl, isValidNetworkProxyUrl, maskNetworkProxyUrl, normalizeNetworkProxyBypass, isValidNetworkProxyBypass, normalizeNetworkProxyForceHttp1, normalizeNetworkProxyAutoRelaunch, isNetworkProxyGateOpen, isNetworkProxyFeatureActive };
+return { SUPPORTED_LOCALE_ENTRIES, SUPPORTED_LOCALES, SUPPORTED_LANGUAGES, THEME_ACCENT_KEYS, FONT_SCALE_KEYS, TOPBAR_SLOT_KEYS, DEFAULT_TOPBAR_SLOTS, MIN_TOPBAR_SLOTS, MAX_TOPBAR_SLOTS, DEFAULT_CLI_STATUSLINE_SLOTS, MIN_CLI_STATUSLINE_SLOTS, MAX_CLI_STATUSLINE_SLOTS, CLI_STATUSLINE_PRESETS, OVERVIEW_MODULE_KEYS, DEFAULT_OVERVIEW_MODULES, DEFAULT_HOVER_MODULES, METRIC_CARD_STYLES, HOVER_METRIC_STYLES, DEFAULT_OVERVIEW_METRIC_STYLE, DEFAULT_HOVER_METRIC_STYLE, DEFAULT_HOVER_SYNC_OVERVIEW_METRICS, MAX_LARGE_METRIC_SLOTS, METRIC_GRID_COLS, METRIC_GRID_ROWS, DEFAULT_METRIC_ROWS, DEFAULT_OVERVIEW_METRIC_ROWS, DEFAULT_HOVER_METRIC_ROWS, METRIC_CARD_SIZES, DEFAULT_OVERVIEW_METRIC_SIZES, DEFAULT_HOVER_METRIC_SIZES, METRIC_TEXT_MODES, DEFAULT_METRIC_TEXT_MODE, DEFAULT_OVERVIEW_METRIC_TEXT_MODE, DEFAULT_HOVER_METRIC_TEXT_MODE, MAX_OVERVIEW_METRICS, OVERVIEW_METRIC_KEYS, DEFAULT_OVERVIEW_METRICS, DEFAULT_HOVER_METRICS, STEP_TABLE_COLUMN_KEYS, DEFAULT_STEP_TABLE_COLUMNS, DEFAULT_STEP_TOKEN_COMBO_FORMAT, STEP_TOKEN_SEGMENT_ALIASES, POPOVER_WIDTH_MODES, MIN_POPOVER_WIDTH, MAX_POPOVER_WIDTH, DEFAULT_POPOVER_WIDTH, resolveLocaleFromLanguageTag, normalizeLanguageSetting, normalizeThemeAccent, normalizeFontScale, normalizeModelDisplayMode, normalizePopoverWidthMode, normalizePopoverWidth, parseStepTokenComboSegments, normalizeStepTokenComboFormat, normalizePluginUpdateMode, normalizeWindowMountMode, VSCODE_MOUNT_MODES, DEFAULT_VSCODE_MOUNT_MODE, normalizeVsCodeMountMode, normalizeWeeklyLimitMode, normalizeTopbarCapsuleSlots, normalizeCliStatusLineSlots, resolveEffectiveCliStatusLineSlots, normalizeOverviewMetrics, normalizeOverviewModules, normalizeHoverModules, normalizeMetricCardStyle, normalizeOverviewMetricStyle, normalizeHoverMetricStyle, normalizeMetricGridRows, normalizeOverviewMetricRows, normalizeHoverMetricRows, normalizeMetricCardSize, normalizeMetricCardSizes, normalizeOverviewMetricSizes, normalizeHoverMetricSizes, normalizeMetricTextMode, normalizeOverviewMetricTextMode, normalizeHoverMetricTextMode, deriveMetricCardStyleFromLayout, packMetricBentoLayout, normalizeHoverSyncOverviewMetrics, normalizeHoverMetrics, resolveEffectiveMetricMatrixConfig, normalizeStepTableColumns, normalizeStandalonePort, normalizeModernUi, CONTEXT_AGENT_MODES, DEFAULT_CONTEXT_AGENT_MODE, TOPBAR_MULTI_SESSION_MODES, DEFAULT_TOPBAR_MULTI_SESSION_MODE, normalizeTopbarMultiSessionMode, isTopbarMultiSessionVisible, QUOTA_DISPLAY_MODES, DEFAULT_QUOTA_DISPLAY_MODE, normalizeQuotaDisplayMode, QUOTA_RESET_TIME_FORMATS, DEFAULT_QUOTA_RESET_TIME_FORMAT, normalizeQuotaResetTimeFormat, QUOTA_PACE_MARKER_MODES, DEFAULT_QUOTA_PACE_MARKER, normalizeQuotaPaceMarker, ACCOUNT_QUOTA_REFRESH_MINUTES, DEFAULT_ACCOUNT_QUOTA_REFRESH_MINUTES, normalizeAccountQuotaRefreshMinutes, ACCOUNT_AUTO_SWITCH_THRESHOLDS, DEFAULT_ACCOUNT_AUTO_SWITCH_THRESHOLD, normalizeAccountAutoSwitchThreshold, normalizeContextAgentMode, normalizeExperimentalQuotaReservation, normalizeExperimentalModernUi, normalizeAutoConfigureLaunch, normalizeEnableRemoteSshTelemetry, normalizeEnableCliUsageHook, normalizeDeveloperModeEnabled, normalizeRiskyFeaturesEnabled, isRiskyFeaturesGateOpen, isContextWindowFeatureActive, isAccountSwitchFeatureActive, STAGE_COLOR_TOKENS, METRIC_STAGE_FAMILY_KEYS, METRIC_STAGE_FAMILY_DEFS, CONTEXT_UI_CHANNEL_KEYS, QUOTA_LEGEND_ITEM_KEYS, CAPSULE_HOVER_MODES, DEFAULT_CAPSULE_HOVER_MODE, DEFAULT_HOVER_INTERACTIVE, CAPSULE_CLICK_ACTIONS, DEFAULT_CAPSULE_CLICK_ACTION, MULTI_SESSION_CAPSULE_STYLES, DEFAULT_MULTI_SESSION_CAPSULE_STYLE, CAPSULE_PCT_SLOT_KEYS, CAPSULE_GRAPHIC_MODES, CAPSULE_CONTEXT_HOVER_LEGEND_MODES, DEFAULT_CAPSULE_CONTEXT_HOVER_LEGEND_MODE, CLI_GRAPHIC_MODES, SLOT_DENSITY_MODES, STEP_COLORABLE_COLUMN_KEYS, STEP_UNIT_COLUMN_KEYS, MAX_CUSTOM_STRUCTURE_PRESETS, DEFAULT_MODULE_CONFIGS, DEFAULT_HOVER_MODULE_CONFIGS, cloneDefaultHoverModuleConfigs, normalizeStageColorValue, getDefaultMetricStageRule, normalizeSingleMetricStageRule, isDefaultMetricStageRule, normalizeMetricStageRules, resolveMetricStageRule, resolveMetricStageFamilyForKey, normalizeContextChannelColors, normalizeCapsuleHoverMode, normalizeHoverInteractive, normalizeCapsuleClickAction, normalizeMultiSessionCapsuleStyle, normalizeCapsuleContextHoverLegendMode, getDefaultCapsuleSlotConfig, resolveCapsuleSlotConfig, normalizeCapsuleSlotConfigs, getDefaultCliSlotConfig, resolveCliSlotConfig, normalizeCliSlotConfigs, normalizeModuleConfigs, normalizeHoverModuleConfigs, resolveEffectiveModuleConfigs, normalizeStepColumnConfigs, normalizeStructurePresetSnapshot, normalizeStructurePresets, BUILT_IN_STRUCTURE_PRESETS, NETWORK_PROXY_MODES, DEFAULT_NETWORK_PROXY_MODE, DEFAULT_NETWORK_PROXY_BYPASS, normalizeNetworkProxyMode, formatNetworkProxyHost, normalizeNetworkProxyUrl, isValidNetworkProxyUrl, maskNetworkProxyUrl, normalizeNetworkProxyBypass, isValidNetworkProxyBypass, normalizeNetworkProxyForceHttp1, normalizeNetworkProxyAutoRelaunch, isNetworkProxyGateOpen, isNetworkProxyFeatureActive };
 })();
 
 // --- shared/currency-catalog.mjs ---
@@ -4719,6 +4744,7 @@ const I18N_MESSAGES_ZH_CN = Object.freeze({
 'settings.str.densityFull': '繁（完整）',
 'settings.str.densityCompact': '简（极简）',
 'settings.str.slotGraphicLabel': '图形样式',
+'settings.str.slotContextLegendLabel': '单项悬停明细',
 'settings.str.graphicRing': '圆环',
 'settings.str.graphicBar': '进度条',
 'settings.str.graphicPill': '胶囊块',
@@ -6264,6 +6290,7 @@ const I18N_MESSAGES_ZH_TW = Object.freeze({
 'settings.str.densityFull': '繁（完整）',
 'settings.str.densityCompact': '簡（極簡）',
 'settings.str.slotGraphicLabel': '圖形樣式',
+'settings.str.slotContextLegendLabel': '單項懸停明細',
 'settings.str.graphicRing': '圓環',
 'settings.str.graphicBar': '進度條',
 'settings.str.graphicPill': '膠囊塊',
@@ -7834,6 +7861,7 @@ const I18N_MESSAGES_EN_US = Object.freeze({
 'settings.str.densityFull': 'Full',
 'settings.str.densityCompact': 'Compact',
 'settings.str.slotGraphicLabel': 'Visual Style',
+'settings.str.slotContextLegendLabel': 'Single-Slot List',
 'settings.str.graphicRing': 'Ring',
 'settings.str.graphicBar': 'Bar',
 'settings.str.graphicPill': 'Pill',
@@ -9379,6 +9407,7 @@ const I18N_MESSAGES_JA_JP = Object.freeze({
 'settings.str.densityFull': '詳細',
 'settings.str.densityCompact': '簡易',
 'settings.str.slotGraphicLabel': 'グラフィック',
+'settings.str.slotContextLegendLabel': '単項ホバー明細',
 'settings.str.graphicRing': 'リング',
 'settings.str.graphicBar': 'バー',
 'settings.str.graphicPill': 'ピル',
@@ -10924,6 +10953,7 @@ const I18N_MESSAGES_KO_KR = Object.freeze({
 'settings.str.densityFull': '상세',
 'settings.str.densityCompact': '간략',
 'settings.str.slotGraphicLabel': '시각 스타일',
+'settings.str.slotContextLegendLabel': '단일 호버 상세',
 'settings.str.graphicRing': '원형',
 'settings.str.graphicBar': '막대',
 'settings.str.graphicPill': '캡슐',
@@ -12469,6 +12499,7 @@ const I18N_MESSAGES_DE_DE = Object.freeze({
 'settings.str.densityFull': 'Voll',
 'settings.str.densityCompact': 'Kompakt',
 'settings.str.slotGraphicLabel': 'Grafikstil',
+'settings.str.slotContextLegendLabel': 'Einzel-Hover-Liste',
 'settings.str.graphicRing': 'Ring',
 'settings.str.graphicBar': 'Balken',
 'settings.str.graphicPill': 'Kapsel',
@@ -14014,6 +14045,7 @@ const I18N_MESSAGES_FR_FR = Object.freeze({
 'settings.str.densityFull': 'Complet',
 'settings.str.densityCompact': 'Compact',
 'settings.str.slotGraphicLabel': 'Style visuel',
+'settings.str.slotContextLegendLabel': 'Liste au survol',
 'settings.str.graphicRing': 'Anneau',
 'settings.str.graphicBar': 'Barre',
 'settings.str.graphicPill': 'Pilule',
@@ -15584,6 +15616,7 @@ const I18N_MESSAGES_VI_VN = Object.freeze({
 'settings.str.densityFull': 'Đầy đủ',
 'settings.str.densityCompact': 'Tối giản',
 'settings.str.slotGraphicLabel': 'Kiểu đồ họa',
+'settings.str.slotContextLegendLabel': 'Chi tiết hover đơn',
 'settings.str.graphicRing': 'Vòng tròn',
 'settings.str.graphicBar': 'Thanh',
 'settings.str.graphicPill': 'Viên thuốc',
@@ -17154,6 +17187,7 @@ const I18N_MESSAGES_RU_RU = Object.freeze({
 'settings.str.densityFull': 'Полный',
 'settings.str.densityCompact': 'Краткий',
 'settings.str.slotGraphicLabel': 'Графика',
+'settings.str.slotContextLegendLabel': 'Детали при наведении',
 'settings.str.graphicRing': 'Кольцо',
 'settings.str.graphicBar': 'Полоса',
 'settings.str.graphicPill': 'Капсула',
@@ -18724,6 +18758,7 @@ const I18N_MESSAGES_IT_IT = Object.freeze({
 'settings.str.densityFull': 'Completa',
 'settings.str.densityCompact': 'Compatta',
 'settings.str.slotGraphicLabel': 'Stile grafico',
+'settings.str.slotContextLegendLabel': 'Dettagli hover singolo',
 'settings.str.graphicRing': 'Anello',
 'settings.str.graphicBar': 'Barra',
 'settings.str.graphicPill': 'Capsula',
@@ -42024,6 +42059,7 @@ const ContextWindowWidget = defineComponent({
 name: 'ContextWindowWidget',
 setup({props,onCleanup}){
 const widgetMode = props.mode === 'hover' ? 'hover' : 'overview';
+const singleSlot = Boolean(props.singleSlot);
 const preview = Boolean(props.preview);
 const previewEditable = Boolean(props.previewEditable);
 const hoverInteractive = Boolean(props.hoverInteractive);
@@ -42391,7 +42427,9 @@ const showCapacity = cfg.showCapacity !== false;
 const showPct = cfg.showPct !== false;
 const showBar = cfg.showBar !== false;
 const showAgentPills =(interactiveInspector || hoverInteractive || preview)&& cfg.showAgentPills !== false;
-const legendMode = cfg.legendMode || 'detailed';
+const legendMode = singleSlot
+? resolveCapsuleSlotConfig('context',data.settings).hoverLegendMode
+: cfg.legendMode || 'detailed';
 const hiddenChannelSet = new Set(Array.isArray(cfg.hiddenChannels)? cfg.hiddenChannels :[]);
 patchAttr(titleIconEl,'hidden',!showTitle);
 patchAttr(titleTextEl,'hidden',!showTitle);
@@ -63566,6 +63604,36 @@ graphicSeg.el,
 ])
 );
 }
+if(slotKey === 'context'){
+const hoverLegendSeg = SegmentedControl({
+ariaLabel: t('settings.str.slotContextLegendLabel'),
+modelValue: slotCfg.hoverLegendMode,
+options:[
+{value: 'detailed_list',label: t('settings.str.ctxLegendDetailedList')},
+{value: 'detailed',label: t('settings.str.ctxLegendDetailed')},
+{value: 'hidden',label: t('settings.str.hide')},
+],
+onUpdateModelValue:(val)=>{
+hoverOptionPreview = null;
+commitCapsuleSlotConfig(slotKey,{hoverLegendMode: val});
+},
+});
+disposers.push(
+bindSegmentHoverPreview(hoverLegendSeg.el,(val)=>
+applyHoverOptionPreview(val ?{configPartial:{hoverLegendMode: val}} : null)
+),
+()=> hoverLegendSeg.destroy()
+);
+styleRows.push(
+h('div',{className: 'canvas-menu-section-row'},[
+h('span',{
+className: 'canvas-menu-section-label',
+text: t('settings.str.slotContextLegendLabel'),
+}),
+hoverLegendSeg.el,
+])
+);
+}
 afterContent.push(h('div',{className: 'canvas-menu-section'},styleRows));
 const stageFamily = resolveMetricStageFamilyForKey(slotKey);
 if(stageFamily && sharedStyleBus){
@@ -63854,6 +63922,7 @@ liveHoverWidgetKind = targetKind;
 if(targetKind === 'slot_ctx'){
 liveHoverWidgetInst = ContextWindowWidget({
 mode: 'hover',
+singleSlot: true,
 interactiveInspector: false,
 hoverInteractive: true,
 preview: true,
@@ -75678,6 +75747,7 @@ singleSlotKind = targetKind;
 if(targetKind === 'ctx'){
 singleSlotWidget = ContextWindowWidget({
 mode: 'hover',
+singleSlot: true,
 interactiveInspector: false,
 hoverInteractive: true,
 isVisibleFn:()=> Boolean(tooltipOpen && !isDisposed()),

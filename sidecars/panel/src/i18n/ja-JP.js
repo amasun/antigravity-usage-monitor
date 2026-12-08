@@ -1519,6 +1519,7 @@ export const I18N_MESSAGES_JA_JP = Object.freeze({
   'settings.str.densityFull': '詳細',
   'settings.str.densityCompact': '簡易',
   'settings.str.slotGraphicLabel': 'グラフィック',
+  'settings.str.slotContextLegendLabel': '単項ホバー明細',
   'settings.str.graphicRing': 'リング',
   'settings.str.graphicBar': 'バー',
   'settings.str.graphicPill': 'ピル',

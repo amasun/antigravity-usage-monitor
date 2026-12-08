@@ -26,6 +26,7 @@ import {
   normalizeMultiSessionCapsuleStyle,
   normalizeStepColumnConfigs,
   normalizeStructurePresets,
+  resolveCapsuleSlotConfig,
   resolveEffectiveModuleConfigs,
 } from '../shared/settings-normalization.mjs';
 import {
@@ -37,7 +38,7 @@ import {
   buildExportableSettingsJson,
   parseImportedSettingsJson,
 } from '../src/core/settingsBackup.js';
-import { setI18nLanguage } from '../src/i18n/index.js';
+import { setI18nLanguage, t } from '../src/i18n/index.js';
 import { buildStructurePreviewTelemetry } from '../src/components/settings/structurePreviewMock.js';
 import { resolveCapsuleMetricPresentation } from '../src/registries/metricRegistry.js';
 import { STEP_COLUMN_REGISTRY } from '../src/registries/stepColumnRegistry.js';
@@ -916,4 +917,215 @@ test('8. Channel & stage color editors replace native <input type="color"> with 
   stHex.dispatchEvent({ type: 'change', target: stHex, stopPropagation() {} });
   assert.equal(stageEmitted.at(-1)?.colors?.[0], '#ff7a45', 'Stage color rule commits custom hex from CustomColorPicker');
   stEd.destroy();
+});
+
+test('9. Single-slot context hover legend decouples from 2-column panorama hover and supports per-slot override', (ctx) => {
+  const dom = setupDomEnv(ctx);
+  ctx.after(() => dom.cleanup());
+  setI18nLanguage('zh-CN');
+
+  // 9A. Sparse normalization & backup round-trip for capsuleSlotConfigs.context.hoverLegendMode
+  assert.equal(resolveCapsuleSlotConfig('context', {}).hoverLegendMode, 'detailed_list');
+  assert.deepEqual(
+    normalizeCapsuleSlotConfigs({
+      context: { density: 'full', graphic: 'ring', hoverLegendMode: 'detailed_list' },
+    }),
+    {},
+    'Default single-slot context legend (detailed_list) is omitted sparsely'
+  );
+  assert.deepEqual(
+    normalizeCapsuleSlotConfigs({
+      context: { density: 'compact', graphic: 'bar', hoverLegendMode: 'detailed_list' },
+    }),
+    { context: { density: 'compact', graphic: 'bar' } },
+    'Default hoverLegendMode stays omitted when other slot props differ'
+  );
+  assert.deepEqual(
+    normalizeCapsuleSlotConfigs({
+      context: { density: 'full', graphic: 'ring', hoverLegendMode: 'detailed' },
+      tps: { density: 'compact', hoverLegendMode: 'detailed' },
+    }),
+    {
+      context: { density: 'full', graphic: 'ring', hoverLegendMode: 'detailed' },
+      tps: { density: 'compact', graphic: 'text' },
+    },
+    'Only context slot persists non-default hoverLegendMode'
+  );
+  const exported = buildExportableSettingsJson({
+    capsuleSlotConfigs: {
+      context: { density: 'full', graphic: 'ring', hoverLegendMode: 'hidden' },
+    },
+  });
+  const parsed = parseImportedSettingsJson(exported);
+  assert.equal(parsed.ok, true);
+  assert.deepEqual(parsed.patch.capsuleSlotConfigs, {
+    context: { density: 'full', graphic: 'ring', hoverLegendMode: 'hidden' },
+  });
+
+  // 9B. Live WindowOverlayShell: panorama hover stays 2-column while single-slot defaults to single-column and overrides independently
+  const prevTelState = telemetryStore.getState();
+  const prevUiState = uiStore.getState();
+  const makeTel = (overrides = {}) =>
+    buildStructurePreviewTelemetry(null, {
+      topbarCapsuleSlots: ['tps', 'context'],
+      capsuleHoverMode: 'overview',
+      hoverInteractive: true,
+      hoverSyncOverviewMetrics: false,
+      hoverModules: ['metrics', 'context'],
+      hoverModuleConfigs: {
+        context: { legendMode: 'detailed', showFreeChannel: true },
+      },
+      capsuleSlotConfigs: {},
+      ...overrides,
+    });
+
+  telemetryStore.setState({ telemetry: makeTel(), syncState: 'idle' }, { sync: true });
+  uiStore.setState({ activeView: 'overview' }, { sync: true });
+
+  const ov = mountWindowOverlay();
+  try {
+    const capsuleHost = document.getElementById('ag-usage-monitor-capsule');
+    const portalHost = document.getElementById('ag-usage-monitor-portal');
+    const capsuleBtn = capsuleHost.shadowRoot.querySelector('.wm-capsule-btn');
+    const hoverTipEl = portalHost.shadowRoot.querySelector('.wm-hover-tip');
+
+    // Panorama hover uses 2-column legend ('detailed')
+    capsuleBtn.dispatchEvent({ type: 'mouseenter', clientX: 980, clientY: 18 });
+    const overviewGrid = hoverTipEl.querySelector('.wm-hover-widgets .ctx-legend-grid');
+    assert.ok(overviewGrid, 'Panorama hover renders context legend grid');
+    assert.equal(
+      overviewGrid.classList.contains('is-vertical-list'),
+      false,
+      'Panorama hover keeps 2-column grid when hoverModuleConfigs.context.legendMode is detailed'
+    );
+
+    // Switch to single-slot hover with the same 2-column hoverModuleConfigs (and synced overview): defaults to single-column
+    telemetryStore.setState(
+      {
+        telemetry: makeTel({
+          capsuleHoverMode: 'slot',
+          hoverSyncOverviewMetrics: true,
+          overviewModuleConfigs: { context: { legendMode: 'detailed', showFreeChannel: true } },
+        }),
+        syncState: 'idle',
+      },
+      { sync: true }
+    );
+    const ctxSlot = capsuleBtn.querySelector('.wm-cap-slot[data-metric="context"]');
+    ctxSlot.dispatchEvent({ type: 'mouseenter', clientX: 980, clientY: 18 });
+    const singleHost = hoverTipEl.querySelector('.wm-hover-single-slot');
+    const singleGrid = singleHost?.querySelector('.ctx-legend-grid');
+    assert.ok(singleGrid, 'Single-slot hover renders context legend grid');
+    assert.equal(
+      singleGrid.classList.contains('is-vertical-list'),
+      true,
+      'Single-slot context hover defaults to single-column even when overview/panorama uses 2-column'
+    );
+    assert.equal(singleGrid.hasAttribute('hidden'), false);
+
+    // Explicit per-slot override: detailed (2-column) and hidden
+    telemetryStore.setState(
+      {
+        telemetry: makeTel({
+          capsuleHoverMode: 'slot',
+          capsuleSlotConfigs: {
+            context: { density: 'full', graphic: 'ring', hoverLegendMode: 'detailed' },
+          },
+        }),
+        syncState: 'idle',
+      },
+      { sync: true }
+    );
+    assert.equal(
+      singleGrid.classList.contains('is-vertical-list'),
+      false,
+      'Explicit hoverLegendMode=detailed renders 2-column in single-slot context hover'
+    );
+
+    telemetryStore.setState(
+      {
+        telemetry: makeTel({
+          capsuleHoverMode: 'slot',
+          capsuleSlotConfigs: {
+            context: { density: 'full', graphic: 'ring', hoverLegendMode: 'hidden' },
+          },
+        }),
+        syncState: 'idle',
+      },
+      { sync: true }
+    );
+    assert.equal(
+      singleGrid.hasAttribute('hidden'),
+      true,
+      'Explicit hoverLegendMode=hidden hides legend in single-slot context hover'
+    );
+  } finally {
+    ov.dispose();
+    telemetryStore.setState(prevTelState, { sync: true });
+    uiStore.setState(prevUiState, { sync: true });
+  }
+
+  // 9C. MountSettingsSection context slot menu exposes single-slot legend selector & updates live preview
+  const prevUiState2 = uiStore.getState();
+  uiStore.setState(
+    {
+      activeView: 'settings',
+      settingsSubTab: 'structure',
+      settingsStructureTab: 'mount',
+      monitorVisible: true,
+    },
+    { sync: true }
+  );
+  const strTab = SettingsStructureTab({});
+  document.body.appendChild(strTab.el);
+  try {
+    strTab.refs.renderSettings({
+      topbarCapsuleSlots: ['tps', 'context'],
+      capsuleHoverMode: 'slot',
+      hoverSyncOverviewMetrics: false,
+      hoverModuleConfigs: { context: { legendMode: 'detailed', showFreeChannel: true } },
+      capsuleSlotConfigs: {},
+    });
+    const ctxPreviewSlot = strTab.el.querySelector('.wm-cap-slot[data-metric="context"]');
+    assert.ok(ctxPreviewSlot, 'Mount preview renders context capsule slot');
+    ctxPreviewSlot.dispatchEvent({ type: 'click', stopPropagation() {} });
+
+    const menuEl = strTab.el.querySelector('.canvas-slot-menu');
+    const legendSeg = menuEl?.querySelector(
+      `[aria-label="${t('settings.str.slotContextLegendLabel')}"]`
+    );
+    assert.ok(legendSeg, 'Context slot menu renders single-slot legend segmented control');
+    const livePreviewGrid = strTab.el.querySelector('.mount-live-hover-host .ctx-legend-grid');
+    assert.ok(livePreviewGrid, 'Mount settings renders live single-slot context hover preview');
+    assert.equal(
+      livePreviewGrid.classList.contains('is-vertical-list'),
+      true,
+      'Live single-slot context preview starts in single-column mode'
+    );
+
+    const twoColBtn = legendSeg.querySelector('.seg-btn[data-seg-value="detailed"]');
+    assert.ok(twoColBtn, 'Two-column option button exists');
+    twoColBtn.parentNode.dispatchEvent({ type: 'mouseover', target: twoColBtn });
+    assert.equal(
+      livePreviewGrid.classList.contains('is-vertical-list'),
+      false,
+      'Hovering 2-column option previews 2-column grid in live single-slot context card'
+    );
+    twoColBtn.parentNode.dispatchEvent({ type: 'mouseleave' });
+    assert.equal(
+      livePreviewGrid.classList.contains('is-vertical-list'),
+      true,
+      'Leaving option restores saved single-column mode in live preview'
+    );
+
+    twoColBtn.dispatchEvent({ type: 'click', stopPropagation() {} });
+    assert.equal(
+      livePreviewGrid.classList.contains('is-vertical-list'),
+      false,
+      'Selecting 2-column in context slot menu updates live preview immediately'
+    );
+  } finally {
+    strTab.destroy();
+    uiStore.setState(prevUiState2, { sync: true });
+  }
 });

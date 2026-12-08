@@ -1568,6 +1568,7 @@ export const I18N_MESSAGES_RU_RU = Object.freeze({
   'settings.str.densityFull': 'Полный',
   'settings.str.densityCompact': 'Краткий',
   'settings.str.slotGraphicLabel': 'Графика',
+  'settings.str.slotContextLegendLabel': 'Детали при наведении',
   'settings.str.graphicRing': 'Кольцо',
   'settings.str.graphicBar': 'Полоса',
   'settings.str.graphicPill': 'Капсула',

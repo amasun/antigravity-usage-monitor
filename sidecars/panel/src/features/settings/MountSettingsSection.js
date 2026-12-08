@@ -294,6 +294,37 @@ export function MountSettingsSection({
       );
     }
 
+    if (slotKey === 'context') {
+      const hoverLegendSeg = SegmentedControl({
+        ariaLabel: t('settings.str.slotContextLegendLabel'),
+        modelValue: slotCfg.hoverLegendMode,
+        options: [
+          { value: 'detailed_list', label: t('settings.str.ctxLegendDetailedList') },
+          { value: 'detailed', label: t('settings.str.ctxLegendDetailed') },
+          { value: 'hidden', label: t('settings.str.hide') },
+        ],
+        onUpdateModelValue: (val) => {
+          hoverOptionPreview = null;
+          commitCapsuleSlotConfig(slotKey, { hoverLegendMode: val });
+        },
+      });
+      disposers.push(
+        bindSegmentHoverPreview(hoverLegendSeg.el, (val) =>
+          applyHoverOptionPreview(val ? { configPartial: { hoverLegendMode: val } } : null)
+        ),
+        () => hoverLegendSeg.destroy()
+      );
+      styleRows.push(
+        h('div', { className: 'canvas-menu-section-row' }, [
+          h('span', {
+            className: 'canvas-menu-section-label',
+            text: t('settings.str.slotContextLegendLabel'),
+          }),
+          hoverLegendSeg.el,
+        ])
+      );
+    }
+
     afterContent.push(h('div', { className: 'canvas-menu-section' }, styleRows));
 
     const stageFamily = resolveMetricStageFamilyForKey(slotKey);
@@ -596,6 +627,7 @@ export function MountSettingsSection({
       if (targetKind === 'slot_ctx') {
         liveHoverWidgetInst = ContextWindowWidget({
           mode: 'hover',
+          singleSlot: true,
           interactiveInspector: false,
           hoverInteractive: true,
           preview: true,

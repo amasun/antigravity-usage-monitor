@@ -1519,6 +1519,7 @@ export const I18N_MESSAGES_KO_KR = Object.freeze({
   'settings.str.densityFull': '상세',
   'settings.str.densityCompact': '간략',
   'settings.str.slotGraphicLabel': '시각 스타일',
+  'settings.str.slotContextLegendLabel': '단일 호버 상세',
   'settings.str.graphicRing': '원형',
   'settings.str.graphicBar': '막대',
   'settings.str.graphicPill': '캡슐',

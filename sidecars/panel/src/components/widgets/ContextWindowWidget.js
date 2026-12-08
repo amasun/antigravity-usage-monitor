@@ -25,7 +25,10 @@ import { createSvgIcon } from '../../icons/SvgIcon.js';
 import { getEffectiveLocale, t } from '../../i18n/index.js';
 import { formatAgentBadgeText, formatAgentLabel, getAgentBadgeClass } from '../../domain/agentPresentation.js';
 import { resolveScopedConversation } from '../../domain/telemetrySelectors.js';
-import { resolveEffectiveModuleConfigs } from '../../../shared/settings-normalization.mjs';
+import {
+  resolveCapsuleSlotConfig,
+  resolveEffectiveModuleConfigs,
+} from '../../../shared/settings-normalization.mjs';
 import { ContextSegmentMeter } from './ContextSegmentMeter.js';
 
 const CTX_PILL_BASE_PAD_PX = 14;
@@ -296,6 +299,7 @@ export const ContextWindowWidget = defineComponent({
   name: 'ContextWindowWidget',
   setup({ props, onCleanup }) {
     const widgetMode = props.mode === 'hover' ? 'hover' : 'overview';
+    const singleSlot = Boolean(props.singleSlot);
     const preview = Boolean(props.preview);
     const previewEditable = Boolean(props.previewEditable);
     const hoverInteractive = Boolean(props.hoverInteractive);
@@ -692,7 +696,9 @@ export const ContextWindowWidget = defineComponent({
       const showPct = cfg.showPct !== false;
       const showBar = cfg.showBar !== false;
       const showAgentPills = (interactiveInspector || hoverInteractive || preview) && cfg.showAgentPills !== false;
-      const legendMode = cfg.legendMode || 'detailed';
+      const legendMode = singleSlot
+        ? resolveCapsuleSlotConfig('context', data.settings).hoverLegendMode
+        : cfg.legendMode || 'detailed';
       const hiddenChannelSet = new Set(Array.isArray(cfg.hiddenChannels) ? cfg.hiddenChannels : []);
 
       patchAttr(titleIconEl, 'hidden', !showTitle);
