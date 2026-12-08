@@ -75,7 +75,6 @@ test('pack-release-zip ships only runtime-essential files, excludes dev bloat, a
     'sidecars/panel/backend/settings/store.mjs',
     'sidecars/panel/backend/proxy/system-proxy.mjs',
     'sidecars/panel/backend/proxy/tunnel.mjs',
-    'sidecars/panel/backend/proxy/host-profile.mjs',
     'sidecars/panel/backend/sidecar-worker.mjs',
     'sidecars/panel/backend/runtime/sidecar-worker.mjs',
     'sidecars/panel/backend/runtime/standalone-server.mjs',

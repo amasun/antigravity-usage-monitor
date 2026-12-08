@@ -2472,27 +2472,7 @@ export function isValidNetworkProxyBypass(raw) {
 }
 
 /**
- * 归一化强制 HTTP/1.1（`GODEBUG=http2client=0`）缓解开关（默认 `false`）。
- *
- * @param {unknown} val
- * @returns {boolean}
- */
-export function normalizeNetworkProxyForceHttp1(val) {
-  return val === true;
-}
-
-/**
- * 归一化冷启动自动重启并注入代理开关（默认 `false`）。
- *
- * @param {unknown} val
- * @returns {boolean}
- */
-export function normalizeNetworkProxyAutoRelaunch(val) {
-  return val === true;
-}
-
-/**
- * 判断应用独立代理功能是否可用（已作为常规功能常驻开放，保留导出以维持向后兼容）。
+ * 判断插件代理功能是否可用（已作为常规功能常驻开放，保留导出以维持向后兼容）。
  *
  * @returns {boolean}
  */
@@ -2501,7 +2481,7 @@ export function isNetworkProxyGateOpen() {
 }
 
 /**
- * 判断应用独立代理当前是否处于有效启用状态（非 `'off'` 且手动模式具有有效地址）。
+ * 判断插件代理当前是否处于有效启用状态（非 `'off'` 且手动模式具有有效地址）。
  *
  * @param {Record<string, unknown> | null | undefined} settings
  * @returns {boolean}

@@ -137,21 +137,13 @@ export function isEquivalentTelemetry(prev, next) {
     String(pSet?.networkProxyMode || 'off') !== String(nSet?.networkProxyMode || 'off') ||
     String(pSet?.networkProxyUrl || '') !== String(nSet?.networkProxyUrl || '') ||
     String(pSet?.networkProxyBypass || '') !== String(nSet?.networkProxyBypass || '') ||
-    Boolean(pSet?.networkProxyForceHttp1) !== Boolean(nSet?.networkProxyForceHttp1) ||
-    String(prev.networkProxy?.state || 'disabled') !== String(next.networkProxy?.state || 'disabled') ||
+    String(prev.networkProxy?.state || 'direct') !== String(next.networkProxy?.state || 'direct') ||
     String(prev.networkProxy?.configuredUrl || '') !== String(next.networkProxy?.configuredUrl || '') ||
-    String(prev.networkProxy?.activeUrl || '') !== String(next.networkProxy?.activeUrl || '') ||
-    Boolean(prev.networkProxy?.activeForceHttp1) !== Boolean(next.networkProxy?.activeForceHttp1) ||
-    Boolean(prev.networkProxy?.canRelaunch) !== Boolean(next.networkProxy?.canRelaunch) ||
     String(prev.networkProxy?.systemProxyDetected || '') !==
       String(next.networkProxy?.systemProxyDetected || '') ||
     Boolean(prev.networkProxy?.pluginActive) !== Boolean(next.networkProxy?.pluginActive) ||
     String(prev.networkProxy?.pluginUrl || '') !== String(next.networkProxy?.pluginUrl || '') ||
-    String(prev.networkProxy?.pluginSource || '') !== String(next.networkProxy?.pluginSource || '') ||
-    Boolean(prev.networkProxy?.hostActive) !== Boolean(next.networkProxy?.hostActive) ||
-    String(prev.networkProxy?.hostUrl || '') !== String(next.networkProxy?.hostUrl || '') ||
-    String(prev.networkProxy?.hostState || '') !== String(next.networkProxy?.hostState || '') ||
-    Boolean(prev.networkProxy?.mismatch) !== Boolean(next.networkProxy?.mismatch)
+    String(prev.networkProxy?.pluginSource || '') !== String(next.networkProxy?.pluginSource || '')
   ) {
     return false;
   }

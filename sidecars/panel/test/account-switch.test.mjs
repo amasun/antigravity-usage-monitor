@@ -2472,23 +2472,15 @@ function assertNoCaseInsensitiveDuplicateKeys(value, path = '$') {
   }
 }
 
-test('Issue #125: win32 switch strips proxyProfile.envSet to avoid PowerShell 5.1 duplicate keys while preserving POSIX envSet', async () => {
+test('Account switch omits host proxyProfile across platforms and account-credentials.ps1 parses cleanly on Windows', async () => {
   const savedCred = normalizeAccountCredential('1//issue125-refresh-token-1234567890');
-  const manualProxySettings = {
-    networkProxyMode: 'manual',
-    networkProxyUrl: 'http://127.0.0.1:7890',
-    networkProxyBypass: 'localhost,127.0.0.1,::1,*.corp.local',
-    networkProxyForceHttp1: true,
-  };
 
-  async function captureSwitchRequest(platform, settings, env = {}) {
+  async function captureSwitchRequest(platform) {
     let captured = null;
     const res = await handleAccountCredentialAction(
       { action: 'switch', email: 'proxy-user@example.com' },
       {
         platform,
-        getSettings: () => settings,
-        env,
         resolveCredential: async (cred) => ({ email: 'proxy-user@example.com', credential: cred }),
         store: async (req) => {
           if (req.action === 'read') return { credential: savedCred };
@@ -2505,54 +2497,17 @@ test('Issue #125: win32 switch strips proxyProfile.envSet to avoid PowerShell 5.
     return captured;
   }
 
-  // 1. win32 with active manual proxy omits envSet, keeps all PS1 proxy fields, and has zero case-insensitive key collisions
-  const winActiveReq = await captureSwitchRequest('win32', manualProxySettings);
-  assert.equal(Object.hasOwn(winActiveReq.proxyProfile, 'envSet'), false);
-  assert.deepEqual(Object.keys(winActiveReq.proxyProfile).sort(), [
-    'active',
-    'bypass',
-    'chromiumBypass',
-    'chromiumServer',
-    'clearManaged',
-    'forceHttp1',
-    'specKey',
-    'url',
-  ]);
-  assert.equal(winActiveReq.proxyProfile.active, true);
-  assert.equal(winActiveReq.proxyProfile.clearManaged, false);
-  assert.equal(winActiveReq.proxyProfile.url, 'http://127.0.0.1:7890');
-  assert.equal(winActiveReq.proxyProfile.bypass, 'localhost,127.0.0.1,::1,*.corp.local');
-  assert.ok(winActiveReq.proxyProfile.specKey.startsWith('manual|'));
-  assert.equal(winActiveReq.proxyProfile.forceHttp1, true);
-  assert.equal(winActiveReq.proxyProfile.chromiumServer, 'http://127.0.0.1:7890');
-  assert.equal(winActiveReq.proxyProfile.chromiumBypass, 'localhost;127.0.0.1;[::1];*.corp.local');
-  assertNoCaseInsensitiveDuplicateKeys(winActiveReq);
-
-  // 2. win32 disabling proxy while previously managed still forwards clearManaged=true without envSet
-  const winClearReq = await captureSwitchRequest(
-    'win32',
-    { networkProxyMode: 'off' },
-    { USAGE_MONITOR_PROXY_SPEC: 'manual|deadbeef|localhost|auto' }
-  );
-  assert.equal(Object.hasOwn(winClearReq.proxyProfile, 'envSet'), false);
-  assert.equal(winClearReq.proxyProfile.active, false);
-  assert.equal(winClearReq.proxyProfile.clearManaged, true);
-  assertNoCaseInsensitiveDuplicateKeys(winClearReq);
-
-  // 3. Non-win32 platforms (darwin & linux) preserve full proxyProfile including envSet & chromiumArgs
-  for (const posixPlatform of ['darwin', 'linux']) {
-    const posixReq = await captureSwitchRequest(posixPlatform, manualProxySettings);
-    assert.equal(posixReq.proxyProfile.active, true);
-    assert.equal(posixReq.proxyProfile.envSet?.HTTP_PROXY, 'http://127.0.0.1:7890');
-    assert.equal(posixReq.proxyProfile.envSet?.http_proxy, 'http://127.0.0.1:7890');
-    assert.equal(posixReq.proxyProfile.envSet?.HTTPS_PROXY, 'http://127.0.0.1:7890');
-    assert.equal(posixReq.proxyProfile.envSet?.https_proxy, 'http://127.0.0.1:7890');
-    assert.ok(Array.isArray(posixReq.proxyProfile.chromiumArgs) && posixReq.proxyProfile.chromiumArgs.length === 2);
+  for (const platform of ['win32', 'darwin', 'linux']) {
+    const req = await captureSwitchRequest(platform);
+    assert.equal(Object.hasOwn(req, 'proxyProfile'), false, `scheduleSwitch on ${platform} must not attach host proxyProfile`);
+    assertNoCaseInsensitiveDuplicateKeys(req);
   }
 
-  // 4. On Windows, verify PowerShell 5.1 AST parse, live ConvertFrom-Json round-trip, and runWindowsCredentialStore defense-in-depth
+  const ps1Path = fileURLToPath(new URL('../backend/accounts/account-credentials.ps1', import.meta.url));
+  const ps1Source = await readFile(ps1Path, 'utf8');
+  assert.doesNotMatch(ps1Source, /USAGE_MONITOR_PROXY_SPEC|--proxy-server|proxyProfile/);
+
   if (process.platform === 'win32') {
-    const ps1Path = fileURLToPath(new URL('../backend/accounts/account-credentials.ps1', import.meta.url));
     const psExe = join(
       process.env.SystemRoot || 'C:\\Windows',
       'System32',
@@ -2573,48 +2528,12 @@ test('Issue #125: win32 switch strips proxyProfile.envSet to avoid PowerShell 5.
     );
     assert.equal(parseCheck.status, 0, `account-credentials.ps1 failed PowerShell ParseFile: ${parseCheck.stderr}`);
 
-    const jsonRoundTrip = spawnSync(
-      psExe,
-      [
-        '-NoProfile',
-        '-NonInteractive',
-        '-Command',
-        '$obj = ConvertFrom-Json -InputObject ([Console]::In.ReadToEnd()); ConvertTo-Json -InputObject $obj.proxyProfile -Compress',
-      ],
-      { input: JSON.stringify(winActiveReq), encoding: 'utf8', windowsHide: true, timeout: 10000 }
-    );
-    assert.equal(jsonRoundTrip.status, 0, `Windows PowerShell ConvertFrom-Json failed: ${jsonRoundTrip.stderr}`);
-    const parsedProxy = JSON.parse(jsonRoundTrip.stdout.trim());
-    assert.equal(parsedProxy.active, true);
-    assert.equal(parsedProxy.clearManaged, false);
-    assert.equal(parsedProxy.url, 'http://127.0.0.1:7890');
-    assert.equal(parsedProxy.bypass, 'localhost,127.0.0.1,::1,*.corp.local');
-    assert.equal(parsedProxy.forceHttp1, true);
-    assert.equal(parsedProxy.chromiumServer, 'http://127.0.0.1:7890');
-    assert.equal(parsedProxy.chromiumBypass, 'localhost;127.0.0.1;[::1];*.corp.local');
-
-    // Negative check: raw unprojected POSIX payload with envSet triggers the exact PS 5.1 duplicate-key crash
-    const darwinReq = await captureSwitchRequest('darwin', manualProxySettings);
-    const rawFailCheck = spawnSync(
-      psExe,
-      [
-        '-NoProfile',
-        '-NonInteractive',
-        '-Command',
-        '$ErrorActionPreference = "Stop"; [void](ConvertFrom-Json -InputObject ([Console]::In.ReadToEnd()))',
-      ],
-      { input: JSON.stringify(darwinReq), encoding: 'utf8', windowsHide: true, timeout: 10000 }
-    );
-    assert.notEqual(rawFailCheck.status, 0, 'Unprojected envSet payload must fail PowerShell 5.1 ConvertFrom-Json');
-
-    // Defense-in-depth: runWindowsCredentialStore sanitizes raw proxyProfile even if called directly
     const dir = await mkdtemp(fileURLToPath(new URL('../.account-proxy-test-', import.meta.url)));
     const vault = join(dir, 'test.dpapi');
     try {
       const listRes = await runWindowsCredentialStore({
         action: 'list',
         vault,
-        proxyProfile: darwinReq.proxyProfile,
       });
       assert.deepEqual(listRes, { accounts: [], selectedEmail: '', quotas: {} });
     } finally {
