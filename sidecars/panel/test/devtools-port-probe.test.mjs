@@ -18,7 +18,9 @@ import {
   patchWindowsShellOpenCommand,
 } from '../backend/launcher/windows.mjs';
 import {
+  detectCurrentHostProduct,
   resolveDesktopHostExecutable,
+  resolvePreferredBridgeTargetProduct,
 } from '../backend/launcher/common.mjs';
 import {
   triggerDesktopHostRelaunch,
@@ -939,5 +941,370 @@ test('Verified live DevTools port is not 15s-banned on transient PROBE_TIMEOUT a
     if (ctrl) await ctrl.stop();
     await new Promise((r) => cdpSrv.close(r));
     fs.rmSync(tmpDir, { recursive: true, force: true });
+  }
+});
+
+test('Issue #124: bridge locks targetProduct to current host (macOS Desktop vs IDE dual-install, reverse IDE, standalone fallback, and Antigravity Desktop.app)', async () => {
+  // Pure helper boundary checks: detectCurrentHostProduct & resolvePreferredBridgeTargetProduct
+  assert.equal(detectCurrentHostProduct({ env: {}, platform: 'darwin', homeDir: '/Users/dev' }), '');
+  assert.equal(
+    detectCurrentHostProduct({
+      env: { ANTIGRAVITY_EXECUTABLE_DATA_DIR: '/Users/dev/.gemini/antigravity-cli/sidecar_data/panel/data' },
+      platform: 'darwin',
+      homeDir: '/Users/dev',
+    }),
+    '',
+    'CLI data dir must not be misclassified as desktop or ide'
+  );
+  assert.equal(
+    detectCurrentHostProduct({
+      env: { ANTIGRAVITY_EXECUTABLE_DATA_DIR: '/Users/dev/antigravity-usage-monitor/.data' },
+      platform: 'darwin',
+      homeDir: '/Users/dev',
+    }),
+    '',
+    'Plugin repo directory name must not trigger false desktop match'
+  );
+  assert.equal(
+    detectCurrentHostProduct({
+      env: { CHROME_DEVTOOLS_MCP_JS: '/Applications/Visual Studio Code.app/Contents/Resources/app/mcp.js' },
+      platform: 'darwin',
+      homeDir: '/Users/dev',
+      existsFn: () => true,
+    }),
+    '',
+    'Non-Antigravity .app bundle must not be classified as desktop'
+  );
+  assert.equal(
+    detectCurrentHostProduct({
+      env: { USAGE_MONITOR_HOST_EXE: '/Users/dev/Applications/Antigravity (Monitor).app/Contents/MacOS/launcher' },
+      platform: 'darwin',
+      homeDir: '/Users/dev',
+      existsFn: () => true,
+    }),
+    '',
+    'Managed (Monitor).app wrapper must not be treated as host bundle'
+  );
+  assert.equal(
+    resolvePreferredBridgeTargetProduct({
+      currentHostProduct: 'desktop',
+      probeReport: { staleProducts: ['ide'], liveProducts: [] },
+      desktopFound: false,
+      ideFound: true,
+      argvConfigured: true,
+    }),
+    'desktop'
+  );
+  assert.equal(
+    resolvePreferredBridgeTargetProduct({
+      currentHostProduct: 'desktop',
+      probeReport: { staleProducts: [], liveProducts: ['ide'] },
+      desktopFound: false,
+      ideFound: true,
+      argvConfigured: true,
+    }),
+    'desktop'
+  );
+  assert.equal(
+    resolvePreferredBridgeTargetProduct({
+      currentHostProduct: 'ide',
+      probeReport: { staleProducts: ['desktop'], liveProducts: [] },
+      desktopFound: true,
+      ideFound: false,
+      argvConfigured: false,
+    }),
+    'ide'
+  );
+  assert.equal(
+    resolvePreferredBridgeTargetProduct({
+      currentHostProduct: '',
+      probeReport: { staleProducts: [], liveProducts: ['desktop'] },
+      desktopFound: true,
+      ideFound: true,
+      argvConfigured: true,
+    }),
+    'ide',
+    'Standalone/no-hint mode preserves existing live-other heuristic'
+  );
+  assert.equal(
+    resolvePreferredBridgeTargetProduct({
+      currentHostProduct: '',
+      probeReport: { staleProducts: [], liveProducts: ['ide'] },
+      desktopFound: true,
+      ideFound: true,
+      argvConfigured: true,
+    }),
+    'desktop',
+    'Standalone/no-hint mode preserves existing live-ide -> desktop heuristic'
+  );
+  assert.equal(
+    resolvePreferredBridgeTargetProduct({
+      currentHostProduct: '',
+      probeReport: { staleProducts: [], liveProducts: [] },
+      desktopFound: true,
+      ideFound: true,
+      argvConfigured: false,
+    }),
+    'auto'
+  );
+
+  const tmpRoot = fs.mkdtempSync(path.join(os.tmpdir(), 'ag-issue124-'));
+  const refuseProber = {
+    fetchVersionFn: async () => {
+      const err = new Error('connect ECONNREFUSED');
+      err.code = 'ECONNREFUSED';
+      throw err;
+    },
+  };
+  try {
+    // --- Case A (Exact Issue #124 repro): macOS Desktop sidecar with stale IDE DevToolsActivePort & ~/.antigravity-ide ---
+    const macHomeA = path.join(tmpRoot, 'mac-case-a');
+    const macAppsA = path.join(macHomeA, 'Applications');
+    const desktopAppA = path.join(macAppsA, 'Antigravity.app');
+    const ideAppA = path.join(macAppsA, 'Antigravity IDE.app');
+    const idePortFileA = path.join(macHomeA, 'Library', 'Application Support', 'Antigravity IDE', 'DevToolsActivePort');
+    const ideArgvDirA = path.join(macHomeA, '.antigravity-ide');
+    fs.mkdirSync(path.join(desktopAppA, 'Contents', 'MacOS'), { recursive: true });
+    fs.mkdirSync(path.join(ideAppA, 'Contents', 'MacOS'), { recursive: true });
+    fs.mkdirSync(path.dirname(idePortFileA), { recursive: true });
+    fs.mkdirSync(ideArgvDirA, { recursive: true });
+    fs.writeFileSync(path.join(desktopAppA, 'Contents', 'MacOS', 'Antigravity'), '', 'utf8');
+    fs.writeFileSync(path.join(ideAppA, 'Contents', 'MacOS', 'Antigravity IDE'), '', 'utf8');
+    fs.writeFileSync(idePortFileA, '59801\n/devtools/browser/stale-ide\n', 'utf8');
+    fs.writeFileSync(path.join(ideArgvDirA, 'argv.json'), '{\n  "enable-crash-reporter": true\n}\n', 'utf8');
+
+    const desktopSidecarEnvA = {
+      HOME: macHomeA,
+      ANTIGRAVITY_AGENTAPI_EXE: path.join(desktopAppA, 'Contents', 'Resources', 'bin', 'language_server_darwin_arm64'),
+    };
+    const ctrlA = createWindowBridgeController({
+      env: desktopSidecarEnvA,
+      platform: 'darwin',
+      homeDir: macHomeA,
+      autoConfigureIdeArgv: true,
+      allowDesktopLauncherInTest: true,
+      portProberOptions: refuseProber,
+      getSettingsFn: () => ({ enableWindowOverlay: true, windowMountMode: 'dual', autoConfigureLaunch: true }),
+      getBundleVersionFn: () => '124',
+      readAssetFn: async () => '',
+      handleApiRequest: async () => ({ status: 200, body: '{}' }),
+    });
+    try {
+      await ctrlA.syncAllWindows();
+      const stA = ctrlA.getBridgeStatus();
+      assert.equal(stA.targetProduct, 'desktop', 'macOS Desktop host must lock targetProduct to desktop despite stale IDE port');
+      assert.equal(stA.argvConfigured, false, 'IDE argv.json must not poison macOS signed Desktop argvConfigured');
+      assert.equal(stA.launcherConfigured, false, 'macOS signed Desktop remains launcherConfigured=false');
+      assert.equal(stA.canRelaunch, true);
+      assert.match(
+        fs.readFileSync(path.join(ideArgvDirA, 'argv.json'), 'utf8'),
+        /"remote-debugging-port": "0"/,
+        'ensureIdeRemoteDebuggingArgv still configures IDE safely in background'
+      );
+
+      // Verify BridgeStatusNotice renders Desktop CTA (never "Relaunch IDE & Enable Mount")
+      const prevDoc = globalThis.document;
+      const prevWin = globalThis.window;
+      const { document } = createMockDom();
+      globalThis.document = document;
+      globalThis.window = {
+        location: { origin: 'http://127.0.0.1:41234', href: 'http://127.0.0.1:41234/' },
+        addEventListener() {},
+        removeEventListener() {},
+      };
+      try {
+        const { BridgeStatusNotice } = await import('../src/components/settings/BridgeStatusNotice.js');
+        const notice = BridgeStatusNotice({});
+        notice.refs.update({ visible: true, hostPlatform: 'darwin', windowBridge: stA });
+        assert.doesNotMatch(notice.refs.relaunchBtnEl.textContent, /IDE/, 'Relaunch button must target Desktop, not IDE');
+        notice.destroy();
+      } finally {
+        globalThis.document = prevDoc;
+        globalThis.window = prevWin;
+      }
+    } finally {
+      await ctrlA.stop();
+    }
+
+    // Subcase A2: external node sidecar with ONLY ANTIGRAVITY_EXECUTABLE_DATA_DIR (no AGENTAPI_EXE) + missing standard Desktop .app
+    const desktopDataDirA = path.join(macHomeA, '.gemini', 'antigravity', 'sidecar_data', 'usage-monitor', 'panel', 'data');
+    const ctrlA2 = createWindowBridgeController({
+      env: { HOME: macHomeA, ANTIGRAVITY_EXECUTABLE_DATA_DIR: desktopDataDirA },
+      platform: 'darwin',
+      homeDir: macHomeA,
+      existsHostFn: (p) => String(p).includes('Antigravity IDE.app'),
+      autoConfigureIdeArgv: false,
+      portProberOptions: refuseProber,
+      getSettingsFn: () => ({ enableWindowOverlay: true, windowMountMode: 'dual', autoConfigureLaunch: false }),
+      getBundleVersionFn: () => '124',
+      readAssetFn: async () => '',
+      handleApiRequest: async () => ({ status: 200, body: '{}' }),
+    });
+    try {
+      await ctrlA2.syncAllWindows();
+      assert.equal(
+        ctrlA2.getBridgeStatus().targetProduct,
+        'desktop',
+        'ANTIGRAVITY_EXECUTABLE_DATA_DIR locks Desktop even when only IDE .app is found statically'
+      );
+    } finally {
+      await ctrlA2.stop();
+    }
+
+    // Subcase A3: triggerDesktopHostRelaunch with preferredProduct='auto' honors ANTIGRAVITY_EXECUTABLE_DATA_DIR
+    let spawnedEnvA = null;
+    const relaunchAutoA = await triggerDesktopHostRelaunch({
+      platform: 'darwin',
+      homeDir: macHomeA,
+      env: { HOME: macHomeA, ANTIGRAVITY_EXECUTABLE_DATA_DIR: desktopDataDirA },
+      preferredProduct: 'auto',
+      spawnFn: async (_cmd, _args, opts) => {
+        spawnedEnvA = opts.env;
+        return { pid: 1241 };
+      },
+      allowInTest: true,
+    });
+    assert.equal(relaunchAutoA.ok, true);
+    assert.equal(relaunchAutoA.product, 'desktop');
+    assert.equal(spawnedEnvA.AGY_RELAUNCH_APP, desktopAppA);
+
+    // --- Case B (Reverse): running inside Antigravity IDE with stale Desktop DevToolsActivePort ---
+    const macHomeB = path.join(tmpRoot, 'mac-case-b');
+    const desktopPortFileB = path.join(macHomeB, 'Library', 'Application Support', 'Antigravity', 'DevToolsActivePort');
+    const ideAppB = path.join(macHomeB, 'Applications', 'Antigravity IDE.app');
+    const ideArgvDirB = path.join(macHomeB, '.antigravity-ide');
+    fs.mkdirSync(path.dirname(desktopPortFileB), { recursive: true });
+    fs.mkdirSync(path.join(ideAppB, 'Contents', 'MacOS'), { recursive: true });
+    fs.mkdirSync(ideArgvDirB, { recursive: true });
+    fs.writeFileSync(desktopPortFileB, '59802\n/devtools/browser/stale-desktop\n', 'utf8');
+    fs.writeFileSync(path.join(ideAppB, 'Contents', 'MacOS', 'Antigravity IDE'), '', 'utf8');
+    fs.writeFileSync(path.join(ideArgvDirB, 'argv.json'), '{\n  "remote-debugging-port": "0"\n}\n', 'utf8');
+
+    const ctrlB = createWindowBridgeController({
+      env: {
+        HOME: macHomeB,
+        ANTIGRAVITY_EXECUTABLE_DATA_DIR: path.join(macHomeB, '.gemini', 'antigravity-ide', 'sidecar_data', 'usage-monitor', 'panel', 'data'),
+      },
+      platform: 'darwin',
+      homeDir: macHomeB,
+      autoConfigureIdeArgv: true,
+      allowDesktopLauncherInTest: true,
+      portProberOptions: refuseProber,
+      getSettingsFn: () => ({ enableWindowOverlay: true, windowMountMode: 'dual', autoConfigureLaunch: true }),
+      getBundleVersionFn: () => '124',
+      readAssetFn: async () => '',
+      handleApiRequest: async () => ({ status: 200, body: '{}' }),
+    });
+    try {
+      await ctrlB.syncAllWindows();
+      const stB = ctrlB.getBridgeStatus();
+      assert.equal(stB.targetProduct, 'ide', 'IDE host must lock targetProduct to ide despite stale Desktop port');
+      assert.equal(stB.argvConfigured, true, 'IDE target retains argvConfigured=true from ~/.antigravity-ide/argv.json');
+    } finally {
+      await ctrlB.stop();
+    }
+
+    // --- Case C (Standalone / daemon mode with NO current-host env hints): falls back to probe heuristics ---
+    const ctrlC = createWindowBridgeController({
+      env: { HOME: macHomeA },
+      platform: 'darwin',
+      homeDir: macHomeA,
+      autoConfigureIdeArgv: false,
+      portProberOptions: refuseProber,
+      getSettingsFn: () => ({ enableWindowOverlay: true, windowMountMode: 'dual', autoConfigureLaunch: false }),
+      getBundleVersionFn: () => '124',
+      readAssetFn: async () => '',
+      handleApiRequest: async () => ({ status: 200, body: '{}' }),
+    });
+    try {
+      await ctrlC.syncAllWindows();
+      assert.equal(
+        ctrlC.getBridgeStatus().targetProduct,
+        'ide',
+        'No-hint standalone/daemon mode falls back to stale IDE port heuristic'
+      );
+    } finally {
+      await ctrlC.stop();
+    }
+
+    // --- Case D (macOS non-standard bundle naming: Antigravity Desktop.app) ---
+    const macHomeD = path.join(tmpRoot, 'mac-case-d');
+    const customDesktopApp = path.join(macHomeD, 'Applications', 'Antigravity Desktop.app');
+    const customDesktopBin = path.join(customDesktopApp, 'Contents', 'MacOS', 'Antigravity');
+    const ideAppD = path.join(macHomeD, 'Applications', 'Antigravity IDE.app');
+    fs.mkdirSync(path.dirname(customDesktopBin), { recursive: true });
+    fs.mkdirSync(path.join(ideAppD, 'Contents', 'MacOS'), { recursive: true });
+    fs.writeFileSync(customDesktopBin, '', 'utf8');
+    fs.writeFileSync(path.join(ideAppD, 'Contents', 'MacOS', 'Antigravity IDE'), '', 'utf8');
+
+    const resolvedCustomStatic = resolveDesktopHostExecutable({
+      env: { HOME: macHomeD },
+      platform: 'darwin',
+      homeDir: macHomeD,
+      preferredProduct: 'desktop',
+    });
+    assert.equal(resolvedCustomStatic.found, true);
+    assert.equal(resolvedCustomStatic.kind, 'desktop');
+    assert.equal(resolvedCustomStatic.appBundlePath, customDesktopApp);
+    assert.equal(resolvedCustomStatic.executablePath, customDesktopBin);
+
+    const resolvedCustomHint = resolveDesktopHostExecutable({
+      env: {
+        ANTIGRAVITY_AGENTAPI_EXE: '/Applications/Antigravity Desktop.app/Contents/Resources/bin/language_server_darwin_arm64',
+      },
+      platform: 'darwin',
+      homeDir: '/Users/dev',
+      preferredProduct: 'auto',
+      envHintsOnly: true,
+      existsFn: (p) =>
+        p === '/Applications/Antigravity Desktop.app' ||
+        p === '/Applications/Antigravity Desktop.app/Contents/MacOS/Antigravity',
+    });
+    assert.equal(resolvedCustomHint.found, true);
+    assert.equal(resolvedCustomHint.kind, 'desktop');
+    assert.equal(resolvedCustomHint.appBundlePath, '/Applications/Antigravity Desktop.app');
+    assert.equal(resolvedCustomHint.executablePath, '/Applications/Antigravity Desktop.app/Contents/MacOS/Antigravity');
+
+    let spawnedEnvD = null;
+    const relaunchCustomD = await triggerDesktopHostRelaunch({
+      platform: 'darwin',
+      homeDir: macHomeD,
+      env: { HOME: macHomeD },
+      preferredProduct: 'desktop',
+      spawnFn: async (_cmd, _args, opts) => {
+        spawnedEnvD = opts.env;
+        return { pid: 1242 };
+      },
+      allowInTest: true,
+    });
+    assert.equal(relaunchCustomD.ok, true);
+    assert.equal(relaunchCustomD.product, 'desktop');
+    assert.equal(spawnedEnvD.AGY_RELAUNCH_APP, customDesktopApp);
+    assert.equal(spawnedEnvD.AGY_APP_NAME, 'Antigravity Desktop');
+
+    const ctrlD = createWindowBridgeController({
+      env: {
+        HOME: macHomeD,
+        ANTIGRAVITY_AGENTAPI_EXE: path.join(customDesktopApp, 'Contents', 'Resources', 'bin', 'language_server_darwin_arm64'),
+      },
+      platform: 'darwin',
+      homeDir: macHomeD,
+      existsHostFn: (p) => fs.existsSync(p),
+      autoConfigureIdeArgv: false,
+      portProberOptions: refuseProber,
+      getSettingsFn: () => ({ enableWindowOverlay: true, windowMountMode: 'dual', autoConfigureLaunch: false }),
+      getBundleVersionFn: () => '124',
+      readAssetFn: async () => '',
+      handleApiRequest: async () => ({ status: 200, body: '{}' }),
+    });
+    try {
+      await ctrlD.syncAllWindows();
+      assert.equal(ctrlD.getBridgeStatus().canRelaunch, true);
+      assert.equal(ctrlD.getBridgeStatus().targetProduct, 'desktop');
+    } finally {
+      await ctrlD.stop();
+    }
+  } finally {
+    fs.rmSync(tmpRoot, { recursive: true, force: true });
   }
 });

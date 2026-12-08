@@ -63,7 +63,7 @@ export function createWindowSyncRunner({
   isPidAlive,
   canPreemptExternalLeader,
   readMacWrapperSnapshot,
-  resolveEffectiveReadOnlyShortcuts,
+  resolveEffectiveLauncherFlags,
   canRelaunch,
   touchSelfPeerInLease,
   computeLeaseSignature,
@@ -193,12 +193,14 @@ export function createWindowSyncRunner({
           (leaseVerNum === myVerNum || String(lease?.bundleVersion || '') === bundleVersion) &&
           !canPreemptExternalLeader(lease)
         ) {
+          const followerTargetProd = String(lease?.targetProduct || launcherState.lastTargetProduct || 'auto');
+          const localLauncherFlags = resolveEffectiveLauncherFlags(followerTargetProd);
           const hasLeaseConfiguredFlag =
             typeof lease?.launcherConfigured === 'boolean' ||
             typeof lease?.argvConfigured === 'boolean';
           const mergedConfigured = hasLeaseConfiguredFlag
             ? Boolean(lease?.launcherConfigured || lease?.argvConfigured)
-            : Boolean(launcherState.launcherConfigured || launcherState.argvConfigured);
+            : localLauncherFlags.launcherConfigured;
           const macFollowerSnap = readMacWrapperSnapshot();
           leaseState.lastBridgeStatus = {
             state: String(lease?.syncState || 'active'),
@@ -208,18 +210,18 @@ export function createWindowSyncRunner({
             argvUpdatedThisBoot:
               typeof lease?.argvUpdatedThisBoot === 'boolean'
                 ? lease.argvUpdatedThisBoot
-                : Boolean(launcherState.argvUpdatedThisBoot),
+                : localLauncherFlags.argvUpdatedThisBoot,
             argvConfigured: mergedConfigured,
             launcherConfigured: mergedConfigured,
             hasReadOnlyShortcuts:
               typeof lease?.hasReadOnlyShortcuts === 'boolean'
                 ? lease.hasReadOnlyShortcuts
-                : Boolean(resolveEffectiveReadOnlyShortcuts()),
+                : localLauncherFlags.hasReadOnlyShortcuts,
             stalePortDetected:
               typeof lease?.stalePortDetected === 'boolean'
                 ? lease.stalePortDetected
                 : Boolean(launcherState.lastStalePortDetected),
-            targetProduct: String(lease?.targetProduct || launcherState.lastTargetProduct || 'auto'),
+            targetProduct: followerTargetProd,
             macWrapperExists: macFollowerSnap.exists,
             macDesktopWrapperExists: macFollowerSnap.desktopExists,
             macIdeWrapperExists: macFollowerSnap.ideExists,
@@ -236,17 +238,17 @@ export function createWindowSyncRunner({
         }
       }
       leasedBySelf = true;
-      const mergedLauncherConfigured = Boolean(launcherState.argvConfigured || launcherState.launcherConfigured);
-      const effectiveTopReadOnly = resolveEffectiveReadOnlyShortcuts();
+      const topTargetProd = launcherState.lastTargetProduct || 'auto';
+      const topLauncherFlags = resolveEffectiveLauncherFlags(topTargetProd);
       const topLeaseStatus = {
         state: leaseState.lastBridgeStatus.state,
         aliveCount: leaseState.lastBridgeStatus.aliveCount,
         targets: leaseState.lastBridgeStatus.targets,
-        argvUpdatedThisBoot: Boolean(launcherState.argvUpdatedThisBoot),
-        launcherConfigured: mergedLauncherConfigured,
-        hasReadOnlyShortcuts: Boolean(effectiveTopReadOnly),
+        argvUpdatedThisBoot: topLauncherFlags.argvUpdatedThisBoot,
+        launcherConfigured: topLauncherFlags.launcherConfigured,
+        hasReadOnlyShortcuts: topLauncherFlags.hasReadOnlyShortcuts,
         stalePortDetected: Boolean(launcherState.lastStalePortDetected),
-        targetProduct: launcherState.lastTargetProduct || 'auto',
+        targetProduct: topTargetProd,
         canRelaunch: Boolean(canRelaunch),
       };
       const topSig = computeLeaseSignature(topLeaseStatus, themeState.lastDetectedHostTheme);
@@ -267,8 +269,8 @@ export function createWindowSyncRunner({
             aliveCount: topLeaseStatus.aliveCount,
             targets: topLeaseStatus.targets,
             argvUpdatedThisBoot: topLeaseStatus.argvUpdatedThisBoot,
-            argvConfigured: mergedLauncherConfigured,
-            launcherConfigured: mergedLauncherConfigured,
+            argvConfigured: topLauncherFlags.argvConfigured,
+            launcherConfigured: topLauncherFlags.launcherConfigured,
             hasReadOnlyShortcuts: topLeaseStatus.hasReadOnlyShortcuts,
             stalePortDetected: topLeaseStatus.stalePortDetected,
             targetProduct: topLeaseStatus.targetProduct,
@@ -479,6 +481,7 @@ export function createWindowSyncRunner({
         : launcherState.hostLauncherPromise;
       if (provPending) {
         await provPending.catch(() => {});
+        launcherState.lastTargetProduct = resolvePreferredTargetProduct(probeReport);
       }
       const emptyReason = hadDeadAntigravityPort ? 'cdp_unreachable' : 'no_devtools_port';
       updateBridgeStatus(
@@ -527,6 +530,7 @@ export function createWindowSyncRunner({
         : launcherState.hostLauncherPromise;
       if (provPending) {
         await provPending.catch(() => {});
+        launcherState.lastTargetProduct = resolvePreferredTargetProduct(probeReport);
       }
       updateBridgeStatus(
         antigravityNeedsCdp ? 'cdp_unreachable' : 'disabled',

@@ -42,6 +42,7 @@ import {
 } from '../launcher/posix.mjs';
 import { ensureCliStatusLineConfigured, getCliStatusLineRuntimeStatus } from '../cli/install.mjs';
 import { ensureCliUsageHookConfigured } from '../cli/usage-hook-config.mjs';
+import { detectCurrentHostProduct } from '../launcher/common.mjs';
 import { ensureDesktopLaunchEntriesConfigured, triggerDesktopHostRelaunch } from '../launcher/configure.mjs';
 import { ensureIdeRemoteDebuggingArgv } from '../launcher/ide-argv.mjs';
 import { handleHostI18nGetRequest, handleHostI18nPostAction } from '../host-i18n/service.mjs';
@@ -393,10 +394,13 @@ export async function executeBridgeRelaunchAction(data = {}) {
   const action = String(payload.action || 'relaunch').trim().toLowerCase();
   const rawProduct = String(payload.product || 'auto').trim().toLowerCase();
   const bridgeSnap = getDefaultWindowBridgeStatus();
+  const snapProduct = String(bridgeSnap?.targetProduct || '').trim().toLowerCase();
   const preferredProduct =
     rawProduct === 'ide' || rawProduct === 'desktop'
       ? rawProduct
-      : String(bridgeSnap?.targetProduct || 'auto').trim().toLowerCase() || 'auto';
+      : snapProduct === 'ide' || snapProduct === 'desktop'
+        ? snapProduct
+        : detectCurrentHostProduct() || 'auto';
 
   if (action === 'create_macos_wrapper') {
     const targetProd = preferredProduct === 'ide' ? 'ide' : 'desktop';

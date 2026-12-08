@@ -43,7 +43,7 @@ import {
   ensureDesktopLaunchEntriesConfigured,
   triggerDesktopHostRelaunch,
 } from '../launcher/configure.mjs';
-import { resolveDesktopHostExecutable } from '../launcher/common.mjs';
+import { detectCurrentHostProduct } from '../launcher/common.mjs';
 import { ensureIdeRemoteDebuggingArgv } from '../launcher/ide-argv.mjs';
 import { executeSettingsAction } from './settings.mjs';
 
@@ -122,14 +122,9 @@ async function launchHostWithNetworkProxyProfile({
   let preferredProduct =
     cleanProd === 'ide' || cleanProd === 'desktop' ? cleanProd : 'auto';
   if (preferredProduct === 'auto') {
-    const envHost = resolveDesktopHostExecutable({
-      env,
-      platform,
-      preferredProduct: 'auto',
-      envHintsOnly: true,
-    });
-    if (envHost?.found && (envHost.kind === 'desktop' || envHost.kind === 'ide')) {
-      preferredProduct = envHost.kind;
+    const detectedHost = detectCurrentHostProduct({ env, platform });
+    if (detectedHost === 'desktop' || detectedHost === 'ide') {
+      preferredProduct = detectedHost;
     }
   }
 
