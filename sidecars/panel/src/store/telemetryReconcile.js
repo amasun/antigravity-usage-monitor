@@ -412,6 +412,9 @@ export function isEquivalentTelemetry(prev, next) {
     Boolean(pWb?.macDesktopWrapperExists) !== Boolean(nWb?.macDesktopWrapperExists) ||
     Boolean(pWb?.macIdeWrapperExists) !== Boolean(nWb?.macIdeWrapperExists) ||
     Boolean(pWb?.canRelaunch) !== Boolean(nWb?.canRelaunch) ||
+    Boolean(pWb?.isRemoteHost) !== Boolean(nWb?.isRemoteHost) ||
+    Boolean(pWb?.isWslRemote) !== Boolean(nWb?.isWslRemote) ||
+    String(pWb?.remoteKind || '') !== String(nWb?.remoteKind || '') ||
     Number(pWb?.aliveCount || 0) !== Number(nWb?.aliveCount || 0)
   ) {
     return false;

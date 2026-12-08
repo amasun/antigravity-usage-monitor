@@ -1,6 +1,6 @@
 /** @fileoverview 偏好、上下文、启动配置、CLI、多语言动作和独立端口监听器。 */
 
-import { SETTINGS_FILE } from '../core/environment.mjs';
+import { SETTINGS_FILE, detectRemoteHostEnvironment } from '../core/environment.mjs';
 import {
   buildEndpointErrorResponse,
   resolveActionEndpoint,
@@ -389,11 +389,52 @@ export function executeResetSettingsAction() {
   };
 }
 
-export async function executeBridgeRelaunchAction(data = {}) {
+export async function executeBridgeRelaunchAction(data = {}, opts = {}) {
   const payload = isPlainObject(data) ? data : {};
   const action = String(payload.action || 'relaunch').trim().toLowerCase();
   const rawProduct = String(payload.product || 'auto').trim().toLowerCase();
+  const env = opts?.env || process.env;
+  const platform = opts?.platform || process.platform;
   const bridgeSnap = getDefaultWindowBridgeStatus();
+  const remoteHost = detectRemoteHostEnvironment({
+    env,
+    platform,
+    ...(opts?.procVersion !== undefined ? { procVersion: opts.procVersion } : {}),
+    ...(typeof opts?.readProcVersion === 'function' ? { readProcVersion: opts.readProcVersion } : {}),
+    ...(opts?.execPath !== undefined ? { execPath: opts.execPath } : {}),
+  });
+  const hasExplicitEnvOverride =
+    opts?.env !== undefined ||
+    opts?.platform !== undefined ||
+    opts?.procVersion !== undefined ||
+    typeof opts?.readProcVersion === 'function' ||
+    opts?.execPath !== undefined;
+  const isRemoteHost = hasExplicitEnvOverride
+    ? Boolean(remoteHost.isRemoteHost)
+    : Boolean(bridgeSnap?.isRemoteHost || remoteHost.isRemoteHost);
+  const isWslRemote = hasExplicitEnvOverride
+    ? Boolean(remoteHost.isWslRemote)
+    : Boolean(bridgeSnap?.isWslRemote || remoteHost.isWslRemote);
+  const remoteKind = isWslRemote
+    ? 'wsl'
+    : remoteHost.remoteKind || String(bridgeSnap?.remoteKind || '') || (isRemoteHost ? 'ssh' : '');
+  if (isRemoteHost) {
+    return {
+      status: 400,
+      contentType: 'application/json',
+      headers: { 'Cache-Control': 'no-store' },
+      body: JSON.stringify({
+        ok: false,
+        errorCode: 'unsupported_remote_host',
+        isRemoteHost: true,
+        isWslRemote,
+        remoteKind,
+        error: isWslRemote
+          ? 'Host relaunch is unavailable inside WSL; manage window mount from the local host'
+          : 'Host relaunch is unavailable in a remote SSH environment; manage window mount from the local host',
+      }),
+    };
+  }
   const snapProduct = String(bridgeSnap?.targetProduct || '').trim().toLowerCase();
   const preferredProduct =
     rawProduct === 'ide' || rawProduct === 'desktop'

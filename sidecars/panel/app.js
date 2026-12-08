@@ -4110,6 +4110,12 @@ const I18N_MESSAGES_ZH_CN = Object.freeze({
 'settings.bridge.guideWin': 'Antigravity 2.33.0+ 默认不再开启调试端口。点击「立即重启并启用挂载」即可自动补齐快捷方式参数、退出托盘后台并带参重启生效。',
 'settings.bridge.guideMac': '受 macOS 应用签名限制，从 Dock 直接冷启动默认不带调试端口参数。可点击下方一键带参重启，或按需在 ~/Applications 生成带参启动器。',
 'settings.bridge.guideLinux': 'Antigravity 2.33.0+ 默认不再开启调试端口。点击「立即重启并启用挂载」即可自动写入 .desktop 启动器并重启生效。',
+'settings.bridge.remoteWslTitle': '当前运行于 WSL 远端环境 — 顶栏胶囊由本地宿主管理',
+'settings.bridge.remoteSshTitle': '当前运行于 Remote SSH 远端环境 — 顶栏胶囊由本地宿主管理',
+'settings.bridge.ctxRemoteWslTitle': '当前运行于 WSL 远端环境 — 主窗口注入由本地宿主管理',
+'settings.bridge.ctxRemoteSshTitle': '当前运行于 Remote SSH 远端环境 — 主窗口注入由本地宿主管理',
+'settings.bridge.remoteBody': '远端 Linux 环境无本地桌面 GUI 与调试端口，主窗口顶栏胶囊及窗口挂载由本机端插件统一托管。如需调整挂载或胶囊配置，请从本机顶栏胶囊或本地工作区面板操作。',
+'settings.bridge.ctxRemoteBody': '远端 Linux 环境无本地桌面调试通道，上下文覆写与宿主界面翻译等窗口注入功能由本机端插件统一托管。请在本地工作区或本机顶栏胶囊中配置并生效。',
 'settings.bridge.relaunchBtn': '立即重启并启用挂载',
 'settings.bridge.relaunchIdeBtn': '重启 IDE 并启用挂载',
 'settings.bridge.relaunchAuthBtn': '授权修补并立即重启',
@@ -5654,6 +5660,12 @@ const I18N_MESSAGES_ZH_TW = Object.freeze({
 "settings.bridge.guideWin": "Antigravity 2.33.0+ 預設不再開啟偵錯連接埠。點擊「立即重啟並啟用掛載」即可自動補齊捷徑參數、結束系統匣背景程序並帶參數重新啟動生效。",
 "settings.bridge.guideMac": "受 macOS 應用程式簽章限制，從 Dock 直接冷啟動時預設不會帶入偵錯連接埠參數。可點擊下方一鍵帶參數重啟，或依需求在 ~/Applications 建立啟動器。",
 "settings.bridge.guideLinux": "Antigravity 2.33.0+ 預設不再開啟偵錯連接埠。點擊「立即重啟並啟用掛載」即可自動更新 .desktop 啟動器並重新啟動生效。",
+"settings.bridge.remoteWslTitle": "目前執行於 WSL 遠端環境 — 頂欄膠囊由本機宿主管理",
+"settings.bridge.remoteSshTitle": "目前執行於 Remote SSH 遠端環境 — 頂欄膠囊由本機宿主管理",
+"settings.bridge.ctxRemoteWslTitle": "目前執行於 WSL 遠端環境 — 主視窗注入由本機宿主管理",
+"settings.bridge.ctxRemoteSshTitle": "目前執行於 Remote SSH 遠端環境 — 主視窗注入由本機宿主管理",
+"settings.bridge.remoteBody": "遠端 Linux 環境沒有本機桌面 GUI 與偵錯連接埠，主視窗頂欄膠囊與視窗掛載由本機端外掛統一託管。如需調整掛載或膠囊設定，請從本機頂欄膠囊或本機工作區面板操作。",
+"settings.bridge.ctxRemoteBody": "遠端 Linux 環境沒有本機桌面偵錯通道，上下文覆寫與宿主介面翻譯等視窗注入功能由本機端外掛統一託管。請在本機工作區或本機頂欄膠囊中設定並套用。",
 "settings.bridge.relaunchBtn": "立即重啟並啟用掛載",
 "settings.bridge.relaunchIdeBtn": "重啟 IDE 並啟用掛載",
 "settings.bridge.relaunchAuthBtn": "授權修補並立即重啟",
@@ -7213,6 +7225,12 @@ const I18N_MESSAGES_EN_US = Object.freeze({
 'settings.bridge.guideWin': 'Antigravity 2.33.0+ no longer opens a debug port by default. Click "Relaunch & Enable Mount" to auto-configure shortcuts, close tray background processes, and relaunch.',
 'settings.bridge.guideMac': 'Due to macOS app code signing, cold launches from Dock omit the debug port flag. Click below to relaunch now, or create an optional launcher in ~/Applications.',
 'settings.bridge.guideLinux': 'Antigravity 2.33.0+ no longer opens a debug port by default. Click "Relaunch & Enable Mount" to update your .desktop launcher and relaunch.',
+'settings.bridge.remoteWslTitle': 'Running in WSL Remote — Top-Bar Capsule Managed by Local Host',
+'settings.bridge.remoteSshTitle': 'Running in Remote SSH — Top-Bar Capsule Managed by Local Host',
+'settings.bridge.ctxRemoteWslTitle': 'Running in WSL Remote — Window Injection Managed by Local Host',
+'settings.bridge.ctxRemoteSshTitle': 'Running in Remote SSH — Window Injection Managed by Local Host',
+'settings.bridge.remoteBody': 'Remote Linux environments have no local desktop GUI or debug port. The main window top-bar capsule and window mount are managed by the plugin on your local host — adjust mount or capsule settings from the local host top-bar capsule or a local workspace.',
+'settings.bridge.ctxRemoteBody': 'Remote Linux environments have no local desktop debug channel. Window injection features such as context overrides and host UI localization are managed by the plugin on your local host — configure them from a local workspace or the local top-bar capsule.',
 'settings.bridge.relaunchBtn': 'Relaunch & Enable Mount',
 'settings.bridge.relaunchIdeBtn': 'Relaunch IDE & Enable Mount',
 'settings.bridge.relaunchAuthBtn': 'Authorize & Relaunch',
@@ -8757,6 +8775,12 @@ const I18N_MESSAGES_JA_JP = Object.freeze({
 "settings.bridge.guideWin": "Antigravity 2.33.0+ では既定でデバッグポートが開きません。「再起動して配置を有効化」をクリックするとショートカット補完・トレイ終了・引数付き再起動を自動実行します。",
 "settings.bridge.guideMac": "macOS のコード署名制約により、Dock からのコールド起動にはデバッグポート引数が付きません。下から今すぐ再起動するか、~/Applications に専用ランチャーを作成してください。",
 "settings.bridge.guideLinux": "Antigravity 2.33.0+ では既定でデバッグポートが開きません。「再起動して配置を有効化」をクリックすると .desktop ランチャーを更新して再起動します。",
+"settings.bridge.remoteWslTitle": "WSL リモート環境で実行中 — トップバーカプセルはローカルホストが管理します",
+"settings.bridge.remoteSshTitle": "Remote SSH 環境で実行中 — トップバーカプセルはローカルホストが管理します",
+"settings.bridge.ctxRemoteWslTitle": "WSL リモート環境で実行中 — ウィンドウ注入はローカルホストが管理します",
+"settings.bridge.ctxRemoteSshTitle": "Remote SSH 環境で実行中 — ウィンドウ注入はローカルホストが管理します",
+"settings.bridge.remoteBody": "リモート Linux 環境にはローカルのデスクトップ GUI とデバッグポートがありません。メインウィンドウのトップバーカプセルと配置はローカルホスト側のプラグインで管理されます。配置やカプセルの設定はローカル側のトップバーカプセルまたはローカルワークスペースから行ってください。",
+"settings.bridge.ctxRemoteBody": "リモート Linux 環境にはローカルのデスクトップデバッグ経路がありません。コンテキスト上書きやホスト UI 翻訳などのウィンドウ注入機能はローカルホスト側のプラグインで管理されます。ローカルワークスペースまたはローカルのトップバーカプセルから設定してください。",
 "settings.bridge.relaunchBtn": "再起動して配置を有効化",
 "settings.bridge.relaunchIdeBtn": "IDE を再起動して有効化",
 "settings.bridge.relaunchAuthBtn": "権限許可して再起動",
@@ -10296,6 +10320,12 @@ const I18N_MESSAGES_KO_KR = Object.freeze({
 "settings.bridge.guideWin": "Antigravity 2.33.0+부터 기본으로 디버그 포트를 열지 않습니다. \"재실행 및 마운트 활성화\"를 클릭하면 바로가기를 자동 설정하고 트레이 백그라운드 프로세스를 종료한 뒤 다시 실행합니다.",
 "settings.bridge.guideMac": "macOS 앱 코드 서명 제한으로 Dock에서 바로 실행 시 디버그 포트 플래그가 생략됩니다. 아래를 클릭해 지금 다시 실행하거나 필요 시 ~/Applications에 런처를 생성하세요.",
 "settings.bridge.guideLinux": "Antigravity 2.33.0+부터 기본으로 디버그 포트를 열지 않습니다. \"재실행 및 마운트 활성화\"를 클릭해 .desktop 런처를 업데이트하고 다시 실행하세요.",
+"settings.bridge.remoteWslTitle": "WSL 원격 환경에서 실행 중 — 상단 바 캡슐은 로컬 호스트가 관리합니다",
+"settings.bridge.remoteSshTitle": "Remote SSH 환경에서 실행 중 — 상단 바 캡슐은 로컬 호스트가 관리합니다",
+"settings.bridge.ctxRemoteWslTitle": "WSL 원격 환경에서 실행 중 — 창 주입은 로컬 호스트가 관리합니다",
+"settings.bridge.ctxRemoteSshTitle": "Remote SSH 환경에서 실행 중 — 창 주입은 로컬 호스트가 관리합니다",
+"settings.bridge.remoteBody": "원격 Linux 환경에는 로컬 데스크톱 GUI와 디버그 포트가 없습니다. 메인 창 상단 바 캡슐과 창 마운트는 로컬 호스트의 플러그인이 관리하므로, 마운트나 캡슐 설정은 로컬 상단 바 캡슐 또는 로컬 워크스페이스에서 변경하세요.",
+"settings.bridge.ctxRemoteBody": "원격 Linux 환경에는 로컬 데스크톱 디버그 채널이 없습니다. 컨텍스트 재정의 및 호스트 UI 번역 같은 창 주입 기능은 로컬 호스트의 플러그인이 관리하므로, 로컬 워크스페이스 또는 로컬 상단 바 캡슐에서 설정하세요.",
 "settings.bridge.relaunchBtn": "재실행 및 마운트 활성화",
 "settings.bridge.relaunchIdeBtn": "IDE 재실행 및 마운트 활성화",
 "settings.bridge.relaunchAuthBtn": "권한 승인 및 재실행",
@@ -11835,6 +11865,12 @@ const I18N_MESSAGES_DE_DE = Object.freeze({
 "settings.bridge.guideWin": "Antigravity 2.33.0+ öffnet standardmäßig keinen Debug-Port mehr. Auf „Neu starten & aktivieren“ klicken, um Verknüpfungen zu patchen, Tray-Prozesse zu beenden und neu zu starten.",
 "settings.bridge.guideMac": "Wegen der macOS-App-Signierung fehlt bei Kaltstarts aus dem Dock das Debug-Flag. Unten direkt neu starten oder optional einen Starter in ~/Applications anlegen.",
 "settings.bridge.guideLinux": "Antigravity 2.33.0+ öffnet standardmäßig keinen Debug-Port mehr. Auf „Neu starten & aktivieren“ klicken, um den .desktop-Starter anzupassen und neu zu starten.",
+"settings.bridge.remoteWslTitle": "Läuft in WSL-Remote-Umgebung — Leistenkapsel wird vom lokalen Host verwaltet",
+"settings.bridge.remoteSshTitle": "Läuft in Remote-SSH-Umgebung — Leistenkapsel wird vom lokalen Host verwaltet",
+"settings.bridge.ctxRemoteWslTitle": "Läuft in WSL-Remote-Umgebung — Fenster-Injektion wird vom lokalen Host verwaltet",
+"settings.bridge.ctxRemoteSshTitle": "Läuft in Remote-SSH-Umgebung — Fenster-Injektion wird vom lokalen Host verwaltet",
+"settings.bridge.remoteBody": "Remote-Linux-Umgebungen besitzen keine lokale Desktop-GUI und keinen Debug-Port. Die Kapsel in der oberen Leiste und das Fenster-Andocken werden vom Plugin auf dem lokalen Host verwaltet — passen Sie diese Einstellungen über die lokale Leistenkapsel oder einen lokalen Arbeitsbereich an.",
+"settings.bridge.ctxRemoteBody": "Remote-Linux-Umgebungen besitzen keinen lokalen Desktop-Debug-Kanal. Fenster-Injektionsfunktionen wie Kontext-Overrides und Host-UI-Lokalisierung werden vom Plugin auf dem lokalen Host verwaltet — konfigurieren Sie sie in einem lokalen Arbeitsbereich oder über die lokale Leistenkapsel.",
 "settings.bridge.relaunchBtn": "Neu starten & aktivieren",
 "settings.bridge.relaunchIdeBtn": "IDE neu starten & aktivieren",
 "settings.bridge.relaunchAuthBtn": "Autorisieren & neu starten",
@@ -13374,6 +13410,12 @@ const I18N_MESSAGES_FR_FR = Object.freeze({
 "settings.bridge.guideWin": "Antigravity 2.33.0+ n’ouvre plus de port de débogage par défaut. Cliquez sur « Relancer et activer » pour configurer les raccourcis, fermer le processus en barre d’état et relancer.",
 "settings.bridge.guideMac": "En raison de la signature macOS, les lancements à froid depuis le Dock omettent le port de débogage. Cliquez ci-dessous pour relancer, ou créez un lanceur optionnel dans ~/Applications.",
 "settings.bridge.guideLinux": "Antigravity 2.33.0+ n’ouvre plus de port de débogage par défaut. Cliquez sur « Relancer et activer » pour mettre à jour votre lanceur .desktop et relancer.",
+"settings.bridge.remoteWslTitle": "Exécution en environnement WSL distant — Capsule de barre gérée par l’hôte local",
+"settings.bridge.remoteSshTitle": "Exécution en Remote SSH — Capsule de barre gérée par l’hôte local",
+"settings.bridge.ctxRemoteWslTitle": "Exécution en environnement WSL distant — Injection fenêtre gérée par l’hôte local",
+"settings.bridge.ctxRemoteSshTitle": "Exécution en Remote SSH — Injection fenêtre gérée par l’hôte local",
+"settings.bridge.remoteBody": "Les environnements Linux distants ne disposent ni d’interface graphique locale ni de port de débogage. La capsule de la barre supérieure et l’ancrage de fenêtre sont gérés par l’extension sur votre hôte local — modifiez ces réglages depuis la capsule locale ou un espace de travail local.",
+"settings.bridge.ctxRemoteBody": "Les environnements Linux distants ne disposent pas de canal de débogage local. Les fonctions d’injection fenêtre (surcharge du contexte, traduction de l’interface hôte) sont gérées par l’extension sur votre hôte local — configurez-les depuis un espace de travail local ou la capsule locale.",
 "settings.bridge.relaunchBtn": "Relancer et activer",
 "settings.bridge.relaunchIdeBtn": "Relancer l’IDE et activer",
 "settings.bridge.relaunchAuthBtn": "Autoriser et relancer",
@@ -14933,6 +14975,12 @@ const I18N_MESSAGES_VI_VN = Object.freeze({
 'settings.bridge.guideWin': 'Antigravity 2.33.0+ mặc định không mở cổng debug. Bấm "Mở lại & Bật gắn" để tự cấu hình shortcut, tắt tiến trình khay hệ thống và mở lại.',
 'settings.bridge.guideMac': 'Do ký số ứng dụng macOS, mở trực tiếp từ Dock sẽ bỏ qua cờ cổng debug. Bấm bên dưới để mở lại ngay, hoặc tạo trình khởi chạy tùy chọn trong ~/Applications.',
 'settings.bridge.guideLinux': 'Antigravity 2.33.0+ mặc định không mở cổng debug. Bấm "Mở lại & Bật gắn" để cập nhật tệp .desktop và mở lại.',
+'settings.bridge.remoteWslTitle': 'Đang chạy trong môi trường WSL từ xa — Thanh viên nang do máy chủ cục bộ quản lý',
+'settings.bridge.remoteSshTitle': 'Đang chạy trong Remote SSH — Thanh viên nang do máy chủ cục bộ quản lý',
+'settings.bridge.ctxRemoteWslTitle': 'Đang chạy trong môi trường WSL từ xa — Chèn cửa sổ do máy chủ cục bộ quản lý',
+'settings.bridge.ctxRemoteSshTitle': 'Đang chạy trong Remote SSH — Chèn cửa sổ do máy chủ cục bộ quản lý',
+'settings.bridge.remoteBody': 'Môi trường Linux từ xa không có giao diện desktop cục bộ hoặc cổng debug. Thanh viên nang trên cửa sổ chính và việc gắn cửa sổ được plugin trên máy cục bộ quản lý — hãy điều chỉnh cài đặt gắn hoặc viên nang từ thanh viên nang cục bộ hoặc workspace cục bộ.',
+'settings.bridge.ctxRemoteBody': 'Môi trường Linux từ xa không có kênh debug desktop cục bộ. Các tính năng chèn cửa sổ như ghi đè ngữ cảnh và bản địa hóa giao diện máy chủ được plugin trên máy cục bộ quản lý — hãy cấu hình từ workspace cục bộ hoặc thanh viên nang cục bộ.',
 'settings.bridge.relaunchBtn': 'Mở lại & Bật gắn',
 'settings.bridge.relaunchIdeBtn': 'Mở lại IDE & Bật gắn',
 'settings.bridge.relaunchAuthBtn': 'Cấp quyền & Mở lại',
@@ -16497,6 +16545,12 @@ const I18N_MESSAGES_RU_RU = Object.freeze({
 'settings.bridge.guideWin': 'Antigravity 2.33.0+ больше не открывает порт отладки по умолчанию. Нажмите «Перезапустить и включить встройку», чтобы настроить ярлыки, закрыть фоновые процессы в трее и перезапустить.',
 'settings.bridge.guideMac': 'Из-за подписи кода macOS холодный запуск из Dock не передаёт флаг порта отладки. Нажмите ниже для перезапуска сейчас или создайте вспомогательный лаунчер в ~/Applications.',
 'settings.bridge.guideLinux': 'Antigravity 2.33.0+ больше не открывает порт отладки по умолчанию. Нажмите «Перезапустить и включить встройку», чтобы обновить .desktop-ярлык и перезапустить.',
+'settings.bridge.remoteWslTitle': 'Работает в удалённой среде WSL — капсулой верхней панели управляет локальный хост',
+'settings.bridge.remoteSshTitle': 'Работает в Remote SSH — капсулой верхней панели управляет локальный хост',
+'settings.bridge.ctxRemoteWslTitle': 'Работает в удалённой среде WSL — инъекцией в окно управляет локальный хост',
+'settings.bridge.ctxRemoteSshTitle': 'Работает в Remote SSH — инъекцией в окно управляет локальный хост',
+'settings.bridge.remoteBody': 'В удалённых средах Linux нет локального графического интерфейса и порта отладки. Капсулой в верхней панели и встройкой в окно управляет плагин на локальном хосте — изменяйте настройки встройки и капсулы через локальную капсулу или локальное рабочее пространство.',
+'settings.bridge.ctxRemoteBody': 'В удалённых средах Linux нет локального канала отладки рабочего стола. Функции инъекции в окно, включая переопределение контекста и перевод интерфейса хоста, управляются плагином на локальном хосте — настройте их в локальном рабочем пространстве или через локальную капсулу.',
 'settings.bridge.relaunchBtn': 'Перезапустить и включить встройку',
 'settings.bridge.relaunchIdeBtn': 'Перезапустить IDE и включить встройку',
 'settings.bridge.relaunchAuthBtn': 'Подтвердить и перезапустить',
@@ -18061,6 +18115,12 @@ const I18N_MESSAGES_IT_IT = Object.freeze({
 'settings.bridge.guideWin': 'Antigravity 2.33.0+ non apre più una porta di debug per impostazione predefinita. Fai clic su «Riavvia e attiva aggancio» per configurare le scorciatoie, chiudere i processi nel tray e riavviare.',
 'settings.bridge.guideMac': 'A causa della firma codice di macOS, l’avvio dal Dock omette il flag della porta di debug. Fai clic sotto per riavviare ora o crea un launcher opzionale in ~/Applications.',
 'settings.bridge.guideLinux': 'Antigravity 2.33.0+ non apre più una porta di debug per impostazione predefinita. Fai clic su «Riavvia e attiva aggancio» per aggiornare il launcher .desktop e riavviare.',
+'settings.bridge.remoteWslTitle': 'In esecuzione in WSL remoto — Capsula barra superiore gestita dall’host locale',
+'settings.bridge.remoteSshTitle': 'In esecuzione in Remote SSH — Capsula barra superiore gestita dall’host locale',
+'settings.bridge.ctxRemoteWslTitle': 'In esecuzione in WSL remoto — Iniezione finestra gestita dall’host locale',
+'settings.bridge.ctxRemoteSshTitle': 'In esecuzione in Remote SSH — Iniezione finestra gestita dall’host locale',
+'settings.bridge.remoteBody': 'Gli ambienti Linux remoti non dispongono di una GUI desktop locale né di una porta di debug. La capsula nella barra superiore e l’aggancio finestra sono gestiti dal plugin sull’host locale: regola le impostazioni dalla capsula locale o da uno spazio di lavoro locale.',
+'settings.bridge.ctxRemoteBody': 'Gli ambienti Linux remoti non dispongono di un canale di debug desktop locale. Le funzioni di iniezione finestra come il limite di contesto e la localizzazione dell’interfaccia host sono gestite dal plugin sull’host locale: configurale da uno spazio di lavoro locale o dalla capsula locale.',
 'settings.bridge.relaunchBtn': 'Riavvia e attiva aggancio',
 'settings.bridge.relaunchIdeBtn': 'Riavvia IDE e attiva aggancio',
 'settings.bridge.relaunchAuthBtn': 'Autorizza e riavvia',
@@ -27426,6 +27486,9 @@ Boolean(pWb?.macWrapperExists)!== Boolean(nWb?.macWrapperExists)||
 Boolean(pWb?.macDesktopWrapperExists)!== Boolean(nWb?.macDesktopWrapperExists)||
 Boolean(pWb?.macIdeWrapperExists)!== Boolean(nWb?.macIdeWrapperExists)||
 Boolean(pWb?.canRelaunch)!== Boolean(nWb?.canRelaunch)||
+Boolean(pWb?.isRemoteHost)!== Boolean(nWb?.isRemoteHost)||
+Boolean(pWb?.isWslRemote)!== Boolean(nWb?.isWslRemote)||
+String(pWb?.remoteKind || '')!== String(nWb?.remoteKind || '')||
 Number(pWb?.aliveCount || 0)!== Number(nWb?.aliveCount || 0)
 ){
 return false;
@@ -54905,9 +54968,11 @@ hidden: true,
 function syncActionButtons(){
 const wb = lastPayload.windowBridge;
 const plat = String(lastPayload.hostPlatform || '').trim().toLowerCase();
-const canRelaunch = wb?.canRelaunch !== false;
+const isRemoteHost = Boolean(wb?.isRemoteHost);
+const canRelaunch = !isRemoteHost && wb?.canRelaunch !== false;
 const needsAuth = Boolean(wb?.hasReadOnlyShortcuts);
 const isIdeTarget = String(wb?.targetProduct || '')=== 'ide';
+patchAttr(actionsRowEl,'hidden',isRemoteHost);
 patchAttr(relaunchBtnEl,'hidden',!canRelaunch);
 patchAttr(relaunchBtnEl,'disabled',relaunchState === 'relaunching');
 patchText(
@@ -54922,7 +54987,7 @@ relaunchState === 'relaunching'
 ? t('settings.bridge.relaunchIdeBtn')
 : t('settings.bridge.relaunchBtn')
 );
-const showMacWrapperBtn = plat === 'darwin';
+const showMacWrapperBtn = !isRemoteHost && plat === 'darwin';
 const wrapperExists = isTargetMacWrapperPresent(wb);
 patchAttr(macWrapperBtnEl,'hidden',!showMacWrapperBtn);
 patchAttr(macWrapperBtnEl,'disabled',macWrapperBusy);
@@ -54946,6 +55011,7 @@ macWrapperFeedback === 'created'
 ? t('settings.bridge.macRemoveWrapperBtn')
 : t('settings.bridge.macCreateWrapperBtn')
 );
+patchAttr(copyBtnEl,'hidden',isRemoteHost);
 const isCopied = copyFeedback.isCopied(true);
 patchSvgIcon(copyBtnIconEl,isCopied ? 'check' : 'copy');
 patchText(
@@ -54963,32 +55029,49 @@ patchAttr(dismissBtnEl,'title',aria);
 function render(){
 const wb = lastPayload.windowBridge;
 const state = String(wb?.state || '').trim();
+const aliveCount = Number(wb?.aliveCount || 0);
 if(state === 'active'){
 dismissed = false;
 }
+const isRemoteHost = Boolean(wb?.isRemoteHost);
 const shouldShow =
 !dismissed &&
 Boolean(lastPayload.visible)&&
 !isWindowOverlayMode()&&
+(!isRemoteHost || aliveCount === 0)&&
 (state === 'no_devtools_port' || state === 'cdp_unreachable');
 patchAttr(rootEl,'hidden',!shouldShow);
 if(!shouldShow)return;
 const plat = String(lastPayload.hostPlatform || '').trim().toLowerCase();
+const isWslRemote = Boolean(wb?.isWslRemote || wb?.remoteKind === 'wsl');
 const hasReadOnlyShortcuts = Boolean(wb?.hasReadOnlyShortcuts);
 const isStalePort = Boolean(wb?.stalePortDetected);
-const isMacDesktop = plat === 'darwin' && !wb?.argvConfigured;
-const isAutoConfigured = Boolean(
-wb?.launcherConfigured || wb?.argvUpdatedThisBoot || wb?.argvConfigured
-);
-const useRestartTheme = !hasReadOnlyShortcuts &&(isAutoConfigured || isMacDesktop);
+const isMacDesktop = !isRemoteHost && plat === 'darwin' && !wb?.argvConfigured;
+const isAutoConfigured =
+!isRemoteHost &&
+Boolean(wb?.launcherConfigured || wb?.argvUpdatedThisBoot || wb?.argvConfigured);
+const useRestartTheme =
+isRemoteHost ||(!hasReadOnlyShortcuts &&(isAutoConfigured || isMacDesktop));
 patchClasses(rootEl,{
 'is-restart': useRestartTheme,
 'is-warn': !useRestartTheme,
+'is-remote': isRemoteHost,
 });
-patchSvgIcon(headIconEl,useRestartTheme ? 'refresh' : 'warning');
+patchSvgIcon(headIconEl,isRemoteHost ? 'terminal' : useRestartTheme ? 'refresh' : 'warning');
 let titleText = '';
 let bodyText = '';
-if(hasReadOnlyShortcuts){
+if(isRemoteHost){
+titleText = contextMode
+? isWslRemote
+? t('settings.bridge.ctxRemoteWslTitle')
+: t('settings.bridge.ctxRemoteSshTitle')
+: isWslRemote
+? t('settings.bridge.remoteWslTitle')
+: t('settings.bridge.remoteSshTitle');
+bodyText = contextMode
+? t('settings.bridge.ctxRemoteBody')
+: t('settings.bridge.remoteBody');
+} else if(hasReadOnlyShortcuts){
 titleText = contextMode
 ? t('settings.bridge.ctxReadOnlyTitle')
 : t('settings.bridge.readOnlyTitle');
@@ -55053,6 +55136,7 @@ relaunchBtnEl,
 macWrapperBtnEl,
 copyBtnEl,
 dismissBtnEl,
+actionsRowEl,
 },
 };
 },

@@ -47,7 +47,7 @@ import {
 } from '../settings/schema.mjs';
 import { buildBridgeStopDisposeExpression, buildOverlayApplySettingsExpression } from './page-scripts.mjs';
 import { createHostI18nDisposeExpression } from '../host-i18n/runtime-translator.mjs';
-import { DATA_DIR, SETTINGS_FILE, SHARED_BRIDGE_LEASE_FILE, lsRuntimeEndpoint } from '../core/environment.mjs';
+import { DATA_DIR, SETTINGS_FILE, SHARED_BRIDGE_LEASE_FILE, detectRemoteHostEnvironment, lsRuntimeEndpoint } from '../core/environment.mjs';
 
 /**
  * 创建双栖模式桥接与 CDP 热挂载控制器实例。
@@ -183,15 +183,19 @@ export function createWindowBridgeController(options) {
   launcherState.lastStalePortDetected = false;
   launcherState.lastLiveProducts = [];
   launcherState.lastStaleProducts = [];
-  // Windows / macOS / Linux 均支持从运行中宿主进程动态反查路径（含自定义盘符与 AppImage），自定义安装路径亦可一键重拉
+  const { isRemoteHost, isWslRemote, remoteKind: remoteHostKind } = detectRemoteHostEnvironment({
+    env, platform, procVersion: options?.procVersion, readProcVersion: options?.readProcVersion, execPath: options?.execPath,
+  });
+  const remoteHostFields = { isRemoteHost, isWslRemote, remoteKind: remoteHostKind };
+  // Windows / macOS / Linux 支持从运行中宿主进程动态反查路径；WSL / Remote SSH 远端无本机桌面 GUI，明确禁用一键重拉
   const hostProductResolver = createCurrentHostProductResolver({
     env,
     platform,
     homeDir,
-    existsFn: existsHostFn,
-    allowDynamicRelaunchFallback: options?.existsHostFn === undefined,
+    existsFn: isRemoteHost ? () => false : existsHostFn,
+    allowDynamicRelaunchFallback: !isRemoteHost && options?.existsHostFn === undefined,
     execFileFn: launcherExecFileFn,
-    probeFn: ancestorHostProbeFn,
+    probeFn: isRemoteHost ? () => '' : ancestorHostProbeFn,
     onResolved: (prod) => {
       launcherState.lastTargetProduct = prod;
     },
@@ -199,7 +203,7 @@ export function createWindowBridgeController(options) {
   const { desktopExecInfo, ideExecInfo } = hostProductResolver;
   const getCurrentHostProduct = hostProductResolver.get;
   const ensureCurrentHostProductResolved = hostProductResolver.ensure;
-  const getCanRelaunch = hostProductResolver.getCanRelaunch;
+  const getCanRelaunch = () => Boolean(!isRemoteHost && hostProductResolver.getCanRelaunch());
   launcherState.lastTargetProduct = hostProductResolver.initialTargetProduct();
   const resolveEffectiveLauncherFlags = (targetProd = launcherState.lastTargetProduct) =>
     resolveEffectiveBridgeLauncherFlags(launcherState, targetProd);
@@ -229,7 +233,7 @@ export function createWindowBridgeController(options) {
     const staleProdSig = Array.isArray(launcherState.lastStaleProducts)
       ? launcherState.lastStaleProducts.join(',')
       : '';
-    return `${st.state}:${st.aliveCount}:${st.targets}:${st.argvUpdatedThisBoot ? 1 : 0}:${st.launcherConfigured ? 1 : 0}:${st.hasReadOnlyShortcuts ? 1 : 0}:${st.stalePortDetected ? 1 : 0}:${st.targetProduct || 'auto'}:${st.canRelaunch ? 1 : 0}:${liveProdSig}:${staleProdSig}:${hostThemeSig}`;
+    return `${st.state}:${st.aliveCount}:${st.targets}:${st.argvUpdatedThisBoot ? 1 : 0}:${st.launcherConfigured ? 1 : 0}:${st.hasReadOnlyShortcuts ? 1 : 0}:${st.stalePortDetected ? 1 : 0}:${st.targetProduct || 'auto'}:${st.canRelaunch ? 1 : 0}:${st.isRemoteHost ? 1 : 0}:${st.isWslRemote ? 1 : 0}:${st.remoteKind || ''}:${liveProdSig}:${staleProdSig}:${hostThemeSig}`;
   }
   function resolvePreferredTargetProduct(probeReport) {
     return resolvePreferredBridgeTargetProduct({
@@ -387,25 +391,31 @@ export function createWindowBridgeController(options) {
     return Boolean(leaseVerStr && leaseVerStr === myVerStr);
   }
   leaseState.lastPersistedLeaseSig = '';
-  const initialMacWrapper = readMacWrapperSnapshot();
-  leaseState.lastBridgeStatus = {
-    state: 'pending',
-    enabled: true,
-    aliveCount: 0,
-    targets: 0,
-    argvUpdatedThisBoot: false,
-    argvConfigured: false,
-    launcherConfigured: false,
-    hasReadOnlyShortcuts: false,
-    stalePortDetected: false,
-    targetProduct: launcherState.lastTargetProduct,
-    macWrapperExists: initialMacWrapper.exists,
-    macDesktopWrapperExists: initialMacWrapper.desktopExists,
-    macIdeWrapperExists: initialMacWrapper.ideExists,
-    macWrapperPaths: initialMacWrapper.paths,
-    canRelaunch: getCanRelaunch(),
-    updatedAtMs: 0,
-  };
+  function buildBridgeStatusObject(nextState, { enabled = true, aliveCount = 0, targets = 0, updatedAtMs = 0 } = {}) {
+    const macSnap = readMacWrapperSnapshot();
+    const targetProd = launcherState.lastTargetProduct || 'auto';
+    const launcherFlags = resolveEffectiveLauncherFlags(targetProd);
+    return {
+      state: nextState,
+      enabled: Boolean(enabled),
+      aliveCount: Number(aliveCount || 0),
+      targets: Number(targets || 0),
+      argvUpdatedThisBoot: launcherFlags.argvUpdatedThisBoot,
+      argvConfigured: launcherFlags.argvConfigured,
+      launcherConfigured: launcherFlags.launcherConfigured,
+      hasReadOnlyShortcuts: launcherFlags.hasReadOnlyShortcuts,
+      stalePortDetected: Boolean(launcherState.lastStalePortDetected),
+      targetProduct: targetProd,
+      macWrapperExists: macSnap.exists,
+      macDesktopWrapperExists: macSnap.desktopExists,
+      macIdeWrapperExists: macSnap.ideExists,
+      macWrapperPaths: macSnap.paths,
+      canRelaunch: Boolean(getCanRelaunch()),
+      ...remoteHostFields,
+      updatedAtMs,
+    };
+  }
+  leaseState.lastBridgeStatus = buildBridgeStatusObject('pending');
   const contextState = { hadContextWindows: false };
   contextState.contextWindowBootId = `${process.pid}:${Date.now()}`;
   const hostI18nState = { hadHostI18n: false };
@@ -497,6 +507,9 @@ export function createWindowBridgeController(options) {
     getCurrentHostProduct,
     ensureCurrentHostProductResolved,
     getCanRelaunch,
+    isRemoteHost,
+    isWslRemote,
+    remoteHostKind,
     touchSelfPeerInLease,
     computeLeaseSignature,
     saveLeaseWithPeers,
@@ -542,27 +555,7 @@ export function createWindowBridgeController(options) {
 
 
   function updateBridgeStatus(nextState, { enabled = true, aliveCount = 0, targets = 0, leasedBySelf = false, bundleVersion = '', prevLease = null } = {}) {
-    const macSnap = readMacWrapperSnapshot();
-    const targetProd = launcherState.lastTargetProduct || 'auto';
-    const launcherFlags = resolveEffectiveLauncherFlags(targetProd);
-    leaseState.lastBridgeStatus = {
-      state: nextState,
-      enabled: Boolean(enabled),
-      aliveCount: Number(aliveCount || 0),
-      targets: Number(targets || 0),
-      argvUpdatedThisBoot: launcherFlags.argvUpdatedThisBoot,
-      argvConfigured: launcherFlags.argvConfigured,
-      launcherConfigured: launcherFlags.launcherConfigured,
-      hasReadOnlyShortcuts: launcherFlags.hasReadOnlyShortcuts,
-      stalePortDetected: Boolean(launcherState.lastStalePortDetected),
-      targetProduct: targetProd,
-      macWrapperExists: macSnap.exists,
-      macDesktopWrapperExists: macSnap.desktopExists,
-      macIdeWrapperExists: macSnap.ideExists,
-      macWrapperPaths: macSnap.paths,
-      canRelaunch: Boolean(getCanRelaunch()),
-      updatedAtMs: Date.now(),
-    };
+    leaseState.lastBridgeStatus = buildBridgeStatusObject(nextState, { enabled, aliveCount, targets, updatedAtMs: Date.now() });
     if (leasedBySelf && leaseFilePath) {
       const sig = computeLeaseSignature(leaseState.lastBridgeStatus, themeState.lastDetectedHostTheme);
       if (sig !== leaseState.lastPersistedLeaseSig) {
@@ -585,6 +578,7 @@ export function createWindowBridgeController(options) {
             liveProducts: Array.isArray(launcherState.lastLiveProducts) ? launcherState.lastLiveProducts : [],
             staleProducts: Array.isArray(launcherState.lastStaleProducts) ? launcherState.lastStaleProducts : [],
             canRelaunch: leaseState.lastBridgeStatus.canRelaunch,
+            ...remoteHostFields,
             ...(themeState.lastDetectedHostTheme ? { hostTheme: themeState.lastDetectedHostTheme } : {}),
             updatedAtMs: Date.now(),
           },
@@ -595,6 +589,7 @@ export function createWindowBridgeController(options) {
   }
 
   function provisionHostLaunchersOnce({ fastCheckIfActive = false, targetEnabled = true } = {}) {
+    if (isRemoteHost) return Promise.resolve();
     if (launcherState.hostLauncherPromise) return launcherState.hostLauncherPromise;
     launcherState.hostLauncherPromise = (async () => {
       const ideRes = ensureIdeRemoteDebuggingArgv({ env, homeDir, enabled: targetEnabled });
@@ -979,7 +974,7 @@ export function createWindowBridgeController(options) {
   }
 
   function stripManagedLaunchersWhenIdle(cur) {
-    if (!autoConfigureIdeArgv) return;
+    if (!autoConfigureIdeArgv || isRemoteHost) return;
     const allowAuto = normalizeAutoConfigureLaunch(cur?.autoConfigureLaunch);
     const transitionedOff = launcherState.lastObservedUserAutoLaunch === true && !allowAuto;
     launcherState.lastObservedUserAutoLaunch = allowAuto;
@@ -1117,6 +1112,7 @@ let defaultBridgeController = null;
 export function getDefaultWindowBridgeStatus() {
   if (!defaultBridgeController) {
     const macSnap = inspectMacOsLaunchWrapperStatus();
+    const { isRemoteHost, isWslRemote, remoteKind } = detectRemoteHostEnvironment();
     return {
       state: 'pending',
       enabled: true,
@@ -1133,6 +1129,7 @@ export function getDefaultWindowBridgeStatus() {
       macIdeWrapperExists: Boolean(macSnap.ideExists),
       macWrapperPaths: macSnap.paths || [],
       canRelaunch: false,
+      isRemoteHost, isWslRemote, remoteKind,
       updatedAtMs: 0,
     };
   }

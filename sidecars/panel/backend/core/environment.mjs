@@ -185,3 +185,117 @@ export const quotaSummaryCache = {
   data: null,
   error: null,
 };
+
+let cachedHostProcVersion = null;
+
+/**
+ * 判断当前进程是否运行在 WSL / WSL2 Linux 子系统内。
+ *
+ * @param {{
+ *   platform?: string,
+ *   env?: Record<string, string | undefined>,
+ *   procVersion?: string | null,
+ *   readProcVersion?: (() => string) | null,
+ * }} [options]
+ * @returns {boolean}
+ */
+export function isWslEnvironment({
+  platform = process.platform,
+  env = process.env,
+  procVersion = null,
+  readProcVersion = null,
+} = {}) {
+  if (platform !== 'linux') return false;
+  if (String(env?.WSL_DISTRO_NAME || '').trim() || String(env?.WSL_INTEROP || '').trim()) {
+    return true;
+  }
+  if (typeof procVersion === 'string') {
+    return /microsoft|wsl/i.test(procVersion);
+  }
+  if (typeof readProcVersion === 'function') {
+    try {
+      return /microsoft|wsl/i.test(String(readProcVersion() || ''));
+    } catch {
+      return false;
+    }
+  }
+  if (process.platform !== 'linux' || env !== process.env) return false;
+  if (cachedHostProcVersion === null) {
+    try {
+      cachedHostProcVersion = existsSync('/proc/version')
+        ? String(readFileSync('/proc/version', 'utf8') || '')
+        : '';
+    } catch {
+      cachedHostProcVersion = '';
+    }
+  }
+  return /microsoft|wsl/i.test(cachedHostProcVersion);
+}
+
+const REMOTE_SERVER_PATH_RE =
+  /(?:^|[\\/])\.?(?:antigravity(?:[-_]ide)?|vscode)-server(?:[\\/]|$)/i;
+
+/**
+ * 识别当前 Sidecar 是否运行于无本机桌面 GUI 的远端环境（WSL2 / Remote SSH / `antigravity-server`）。
+ * 严格避免误判常规本地 Linux 桌面会话（含本机桌面终端或集成终端启动的桌面客户端）。
+ *
+ * @param {{
+ *   env?: Record<string, string | undefined>,
+ *   platform?: string,
+ *   procVersion?: string | null,
+ *   readProcVersion?: (() => string) | null,
+ *   execPath?: string | null,
+ * }} [options]
+ * @returns {{
+ *   isWslRemote: boolean,
+ *   isRemoteSsh: boolean,
+ *   isRemoteHost: boolean,
+ *   remoteKind: 'wsl' | 'ssh' | '',
+ * }}
+ */
+export function detectRemoteHostEnvironment({
+  env = process.env,
+  platform = process.platform,
+  procVersion = null,
+  readProcVersion = null,
+  execPath = null,
+} = {}) {
+  const isWslRemote = isWslEnvironment({ platform, env, procVersion, readProcVersion });
+  const hasSshSessionEnv = Boolean(
+    String(env?.SSH_CONNECTION || env?.SSH_CLIENT || env?.SSH_TTY || '').trim()
+  );
+  const hasExplicitRemoteFlag = /^(?:1|true)$/i.test(String(env?.ANTIGRAVITY_REMOTE || '').trim());
+  const effectiveExecPath =
+    typeof execPath === 'string'
+      ? execPath
+      : env === process.env && typeof process !== 'undefined'
+        ? String(process.execPath || '')
+        : '';
+  const hasRemoteServerPath = [
+    effectiveExecPath,
+    env?.ANTIGRAVITY_EXECUTABLE_DATA_DIR,
+    env?.ANTIGRAVITY_AGENTAPI_EXE,
+    env?.USAGE_MONITOR_HOST_EXE,
+    env?.CHROME_DEVTOOLS_MCP_JS,
+    env?.VSCODE_AGENT_FOLDER,
+  ].some((rawPath) => REMOTE_SERVER_PATH_RE.test(String(rawPath || '').trim()));
+  const hasHeadlessVsCodeRemoteIpc = Boolean(
+    platform === 'linux' &&
+      !String(env?.DISPLAY || '').trim() &&
+      !String(env?.WAYLAND_DISPLAY || '').trim() &&
+      String(env?.VSCODE_IPC_HOOK_CLI || '').trim()
+  );
+
+  const isRemoteSsh = Boolean(
+    hasSshSessionEnv || hasExplicitRemoteFlag || hasRemoteServerPath || hasHeadlessVsCodeRemoteIpc
+  );
+  const isRemoteHost = Boolean(isWslRemote || isRemoteSsh);
+  const remoteKind = isWslRemote ? 'wsl' : isRemoteSsh ? 'ssh' : '';
+
+  return {
+    isWslRemote,
+    isRemoteSsh,
+    isRemoteHost,
+    remoteKind,
+  };
+}

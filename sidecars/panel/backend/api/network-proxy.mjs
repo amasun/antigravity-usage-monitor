@@ -7,6 +7,7 @@ import {
 } from '../../shared/settings-normalization.mjs';
 import {
   NETWORK_PROXY_RELAUNCH_STATE_FILE,
+  detectRemoteHostEnvironment,
   lsRuntimeEndpoint,
 } from '../core/environment.mjs';
 import { isPlainObject } from '../core/http-helpers.mjs';
@@ -67,11 +68,8 @@ function canPersistProxyRelaunchState({ stateFilePath = '', dataDir = '' } = {})
   );
 }
 
-function isRemoteHostEnv(env = process.env) {
-  return Boolean(
-    String(env?.SSH_CONNECTION || env?.SSH_CLIENT || env?.SSH_TTY || '').trim() ||
-      String(env?.ANTIGRAVITY_REMOTE || '').trim() === '1'
-  );
+function isRemoteHostEnv(env = process.env, platform = process.platform) {
+  return detectRemoteHostEnvironment({ env, platform }).isRemoteHost;
 }
 
 /**
@@ -175,6 +173,7 @@ export function shouldAutoRelaunchNetworkProxy({
   settings = null,
   runtime = null,
   env = process.env,
+  platform = process.platform,
   isRemote = false,
   isInitialBoot = true,
   stateFilePath = '',
@@ -182,7 +181,7 @@ export function shouldAutoRelaunchNetworkProxy({
   now = Date.now(),
 } = {}) {
   if (isInitialBoot === false) return { relaunch: false, reason: 'not_initial_boot' };
-  if (isRemote || isRemoteHostEnv(env)) return { relaunch: false, reason: 'ssh_remote' };
+  if (isRemote || isRemoteHostEnv(env, platform)) return { relaunch: false, reason: 'ssh_remote' };
   const lsAddr = String(env?.ANTIGRAVITY_LS_ADDRESS || '').trim();
   if (
     !lsAddr ||
@@ -238,7 +237,7 @@ export async function maybeAutoRelaunchNetworkProxy({
   relaunchFn = null,
 } = {}) {
   if (isInitialBoot === false) return { relaunched: false, reason: 'not_initial_boot' };
-  if (isRemote || isRemoteHostEnv(env)) return { relaunched: false, reason: 'ssh_remote' };
+  if (isRemote || isRemoteHostEnv(env, platform)) return { relaunched: false, reason: 'ssh_remote' };
   const lsAddr = String(env?.ANTIGRAVITY_LS_ADDRESS || '').trim();
   if (
     !lsAddr ||
@@ -281,6 +280,7 @@ export async function maybeAutoRelaunchNetworkProxy({
     settings: curSettings,
     runtime,
     env,
+    platform,
     isRemote: false,
     isInitialBoot,
     stateFilePath,
