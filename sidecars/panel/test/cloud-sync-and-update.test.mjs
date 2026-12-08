@@ -8,11 +8,14 @@ import { basename, dirname, join } from 'node:path';
 import { promisify } from 'node:util';
 import { runInNewContext } from 'node:vm';
 import { Worker } from 'node:worker_threads';
+import { deflateRawSync } from 'node:zlib';
 import { BACKEND_MODULE_FILES, backendHarness } from './backend-harness.mjs';
 import { stripModuleSyntax } from '../scripts/build-bundle.mjs';
 import {
   applyExtractedPluginUpdate,
   cleanupStaleUpdateStagingDirs,
+  extractZipArchive,
+  extractZipWithNodeBuiltin,
 } from '../backend/updater/plugin-updater.mjs';
 import {
   applyStagedGitFastForwardUpdate,
@@ -1565,4 +1568,236 @@ test('inspectPluginInstallHealth detects 0-byte core assets and stale .git/index
   assert.equal(lockRes.ok, false);
   assert.match(lockRes.message, /\.git\/index\.lock/);
   assert.match(lockRes.message, /git reset --hard/);
+});
+
+function crc32ForTest(buf) {
+  let crc = 0xffffffff;
+  for (let i = 0; i < buf.length; i += 1) {
+    crc ^= buf[i];
+    for (let k = 0; k < 8; k += 1) crc = (crc & 1) !== 0 ? 0xedb88320 ^ (crc >>> 1) : crc >>> 1;
+  }
+  return (crc ^ 0xffffffff) >>> 0;
+}
+
+function buildTestZip(entries) {
+  const localParts = [];
+  const cdParts = [];
+  let offset = 0;
+  for (const item of entries) {
+    const nameBuf = Buffer.from(item.name, 'utf8');
+    const rawData = item.isDir ? Buffer.alloc(0) : Buffer.isBuffer(item.data) ? item.data : Buffer.from(String(item.data ?? ''), 'utf8');
+    const method = item.method ?? (item.isDir ? 0 : 8);
+    const payload = item.rawPayload
+      ? item.rawPayload
+      : item.isDir
+        ? Buffer.alloc(0)
+        : method === 8
+          ? deflateRawSync(rawData)
+          : rawData;
+    const crc = item.crc32Override ?? crc32ForTest(rawData);
+    const uncompressedSize = item.uncompressedSizeOverride ?? rawData.length;
+    const flags = item.flags ?? 0;
+    const versionMadeBy = item.versionMadeBy ?? ((3 << 8) | 20);
+    const unixMode = item.unixMode ?? (item.isDir ? 0o040755 : 0o100644);
+    const extAttrs = item.extAttrsOverride ?? ((unixMode << 16) >>> 0);
+
+    const lfh = Buffer.alloc(30);
+    lfh.writeUInt32LE(item.lfhSigOverride ?? 0x04034b50, 0);
+    lfh.writeUInt16LE(20, 4);
+    lfh.writeUInt16LE(flags, 6);
+    lfh.writeUInt16LE(method, 8);
+    lfh.writeUInt32LE(crc, 14);
+    lfh.writeUInt32LE(payload.length, 18);
+    lfh.writeUInt32LE(uncompressedSize, 22);
+    lfh.writeUInt16LE(nameBuf.length, 26);
+    lfh.writeUInt16LE(0, 28);
+    localParts.push(lfh, nameBuf, payload);
+
+    const cdh = Buffer.alloc(46);
+    cdh.writeUInt32LE(0x02014b50, 0);
+    cdh.writeUInt16LE(versionMadeBy, 4);
+    cdh.writeUInt16LE(20, 6);
+    cdh.writeUInt16LE(flags, 8);
+    cdh.writeUInt16LE(method, 10);
+    cdh.writeUInt32LE(crc, 16);
+    cdh.writeUInt32LE(payload.length, 20);
+    cdh.writeUInt32LE(uncompressedSize, 24);
+    cdh.writeUInt16LE(nameBuf.length, 28);
+    cdh.writeUInt16LE(0, 30);
+    cdh.writeUInt16LE(0, 32);
+    cdh.writeUInt32LE(extAttrs, 38);
+    cdh.writeUInt32LE(offset, 42);
+    cdParts.push(cdh, nameBuf);
+
+    offset += lfh.length + nameBuf.length + payload.length;
+  }
+  const cdBuf = Buffer.concat(cdParts);
+  const eocd = Buffer.alloc(22);
+  eocd.writeUInt32LE(0x06054b50, 0);
+  eocd.writeUInt16LE(entries.length, 8);
+  eocd.writeUInt16LE(entries.length, 10);
+  eocd.writeUInt32LE(cdBuf.length, 12);
+  eocd.writeUInt32LE(offset, 16);
+  eocd.writeUInt16LE(0, 20);
+  return Buffer.concat([...localParts, cdBuf, eocd]);
+}
+
+test('extractZipWithNodeBuiltin extracts STORE/DEFLATE/nested/UTF-8 entries, preserves POSIX exec bit, and rejects unsafe or corrupted archives', (t) => {
+  const root = mkdtempSync(join(tmpdir(), 'um-builtin-zip-'));
+  t.after(() => rmSync(root, { recursive: true, force: true }));
+
+  const zipBuf = buildTestZip([
+    { name: 'usage-monitor/', isDir: true },
+    { name: 'usage-monitor/plugin.json', data: '{"name":"usage-monitor","version":"1.6.2"}', method: 0 },
+    { name: 'usage-monitor/sidecars/panel/main.mjs', data: 'export const ok = "中文-payload";\n'.repeat(40), method: 8 },
+    { name: 'usage-monitor/scripts/run.sh', data: '#!/bin/sh\necho hi\n', method: 8, unixMode: 0o100755 },
+    { name: 'usage-monitor/empty.txt', data: '', method: 8 },
+  ]);
+  const zipFile = join(root, 'release.zip');
+  const extractDir = join(root, 'extracted');
+  writeFileSync(zipFile, zipBuf);
+
+  const chmodCalls = [];
+  const stats = extractZipWithNodeBuiltin(zipFile, extractDir, {
+    platform: 'linux',
+    chmodFn: (p, mode) => chmodCalls.push({ path: p, mode }),
+  });
+  assert.equal(stats.extractedFiles, 4);
+  assert.equal(stats.extractedDirs, 1);
+  assert.equal(
+    readFileSync(join(extractDir, 'usage-monitor', 'plugin.json'), 'utf8'),
+    '{"name":"usage-monitor","version":"1.6.2"}'
+  );
+  assert.equal(
+    readFileSync(join(extractDir, 'usage-monitor', 'sidecars', 'panel', 'main.mjs'), 'utf8'),
+    'export const ok = "中文-payload";\n'.repeat(40)
+  );
+  assert.equal(readFileSync(join(extractDir, 'usage-monitor', 'empty.txt'), 'utf8'), '');
+  assert.equal(chmodCalls.length, 1);
+  assert.match(chmodCalls[0].path.replace(/\\/g, '/'), /usage-monitor\/scripts\/run\.sh$/);
+  assert.equal(chmodCalls[0].mode, 0o755);
+
+  // On win32, chmodFn is not called
+  const winDir = join(root, 'extracted-win');
+  const winChmodCalls = [];
+  extractZipWithNodeBuiltin(zipFile, winDir, {
+    platform: 'win32',
+    chmodFn: (p, mode) => winChmodCalls.push({ path: p, mode }),
+  });
+  assert.equal(winChmodCalls.length, 0);
+
+  // Reject path traversal, absolute/drive paths, NUL bytes, symlinks, encrypted entries, CRC/LFH mismatch, and size bombs
+  const unsafeCases = [
+    { label: 'zip-slip', zip: buildTestZip([{ name: '../escape.txt', data: 'x' }]), err: /不安全路径/ },
+    { label: 'abs-path', zip: buildTestZip([{ name: '/etc/passwd', data: 'x' }]), err: /不安全路径/ },
+    { label: 'drive-path', zip: buildTestZip([{ name: 'C:/Windows/win.ini', data: 'x' }]), err: /不安全路径/ },
+    { label: 'nul-byte', zip: buildTestZip([{ name: 'bad\0file.txt', data: 'x' }]), err: /不安全路径/ },
+    { label: 'symlink', zip: buildTestZip([{ name: 'link', data: '/etc/passwd', unixMode: 0o120777 }]), err: /符号链接/ },
+    { label: 'encrypted', zip: buildTestZip([{ name: 'secret.txt', data: 'x', flags: 0x0001 }]), err: /加密条目/ },
+    { label: 'bad-crc', zip: buildTestZip([{ name: 'a.txt', data: 'hello', crc32Override: 0x12345678 }]), err: /CRC32/ },
+    { label: 'bad-lfh', zip: buildTestZip([{ name: 'a.txt', data: 'hello', lfhSigOverride: 0xdeadbeef }]), err: /本地文件头/ },
+    {
+      label: 'deflate-bomb-lying-header',
+      zip: buildTestZip([{ name: 'bomb.txt', data: 'A'.repeat(4096), uncompressedSizeOverride: 16, method: 8 }]),
+      err: /解压体积超出限制|解压长度校验失败/,
+      opts: { maxUncompressedBytes: 512 },
+    },
+  ];
+  for (const tc of unsafeCases) {
+    const outDir = join(root, `bad-${tc.label}`);
+    assert.throws(
+      () => extractZipWithNodeBuiltin(zipFile, outDir, { zipBuffer: tc.zip, ...(tc.opts || {}) }),
+      tc.err,
+      tc.label
+    );
+  }
+});
+
+test('extractZipArchive falls back to Node built-in on missing unzip/PowerShell, chains python3/bsdtar for exotic methods, and surfaces clear guidance', async (t) => {
+  const root = mkdtempSync(join(tmpdir(), 'um-zip-fallback-'));
+  t.after(() => rmSync(root, { recursive: true, force: true }));
+
+  const validZip = buildTestZip([
+    { name: 'usage-monitor/plugin.json', data: '{"name":"usage-monitor","version":"1.6.2"}', method: 8 },
+    { name: 'usage-monitor/sidecars/panel/app.js', data: 'console.log("ok");', method: 0 },
+  ]);
+  const zipFile = join(root, 'bundle.zip');
+  writeFileSync(zipFile, validZip);
+
+  // 1. Linux without `unzip` (ENOENT) transparently succeeds via pure-Node built-in extractor
+  const linuxDir = join(root, 'linux-out');
+  const linuxCalls = [];
+  const linuxRes = await extractZipArchive(zipFile, linuxDir, {
+    platform: 'linux',
+    zipBuffer: validZip,
+    execFileFn: async (cmd, args) => {
+      linuxCalls.push([cmd, args]);
+      throw new Error('spawn unzip ENOENT');
+    },
+  });
+  assert.equal(linuxRes.method, 'node-builtin');
+  assert.equal(linuxCalls.length, 1);
+  assert.equal(linuxCalls[0][0], 'unzip');
+  assert.equal(
+    readFileSync(join(linuxDir, 'usage-monitor', 'plugin.json'), 'utf8'),
+    '{"name":"usage-monitor","version":"1.6.2"}'
+  );
+  assert.equal(
+    readFileSync(join(linuxDir, 'usage-monitor', 'sidecars', 'panel', 'app.js'), 'utf8'),
+    'console.log("ok");'
+  );
+
+  // 2. Windows PowerShell failure transparently falls back to Node built-in extractor
+  const winDir = join(root, 'win-out');
+  const winRes = await extractZipArchive(zipFile, winDir, {
+    platform: 'win32',
+    zipBuffer: validZip,
+    execFileFn: async () => {
+      throw new Error('powershell restricted');
+    },
+  });
+  assert.equal(winRes.method, 'node-builtin');
+  assert.equal(
+    readFileSync(join(winDir, 'usage-monitor', 'plugin.json'), 'utf8'),
+    '{"name":"usage-monitor","version":"1.6.2"}'
+  );
+
+  // 3. Exotic compression method (e.g. Deflate64 = 9) when unzip is missing tries python3 then bsdtar, and shows actionable message when all fail
+  const exoticZip = buildTestZip([
+    { name: 'usage-monitor/plugin.json', data: '{"version":"1.6.2"}', method: 9, rawPayload: Buffer.from('raw') },
+  ]);
+  const exoticFile = join(root, 'exotic.zip');
+  writeFileSync(exoticFile, exoticZip);
+
+  const triedCmds = [];
+  await assert.rejects(
+    () =>
+      extractZipArchive(exoticFile, join(root, 'exotic-fail'), {
+        platform: 'linux',
+        zipBuffer: exoticZip,
+        execFileFn: async (cmd) => {
+          triedCmds.push(cmd);
+          throw new Error(`spawn ${cmd} ENOENT`);
+        },
+      }),
+    /未安装 unzip[\s\S]*安装 unzip[\s\S]*Git/
+  );
+  assert.deepEqual(triedCmds, ['unzip', 'python3', 'bsdtar']);
+
+  // 4. Integrity/security error is immediately rethrown without invoking python3/bsdtar
+  const badCrcZip = buildTestZip([{ name: 'a.txt', data: 'abc', crc32Override: 0x01020304 }]);
+  const integrityCalls = [];
+  await assert.rejects(
+    () =>
+      extractZipArchive(zipFile, join(root, 'bad-crc'), {
+        platform: 'linux',
+        zipBuffer: badCrcZip,
+        execFileFn: async (cmd) => {
+          integrityCalls.push(cmd);
+          throw new Error('spawn unzip ENOENT');
+        },
+      }),
+    /CRC32/
+  );
+  assert.deepEqual(integrityCalls, ['unzip']);
 });

@@ -14,6 +14,7 @@ import {
   postPluginUpdate,
 } from '../api/maintenanceApi.js';
 import { telemetryStore } from './telemetryState.js';
+import { clearPluginUpdateNotice, setPluginUpdateNotice } from './uiStore.js';
 import {
   captureEndpointContext,
   clearConsumptionRangeCache,
@@ -112,9 +113,32 @@ export async function triggerCliStatusLineAction(action) {
   return res;
 }
 export async function triggerPluginUpdate() {
+  clearPluginUpdateNotice();
   const context = captureEndpointContext();
   const res = await postPluginUpdate(context);
   assertRequestContext(context);
+  if (res?.cloudStatus) {
+    const cur = telemetryStore.getState().telemetry;
+    if (cur) {
+      telemetryStore.setState({
+        telemetry: { ...cur, cloudStatus: res.cloudStatus },
+      });
+    }
+  }
+  if (!res?.ok) {
+    const failureMsg =
+      res?.message ||
+      res?.cloudStatus?.lastUpdateError ||
+      res?.cloudStatus?.lastUpdateResult?.message ||
+      '';
+    if (failureMsg) {
+      setPluginUpdateNotice(failureMsg, { tone: res?.skipped ? 'warn' : 'error' });
+    }
+    void fetchTelemetry({ force: true }).catch((refreshError) => {
+      console.error('Telemetry refresh after plugin update failure failed', refreshError);
+    });
+    return res;
+  }
   if (res?.ok && res?.restarting) {
     await new Promise((r) => setTimeout(r, 1100));
     const reloadAction = triggerSidecarBundleReload(`plugin-update-${Date.now()}`);

@@ -26293,7 +26293,7 @@ return { requestLocalFileExport, requestExportReveal };
 })();
 
 // --- src/store/uiStore.js ---
-const { getViewTabs, uiStore, showUiToast, dismissUiToast, getVisibleMonitorView } = (() => {
+const { getViewTabs, uiStore, showUiToast, dismissUiToast, setPluginUpdateNotice, clearPluginUpdateNotice, consumeSettingsFocusTarget, navigateToPluginUpdateFailure, getVisibleMonitorView } = (() => {
 function getViewTabs(){
 return[
 {value: 'overview',label: t('nav.overview'),icon: 'pulse'},
@@ -26311,8 +26311,12 @@ settingsStructureTab: 'mount',
 selectedAgentScope: 'all',
 ctxInspectorAgentId: 'main',
 toast: null,
+pluginUpdateNotice: null,
+settingsFocusTarget: null,
 });
 let toastSeq = 0;
+let pluginUpdateNoticeSeq = 0;
+let settingsFocusSeq = 0;
 
 function showUiToast(toastConfig){
 if(!toastConfig || !toastConfig.message)return 0;
@@ -26336,10 +26340,60 @@ if(!cur)return;
 if(toastId && cur.id !== toastId)return;
 uiStore.setState({toast: null});
 }
+function setPluginUpdateNotice(message,{tone = 'error'} ={}){
+const text = String(message || '').trim();
+if(!text)return 0;
+pluginUpdateNoticeSeq += 1;
+uiStore.setState({
+pluginUpdateNotice:{
+id: pluginUpdateNoticeSeq,
+message: text,
+tone: tone === 'warn' ? 'warn' : 'error',
+createdAtMs: Date.now(),
+},
+});
+return pluginUpdateNoticeSeq;
+}
+function clearPluginUpdateNotice(noticeId = 0){
+const cur = uiStore.getState().pluginUpdateNotice;
+if(!cur)return;
+if(noticeId && cur.id !== noticeId)return;
+uiStore.setState({pluginUpdateNotice: null});
+}
+function consumeSettingsFocusTarget(targetId = 0){
+const cur = uiStore.getState().settingsFocusTarget;
+if(!cur)return;
+if(targetId && cur.id !== targetId)return;
+uiStore.setState({settingsFocusTarget: null});
+}
+function navigateToPluginUpdateFailure(message = '',{tone = 'error'} ={}){
+const cur = uiStore.getState().pluginUpdateNotice;
+const text = String(message || cur?.message || t('settings.gen.updateFailedMsg')).trim();
+pluginUpdateNoticeSeq += 1;
+settingsFocusSeq += 1;
+uiStore.setState({
+activeView: 'settings',
+settingsSubTab: 'general',
+pluginUpdateNotice: text
+?{
+id: pluginUpdateNoticeSeq,
+message: text,
+tone: tone === 'warn' ? 'warn' : 'error',
+createdAtMs: Date.now(),
+}
+: cur,
+settingsFocusTarget:{
+id: settingsFocusSeq,
+tab: 'general',
+section: 'plugin-update',
+},
+});
+return settingsFocusSeq;
+}
 function getVisibleMonitorView(state = uiStore.getState()){
 return state.monitorVisible ? state.activeView : null;
 }
-return { getViewTabs, uiStore, showUiToast, dismissUiToast, getVisibleMonitorView };
+return { getViewTabs, uiStore, showUiToast, dismissUiToast, setPluginUpdateNotice, clearPluginUpdateNotice, consumeSettingsFocusTarget, navigateToPluginUpdateFailure, getVisibleMonitorView };
 })();
 
 // --- src/core/fileExportClient.js ---
@@ -30007,9 +30061,32 @@ void fetchTelemetry({force: true});
 return res;
 }
 async function triggerPluginUpdate(){
+clearPluginUpdateNotice();
 const context = captureEndpointContext();
 const res = await postPluginUpdate(context);
 assertRequestContext(context);
+if(res?.cloudStatus){
+const cur = telemetryStore.getState().telemetry;
+if(cur){
+telemetryStore.setState({
+telemetry:{...cur,cloudStatus: res.cloudStatus},
+});
+}
+}
+if(!res?.ok){
+const failureMsg =
+res?.message ||
+res?.cloudStatus?.lastUpdateError ||
+res?.cloudStatus?.lastUpdateResult?.message ||
+'';
+if(failureMsg){
+setPluginUpdateNotice(failureMsg,{tone: res?.skipped ? 'warn' : 'error'});
+}
+void fetchTelemetry({force: true}).catch((refreshError)=>{
+console.error('Telemetry refresh after plugin update failure failed',refreshError);
+});
+return res;
+}
 if(res?.ok && res?.restarting){
 await new Promise((r)=> setTimeout(r,1100));
 const reloadAction = triggerSidecarBundleReload(`plugin-update-${Date.now()}`);
@@ -59069,6 +59146,8 @@ let latestFxStatus = null;
 let fxAutoSyncInFlight = false;
 let fxAutoSyncAttemptedAt = 0;
 let appearanceSaveSeq = 0;
+let activeCloudErrorSig = '';
+let dismissedCloudErrorSig = '';
 const appearanceStatusText = h('span',{
 className: 'text-muted settings-feedback-text',
 text: '',
@@ -59411,6 +59490,7 @@ return;
 }
 }
 patchText(updatePluginBtnText,t('capsule.updating'));
+clearPluginUpdateNotice();
 showCloudFeedback(t('settings.gen.downloadingMsg'),0);
 const res = await triggerPluginUpdate();
 if(disposed)return;
@@ -59418,14 +59498,21 @@ if(res?.cloudStatus){
 latestCloudStatus = res.cloudStatus;
 }
 if(res?.ok){
+dismissedCloudErrorSig = activeCloudErrorSig;
 showCloudFeedback(res.message || t('settings.gen.updatedRestartMsg'),5000);
 } else{
-showCloudFeedback(res?.message || t('settings.gen.updateSkippedMsg'),5500);
+cloudFeedback.clear();
+setPluginUpdateNotice(res?.message || t('settings.gen.updateSkippedMsg'),{
+tone: res?.skipped ? 'warn' : 'error',
+});
 }
 } catch(err){
 console.error('General setting operation failed',err);
 if(disposed)return;
-showCloudFeedback(err?.message || t('settings.gen.updateFailedMsg'),5000);
+cloudFeedback.clear();
+setPluginUpdateNotice(err?.message || t('settings.gen.updateFailedMsg'),{
+tone: 'error',
+});
 } finally{
 if(!disposed){
 patchAttr(updatePluginBtn,'disabled',false);
@@ -59435,6 +59522,31 @@ renderCloudStatus(latestCloudStatus);
 },
 },
 [createSvgIcon('arrow-down',{size: 12}),updatePluginBtnText]
+);
+const updateAlertText = h('span',{className: 'cloud-update-alert-text',text: ''});
+const updateAlertCloseBtn = h(
+'button',
+{
+type: 'button',
+className: 'cloud-update-alert-close',
+'aria-label': t('export.closeToast'),
+title: t('export.closeToast'),
+onClick:()=>{
+dismissedCloudErrorSig = activeCloudErrorSig;
+clearPluginUpdateNotice();
+renderUpdateAlert();
+},
+},
+[createSvgIcon('close',{size: 11})]
+);
+const updateAlertBox = h(
+'div',
+{
+className: 'cloud-update-alert',
+role: 'alert',
+hidden: true,
+},
+[createSvgIcon('warning',{size: 13}),updateAlertText,updateAlertCloseBtn]
 );
 const cloudPanel = Panel({
 title:[createSvgIcon('bolt',{size: 13}),updateTitleEl],
@@ -59449,6 +59561,7 @@ pricingSyncSub,
 ]),
 h('div',{className: 'matrix-cell'},[versionCellLabelEl,versionVal,versionSub]),
 ]),
+updateAlertBox,
 h('div',{className: 'cloud-actions-row'},[syncPricingBtn,updatePluginBtn]),
 ]}).el;
 const hostI18nCard = HostI18nCard({
@@ -59505,6 +59618,44 @@ latestFxStatus = fx;
 syncCurrencyControls();
 maybeAutoRefreshFx();
 }
+function resolveBackendUpdateFailure(cs){
+if(!cs)return null;
+const msg =
+cs.lastUpdateError ||
+(cs.lastUpdateResult?.ok === false && cs.lastUpdateResult?.message
+? cs.lastUpdateResult.message
+: '');
+if(!msg)return null;
+return{
+message: String(msg),
+tone: cs.lastUpdateResult?.skipped ? 'warn' : 'error',
+sig: `${Number(cs.lastUpdateResult?.updatedAtMs || 0)}|${msg}`,
+};
+}
+function renderUpdateAlert(){
+const uiNotice = uiStore.getState().pluginUpdateNotice;
+const backendFail = resolveBackendUpdateFailure(latestCloudStatus);
+activeCloudErrorSig = backendFail?.sig || '';
+const active =
+uiNotice?.message
+?{message: uiNotice.message,tone: uiNotice.tone || 'error'}
+: backendFail && backendFail.sig !== dismissedCloudErrorSig
+?{message: backendFail.message,tone: backendFail.tone}
+: null;
+const wasHidden = updateAlertBox.hasAttribute('hidden');
+if(!active){
+patchText(updateAlertText,'');
+patchAttr(updateAlertBox,'hidden',true);
+patchClasses(updateAlertBox,{'is-warn': false});
+} else{
+patchText(updateAlertText,active.message);
+patchClasses(updateAlertBox,{'is-warn': active.tone === 'warn'});
+patchAttr(updateAlertBox,'hidden',false);
+}
+if(wasHidden !== updateAlertBox.hasAttribute('hidden')){
+props.onLayoutChange?.();
+}
+}
 function renderCloudStatus(cs){
 if(!cs)return;
 latestCloudStatus = cs;
@@ -59549,12 +59700,7 @@ patchClasses(versionSub,{'accent-ok': false});
 patchText(updatePluginBtnText,t('settings.gen.checkUpdateBtn'));
 patchClasses(updatePluginBtn,{'btn-primary': false,'btn-secondary': true});
 }
-if(
-!cloudFeedback.isPending()&&
-(cs.lastUpdateError ||(cs.lastUpdateResult?.ok === false && cs.lastUpdateResult?.message))
-){
-showCloudFeedback(cs.lastUpdateError || cs.lastUpdateResult.message,5500);
-}
+renderUpdateAlert();
 }
 function refreshLabels(){
 patchText(appearanceTitleEl,t('settings.gen.appearanceTitle'));
@@ -59572,6 +59718,8 @@ patchText(updateTitleEl,t('settings.gen.updateTitle'));
 patchText(updateModeLabelEl,t('settings.gen.updateMode'));
 patchText(pricingCellLabelEl,t('settings.gen.pricingLabel'));
 patchText(versionCellLabelEl,t('settings.gen.versionLabel'));
+patchAttr(updateAlertCloseBtn,'aria-label',t('export.closeToast'));
+patchAttr(updateAlertCloseBtn,'title',t('export.closeToast'));
 if(!syncPricingBtn.hasAttribute('disabled')){
 patchText(syncPricingBtnText,t('settings.gen.syncBtn'));
 }
@@ -59597,9 +59745,14 @@ patchText(pricingSyncSub,t('quota.loading'));
 }
 hostI18nCard.refs.refreshLabels();
 }
+const unsubPluginUpdateNotice = uiStore.subscribe(
+(st)=> st.pluginUpdateNotice,
+()=> renderUpdateAlert()
+);
 onCleanup(()=>{
 disposed = true;
 appearanceSaveSeq += 1;
+unsubPluginUpdateNotice();
 languageSwitch.destroy();
 currencySelect.destroy();
 themeColorPicker.destroy();
@@ -59619,6 +59772,8 @@ presetBar,
 autoUpdateSelect,
 syncPricingBtn,
 updatePluginBtn,
+cloudPanel,
+updateAlertBox,
 hostI18nCard,
 beginHostI18nVisit:()=> hostI18nCard.refs.beginVisit(),
 loadHostI18n:(force = false)=> hostI18nCard.refs.load(force),
@@ -68060,11 +68215,17 @@ try{
 const res = await triggerPluginUpdate();
 if(disposed)return;
 if(!res?.ok){
-uiStore.setState({activeView: 'settings'});
+navigateToPluginUpdateFailure(res?.message || t('settings.gen.updateSkippedMsg'),{
+tone: res?.skipped ? 'warn' : 'error',
+});
 }
 } catch(error){
 console.error('Header plugin update failed',error);
-if(!disposed)uiStore.setState({activeView: 'settings'});
+if(!disposed){
+navigateToPluginUpdateFailure(error?.message || t('settings.gen.updateFailedMsg'),{
+tone: 'error',
+});
+}
 } finally{
 isHeaderUpdating = false;
 if(!disposed){
@@ -72231,14 +72392,80 @@ networkProxy: st.telemetry?.networkProxy,
 }),
 syncActiveTab
 );
+let disposed = false;
+let lastHandledFocusId = 0;
+const focusRafIds = new Set();
+function cancelFocusFrames(){
+const cancelRaf =
+typeof cancelAnimationFrame === 'function'
+? cancelAnimationFrame
+: typeof window !== 'undefined' && typeof window.cancelAnimationFrame === 'function'
+? window.cancelAnimationFrame.bind(window)
+: null;
+if(cancelRaf){
+for(const id of focusRafIds)cancelRaf(id);
+}
+focusRafIds.clear();
+}
+function scrollTargetIntoSettingsViewport(targetEl){
+if(disposed || !targetEl || getVisibleMonitorView(uiStore.getState())!== 'settings')return;
+const scroller = viewScrollbar?.refs?.contentEl;
+const scrollerRect = scroller?.getBoundingClientRect?.();
+const targetRect = targetEl.getBoundingClientRect?.();
+if(
+scroller &&
+scrollerRect &&
+targetRect &&
+scrollerRect.height > 0 &&
+targetRect.height > 0 &&
+scroller.scrollHeight > scroller.clientHeight
+){
+const nextTop = Math.max(0,scroller.scrollTop +(targetRect.top - scrollerRect.top)- 8);
+if(typeof scroller.scrollTo === 'function'){
+scroller.scrollTo({top: nextTop,behavior: 'smooth'});
+} else{
+scroller.scrollTop = nextTop;
+}
+} else if(typeof targetEl.scrollIntoView === 'function'){
+targetEl.scrollIntoView({behavior: 'smooth',block: 'nearest'});
+}
+viewScrollbar?.refresh();
+}
+function focusRequestedSettingsSection(){
+const ui = uiStore.getState();
+const target = ui.settingsFocusTarget;
+if(!target || getVisibleMonitorView(ui)!== 'settings')return;
+if(target.tab && target.tab !==(ui.settingsSubTab || 'general'))return;
+if(target.id && target.id === lastHandledFocusId)return;
+lastHandledFocusId = target.id || lastHandledFocusId;
+consumeSettingsFocusTarget(target.id);
+const targetEl = target.section === 'plugin-update' ? generalTab.refs.cloudPanel : null;
+if(!targetEl)return;
+scrollTargetIntoSettingsViewport(targetEl);
+const requestRaf =
+typeof requestAnimationFrame === 'function'
+? requestAnimationFrame
+: typeof window !== 'undefined' && typeof window.requestAnimationFrame === 'function'
+? window.requestAnimationFrame.bind(window)
+: null;
+if(requestRaf){
+const rafId = requestRaf(()=>{
+focusRafIds.delete(rafId);
+scrollTargetIntoSettingsViewport(targetEl);
+});
+focusRafIds.add(rafId);
+}
+}
 const unsubUi = uiStore.subscribe(
 (st)=>({
 activeView: getVisibleMonitorView(st),
 settingsSubTab: st.settingsSubTab,
+settingsFocusTarget: st.settingsFocusTarget,
 }),
 (slice)=>{
 applyActiveSubTab(slice.settingsSubTab,slice.activeView);
 syncActiveTab();
+focusRequestedSettingsSection();
 }
 );
 const unsubI18n = i18nStore.subscribe(
@@ -72256,6 +72483,8 @@ refreshScroll();
 }
 );
 onCleanup(()=>{
+disposed = true;
+cancelFocusFrames();
 unsubTelemetry();
 unsubUi();
 unsubI18n();
@@ -76140,13 +76369,17 @@ try{
 const res = await triggerPluginUpdate();
 if(disposed)return;
 if(!res?.ok){
-uiStore.setState({activeView: 'settings'});
+navigateToPluginUpdateFailure(res?.message || t('settings.gen.updateSkippedMsg'),{
+tone: res?.skipped ? 'warn' : 'error',
+});
 setPopoverOpen(true);
 }
 } catch(error){
 console.error('Overlay plugin update failed',error);
 if(!disposed){
-uiStore.setState({activeView: 'settings'});
+navigateToPluginUpdateFailure(error?.message || t('settings.gen.updateFailedMsg'),{
+tone: 'error',
+});
 setPopoverOpen(true);
 }
 } finally{

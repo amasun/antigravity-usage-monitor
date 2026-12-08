@@ -9,7 +9,7 @@ import { h, patchAttr, patchClasses } from '../core/domPatch.js';
 import { i18nStore, t } from '../i18n/index.js';
 import { isRiskyFeaturesGateOpen } from '../../shared/settings-normalization.mjs';
 import { telemetryStore } from '../store/telemetryState.js';
-import { getVisibleMonitorView, uiStore } from '../store/uiStore.js';
+import { consumeSettingsFocusTarget, getVisibleMonitorView, uiStore } from '../store/uiStore.js';
 import { CustomScrollbar } from '../components/ui/CustomScrollbar.js';
 import { SegmentedControl } from '../components/ui/SegmentedControl.js';
 import { SettingsAccountTab } from './settings/SettingsAccountTab.js';
@@ -261,14 +261,84 @@ export const SettingsView = defineComponent({
       syncActiveTab
     );
 
+    let disposed = false;
+    let lastHandledFocusId = 0;
+    const focusRafIds = new Set();
+
+    function cancelFocusFrames() {
+      const cancelRaf =
+        typeof cancelAnimationFrame === 'function'
+          ? cancelAnimationFrame
+          : typeof window !== 'undefined' && typeof window.cancelAnimationFrame === 'function'
+            ? window.cancelAnimationFrame.bind(window)
+            : null;
+      if (cancelRaf) {
+        for (const id of focusRafIds) cancelRaf(id);
+      }
+      focusRafIds.clear();
+    }
+
+    function scrollTargetIntoSettingsViewport(targetEl) {
+      if (disposed || !targetEl || getVisibleMonitorView(uiStore.getState()) !== 'settings') return;
+      const scroller = viewScrollbar?.refs?.contentEl;
+      const scrollerRect = scroller?.getBoundingClientRect?.();
+      const targetRect = targetEl.getBoundingClientRect?.();
+      if (
+        scroller &&
+        scrollerRect &&
+        targetRect &&
+        scrollerRect.height > 0 &&
+        targetRect.height > 0 &&
+        scroller.scrollHeight > scroller.clientHeight
+      ) {
+        const nextTop = Math.max(0, scroller.scrollTop + (targetRect.top - scrollerRect.top) - 8);
+        if (typeof scroller.scrollTo === 'function') {
+          scroller.scrollTo({ top: nextTop, behavior: 'smooth' });
+        } else {
+          scroller.scrollTop = nextTop;
+        }
+      } else if (typeof targetEl.scrollIntoView === 'function') {
+        targetEl.scrollIntoView({ behavior: 'smooth', block: 'nearest' });
+      }
+      viewScrollbar?.refresh();
+    }
+
+    function focusRequestedSettingsSection() {
+      const ui = uiStore.getState();
+      const target = ui.settingsFocusTarget;
+      if (!target || getVisibleMonitorView(ui) !== 'settings') return;
+      if (target.tab && target.tab !== (ui.settingsSubTab || 'general')) return;
+      if (target.id && target.id === lastHandledFocusId) return;
+      lastHandledFocusId = target.id || lastHandledFocusId;
+      consumeSettingsFocusTarget(target.id);
+      const targetEl = target.section === 'plugin-update' ? generalTab.refs.cloudPanel : null;
+      if (!targetEl) return;
+      scrollTargetIntoSettingsViewport(targetEl);
+      const requestRaf =
+        typeof requestAnimationFrame === 'function'
+          ? requestAnimationFrame
+          : typeof window !== 'undefined' && typeof window.requestAnimationFrame === 'function'
+            ? window.requestAnimationFrame.bind(window)
+            : null;
+      if (requestRaf) {
+        const rafId = requestRaf(() => {
+          focusRafIds.delete(rafId);
+          scrollTargetIntoSettingsViewport(targetEl);
+        });
+        focusRafIds.add(rafId);
+      }
+    }
+
     const unsubUi = uiStore.subscribe(
       (st) => ({
         activeView: getVisibleMonitorView(st),
         settingsSubTab: st.settingsSubTab,
+        settingsFocusTarget: st.settingsFocusTarget,
       }),
       (slice) => {
         applyActiveSubTab(slice.settingsSubTab, slice.activeView);
         syncActiveTab();
+        focusRequestedSettingsSection();
       }
     );
 
@@ -288,6 +358,8 @@ export const SettingsView = defineComponent({
     );
 
     onCleanup(() => {
+      disposed = true;
+      cancelFocusFrames();
       unsubTelemetry();
       unsubUi();
       unsubI18n();
