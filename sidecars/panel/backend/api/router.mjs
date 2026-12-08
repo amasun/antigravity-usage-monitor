@@ -41,7 +41,7 @@ import {
   executeSessionsRedactLedgerAction,
   executeSessionsRevealAction,
 } from './sessions.mjs';
-import { getCloudStatus } from '../pricing/catalog.mjs';
+import { getCloudStatus, pluginUpdateState, rebuildActiveCatalog } from '../pricing/catalog.mjs';
 import { getEffectiveHostTheme, recordPreloadHostTheme } from '../host/theme-store.mjs';
 import { isAccountSwitchFeatureActive } from '../settings/schema.mjs';
 import { isPlainObject, readLocalAsync } from '../core/http-helpers.mjs';
@@ -54,7 +54,10 @@ import {
   setSidecarRestartHandler,
   syncCloudCatalog,
 } from '../updater/plugin-updater.mjs';
-import { inspectPluginInstallHealth } from '../updater/staged-apply.mjs';
+import {
+  inspectPluginInstallHealth,
+  recoverStagedGitFastForwardUpdate,
+} from '../updater/staged-apply.mjs';
 import { revealLocalExportFile, writeLocalExportFile } from './local-files.mjs';
 import { startDefaultWindowBridge } from '../bridge/controller.mjs';
 import { syncFxRates } from '../pricing/fx-rates.mjs';
@@ -273,9 +276,27 @@ export function bootWindowBridgeRuntime({
   if (lsRuntimeEndpoint.addr === 'test.invalid') return null;
   if (!allowDynamicLs && !lsRuntimeEndpoint.addr) return null;
 
+  let recoverySettled = false;
+  let deferredDriftRestart = false;
+  const updateRecovery = recoverStagedGitFastForwardUpdate()
+    .then((recovered) => {
+      if (recovered) rebuildActiveCatalog();
+      return recovered;
+    })
+    .catch((err) => {
+      pluginUpdateState.lastError = err.message;
+      console.error(`[usage-monitor] ${err.message}`);
+      return false;
+    })
+    .finally(() => {
+      recoverySettled = true;
+    });
+
   setTimeout(() => {
-    cleanupStaleUpdateStagingDirs({ scheduleFollowUp: true });
-    inspectPluginInstallHealth();
+    void updateRecovery.then(() => {
+      cleanupStaleUpdateStagingDirs({ scheduleFollowUp: true });
+      inspectPluginInstallHealth();
+    });
   }, 1500).unref?.();
 
   const bootSettings = loadSettings();
@@ -298,18 +319,25 @@ export function bootWindowBridgeRuntime({
   if (typeof onRestart === 'function') {
     setSidecarRestartHandler(onRestart);
   }
+  const handleVersionDrift = () => {
+    if (!recoverySettled) {
+      deferredDriftRestart = true;
+      return;
+    }
+    triggerRestart();
+  };
 
-  if (lsRuntimeEndpoint.baseUrl) {
-    syncCloudCatalog({ force: false }).catch(() => {});
-  } else {
-    ensureLsEndpointDiscovered({ force: false })
-      .then((ok) => {
-        if (ok) {
-          syncCloudCatalog({ force: false }).catch(() => {});
-        }
-      })
-      .catch(() => {});
-  }
+  void updateRecovery
+    .then(async (recovered) => {
+      if (recovered || deferredDriftRestart) {
+        triggerRestart();
+        return;
+      }
+      if (lsRuntimeEndpoint.baseUrl || (await ensureLsEndpointDiscovered({ force: false }))) {
+        await syncCloudCatalog({ force: false });
+      }
+    })
+    .catch(() => {});
   syncFxRates({ force: false }).catch(() => {});
 
   return startDefaultWindowBridge({
@@ -320,6 +348,6 @@ export function bootWindowBridgeRuntime({
       }),
     readAssetFn: readLocalAsync,
     bootBundleVersion,
-    onVersionDrift: triggerRestart,
+    onVersionDrift: handleVersionDrift,
   });
 }
