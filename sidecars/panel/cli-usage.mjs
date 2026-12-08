@@ -331,6 +331,7 @@ export async function runCliUsageMain(argv = process.argv.slice(2)) {
   const renderOnce = () => {
     const report = generateCliUsageReport({
       view: args.view,
+      snapshotOnly: args.view === 'quota' && !args.json,
       range: args.range,
       source: args.source,
       conversationId: args.session,

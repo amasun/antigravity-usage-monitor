@@ -134,6 +134,7 @@ export async function handleCliUsageHookPayload(
       conversationId: String(payload.conversationId || '').trim(),
       sessionLabelMode: 'current',
       view: trigger.view,
+      snapshotOnly: trigger.view === 'quota',
       range: trigger.range,
       source: trigger.source,
       limit: trigger.limit ?? defaultLimit,

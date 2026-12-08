@@ -138,6 +138,39 @@ export function computeSessionContextMetrics(steps = []) {
   };
 }
 
+/**
+ * 严格解析正有限毫秒时间戳（仅接受数字或非空纯数字字符串，拒绝布尔值 `true`、`null`、`''`、`NaN` 及非正数）。
+ *
+ * @param {unknown} value
+ * @returns {number | null}
+ */
+export function parsePositiveTimestampMs(value) {
+  if (typeof value === 'number') {
+    return Number.isFinite(value) && value > 0 ? value : null;
+  }
+  if (typeof value === 'string') {
+    const trimmed = value.trim();
+    if (!trimmed) return null;
+    const n = Number(trimmed);
+    return Number.isFinite(n) && n > 0 ? n : null;
+  }
+  return null;
+}
+
+/**
+ * 解析快照中配额数据的有效采样时间戳：优先读取 `snapshot.quotas.meta.fetchedAtMs`，
+ * 缺失或无效时回退至旧版 `snapshot.updatedAtMs`（供 CLI 报表与状态栏共用）。
+ *
+ * @param {object | null | undefined} snapshot
+ * @returns {number | null}
+ */
+export function resolveSnapshotQuotaTimestampMs(snapshot) {
+  return (
+    parsePositiveTimestampMs(snapshot?.quotas?.meta?.fetchedAtMs) ??
+    parsePositiveTimestampMs(snapshot?.updatedAtMs)
+  );
+}
+
 // 底色胶囊专用 24-bit 背景和前景对比色（深灰暗轨 + 四档低刺眼饱和填充底色 + 亮白数字）
 
 export const SGR_BG_PILL_TRACK = '\x1b[48;2;36;40;50m';

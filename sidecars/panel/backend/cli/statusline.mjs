@@ -17,6 +17,7 @@ import { loadSettings } from '../settings/store.mjs';
 import { homedir } from 'node:os';
 import { isArgonModelIdentifier, isCarbonModelIdentifier } from '../pricing/model-pricing.mjs';
 import { resolveCliLocalSessionMetrics } from './local-session.mjs';
+import { parsePositiveTimestampMs, resolveSnapshotQuotaTimestampMs } from './terminal.mjs';
 
 const SNAPSHOT_LIVE_RUNNING_TTL_MS = 20 * 1000;
 
@@ -40,7 +41,7 @@ function loadFreshestCliStatusSnapshot(geminiBase) {
     seen.add(key);
     const snap = loadJson(file, null);
     if (!snap || typeof snap !== 'object') continue;
-    const ts = Number.isFinite(Number(snap.updatedAtMs)) ? Number(snap.updatedAtMs) : 0;
+    const ts = parsePositiveTimestampMs(snap.updatedAtMs) ?? 0;
     if (!best || ts > bestTs) {
       best = snap;
       bestTs = ts;
@@ -461,12 +462,14 @@ export function buildMergedCliCapsuleContext({
       }).length
     : 0;
 
+  const snapUpdatedAtMs = parsePositiveTimestampMs(snapshot?.updatedAtMs);
   const snapAgeMs =
-    snapshot && Number.isFinite(Number(snapshot.updatedAtMs))
-      ? Math.max(0, nowMs - Number(snapshot.updatedAtMs))
-      : Infinity;
+    snapUpdatedAtMs !== null ? Math.max(0, nowMs - snapUpdatedAtMs) : Infinity;
   const snapLiveFresh = snapAgeMs <= SNAPSHOT_LIVE_RUNNING_TTL_MS;
-  const snapQuotaFresh = snapAgeMs <= SNAPSHOT_QUOTA_TTL_MS;
+  const snapQuotaTsMs = resolveSnapshotQuotaTimestampMs(snapshot);
+  const snapQuotaAgeMs =
+    snapQuotaTsMs !== null ? Math.max(0, nowMs - snapQuotaTsMs) : Infinity;
+  const snapQuotaFresh = snapQuotaAgeMs <= SNAPSHOT_QUOTA_TTL_MS;
 
   const baseRunning = snapLiveFresh
     ? Math.max(0, Number(snapshot?.runningCount || 0))
