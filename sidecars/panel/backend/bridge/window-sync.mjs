@@ -9,6 +9,10 @@ import {
 } from '../settings/schema.mjs';
 import { loadJson } from '../storage/cache/json-files.mjs';
 import { recordLiveCdpHostTheme } from '../host/theme-store.mjs';
+import {
+  resolveCurrentHostProbeState,
+  resolveFollowerBridgeStatus,
+} from '../host/devtools-port-probe.mjs';
 import { LOCAL_ENDPOINT_ID } from '../../shared/window-bridge-protocol.mjs';
 import { ensureVsCodeRemoteDebuggingArgv } from '../launcher/ide-argv.mjs';
 import {
@@ -63,8 +67,13 @@ export function createWindowSyncRunner({
   isPidAlive,
   canPreemptExternalLeader,
   readMacWrapperSnapshot,
-  resolveEffectiveReadOnlyShortcuts,
-  canRelaunch,
+  resolveEffectiveLauncherFlags,
+  getCurrentHostProduct,
+  ensureCurrentHostProductResolved,
+  getCanRelaunch,
+  isRemoteHost = false,
+  isWslRemote = false,
+  remoteHostKind = '',
   touchSelfPeerInLease,
   computeLeaseSignature,
   saveLeaseWithPeers,
@@ -101,6 +110,9 @@ export function createWindowSyncRunner({
       onVersionDrift?.();
       return { ok: false, reason: 'version_drift_restarting', injected: 0 };
     }
+
+    await ensureCurrentHostProductResolved();
+    const canRelaunch = Boolean(getCanRelaunch());
 
     function resolveWindowSyncSettings() {
     const curSettings = getSettingsFn() || {};
@@ -193,39 +205,28 @@ export function createWindowSyncRunner({
           (leaseVerNum === myVerNum || String(lease?.bundleVersion || '') === bundleVersion) &&
           !canPreemptExternalLeader(lease)
         ) {
-          const hasLeaseConfiguredFlag =
-            typeof lease?.launcherConfigured === 'boolean' ||
-            typeof lease?.argvConfigured === 'boolean';
-          const mergedConfigured = hasLeaseConfiguredFlag
-            ? Boolean(lease?.launcherConfigured || lease?.argvConfigured)
-            : Boolean(launcherState.launcherConfigured || launcherState.argvConfigured);
-          const macFollowerSnap = readMacWrapperSnapshot();
+          const ownHostProduct = getCurrentHostProduct();
+          const followerTargetProd = String(
+            ownHostProduct || lease?.targetProduct || launcherState.lastTargetProduct || 'auto'
+          );
           leaseState.lastBridgeStatus = {
-            state: String(lease?.syncState || 'active'),
-            enabled: Boolean(enabled),
-            aliveCount: Number(lease?.aliveCount || 0),
-            targets: Number(lease?.targets || 0),
-            argvUpdatedThisBoot:
-              typeof lease?.argvUpdatedThisBoot === 'boolean'
-                ? lease.argvUpdatedThisBoot
-                : Boolean(launcherState.argvUpdatedThisBoot),
-            argvConfigured: mergedConfigured,
-            launcherConfigured: mergedConfigured,
-            hasReadOnlyShortcuts:
-              typeof lease?.hasReadOnlyShortcuts === 'boolean'
-                ? lease.hasReadOnlyShortcuts
-                : Boolean(resolveEffectiveReadOnlyShortcuts()),
-            stalePortDetected:
-              typeof lease?.stalePortDetected === 'boolean'
-                ? lease.stalePortDetected
-                : Boolean(launcherState.lastStalePortDetected),
-            targetProduct: String(lease?.targetProduct || launcherState.lastTargetProduct || 'auto'),
-            macWrapperExists: macFollowerSnap.exists,
-            macDesktopWrapperExists: macFollowerSnap.desktopExists,
-            macIdeWrapperExists: macFollowerSnap.ideExists,
-            macWrapperPaths: macFollowerSnap.paths,
-            canRelaunch: Boolean(lease?.canRelaunch ?? canRelaunch),
-            updatedAtMs: Date.now(),
+            ...resolveFollowerBridgeStatus({
+              lease,
+              ownHostProduct,
+              lastTargetProduct: launcherState.lastTargetProduct,
+              lastStalePortDetected: launcherState.lastStalePortDetected,
+              enabled,
+              antigravityNeedsCdp,
+              localLauncherFlags: resolveEffectiveLauncherFlags(followerTargetProd),
+              macFollowerSnap: readMacWrapperSnapshot(),
+              canRelaunch,
+            }),
+            isRemoteHost:
+              typeof lease?.isRemoteHost === 'boolean' ? lease.isRemoteHost : Boolean(isRemoteHost),
+            isWslRemote:
+              typeof lease?.isWslRemote === 'boolean' ? lease.isWslRemote : Boolean(isWslRemote),
+            remoteKind:
+              typeof lease?.remoteKind === 'string' ? lease.remoteKind : String(remoteHostKind || ''),
           };
           if (lease?.hostTheme) {
             const hydratedTheme = recordLiveCdpHostTheme(lease.hostTheme, { persist: false });
@@ -236,18 +237,21 @@ export function createWindowSyncRunner({
         }
       }
       leasedBySelf = true;
-      const mergedLauncherConfigured = Boolean(launcherState.argvConfigured || launcherState.launcherConfigured);
-      const effectiveTopReadOnly = resolveEffectiveReadOnlyShortcuts();
+      const topTargetProd = launcherState.lastTargetProduct || 'auto';
+      const topLauncherFlags = resolveEffectiveLauncherFlags(topTargetProd);
       const topLeaseStatus = {
         state: leaseState.lastBridgeStatus.state,
         aliveCount: leaseState.lastBridgeStatus.aliveCount,
         targets: leaseState.lastBridgeStatus.targets,
-        argvUpdatedThisBoot: Boolean(launcherState.argvUpdatedThisBoot),
-        launcherConfigured: mergedLauncherConfigured,
-        hasReadOnlyShortcuts: Boolean(effectiveTopReadOnly),
+        argvUpdatedThisBoot: topLauncherFlags.argvUpdatedThisBoot,
+        launcherConfigured: topLauncherFlags.launcherConfigured,
+        hasReadOnlyShortcuts: topLauncherFlags.hasReadOnlyShortcuts,
         stalePortDetected: Boolean(launcherState.lastStalePortDetected),
-        targetProduct: launcherState.lastTargetProduct || 'auto',
+        targetProduct: topTargetProd,
         canRelaunch: Boolean(canRelaunch),
+        isRemoteHost: Boolean(isRemoteHost),
+        isWslRemote: Boolean(isWslRemote),
+        remoteKind: String(remoteHostKind || ''),
       };
       const topSig = computeLeaseSignature(topLeaseStatus, themeState.lastDetectedHostTheme);
       if (
@@ -267,12 +271,17 @@ export function createWindowSyncRunner({
             aliveCount: topLeaseStatus.aliveCount,
             targets: topLeaseStatus.targets,
             argvUpdatedThisBoot: topLeaseStatus.argvUpdatedThisBoot,
-            argvConfigured: mergedLauncherConfigured,
-            launcherConfigured: mergedLauncherConfigured,
+            argvConfigured: topLauncherFlags.argvConfigured,
+            launcherConfigured: topLauncherFlags.launcherConfigured,
             hasReadOnlyShortcuts: topLeaseStatus.hasReadOnlyShortcuts,
             stalePortDetected: topLeaseStatus.stalePortDetected,
             targetProduct: topLeaseStatus.targetProduct,
+            liveProducts: Array.isArray(launcherState.lastLiveProducts) ? launcherState.lastLiveProducts : [],
+            staleProducts: Array.isArray(launcherState.lastStaleProducts) ? launcherState.lastStaleProducts : [],
             canRelaunch: topLeaseStatus.canRelaunch,
+            isRemoteHost: topLeaseStatus.isRemoteHost,
+            isWslRemote: topLeaseStatus.isWslRemote,
+            remoteKind: topLeaseStatus.remoteKind,
             ...(themeState.lastDetectedHostTheme ? { hostTheme: themeState.lastDetectedHostTheme } : {}),
             updatedAtMs: Date.now(),
           },
@@ -315,6 +324,7 @@ export function createWindowSyncRunner({
     const transitionedAutoLaunchOff = launcherState.lastObservedUserAutoLaunch === true && !userAutoLaunch;
     launcherState.lastObservedUserAutoLaunch = userAutoLaunch;
     if (
+      !isRemoteHost &&
       autoConfigureIdeArgv &&
       !userAutoLaunch &&
       (transitionedAutoLaunchOff || launcherState.managedLaunchersActive) &&
@@ -324,7 +334,7 @@ export function createWindowSyncRunner({
         () => {}
       );
     }
-    if (autoConfigureIdeArgv) {
+    if (!isRemoteHost && autoConfigureIdeArgv) {
       if (
         (!userAutoLaunch || !localVsCodeSupport.hasAnySupport) &&
         (transitionedAutoLaunchOff || launcherState.vsCodeLauncherProvisioned || launcherState.lastVsCodeLauncherProvisionAtMs > 0)
@@ -363,6 +373,7 @@ export function createWindowSyncRunner({
     reconcileLauncherSettings();
 
     const shouldCheckLaunchers =
+      !isRemoteHost &&
       antigravityNeedsCdp &&
       autoConfigureIdeArgv &&
       userAutoLaunch &&
@@ -447,14 +458,20 @@ export function createWindowSyncRunner({
       cdpPorts,
     } = await discoverActiveDevToolsTargets();
 
+    const initialOwnHostState = resolveCurrentHostProbeState({
+      ownHostProduct: getCurrentHostProduct(),
+      probeReport,
+    });
+
     if (!cdpPorts.length) {
-      const hasTransientTimeout =
-        antigravityTransientFiles.length > 0 ||
-        antigravityStaleFiles.some((f) => f?.reason === 'PROBE_TIMEOUT');
+      const hasTransientTimeout = initialOwnHostState.hasTransientTimeout;
+      const relevantDeadFiles = initialOwnHostState.ownProd
+        ? antigravityStaleFiles.filter((f) => f?.product === initialOwnHostState.ownProd)
+        : antigravityStaleFiles;
       const hardRefusal =
         !hasTransientTimeout &&
-        (antigravityStaleFiles.length === 0 ||
-          antigravityStaleFiles.every((f) => isHardPortFailureReason(f?.reason)));
+        (relevantDeadFiles.length === 0 ||
+          relevantDeadFiles.every((f) => isHardPortFailureReason(f?.reason)));
       if (tryHoldActiveOnTransientCdpMiss({ hardRefusal })) {
         return {
           ok: false,
@@ -465,7 +482,11 @@ export function createWindowSyncRunner({
           injected: 0,
         };
       }
-      launcherState.lastStalePortDetected = Boolean(antigravityStaleDetected || hasTransientTimeout);
+      launcherState.lastLiveProducts = initialOwnHostState.liveProducts;
+      launcherState.lastStaleProducts = initialOwnHostState.staleProducts;
+      launcherState.lastStalePortDetected = Boolean(
+        initialOwnHostState.staleDetected || hasTransientTimeout
+      );
       launcherState.lastTargetProduct = resolvePreferredTargetProduct(probeReport);
       attachmentState.activeIdeSshHostKeys = new Set();
       attachmentState.activeOverlayWsUrls?.clear();
@@ -479,8 +500,9 @@ export function createWindowSyncRunner({
         : launcherState.hostLauncherPromise;
       if (provPending) {
         await provPending.catch(() => {});
+        launcherState.lastTargetProduct = resolvePreferredTargetProduct(probeReport);
       }
-      const emptyReason = hadDeadAntigravityPort ? 'cdp_unreachable' : 'no_devtools_port';
+      const emptyReason = initialOwnHostState.hasDead ? 'cdp_unreachable' : 'no_devtools_port';
       updateBridgeStatus(
         antigravityNeedsCdp ? emptyReason : 'disabled',
         {
@@ -499,7 +521,9 @@ export function createWindowSyncRunner({
       };
     }
 
-    launcherState.lastStalePortDetected = Boolean(antigravityStaleDetected);
+    launcherState.lastLiveProducts = initialOwnHostState.liveProducts;
+    launcherState.lastStaleProducts = initialOwnHostState.staleProducts;
+    launcherState.lastStalePortDetected = Boolean(initialOwnHostState.staleDetected);
     launcherState.lastTargetProduct = resolvePreferredTargetProduct(probeReport);
     const { reachableCount, targets, hostI18nExtraWsUrls } = await collectAllMainWindowTargets(
       cdpPorts,
@@ -527,9 +551,14 @@ export function createWindowSyncRunner({
         : launcherState.hostLauncherPromise;
       if (provPending) {
         await provPending.catch(() => {});
+        launcherState.lastTargetProduct = resolvePreferredTargetProduct(probeReport);
       }
+      const unreachableState =
+        initialOwnHostState.ownProd && !initialOwnHostState.hasLive && !initialOwnHostState.hasDead
+          ? 'no_devtools_port'
+          : 'cdp_unreachable';
       updateBridgeStatus(
-        antigravityNeedsCdp ? 'cdp_unreachable' : 'disabled',
+        antigravityNeedsCdp ? unreachableState : 'disabled',
         {
           enabled,
           leasedBySelf,
@@ -537,14 +566,25 @@ export function createWindowSyncRunner({
           prevLease: currentLease,
         }
       );
-      return { ok: false, enabled, reason: 'cdp_unreachable', injected: 0 };
+      return { ok: false, enabled, reason: unreachableState, injected: 0 };
     }
 
     const antigravityTargets = targets.filter((t) => !t.isVsCodeHost);
     const antigravityLivePorts = cdpPorts.filter((p) => !vsCodeLivePortsSet.has(p));
+    const currentHostProbeState = resolveCurrentHostProbeState({
+      ownHostProduct: getCurrentHostProduct(),
+      probeReport,
+      discoveredTargets: targets,
+    });
+    launcherState.lastLiveProducts = currentHostProbeState.liveProducts;
+    launcherState.lastStaleProducts = currentHostProbeState.staleProducts;
+    launcherState.lastStalePortDetected = Boolean(currentHostProbeState.staleDetected);
     if (shouldCheckLaunchers) {
-      if (antigravityTargets.length === 0 && antigravityLivePorts.length === 0) {
-        // 仅有 VS Code 调试端口连通、Antigravity Desktop/IDE 尚未接入时，不误走快检，确保桌面端快捷方式自愈及时落盘
+      if (
+        (antigravityTargets.length === 0 && antigravityLivePorts.length === 0) ||
+        (currentHostProbeState.ownProd && !currentHostProbeState.hasLive)
+      ) {
+        // 仅有 VS Code 或另一宿主产品调试端口连通、当前 Antigravity 宿主尚未接入时，不误走快检，确保快捷方式自愈及时落盘
         const provPending = provisionHostLaunchersOnce({
           fastCheckIfActive: !isInitialLauncherPass,
         });
@@ -562,8 +602,8 @@ export function createWindowSyncRunner({
       pruneStaleRemoteEndpoints(new Set());
       ideSshCoordinator.pruneInactiveHosts(attachmentState.activeIdeSshHostKeys);
       const noTargetsState = antigravityNeedsCdp
-        ? antigravityLivePorts.length === 0
-          ? hadDeadAntigravityPort
+        ? !currentHostProbeState.hasLive
+          ? currentHostProbeState.hasDead
             ? 'cdp_unreachable'
             : 'no_devtools_port'
           : 'no_targets'
@@ -1059,8 +1099,8 @@ export function createWindowSyncRunner({
     function finalizeWindowSync() {
     const effectiveBridgeEnabled = Boolean(enabled || hasActiveVsCodeTarget);
     const finalBridgeState =
-      antigravityNeedsCdp && antigravityTargets.length === 0 && antigravityLivePorts.length === 0
-        ? hadDeadAntigravityPort
+      antigravityNeedsCdp && !currentHostProbeState.hasLive
+        ? currentHostProbeState.hasDead
           ? 'cdp_unreachable'
           : 'no_devtools_port'
         : aliveCount > 0

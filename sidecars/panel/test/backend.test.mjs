@@ -1137,7 +1137,7 @@ test('preferences schema defaults match pre-refactor UI, migrate legacy none slo
   assert.deepEqual(JSON.parse(JSON.stringify(def.hoverModuleConfigs)), {
     context: { legendMode: 'detailed_list', showFreeChannel: true },
   });
-  assert.deepEqual([...def.stepTableColumns], ['step', 'model', 'tps', 'ttft', 'tokens_combo', 'cache', 'cost', 'time']);
+  assert.deepEqual([...def.stepTableColumns], ['step', 'model', 'tps', 'ttft', 'tokens_combo', 'cache', 'cost']);
   assert.deepEqual({ ...def.modelContextWindows }, {});
 
   // 2. Legacy 3-slot ['context', 'none', 'quota_auto'] migrates cleanly to 2-item ['context', 'quota_auto']

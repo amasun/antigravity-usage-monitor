@@ -34,6 +34,7 @@ import { CustomSelect } from '../../components/ui/CustomSelect.js';
 import { ToggleSwitch } from '../../components/ui/ToggleSwitch.js';
 import { BridgeStatusNotice } from '../../components/settings/BridgeStatusNotice.js';
 import { NetworkProxyCard } from '../../components/settings/NetworkProxyCard.js';
+import { PromptCacheAlertConfig } from '../../components/settings/PromptCacheAlertConfig.js';
 
 function formatQuotaReservationLogForClipboard(snapshot) {
   const safe = snapshot && typeof snapshot === 'object' ? snapshot : {};
@@ -240,6 +241,11 @@ export const SettingsOtherTab = defineComponent({
       },
     });
 
+    const promptCacheConfig = PromptCacheAlertConfig({
+      onLayoutChange: () => getProps().onLayoutChange?.(),
+      onSavePatch: (patch) => savePreferencePatch(patch, showHostFeedback),
+    });
+
     const cliUsageHookLabelEl = h('span', {
       className: 'settings-action-title',
       text: t('settings.str.cliUsageHookToggle'),
@@ -377,6 +383,7 @@ export const SettingsOtherTab = defineComponent({
           ]),
           detectExternalQuotaToggle.el,
         ]),
+        promptCacheConfig.el,
         cliUsageHookRow,
         macWrapperCleanRow,
       ],
@@ -642,7 +649,7 @@ export const SettingsOtherTab = defineComponent({
       riskyFeaturesRow,
     ]);
 
-    // --- Card 1.2: 应用代理（常规设置，位于运行设置上方） ---
+    // --- Card 1.2: 插件代理（常规设置，位于运行设置上方） ---
     const networkProxyCard = NetworkProxyCard({
       onLayoutChange: () => getProps().onLayoutChange?.(),
     });
@@ -1353,6 +1360,7 @@ export const SettingsOtherTab = defineComponent({
       cliUsageHookToggle.setProps({
         modelValue: draftEnableCliUsageHook ? 'on' : 'off',
       });
+      promptCacheConfig.refs.update({ settings, models: contextWindowModels });
       syncHostIntegrationRows();
       quotaReserveToggle.setProps({
         modelValue: draftExperimentalQuotaReservation ? 'on' : 'off',
@@ -1362,7 +1370,6 @@ export const SettingsOtherTab = defineComponent({
       networkProxyCard.refs.update({
         settings,
         networkProxy: latestNetworkProxy,
-        hostPlatform: latestHostPlatform,
       });
     }
 
@@ -1391,6 +1398,7 @@ export const SettingsOtherTab = defineComponent({
       cliUsageHookToggle.setProps({
         modelValue: draftEnableCliUsageHook ? 'on' : 'off',
       });
+      promptCacheConfig.refs.refreshLabels();
       syncHostIntegrationRows();
       patchText(expTitleEl, t('settings.oth.expTitle'));
       patchText(quotaReserveLabelEl, t('settings.oth.quotaReserveLabel'));
@@ -1442,6 +1450,7 @@ export const SettingsOtherTab = defineComponent({
       autoLaunchToggle.destroy();
       remoteSshToggle.destroy();
       detectExternalQuotaToggle.destroy();
+      promptCacheConfig.destroy();
       cliUsageHookToggle.destroy();
       quotaReserveToggle.destroy();
       developerModeToggle.destroy();
@@ -1461,6 +1470,7 @@ export const SettingsOtherTab = defineComponent({
         autoLaunchToggle,
         remoteSshToggle,
         detectExternalQuotaToggle,
+        promptCacheConfig,
         cliUsageHookRow,
         cliUsageHookToggle,
         cliUsageHookDescEl,

@@ -60,6 +60,8 @@ function inferFamilyFromProviderOrKey(
     combined.includes('ORCHESTRATOR') ||
     combined.includes('HELIX') ||
     combined.includes('FLASH') ||
+    combined.includes('NANO-BANANA') ||
+    combined.includes('NANO BANANA') ||
     combined.includes('GOOGLE')
   ) {
     return 'Gemini';
@@ -234,6 +236,12 @@ export function formatGenericModelSlug(slug = '') {
   if (/^gemini-3-flash-(?:[abd]|agent)$/i.test(s)) return 'Gemini 3.5 Flash';
   if (/^gemini-3-flash-c$/i.test(s)) return 'Gemini 3 Flash';
   if (/^gemini-pro-(?:default|agent|b)$/i.test(s)) return 'Gemini 3.1 Pro';
+  const nanoBananaMatch = s.match(/^(?:gemini-)?nano-banana-(\d+(?:\.\d+)?)(?:-(preview))?$/i);
+  if (nanoBananaMatch) {
+    const ver = nanoBananaMatch[1];
+    const prev = nanoBananaMatch[2] ? ' (Preview)' : '';
+    return `Gemini Nano Banana ${ver}${prev}`;
+  }
   const imgMatch = s.match(
     /^gemini-(\d+(?:\.\d+)?)-(pro|flash)(?:-(lite))?-image(?:-(preview))?$/i
   );

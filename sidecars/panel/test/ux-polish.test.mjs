@@ -5,8 +5,13 @@ import { createMockDom } from './mock-dom.mjs';
 import { CustomColorPicker } from '../src/components/ui/CustomColorPicker.js';
 import { CustomDateTimePicker } from '../src/components/ui/CustomDateTimePicker.js';
 import { HostI18nCard } from '../src/components/settings/HostI18nCard.js';
+import { BridgeStatusNotice } from '../src/components/settings/BridgeStatusNotice.js';
 import { SettingsGeneralTab } from '../src/views/settings/SettingsGeneralTab.js';
 import { SettingsOtherTab } from '../src/views/settings/SettingsOtherTab.js';
+import { SettingsView } from '../src/views/SettingsView.js';
+import { TopSessionHeader } from '../src/components/layout/TopSessionHeader.js';
+import { mountWindowOverlay } from '../src/components/layout/WindowOverlayShell.js';
+import { isEquivalentTelemetry } from '../src/store/telemetryReconcile.js';
 import { attachShadowStyles } from '../src/components/layout/overlayHostAnchors.js';
 import {
   flushPendingSettingsWrites,
@@ -14,6 +19,7 @@ import {
 } from '../src/store/settingsActions.js';
 import { stopAsyncTelemetryLoop } from '../src/store/telemetryActions.js';
 import { telemetryStore } from '../src/store/telemetryState.js';
+import { clearPluginUpdateNotice, uiStore } from '../src/store/uiStore.js';
 import { i18nStore, setI18nLanguage, t } from '../src/i18n/index.js';
 import { SUPPORTED_LOCALE_ENTRIES } from '../shared/settings-normalization.mjs';
 
@@ -536,5 +542,346 @@ test('UX polish invariants: 608px popover, embedded FX select with auto-refresh,
   assert.ok(
     otherTab.el.querySelectorAll('.settings-context-panel .settings-inline-row').length >= 4,
     'Model Context Settings rows use horizontal inline layout'
+  );
+});
+
+test('Top-bar plugin update failure jumps directly to Settings -> General, persists error alert across telemetry refreshes, and scrolls update card into view', async (ctx) => {
+  const prevDoc = globalThis.document;
+  const prevWin = globalThis.window;
+  const prevRaf = globalThis.requestAnimationFrame;
+  const prevCancelRaf = globalThis.cancelAnimationFrame;
+  const prevLocale = i18nStore.getState().locale;
+  const prevUi = uiStore.getState();
+  const prevTel = telemetryStore.getState();
+
+  const { document } = createMockDom();
+  globalThis.document = document;
+  const rafCallbacks = [];
+  globalThis.requestAnimationFrame = (cb) => {
+    rafCallbacks.push(cb);
+    return rafCallbacks.length;
+  };
+  globalThis.cancelAnimationFrame = () => {};
+
+  const failureMsg = '更新包解压失败（系统未安装 unzip，请安装 unzip 或改用 Git 方式安装插件）';
+  let updateCallMode = 'fail_payload';
+  const baseCloudStatus = {
+    currentPluginVersion: '1.6.0',
+    latestPluginVersion: '1.6.2',
+    updateAvailable: true,
+    installMode: 'zip',
+    source: 'remote',
+    modelCount: 12,
+    lastSyncedAtMs: Date.now(),
+    lastUpdateError: null,
+    lastUpdateResult: null,
+  };
+
+  globalThis.window = {
+    location: { pathname: '/' },
+    requestAnimationFrame: globalThis.requestAnimationFrame,
+    cancelAnimationFrame: globalThis.cancelAnimationFrame,
+    sidecar: {
+      fetch: async (url, opts = {}) => {
+        if (String(url).includes('/api/plugin-update') && opts.method === 'POST') {
+          if (updateCallMode === 'throw_error') {
+            throw new Error('HTTP 502 Bad Gateway');
+          }
+          return {
+            ok: true,
+            status: 200,
+            json: async () => ({
+              ok: false,
+              mode: 'zip',
+              message: failureMsg,
+              cloudStatus: {
+                ...baseCloudStatus,
+                lastUpdateError: failureMsg,
+                lastUpdateResult: { ok: false, message: failureMsg, updatedAtMs: 1700000001000 },
+              },
+            }),
+          };
+        }
+        if (String(url).includes('/api/host-i18n')) {
+          return { ok: true, status: 200, json: async () => ({ ok: true, locale: 'off', packs: [] }) };
+        }
+        // Subsequent telemetry poll returns cleared lastUpdateError to verify UI notice is not lost
+        return {
+          ok: true,
+          status: 200,
+          json: async () => ({
+            settings: { language: 'zh-CN', pluginUpdateMode: 'manual' },
+            cloudStatus: { ...baseCloudStatus },
+          }),
+        };
+      },
+    },
+    addEventListener() {},
+    removeEventListener() {},
+  };
+
+  setI18nLanguage('zh-CN');
+  clearPluginUpdateNotice();
+  telemetryStore.setState(
+    {
+      telemetry: {
+        settings: { language: 'zh-CN', pluginUpdateMode: 'manual' },
+        cloudStatus: { ...baseCloudStatus },
+      },
+    },
+    { sync: true }
+  );
+  // Start on Overview while Settings previously remembered the "Other" sub-tab
+  uiStore.setState(
+    {
+      activeView: 'overview',
+      monitorVisible: true,
+      settingsSubTab: 'other',
+      pluginUpdateNotice: null,
+      settingsFocusTarget: null,
+    },
+    { sync: true }
+  );
+
+  let header = null;
+  let settingsView = null;
+  let overlay = null;
+  ctx.after(() => {
+    overlay?.dispose?.();
+    header?.destroy();
+    settingsView?.destroy();
+    stopAsyncTelemetryLoop();
+    setI18nLanguage(prevLocale);
+    uiStore.setState(prevUi, { sync: true });
+    telemetryStore.setState(prevTel, { sync: true });
+    globalThis.document = prevDoc;
+    globalThis.window = prevWin;
+    globalThis.requestAnimationFrame = prevRaf;
+    globalThis.cancelAnimationFrame = prevCancelRaf;
+  });
+
+  header = TopSessionHeader();
+  settingsView = SettingsView();
+  document.body.appendChild(header.el);
+  document.body.appendChild(settingsView.el);
+
+  const cloudPanel = settingsView.refs.generalTab.refs.cloudPanel;
+  const updateAlertBox = settingsView.refs.generalTab.refs.updateAlertBox;
+  const scroller = settingsView.refs.viewScrollbar.refs.contentEl;
+  scroller.scrollHeight = 1200;
+  scroller.clientHeight = 480;
+  scroller.scrollTop = 0;
+  scroller.setRect({ top: 100, bottom: 580, left: 0, right: 400, width: 400, height: 480 });
+  cloudPanel.setRect({ top: 760, bottom: 960, left: 0, right: 400, width: 400, height: 200 });
+  const scrollToCalls = [];
+  scroller.scrollTo = (arg) => {
+    scrollToCalls.push(arg);
+    if (arg && typeof arg.top === 'number') scroller.scrollTop = arg.top;
+  };
+
+  const updateBtn = header.el.querySelector('.update-badge-btn');
+  assert.equal(updateBtn.hasAttribute('hidden'), false);
+  updateBtn.dispatchEvent({ type: 'click' });
+  await new Promise((r) => setTimeout(r, 25));
+  while (rafCallbacks.length > 0) rafCallbacks.shift()();
+
+  // 1. Switched directly to Settings -> General (not stale "Other" tab)
+  assert.equal(uiStore.getState().activeView, 'settings');
+  assert.equal(uiStore.getState().settingsSubTab, 'general');
+  assert.equal(settingsView.refs.generalTab.el.hasAttribute('hidden'), false);
+  assert.equal(settingsView.refs.otherTab.el.hasAttribute('hidden'), true);
+
+  // 2. Scrolled update card smoothly into view and consumed focus target
+  assert.ok(scrollToCalls.length >= 1, 'Settings scrollbar scrolled to reveal update card');
+  assert.ok(scroller.scrollTop > 600, 'Scroller moved down to cloudPanel offset');
+  assert.equal(uiStore.getState().settingsFocusTarget, null, 'One-shot focus target consumed');
+
+  // 3. Error alert is visible immediately with full failure message and survives background telemetry refresh
+  assert.equal(updateAlertBox.hasAttribute('hidden'), false);
+  assert.equal(updateAlertBox.getAttribute('role'), 'alert');
+  assert.match(updateAlertBox.textContent, /未安装 unzip/);
+  await new Promise((r) => setTimeout(r, 260));
+  assert.equal(updateAlertBox.hasAttribute('hidden'), false, 'Error alert survives subsequent telemetry poll');
+  assert.match(updateAlertBox.textContent, /未安装 unzip/);
+
+  // 4. Dismiss button hides alert cleanly
+  updateAlertBox.querySelector('.cloud-update-alert-close').dispatchEvent({ type: 'click' });
+  await new Promise((r) => setTimeout(r, 10));
+  assert.equal(updateAlertBox.hasAttribute('hidden'), true);
+
+  // 5. Thrown transport error also navigates to Settings -> General and surfaces error text
+  uiStore.setState({ activeView: 'overview', settingsSubTab: 'structure' }, { sync: true });
+  scroller.scrollTop = 0;
+  scrollToCalls.length = 0;
+  updateCallMode = 'throw_error';
+  updateBtn.dispatchEvent({ type: 'click' });
+  await new Promise((r) => setTimeout(r, 25));
+  while (rafCallbacks.length > 0) rafCallbacks.shift()();
+
+  assert.equal(uiStore.getState().activeView, 'settings');
+  assert.equal(uiStore.getState().settingsSubTab, 'general');
+  assert.equal(updateAlertBox.hasAttribute('hidden'), false);
+  assert.match(updateAlertBox.textContent, /HTTP 502 Bad Gateway/);
+  assert.ok(scrollToCalls.length >= 1);
+
+  // 6. Overlay topbar capsule failure lazily opens popover straight to Settings -> General with alert visible
+  header.destroy();
+  header = null;
+  settingsView.destroy();
+  settingsView = null;
+  clearPluginUpdateNotice();
+  updateCallMode = 'fail_payload';
+  uiStore.setState(
+    { activeView: 'overview', settingsSubTab: 'structure', pluginUpdateNotice: null, settingsFocusTarget: null },
+    { sync: true }
+  );
+  globalThis.window.innerWidth = 1280;
+  globalThis.window.innerHeight = 800;
+  overlay = mountWindowOverlay();
+  const capsuleHost = document.getElementById('ag-usage-monitor-capsule');
+  const portalHost = document.getElementById('ag-usage-monitor-portal');
+  const topbarBtn = capsuleHost.shadowRoot.querySelector('.wm-update-btn');
+  assert.equal(topbarBtn.hasAttribute('hidden'), false);
+  topbarBtn.dispatchEvent({ type: 'click', stopPropagation() {} });
+  await new Promise((r) => setTimeout(r, 25));
+  while (rafCallbacks.length > 0) rafCallbacks.shift()();
+
+  assert.equal(overlay.isOpen(), true, 'Overlay popover opens on update failure');
+  assert.equal(uiStore.getState().activeView, 'settings');
+  assert.equal(uiStore.getState().settingsSubTab, 'general');
+  assert.equal(uiStore.getState().settingsFocusTarget, null);
+  const overlayAlert = portalHost.shadowRoot.querySelector('.cloud-update-alert');
+  assert.ok(overlayAlert);
+  assert.equal(overlayAlert.hasAttribute('hidden'), false);
+  assert.match(overlayAlert.textContent, /未安装 unzip/);
+  await new Promise((r) => setTimeout(r, 260));
+});
+
+test('Issue #118: BridgeStatusNotice renders calm remote notice without broken relaunch in WSL/SSH while preserving active CDP and native Linux flow', (ctx) => {
+  const prevDoc = globalThis.document;
+  const prevWin = globalThis.window;
+  const prevLocale = i18nStore.getState().locale;
+  const { document } = createMockDom();
+  globalThis.document = document;
+  globalThis.window = {
+    location: { pathname: '/' },
+    addEventListener() {},
+    removeEventListener() {},
+  };
+
+  let notice = null;
+  ctx.after(() => {
+    notice?.destroy();
+    setI18nLanguage(prevLocale);
+    globalThis.document = prevDoc;
+    globalThis.window = prevWin;
+  });
+
+  setI18nLanguage('zh-CN');
+  notice = BridgeStatusNotice({ dismissible: true });
+  document.body.appendChild(notice.el);
+
+  // 1. WSL2 remote with no local debug port: calm neutral info theme, WSL wording, no relaunch/copy actions
+  notice.refs.update({
+    visible: true,
+    contextMode: false,
+    hostPlatform: 'linux',
+    windowBridge: {
+      state: 'no_devtools_port',
+      aliveCount: 0,
+      canRelaunch: false,
+      isRemoteHost: true,
+      isWslRemote: true,
+      remoteKind: 'wsl',
+    },
+  });
+  assert.equal(notice.el.hasAttribute('hidden'), false);
+  assert.equal(notice.el.classList.contains('is-restart'), true, 'Remote notice uses calm neutral/info styling');
+  assert.equal(notice.el.classList.contains('is-warn'), false, 'Remote notice does not use warning styling');
+  assert.equal(notice.el.classList.contains('is-remote'), true);
+  assert.equal(notice.el.querySelector('.settings-bridge-title').textContent, t('settings.bridge.remoteWslTitle'));
+  assert.equal(notice.el.querySelector('.settings-bridge-desc').textContent, t('settings.bridge.remoteBody'));
+  assert.equal(notice.refs.actionsRowEl.hasAttribute('hidden'), true, 'Actions row hidden in remote host');
+  assert.equal(notice.refs.relaunchBtnEl.hasAttribute('hidden'), true, 'Relaunch button hidden in remote host');
+  assert.equal(notice.refs.copyBtnEl.hasAttribute('hidden'), true, 'Copy launch flag button hidden in remote host');
+
+  // 2. Remote SSH in contextMode: shows SSH context copy and hides actions
+  notice.refs.update({
+    visible: true,
+    contextMode: true,
+    hostPlatform: 'linux',
+    windowBridge: {
+      state: 'cdp_unreachable',
+      aliveCount: 0,
+      canRelaunch: false,
+      isRemoteHost: true,
+      isWslRemote: false,
+      remoteKind: 'ssh',
+    },
+  });
+  assert.equal(notice.el.hasAttribute('hidden'), false);
+  assert.equal(notice.el.classList.contains('is-restart'), true);
+  assert.equal(notice.el.classList.contains('is-warn'), false);
+  assert.equal(notice.el.querySelector('.settings-bridge-title').textContent, t('settings.bridge.ctxRemoteSshTitle'));
+  assert.equal(notice.el.querySelector('.settings-bridge-desc').textContent, t('settings.bridge.ctxRemoteBody'));
+  assert.equal(notice.refs.actionsRowEl.hasAttribute('hidden'), true);
+
+  // 3. WSL with manually linked active CDP targets stays hidden (normal mounted status)
+  notice.refs.update({
+    visible: true,
+    contextMode: false,
+    hostPlatform: 'linux',
+    windowBridge: {
+      state: 'active',
+      aliveCount: 1,
+      canRelaunch: false,
+      isRemoteHost: true,
+      isWslRemote: true,
+      remoteKind: 'wsl',
+    },
+  });
+  assert.equal(notice.el.hasAttribute('hidden'), true, 'Active CDP in WSL hides remote notice');
+
+  // 4. Native Linux desktop keeps warning banner, .desktop guide, and relaunch + copy actions
+  notice.refs.update({
+    visible: true,
+    contextMode: false,
+    hostPlatform: 'linux',
+    windowBridge: {
+      state: 'no_devtools_port',
+      aliveCount: 0,
+      canRelaunch: true,
+      isRemoteHost: false,
+      isWslRemote: false,
+      remoteKind: '',
+    },
+  });
+  assert.equal(notice.el.hasAttribute('hidden'), false);
+  assert.equal(notice.el.classList.contains('is-warn'), true);
+  assert.equal(notice.el.classList.contains('is-remote'), false);
+  assert.equal(notice.el.querySelector('.settings-bridge-desc').textContent, t('settings.bridge.guideLinux'));
+  assert.equal(notice.refs.actionsRowEl.hasAttribute('hidden'), false);
+  assert.equal(notice.refs.relaunchBtnEl.hasAttribute('hidden'), false);
+  assert.equal(notice.refs.copyBtnEl.hasAttribute('hidden'), false);
+
+  // 5. Telemetry reconciler detects remote-host flag transitions cleanly
+  const baseTel = {
+    settings: {},
+    windowBridge: {
+      state: 'no_devtools_port',
+      aliveCount: 0,
+      canRelaunch: false,
+      isRemoteHost: false,
+      isWslRemote: false,
+      remoteKind: '',
+    },
+  };
+  assert.equal(
+    isEquivalentTelemetry(baseTel, {
+      ...baseTel,
+      windowBridge: { ...baseTel.windowBridge, isRemoteHost: true, isWslRemote: true, remoteKind: 'wsl' },
+    }),
+    false,
+    'isEquivalentTelemetry detects windowBridge remote host transitions'
   );
 });

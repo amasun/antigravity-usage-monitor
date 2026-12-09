@@ -6,17 +6,24 @@
 
 import { AppToast } from './components/ui/AppToast.js';
 import { defineComponent } from './core/component.js';
+import { copyPlainTextToClipboard } from './core/browserIO.js';
 import { h, patchAttr } from './core/domPatch.js';
 import { isWindowOverlayMode } from './core/httpClient.js';
-import { i18nStore } from './i18n/index.js';
+import { i18nStore, t } from './i18n/index.js';
 import {
   isContextWindowFeatureActive,
+  normalizePromptCacheOverlayAlert,
   normalizeWindowMountMode as normalizeClientWindowMountMode,
 } from '../shared/settings-normalization.mjs';
+import {
+  evaluatePromptCacheStatus,
+  formatPromptCacheContextSummary,
+  formatPromptCacheCountdown,
+} from '../shared/telemetry-display-rules.mjs';
 import { fetchTelemetry } from './store/telemetryActions.js';
 import { getDefaultCtxInspectorAgentId, resolveScopedConversation } from './domain/telemetrySelectors.js';
 import { telemetryStore } from './store/telemetryState.js';
-import { dismissUiToast, getViewTabs, uiStore } from './store/uiStore.js';
+import { dismissUiToast, getViewTabs, showUiToast, uiStore } from './store/uiStore.js';
 import { BridgeStatusNotice } from './components/settings/BridgeStatusNotice.js';
 import { TopSessionHeader } from './components/layout/TopSessionHeader.js';
 import { TopLongPillNav } from './components/ui/TopLongPillNav.js';
@@ -212,11 +219,86 @@ export const App = defineComponent({
 
     syncContextAgentModeFromSettings(telemetryStore.getState().telemetry?.settings);
 
+    // 独立浏览器 / 右侧辅助栏模式：复用全局 AppToast 推送主会话缓存临期提醒（每空闲周期至多一次）
+    let standaloneCacheTickTimer = null;
+    const notifiedStandaloneCacheCycles = new Set();
+
+    function stopStandaloneCacheTicker() {
+      if (standaloneCacheTickTimer) {
+        clearInterval(standaloneCacheTickTimer);
+        standaloneCacheTickTimer = null;
+      }
+    }
+
+    function checkStandalonePromptCacheAlert() {
+      if (isWindowOverlayMode()) {
+        stopStandaloneCacheTicker();
+        return;
+      }
+      const telemetry = telemetryStore.getState().telemetry;
+      const settings = telemetry?.settings;
+      const promptCache = telemetry?.activeConversation?.promptCache || null;
+      const ev = evaluatePromptCacheStatus(promptCache, settings);
+      const overlayAlertEnabled = normalizePromptCacheOverlayAlert(settings?.promptCacheOverlayAlert);
+      if (!ev.enabled || !overlayAlertEnabled || !ev.cycleKey) {
+        stopStandaloneCacheTicker();
+        return;
+      }
+      if (ev.shouldAlert && !notifiedStandaloneCacheCycles.has(ev.cycleKey)) {
+        notifiedStandaloneCacheCycles.add(ev.cycleKey);
+        while (notifiedStandaloneCacheCycles.size > 32) {
+          const oldest = notifiedStandaloneCacheCycles.values().next().value;
+          if (!oldest) break;
+          notifiedStandaloneCacheCycles.delete(oldest);
+        }
+        showUiToast({
+          message: t('promptCache.alertExpiringTitle', {
+            time: formatPromptCacheCountdown(ev.remainingSec),
+          }),
+          detail: t('promptCache.alertMeta', {
+            model: ev.modelLabel || ev.modelFamily || t('fmt.unknownModel'),
+            ctx: formatPromptCacheContextSummary(ev.contextPct, ev.contextTokens),
+          }),
+          actionLabel: t('promptCache.copyCompactBtn'),
+          onAction: () => {
+            void copyPlainTextToClipboard('/compact').then((ok) => {
+              if (ok) {
+                showUiToast({
+                  message: t('promptCache.copiedCompactToast'),
+                  tone: 'ok',
+                  durationMs: 2200,
+                });
+              }
+            });
+          },
+          tone: 'warn',
+          durationMs: 12000,
+        });
+      }
+      const shouldTick =
+        (ev.state === 'warm' || ev.state === 'expiring') &&
+        !notifiedStandaloneCacheCycles.has(ev.cycleKey);
+      if (shouldTick && !standaloneCacheTickTimer) {
+        standaloneCacheTickTimer = setInterval(() => {
+          checkStandalonePromptCacheAlert();
+        }, 1000);
+      } else if (!shouldTick) {
+        stopStandaloneCacheTicker();
+      }
+    }
+
     const unsubStepCount = telemetryStore.subscribe(
       (st) => ({
         stepCount: st.telemetry?.activeConversation?.stepCount ?? 0,
         totalStepsAllAgents: st.telemetry?.activeConversation?.totalStepsAllAgents ?? 0,
         subagentCount: st.telemetry?.activeConversation?.subagentCount ?? 0,
+        promptCache: st.telemetry?.activeConversation?.promptCache ?? null,
+        promptCacheAlertEnabled: st.telemetry?.settings?.promptCacheAlertEnabled,
+        promptCacheOverlayAlert: st.telemetry?.settings?.promptCacheOverlayAlert,
+        promptCacheMinContextPct: st.telemetry?.settings?.promptCacheMinContextPct,
+        promptCacheWarnBeforeSec: st.telemetry?.settings?.promptCacheWarnBeforeSec,
+        promptCacheFamilyTtlSec: st.telemetry?.settings?.promptCacheFamilyTtlSec,
+        promptCacheModelTtlSec: st.telemetry?.settings?.promptCacheModelTtlSec,
         windowMountMode: st.telemetry?.settings?.windowMountMode,
         enableWindowOverlay: st.telemetry?.settings?.enableWindowOverlay,
         contextAgentMode: st.telemetry?.settings?.contextAgentMode,
@@ -232,8 +314,10 @@ export const App = defineComponent({
         syncContextAgentModeFromSettings(telemetryStore.getState().telemetry?.settings);
         syncStepsBadge();
         syncGlobalBridgeBanner();
+        checkStandalonePromptCacheAlert();
       }
     );
+    checkStandalonePromptCacheAlert();
 
     const unsubScopeBadge = uiStore.subscribe(
       (st) => st.selectedAgentScope,
@@ -256,6 +340,7 @@ export const App = defineComponent({
     );
 
     onCleanup(() => {
+      stopStandaloneCacheTicker();
       toastComponent.destroy();
       unsubUi();
       unsubStepCount();

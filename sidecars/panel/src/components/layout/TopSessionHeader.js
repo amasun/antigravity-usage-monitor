@@ -16,7 +16,7 @@ import {
 } from '../../../shared/settings-normalization.mjs';
 import { telemetryStore } from '../../store/telemetryState.js';
 import { triggerPluginUpdate } from '../../store/maintenanceActions.js';
-import { uiStore } from '../../store/uiStore.js';
+import { navigateToPluginUpdateFailure, uiStore } from '../../store/uiStore.js';
 import { CustomSelect } from '../ui/CustomSelect.js';
 
 const INLINE_UUID_RE =
@@ -120,11 +120,17 @@ export const TopSessionHeader = defineComponent({
             const res = await triggerPluginUpdate();
             if (disposed) return;
             if (!res?.ok) {
-              uiStore.setState({ activeView: 'settings' });
+              navigateToPluginUpdateFailure(res?.message || t('settings.gen.updateSkippedMsg'), {
+                tone: res?.skipped ? 'warn' : 'error',
+              });
             }
           } catch (error) {
             console.error('Header plugin update failed', error);
-            if (!disposed) uiStore.setState({ activeView: 'settings' });
+            if (!disposed) {
+              navigateToPluginUpdateFailure(error?.message || t('settings.gen.updateFailedMsg'), {
+                tone: 'error',
+              });
+            }
           } finally {
             isHeaderUpdating = false;
             if (!disposed) {

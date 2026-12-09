@@ -139,6 +139,7 @@ test('host-paths resolves Desktop AppData, logs, app_storage, DevToolsActivePort
     }),
     [
       join(macHome, 'Library', 'Application Support', 'Antigravity', 'DevToolsActivePort'),
+      join(macHome, 'Library', 'Application Support', 'Antigravity Desktop', 'DevToolsActivePort'),
       join(macHome, 'Library', 'Application Support', 'Antigravity IDE', 'DevToolsActivePort'),
       join(macHome, 'Library', 'Application Support', 'antigravity', 'DevToolsActivePort'),
       join(macHome, 'Library', 'Application Support', 'antigravity-ide', 'DevToolsActivePort'),
@@ -146,6 +147,14 @@ test('host-paths resolves Desktop AppData, logs, app_storage, DevToolsActivePort
       join(macHome, '.config', 'Antigravity IDE', 'DevToolsActivePort'),
       join('/opt/portable', 'user-data', 'DevToolsActivePort'),
     ]
+  );
+  assert.equal(
+    getAntigravityDevToolsPortPaths({
+      platform: 'darwin',
+      homeDir: macHome,
+      env: { ANTIGRAVITY_USER_DATA_DIR: '/custom/ag-desktop-data' },
+    })[0],
+    join('/custom/ag-desktop-data', 'DevToolsActivePort')
   );
 
   // Vault base directory + Gemini dir override

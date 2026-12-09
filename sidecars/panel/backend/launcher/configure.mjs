@@ -3,6 +3,8 @@
 import { homedir } from 'node:os';
 import {
   buildSanitizedDesktopRelaunchEnv,
+  detectCurrentHostProduct,
+  detectCurrentHostProductFromAncestors,
   discoverRunningHostExecutable,
   isBlockedInTestSandbox,
   normalizeLauncherProduct,
@@ -21,13 +23,7 @@ import {
 import { configureWindowsLaunchEntries, relaunchWindowsHost } from './windows.mjs';
 import { configureLinuxLaunchEntries, relaunchPosixHost } from './posix.mjs';
 import { classifyDevToolsPortProduct } from '../host/devtools-port-probe.mjs';
-import { lsRuntimeEndpoint } from '../core/environment.mjs';
-import { loadSettings } from '../settings/store.mjs';
-import { NETWORK_PROXY_MANAGED_ENV_KEY } from '../proxy/system-proxy.mjs';
-import {
-  applyOrClearManagedProxyEnv,
-  resolveHostLaunchProxyProfileForSettings,
-} from '../proxy/host-profile.mjs';
+import { detectRemoteHostEnvironment } from '../core/environment.mjs';
 
 /**
  * 自动同步当前系统下用户空间启动入口（Windows `.lnk` / `HKCU:Run` / `HKCU:Classes`、Linux `.desktop`）中的 `--remote-debugging-port=0`。
@@ -78,6 +74,21 @@ export async function ensureDesktopLaunchEntriesConfigured({
     };
   }
 
+  const remoteHost = detectRemoteHostEnvironment({ env, platform });
+  if (remoteHost.isRemoteHost) {
+    return {
+      checked: false,
+      updated: false,
+      alreadyConfigured: false,
+      configured: false,
+      hasReadOnlyShortcuts: false,
+      updatedPaths: [],
+      configuredPaths: [],
+      readOnlyPaths: [],
+      reason: remoteHost.isWslRemote ? 'wsl_remote_skipped' : 'remote_host_skipped',
+    };
+  }
+
   const ops = {
     existsFn: fsOps?.existsFn || existsSync,
     readFn: fsOps?.readFn || readFileSync,
@@ -120,7 +131,6 @@ export async function triggerDesktopHostRelaunch({
   preferredProduct = 'auto',
   stalePortFiles = [],
   readOnlyShortcutPaths = [],
-  proxyProfile = undefined,
   includeDebugPort = true,
   execFileFn = null,
   spawnFn = null,
@@ -133,7 +143,34 @@ export async function triggerDesktopHostRelaunch({
     return { ok: false, status: 403, error: 'Disabled in test sandbox' };
   }
 
-  const normPref = String(preferredProduct || 'auto').trim().toLowerCase();
+  const remoteHost = detectRemoteHostEnvironment({ env, platform });
+  if (remoteHost.isRemoteHost) {
+    return {
+      ok: false,
+      status: 400,
+      errorCode: 'unsupported_remote_host',
+      isRemoteHost: true,
+      isWslRemote: remoteHost.isWslRemote,
+      remoteKind: remoteHost.remoteKind,
+      error: remoteHost.isWslRemote
+        ? 'Host relaunch is unavailable inside WSL; manage window mount from the local Windows host'
+        : 'Host relaunch is unavailable in a remote SSH environment; manage window mount from your local host',
+    };
+  }
+
+  const rawPref = String(preferredProduct || 'auto').trim().toLowerCase();
+  let normPref =
+    rawPref === 'ide' || rawPref === 'desktop'
+      ? rawPref
+      : detectCurrentHostProduct({ env, platform, homeDir, existsFn });
+  if (!normPref) {
+    normPref =
+      (await detectCurrentHostProductFromAncestors({
+        env,
+        platform,
+        execFileFn,
+      })) || 'auto';
+  }
   let hostInfo = { found: false, kind: '', executablePath: '', appBundlePath: '' };
   if (normPref === 'auto') {
     hostInfo = resolveDesktopHostExecutable({
@@ -205,25 +242,7 @@ export async function triggerDesktopHostRelaunch({
     };
   }
 
-  let resolvedProxyProfile = proxyProfile;
-  if (resolvedProxyProfile === undefined) {
-    const savedSettings =
-      lsRuntimeEndpoint.addr === 'test.invalid' ? { networkProxyMode: 'off' } : loadSettings();
-    const resolved = await resolveHostLaunchProxyProfileForSettings(savedSettings, {
-      platform,
-      env,
-      forceRefresh: true,
-    });
-    resolvedProxyProfile = resolved.profile;
-  }
-
-  const hadManagedProxyInEnv = Boolean(String(env?.[NETWORK_PROXY_MANAGED_ENV_KEY] || '').trim());
   const cleanEnv = buildSanitizedDesktopRelaunchEnv(env);
-  if (!resolvedProxyProfile?.active) {
-    applyOrClearManagedProxyEnv(cleanEnv, resolvedProxyProfile, {
-      hadManagedInEnv: hadManagedProxyInEnv,
-    });
-  }
 
   const targetKind = hostInfo.kind === 'ide' ? 'ide' : 'desktop';
   const cleanStaleFiles = (Array.isArray(stalePortFiles) ? stalePortFiles : [])
@@ -247,14 +266,11 @@ export async function triggerDesktopHostRelaunch({
       writeFileFn,
       cleanEnv,
       platform,
-      resolvedProxyProfile,
-      hadManagedProxyInEnv,
       includeDebugPort,
     });
   }
 
   return relaunchPosixHost(spawnFn, platform, hostInfo, targetKind, cleanStaleFiles, cleanEnv, {
-    resolvedProxyProfile,
     includeDebugPort,
   });
 }

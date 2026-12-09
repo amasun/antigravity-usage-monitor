@@ -2987,11 +2987,12 @@ test('P2 regressions: bundler regex-after-paren lexer, shared URI/prompt/atomic 
     accountQuotaRefreshMinutes: 180,
   });
   const parsedExport = JSON.parse(exported);
-  assert.equal(Object.keys(parsedExport.settings).length, 62);
+  assert.equal(Object.keys(parsedExport.settings).length, 69);
   assert.equal('modernUi' in parsedExport.settings, false);
   assert.equal('experimentalModernUi' in parsedExport.settings, false);
   assert.equal(parsedExport.settings.enableCliUsageHook, false);
   assert.equal(parsedExport.settings.detectExternalQuotaUsage, false);
+  assert.equal(parsedExport.settings.promptCacheAlertEnabled, false);
   assert.equal('enableSafetyMonitor' in parsedExport.settings, false);
   assert.equal(parsedExport.settings.displayCurrency, 'MYR');
   assert.equal(parsedExport.settings.quotaDisplayMode, 'remaining');

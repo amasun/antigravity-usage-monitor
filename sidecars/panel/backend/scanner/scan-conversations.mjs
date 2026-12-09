@@ -76,6 +76,8 @@ import {
   mergeSubagentSpecs,
   needsWakeupTurnRefresh,
   normalizeScannerOwnerAccount,
+  resolveConversationParentContext,
+  sanitizeStandaloneForkCacheEntry,
 } from './trajectory-steps.mjs';
 import { localSummaryMemo, readLocalSummarySnapshot } from '../storage/sqlite/native-summary.mjs';
 import { parseIsoMs } from '../metrics/measurement.mjs';
@@ -379,28 +381,28 @@ export async function enumerateAndSyncConversations({
         cached?.subagentSpec?.typeName === 'side_question'
     );
 
-    const rawMeta = item?.trajectoryMetadata || item?.metadata || {};
-    const parentConversationId = String(
-      rawMeta.parentConversationId ||
-        sqParentInfo?.parentConversationId ||
-        item?.forkParentConversationId ||
-        localSum?.parentConversationId ||
-        localSum?.forkParentConversationId ||
-        cached?.parentConversationId ||
-        cached?.parentCascadeId ||
-        ''
-    ).toLowerCase();
-    const rawRootCid = String(
-      rawMeta.rootConversationId || localSum?.rootConversationId || ''
-    )
-      .trim()
-      .toLowerCase();
-    const cachedRootCid = String(cached?.rootConversationId || '').trim().toLowerCase();
-    const rootConversationId =
-      (rawRootCid && rawRootCid !== cidLower ? rawRootCid : '') ||
-      (cachedRootCid && cachedRootCid !== cidLower ? cachedRootCid : '') ||
-      parentConversationId ||
-      '';
+    const {
+      rawMeta,
+      isStandaloneForkRoot,
+      parentConversationId,
+      rootConversationId,
+      isSubagent,
+    } = resolveConversationParentContext({
+      cidLower,
+      isSideQuestion,
+      item,
+      localSum,
+      sqParentInfo,
+      cached,
+    });
+    if (isStandaloneForkRoot && cached) {
+      const sanitized = sanitizeStandaloneForkCacheEntry(cached);
+      if (sanitized) {
+        setEntry(cascadeId, sanitized);
+        cached = getEntry(cascadeId) || sanitized;
+        cacheWriteState.cacheDirty = true;
+      }
+    }
     const localAgentSpec =
       parentConversationId && (localSum?.subagentSpec || localSum?.agentName)
         ? localSum.subagentSpec || { role: localSum.agentName }
@@ -422,11 +424,6 @@ export async function enumerateAndSyncConversations({
       0;
     const spawnOrder = Number.isFinite(cached?.spawnOrder) ? cached.spawnOrder : null;
     const subagentRefs = Array.isArray(cached?.subagentRefs) ? cached.subagentRefs : null;
-    const isSubagent =
-      isSideQuestion ||
-      Boolean(cached?.isSubagent) ||
-      Boolean(parentConversationId) ||
-      Boolean(rootConversationId && rootConversationId !== cidLower);
     const isKilled = Boolean(item?.killed || localSum?.killed);
     const latestLocalTouchMs = Math.max(diskMtimeMs || 0, localSum?.lastModifiedMs || 0);
     const localStatus =

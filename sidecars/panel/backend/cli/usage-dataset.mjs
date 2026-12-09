@@ -137,6 +137,7 @@ function cliUsageMergeConversationEntry(map, cidLower, nextEntry) {
       workspaceUri: nextEntry.workspaceUri || prev.workspaceUri || '',
       parentConversationId: nextEntry.parentConversationId || prev.parentConversationId || '',
       rootConversationId: nextEntry.rootConversationId || prev.rootConversationId || '',
+      hasSubagentSpec: Boolean(nextEntry.hasSubagentSpec || prev.hasSubagentSpec),
       accountName: nextEntry.accountName || prev.accountName || '',
       appSource: nextEntry.appSource || prev.appSource || 'standalone',
       archived: nextEntry.archived === true && prev.archived !== false,
@@ -154,6 +155,9 @@ function cliUsageMergeConversationEntry(map, cidLower, nextEntry) {
     }
     if (!prev.rootConversationId && nextEntry.rootConversationId) {
       prev.rootConversationId = nextEntry.rootConversationId;
+    }
+    if (!prev.hasSubagentSpec && nextEntry.hasSubagentSpec) {
+      prev.hasSubagentSpec = true;
     }
     if (!prev.accountName && nextEntry.accountName) prev.accountName = nextEntry.accountName;
     if (
@@ -215,6 +219,7 @@ function cliUsageReadLedgerEntries(candidateDirs, entriesMap) {
               workspaceUri: String(meta.workspaceUri || '').trim(),
               parentConversationId: String(meta.parentConversationId || '').trim().toLowerCase(),
               rootConversationId: String(meta.rootConversationId || '').trim().toLowerCase(),
+              hasSubagentSpec: Boolean(meta.subagentSpec),
               archived: Boolean(row.is_archived || meta.archived),
               lastModifiedMs: metaModMs,
               _rowUpdatedAtMs: Number(row.updated_at_ms || 0),
@@ -284,6 +289,7 @@ function cliUsageReadLedgerEntries(candidateDirs, entriesMap) {
           workspaceUri: String(rawEntry.workspaceUri || '').trim(),
           parentConversationId: String(rawEntry.parentConversationId || '').trim().toLowerCase(),
           rootConversationId: String(rawEntry.rootConversationId || '').trim().toLowerCase(),
+          hasSubagentSpec: Boolean(rawEntry.subagentSpec),
           archived: Boolean(rawEntry.archived),
           lastModifiedMs,
           _ledgerSyncedMs: lastModifiedMs,
@@ -356,15 +362,17 @@ function cliUsageReadExternalDeepStats(productRoots, entriesMap) {
       Number(rawEntry.lastModifiedMs || 0),
       cliUsageLatestStepMs(steps)
     );
+    // 外部统计缓存可补充归档步骤，归档状态与脱敏标题沿用账本。
+    const archived = entriesMap.get(lower)?.archived === true;
     cliUsageMergeConversationEntry(entriesMap, lower, {
       cascadeId: lower,
-      title: String(rawEntry.title || '').trim(),
+      title: archived ? '' : String(rawEntry.title || '').trim(),
       appSource: normalizeCliUsageAppSourceKey(rawEntry.appSource),
       accountName: String(rawEntry.accountName || '').trim(),
       workspaceUri: String(rawEntry.workspaceUri || '').trim(),
       parentConversationId: String(rawEntry.parentConversationId || '').trim().toLowerCase(),
       rootConversationId: String(rawEntry.rootConversationId || '').trim().toLowerCase(),
-      archived: false,
+      archived,
       lastModifiedMs,
       _ledgerSyncedMs: lastModifiedMs,
       _fromColdLedger: false,
@@ -515,6 +523,7 @@ function cliUsageResolveTargetCid(rawTarget, entriesMap, summariesMap, productRo
  *   includeDeleted?: boolean,
  *   nowMs?: number,
  *   maxLiveDbScans?: number,
+ *   snapshotOnly?: boolean,
  * }} [options={}]
  */
 export function loadCliUsageDataset({
@@ -529,6 +538,7 @@ export function loadCliUsageDataset({
   includeDeleted = false,
   nowMs = Date.now(),
   maxLiveDbScans = CLI_USAGE_DEFAULT_MAX_LIVE_DB_SCANS,
+  snapshotOnly = false,
 } = {}) {
   const effectiveGeminiBase =
     String(geminiBase || '').trim() ||
@@ -543,14 +553,16 @@ export function loadCliUsageDataset({
 
   const rawSettings = cliUsageLoadFreshestJson(candidateDataDirs, 'settings.json') || {};
   const settings = normalizeFullSettings(rawSettings);
-  const fxStatus =
-    cliUsageLoadFreshestJson(candidateDataDirs, 'fx_rates_cache.json', (o) => o?.fetchedAtMs) ||
-    null;
   const snapshot = cliUsageLoadFreshestJson(
     candidateDataDirs,
     'cli-status-snapshot.json',
     (o) => o?.updatedAtMs
   );
+  if (snapshotOnly) return { nowMs, settings, snapshot };
+
+  const fxStatus =
+    cliUsageLoadFreshestJson(candidateDataDirs, 'fx_rates_cache.json', (o) => o?.fetchedAtMs) ||
+    null;
 
   const productRoots = CLI_USAGE_PRODUCT_SPECS.map(({ dirName, appSource }) => {
     const root = join(effectiveGeminiBase, dirName);
@@ -588,6 +600,18 @@ export function loadCliUsageDataset({
     const existing = entriesMap.get(cidLower);
     if (!existing) continue;
     if (!existing.archived) {
+      const isStandaloneForkRoot =
+        !summary.isSideQuestion &&
+        Boolean(summary.forkParentConversationId) &&
+        !summary.parentConversationId &&
+        !(summary.rootConversationId && summary.rootConversationId !== cidLower) &&
+        !summary.subagentSpec &&
+        !sqInfo?.parentConversationId &&
+        !existing.hasSubagentSpec;
+      if (isStandaloneForkRoot) {
+        existing.parentConversationId = '';
+        existing.rootConversationId = '';
+      }
       if (summary.title) existing.title = summary.title;
       if (summary.workspaceUri && !existing.workspaceUri) {
         existing.workspaceUri = summary.workspaceUri;

@@ -16,6 +16,7 @@ import { createOverlaySessionSync } from './overlay/overlaySessionSync.js';
 import { createDisposableScope } from '../../core/disposableScope.js';
 
 import { h, isEventInside, patchAttr, patchClasses, patchText } from '../../core/domPatch.js';
+import { copyPlainTextToClipboard } from '../../core/browserIO.js';
 import { deliverCdpBridgeResponses, getWindowBridgeConfig } from '../../core/httpClient.js';
 import { i18nStore, setI18nLanguage, t } from '../../i18n/index.js';
 import { createSvgIcon, patchSvgIcon } from '../../icons/SvgIcon.js';
@@ -35,15 +36,27 @@ import {
   normalizeTopbarMultiSessionMode as normalizeClientTopbarMultiSessionMode,
   normalizeTopbarCapsuleSlots as normalizeClientTopbarSlots,
   normalizePluginUpdateMode as normalizeClientUpdateMode,
+  normalizePromptCacheOverlayAlert,
 } from '../../../shared/settings-normalization.mjs';
+import {
+  evaluatePromptCacheStatus,
+  formatPromptCacheContextSummary,
+  formatPromptCacheCountdown,
+} from '../../../shared/telemetry-display-rules.mjs';
 
 import { fetchTelemetry, selectConversation, setOverlayStepsDemand, startAsyncTelemetryLoop, triggerCompactCommandAction } from '../../store/telemetryActions.js';
 import { getDefaultCtxInspectorAgentId, resolveOverlayCtxInspectorAgentId, resolveScopedConversation } from '../../domain/telemetrySelectors.js';
 import { telemetryStore } from '../../store/telemetryState.js';
 import { triggerPluginUpdate } from '../../store/maintenanceActions.js';
-import { uiStore } from '../../store/uiStore.js';
+import { navigateToPluginUpdateFailure, uiStore } from '../../store/uiStore.js';
 
-import { CAPSULE_HOST_ID, PORTAL_HOST_ID, attachShadowStyles, computeCapsuleLayoutMode } from './overlayHostAnchors.js';
+import {
+  CAPSULE_HOST_ID,
+  PORTAL_HOST_ID,
+  attachShadowStyles,
+  computeCapsuleLayoutMode,
+  resolveHostChatAlertGeometry,
+} from './overlayHostAnchors.js';
 
 export { computeCapsuleLayoutMode };
 
@@ -235,13 +248,17 @@ export function mountWindowOverlay() {
             const res = await triggerPluginUpdate();
             if (disposed) return;
             if (!res?.ok) {
-              uiStore.setState({ activeView: 'settings' });
+              navigateToPluginUpdateFailure(res?.message || t('settings.gen.updateSkippedMsg'), {
+                tone: res?.skipped ? 'warn' : 'error',
+              });
               setPopoverOpen(true);
             }
           } catch (error) {
             console.error('Overlay plugin update failed', error);
             if (!disposed) {
-              uiStore.setState({ activeView: 'settings' });
+              navigateToPluginUpdateFailure(error?.message || t('settings.gen.updateFailedMsg'), {
+                tone: 'error',
+              });
               setPopoverOpen(true);
             }
           } finally {
@@ -493,13 +510,221 @@ export function mountWindowOverlay() {
     const { popoverEl, hoverTipEl, multiPanelEl } = panels.elements;
     const { setPopoverOpen, setTooltipOpen, setMultiOpen, recordPointerCoords, scheduleMultiHoverClose, isPointerInMultiZone, isPointerStillInCapsule, refreshActiveViewScrollbars, schedulePopoverLayoutSync, renderMultiRunningPanel, renderHoverWidgets } = panels;
 
-    const theme = createOverlayTheme({ capsuleHost, portalHost, panelElements: [popoverEl, hoverTipEl, multiPanelEl], isDisposed: () => disposed, getSettings: () => telemetryStore.getState().telemetry?.settings });
+    // --- 2.5 主会话 Prompt Cache 临期悬浮提醒（仅空闲主会话、每周期最多提醒一次，含一键复制 /compact） ---
+    const cacheAlertTitleEl = h('div', { className: 'wm-cache-alert-title', text: '' });
+    const cacheAlertMetaEl = h('div', { className: 'wm-cache-alert-meta text-mono', text: '' });
+    const cacheAlertCopyTextEl = h('span', { text: t('promptCache.copyCompactBtn') });
+    let activeCacheAlertCycleKey = '';
+    let cacheAlertCopyTimer = null;
+    let cacheTickTimer = null;
+    const dismissedCacheAlertCycles = new Set();
+
+    function rememberDismissedCacheCycle(cycleKey) {
+      if (!cycleKey) return;
+      if (dismissedCacheAlertCycles.has(cycleKey)) dismissedCacheAlertCycles.delete(cycleKey);
+      dismissedCacheAlertCycles.add(cycleKey);
+      while (dismissedCacheAlertCycles.size > 32) {
+        const oldest = dismissedCacheAlertCycles.values().next().value;
+        if (!oldest) break;
+        dismissedCacheAlertCycles.delete(oldest);
+      }
+    }
+
+    function stopCacheTickTimer() {
+      if (cacheTickTimer) {
+        clearInterval(cacheTickTimer);
+        cacheTickTimer = null;
+      }
+    }
+
+    function hideCacheAlertToast({ markDismissed = false } = {}) {
+      if (markDismissed && activeCacheAlertCycleKey) {
+        rememberDismissedCacheCycle(activeCacheAlertCycleKey);
+      }
+      activeCacheAlertCycleKey = '';
+      if (cacheAlertCopyTimer) {
+        clearTimeout(cacheAlertCopyTimer);
+        cacheAlertCopyTimer = null;
+      }
+      patchText(cacheAlertCopyTextEl, t('promptCache.copyCompactBtn'));
+      patchAttr(cacheAlertGlowEl, 'hidden', true);
+      patchAttr(cacheAlertToastEl, 'hidden', true);
+    }
+
+    const cacheAlertCopyBtn = h(
+      'button',
+      {
+        type: 'button',
+        className: 'wm-cache-alert-copy-btn',
+        onClick: async (e) => {
+          e?.stopPropagation?.();
+          const ok = await copyPlainTextToClipboard('/compact');
+          if (disposed) return;
+          if (ok) {
+            patchText(cacheAlertCopyTextEl, t('promptCache.copiedCompactBtn'));
+            if (cacheAlertCopyTimer) clearTimeout(cacheAlertCopyTimer);
+            cacheAlertCopyTimer = setTimeout(() => {
+              cacheAlertCopyTimer = null;
+              if (!disposed) patchText(cacheAlertCopyTextEl, t('promptCache.copyCompactBtn'));
+            }, 1800);
+          }
+        },
+      },
+      [createSvgIcon('copy', { size: 11 }), cacheAlertCopyTextEl]
+    );
+    const cacheAlertCloseBtn = h(
+      'button',
+      {
+        type: 'button',
+        className: 'wm-cache-alert-close-btn',
+        'aria-label': t('promptCache.dismissAlert'),
+        title: t('promptCache.dismissAlert'),
+        onClick: (e) => {
+          e?.stopPropagation?.();
+          hideCacheAlertToast({ markDismissed: true });
+        },
+      },
+      [createSvgIcon('close', { size: 11 })]
+    );
+    const cacheAlertGlowEl = h('div', {
+      className: 'wm-cache-alert-glow',
+      'aria-hidden': 'true',
+      hidden: true,
+    });
+    const cacheAlertToastEl = h(
+      'div',
+      {
+        className: 'wm-cache-alert-toast',
+        role: 'status',
+        'aria-live': 'polite',
+        hidden: true,
+      },
+      [
+        createSvgIcon('warning', { size: 14, className: 'wm-cache-alert-icon' }),
+        h('div', { className: 'wm-cache-alert-body' }, [cacheAlertTitleEl, cacheAlertMetaEl]),
+        h('div', { className: 'wm-cache-alert-actions' }, [cacheAlertCopyBtn, cacheAlertCloseBtn]),
+      ]
+    );
+    scope.add(() => {
+      stopCacheTickTimer();
+      if (cacheAlertCopyTimer) {
+        clearTimeout(cacheAlertCopyTimer);
+        cacheAlertCopyTimer = null;
+      }
+    });
+
+    function positionCacheAlertElements() {
+      if (disposed || cacheAlertToastEl.hasAttribute('hidden')) return;
+      const vh = Number(typeof window !== 'undefined' ? window.innerHeight || 800 : 800);
+      const { paneRect, composerRect } = resolveHostChatAlertGeometry(capsuleHost, portalHost);
+
+      if (cacheAlertGlowEl.style) {
+        cacheAlertGlowEl.style.left = `${paneRect.left}px`;
+        cacheAlertGlowEl.style.top = `${paneRect.top}px`;
+        cacheAlertGlowEl.style.width = `${paneRect.width}px`;
+        cacheAlertGlowEl.style.height = `${paneRect.height}px`;
+      }
+
+      if (cacheAlertToastEl.style) {
+        const availW = Math.max(240, paneRect.width - 24);
+        const maxBarW = composerRect
+          ? Math.max(260, Math.min(composerRect.width, availW, 520))
+          : Math.min(availW, 460);
+        const rawCenterX = composerRect
+          ? composerRect.left + composerRect.width / 2
+          : paneRect.left + paneRect.width / 2;
+        const halfMin = Math.min(maxBarW / 2, availW / 2);
+        const clampedCenterX = Math.max(
+          paneRect.left + 12 + halfMin,
+          Math.min(paneRect.right - 12 - halfMin, rawCenterX)
+        );
+        const bottomPx = composerRect
+          ? Math.max(18, Math.min(vh - paneRect.top - 72, Math.round(vh - composerRect.top + 10)))
+          : 24;
+        cacheAlertToastEl.style.left = `${Math.round(clampedCenterX)}px`;
+        cacheAlertToastEl.style.bottom = `${bottomPx}px`;
+        cacheAlertToastEl.style.maxWidth = `${Math.round(maxBarW)}px`;
+      }
+    }
+
+    function syncOverlayPromptCacheAlert(telemetry) {
+      const promptCache = telemetry?.activeConversation?.promptCache || null;
+      const settings = telemetry?.settings || null;
+      const ev = evaluatePromptCacheStatus(promptCache, settings);
+      const overlayAlertEnabled = normalizePromptCacheOverlayAlert(settings?.promptCacheOverlayAlert);
+
+      const needLiveTick =
+        ev.enabled &&
+        !document.hidden &&
+        (ev.state === 'warm' || ev.state === 'expiring');
+      if (needLiveTick && !cacheTickTimer) {
+        cacheTickTimer = setInterval(() => {
+          if (disposed || document.hidden) {
+            stopCacheTickTimer();
+            return;
+          }
+          renderCapsuleTelemetry();
+        }, 1000);
+      } else if (!needLiveTick) {
+        stopCacheTickTimer();
+      }
+
+      if (!ev.enabled || !overlayAlertEnabled || !ev.cycleKey) {
+        hideCacheAlertToast();
+        return;
+      }
+
+      const canKeepVisibleExpired =
+        ev.state === 'expired' &&
+        activeCacheAlertCycleKey === ev.cycleKey &&
+        !dismissedCacheAlertCycles.has(ev.cycleKey);
+      const shouldShowExpiring =
+        ev.shouldAlert && !dismissedCacheAlertCycles.has(ev.cycleKey);
+
+      if (!shouldShowExpiring && !canKeepVisibleExpired) {
+        hideCacheAlertToast();
+        return;
+      }
+
+      activeCacheAlertCycleKey = ev.cycleKey;
+      const titleText =
+        ev.state === 'expired'
+          ? t('promptCache.alertExpiredTitle')
+          : t('promptCache.alertExpiringTitle', {
+              time: formatPromptCacheCountdown(ev.remainingSec),
+            });
+      const metaText = t('promptCache.alertMeta', {
+        model: ev.modelLabel || ev.modelFamily || t('fmt.unknownModel'),
+        ctx: formatPromptCacheContextSummary(ev.contextPct, ev.contextTokens),
+      });
+      patchText(cacheAlertTitleEl, titleText);
+      patchText(cacheAlertMetaEl, metaText);
+      patchClasses(cacheAlertGlowEl, {
+        'is-expired': ev.state === 'expired',
+      });
+      patchClasses(cacheAlertToastEl, {
+        'is-expired': ev.state === 'expired',
+      });
+      patchAttr(cacheAlertGlowEl, 'hidden', false);
+      patchAttr(cacheAlertToastEl, 'hidden', false);
+      positionCacheAlertElements();
+    }
+
+    const theme = createOverlayTheme({
+      capsuleHost,
+      portalHost,
+      panelElements: [popoverEl, hoverTipEl, multiPanelEl, cacheAlertGlowEl, cacheAlertToastEl],
+      isDisposed: () => disposed,
+      getSettings: () => telemetryStore.getState().telemetry?.settings,
+    });
     scope.add(theme.dispose);
     const { syncPortalAppearance, ensureWorkbenchThemeObserved } = theme;
 
+    portalShadow.appendChild(cacheAlertGlowEl);
     portalShadow.appendChild(multiPanelEl);
     portalShadow.appendChild(hoverTipEl);
     portalShadow.appendChild(popoverEl);
+    portalShadow.appendChild(cacheAlertToastEl);
     syncPortalAppearance(initialSettings);
     (document.body || document.documentElement).appendChild(portalHost);
 
@@ -543,6 +768,7 @@ export function mountWindowOverlay() {
         panels.renderLoadingMulti();
 
         applyCapsuleSlots(slotKeys, { hasTelemetry: false });
+        syncOverlayPromptCacheAlert(null);
         return;
       }
 
@@ -631,6 +857,7 @@ export function mountWindowOverlay() {
         'is-slot-hover-mode': isSlotHoverMode,
       });
       applyCapsuleSlots(slotKeys, slotCtx);
+      syncOverlayPromptCacheAlert(telemetry);
 
       const updateMode = normalizeClientUpdateMode(
         telemetry.settings?.pluginUpdateMode,
@@ -742,6 +969,11 @@ export function mountWindowOverlay() {
         patchAttr(capsuleBtn, 'aria-label', t('capsule.ariaMonitor'));
         patchAttr(topbarUpdateBtn, 'aria-label', t('capsule.ariaUpdateTitle'));
         patchAttr(topbarUpdateBtn, 'title', t('capsule.ariaUpdateTitle'));
+        patchAttr(cacheAlertCloseBtn, 'aria-label', t('promptCache.dismissAlert'));
+        patchAttr(cacheAlertCloseBtn, 'title', t('promptCache.dismissAlert'));
+        if (!cacheAlertCopyTimer) {
+          patchText(cacheAlertCopyTextEl, t('promptCache.copyCompactBtn'));
+        }
         panels.refreshLocale();
         renderCapsuleTelemetry();
       }
@@ -808,12 +1040,16 @@ export function mountWindowOverlay() {
         setMultiOpen(false);
       }
     };
-    const onWindowResize = () => updateResponsiveLayout();
+    const onWindowResize = () => {
+      updateResponsiveLayout();
+      positionCacheAlertElements();
+    };
     const onPopState = () => syncHostRouteIfChanged();
     const onDocFocusIn = () => syncHostRouteIfChanged();
     const onVisibilityChange = () => {
       if (document.hidden) {
         uiStore.setState({ monitorVisible: false });
+        stopCacheTickTimer();
         panels.pauseMultiTicker();
         panels.clearPointer();
         if (panels.tooltipOpen) {
@@ -826,7 +1062,7 @@ export function mountWindowOverlay() {
       }
       if (!document.hidden && !disposed) {
         uiStore.setState({ monitorVisible: panels.popoverOpen });
-        if (panels.multiOpen) renderCapsuleTelemetry();
+        renderCapsuleTelemetry();
         syncHostRouteIfChanged();
       }
     };
@@ -857,6 +1093,7 @@ export function mountWindowOverlay() {
       } else {
         placement.syncHostLayout();
       }
+      positionCacheAlertElements();
     }
     function scheduleHostDomMutationCheck() {
       if (disposed) return;

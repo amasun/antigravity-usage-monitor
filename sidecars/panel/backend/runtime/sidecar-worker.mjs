@@ -20,6 +20,7 @@ import { flushAccountQuotaHistoryNow } from '../quota/account-history.mjs';
 import { flushAllEndpointCachesNow } from '../upstream/endpoints.mjs';
 import { shutdownSessionPages } from '../sessions/pages.mjs';
 import { stopLocalBackgroundCacheRebuild } from '../scanner/background-drain.mjs';
+import { isPluginUpdateBusy } from '../updater/staged-apply.mjs';
 
 let shuttingDown = false;
 let reloadRequested = false;
@@ -41,7 +42,7 @@ const bridgeController = bootWindowBridgeRuntime({
 });
 
 const driftWatchTimer = setInterval(() => {
-  if (shuttingDown || reloadRequested) return;
+  if (shuttingDown || reloadRequested || isPluginUpdateBusy()) return;
   try {
     const diskVersion = String(computeRuntimeCodeVersion() || '');
     if (bootBundleVersion && diskVersion && diskVersion !== String(bootBundleVersion)) {

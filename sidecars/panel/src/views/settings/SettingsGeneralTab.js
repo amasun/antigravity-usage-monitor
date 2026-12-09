@@ -39,6 +39,7 @@ import {
 } from '../../../shared/settings-normalization.mjs';
 import { saveSettingsPatch } from '../../store/settingsActions.js';
 import { triggerCloudSync, triggerFxSync, triggerPluginUpdate } from '../../store/maintenanceActions.js';
+import { clearPluginUpdateNotice, setPluginUpdateNotice, uiStore } from '../../store/uiStore.js';
 import { ThemeColorPicker } from '../../components/settings/ThemeColorPicker.js';
 import {
   StructurePresetBar,
@@ -189,6 +190,8 @@ export const SettingsGeneralTab = defineComponent({
     let fxAutoSyncInFlight = false;
     let fxAutoSyncAttemptedAt = 0;
     let appearanceSaveSeq = 0;
+    let activeCloudErrorSig = '';
+    let dismissedCloudErrorSig = '';
 
     const appearanceStatusText = h('span', {
       className: 'text-muted settings-feedback-text',
@@ -577,6 +580,7 @@ export const SettingsGeneralTab = defineComponent({
               }
             }
             patchText(updatePluginBtnText, t('capsule.updating'));
+            clearPluginUpdateNotice();
             showCloudFeedback(t('settings.gen.downloadingMsg'), 0);
             const res = await triggerPluginUpdate();
             if (disposed) return;
@@ -584,14 +588,21 @@ export const SettingsGeneralTab = defineComponent({
               latestCloudStatus = res.cloudStatus;
             }
             if (res?.ok) {
+              dismissedCloudErrorSig = activeCloudErrorSig;
               showCloudFeedback(res.message || t('settings.gen.updatedRestartMsg'), 5000);
             } else {
-              showCloudFeedback(res?.message || t('settings.gen.updateSkippedMsg'), 5500);
+              cloudFeedback.clear();
+              setPluginUpdateNotice(res?.message || t('settings.gen.updateSkippedMsg'), {
+                tone: res?.skipped ? 'warn' : 'error',
+              });
             }
           } catch (err) {
             console.error('General setting operation failed', err);
             if (disposed) return;
-            showCloudFeedback(err?.message || t('settings.gen.updateFailedMsg'), 5000);
+            cloudFeedback.clear();
+            setPluginUpdateNotice(err?.message || t('settings.gen.updateFailedMsg'), {
+              tone: 'error',
+            });
           } finally {
             if (!disposed) {
               patchAttr(updatePluginBtn, 'disabled', false);
@@ -601,6 +612,32 @@ export const SettingsGeneralTab = defineComponent({
         },
       },
       [createSvgIcon('arrow-down', { size: 12 }), updatePluginBtnText]
+    );
+
+    const updateAlertText = h('span', { className: 'cloud-update-alert-text', text: '' });
+    const updateAlertCloseBtn = h(
+      'button',
+      {
+        type: 'button',
+        className: 'cloud-update-alert-close',
+        'aria-label': t('export.closeToast'),
+        title: t('export.closeToast'),
+        onClick: () => {
+          dismissedCloudErrorSig = activeCloudErrorSig;
+          clearPluginUpdateNotice();
+          renderUpdateAlert();
+        },
+      },
+      [createSvgIcon('close', { size: 11 })]
+    );
+    const updateAlertBox = h(
+      'div',
+      {
+        className: 'cloud-update-alert',
+        role: 'alert',
+        hidden: true,
+      },
+      [createSvgIcon('warning', { size: 13 }), updateAlertText, updateAlertCloseBtn]
     );
 
     const cloudPanel = Panel({
@@ -616,6 +653,7 @@ export const SettingsGeneralTab = defineComponent({
         ]),
         h('div', { className: 'matrix-cell' }, [versionCellLabelEl, versionVal, versionSub]),
       ]),
+      updateAlertBox,
       h('div', { className: 'cloud-actions-row' }, [syncPricingBtn, updatePluginBtn]),
     ] }).el;
 
@@ -678,6 +716,46 @@ export const SettingsGeneralTab = defineComponent({
       maybeAutoRefreshFx();
     }
 
+    function resolveBackendUpdateFailure(cs) {
+      if (!cs) return null;
+      const msg =
+        cs.lastUpdateError ||
+        (cs.lastUpdateResult?.ok === false && cs.lastUpdateResult?.message
+          ? cs.lastUpdateResult.message
+          : '');
+      if (!msg) return null;
+      return {
+        message: String(msg),
+        tone: cs.lastUpdateResult?.skipped ? 'warn' : 'error',
+        sig: `${Number(cs.lastUpdateResult?.updatedAtMs || 0)}|${msg}`,
+      };
+    }
+
+    function renderUpdateAlert() {
+      const uiNotice = uiStore.getState().pluginUpdateNotice;
+      const backendFail = resolveBackendUpdateFailure(latestCloudStatus);
+      activeCloudErrorSig = backendFail?.sig || '';
+      const active =
+        uiNotice?.message
+          ? { message: uiNotice.message, tone: uiNotice.tone || 'error' }
+          : backendFail && backendFail.sig !== dismissedCloudErrorSig
+            ? { message: backendFail.message, tone: backendFail.tone }
+            : null;
+      const wasHidden = updateAlertBox.hasAttribute('hidden');
+      if (!active) {
+        patchText(updateAlertText, '');
+        patchAttr(updateAlertBox, 'hidden', true);
+        patchClasses(updateAlertBox, { 'is-warn': false });
+      } else {
+        patchText(updateAlertText, active.message);
+        patchClasses(updateAlertBox, { 'is-warn': active.tone === 'warn' });
+        patchAttr(updateAlertBox, 'hidden', false);
+      }
+      if (wasHidden !== updateAlertBox.hasAttribute('hidden')) {
+        props.onLayoutChange?.();
+      }
+    }
+
     function renderCloudStatus(cs) {
       if (!cs) return;
       latestCloudStatus = cs;
@@ -736,12 +814,7 @@ export const SettingsGeneralTab = defineComponent({
         patchClasses(updatePluginBtn, { 'btn-primary': false, 'btn-secondary': true });
       }
 
-      if (
-        !cloudFeedback.isPending() &&
-        (cs.lastUpdateError || (cs.lastUpdateResult?.ok === false && cs.lastUpdateResult?.message))
-      ) {
-        showCloudFeedback(cs.lastUpdateError || cs.lastUpdateResult.message, 5500);
-      }
+      renderUpdateAlert();
     }
 
     function refreshLabels() {
@@ -760,6 +833,8 @@ export const SettingsGeneralTab = defineComponent({
       patchText(updateModeLabelEl, t('settings.gen.updateMode'));
       patchText(pricingCellLabelEl, t('settings.gen.pricingLabel'));
       patchText(versionCellLabelEl, t('settings.gen.versionLabel'));
+      patchAttr(updateAlertCloseBtn, 'aria-label', t('export.closeToast'));
+      patchAttr(updateAlertCloseBtn, 'title', t('export.closeToast'));
       if (!syncPricingBtn.hasAttribute('disabled')) {
         patchText(syncPricingBtnText, t('settings.gen.syncBtn'));
       }
@@ -786,9 +861,15 @@ export const SettingsGeneralTab = defineComponent({
       hostI18nCard.refs.refreshLabels();
     }
 
+    const unsubPluginUpdateNotice = uiStore.subscribe(
+      (st) => st.pluginUpdateNotice,
+      () => renderUpdateAlert()
+    );
+
     onCleanup(() => {
       disposed = true;
       appearanceSaveSeq += 1;
+      unsubPluginUpdateNotice();
       languageSwitch.destroy();
       currencySelect.destroy();
       themeColorPicker.destroy();
@@ -809,6 +890,8 @@ export const SettingsGeneralTab = defineComponent({
         autoUpdateSelect,
         syncPricingBtn,
         updatePluginBtn,
+        cloudPanel,
+        updateAlertBox,
         hostI18nCard,
         beginHostI18nVisit: () => hostI18nCard.refs.beginVisit(),
         loadHostI18n: (force = false) => hostI18nCard.refs.load(force),

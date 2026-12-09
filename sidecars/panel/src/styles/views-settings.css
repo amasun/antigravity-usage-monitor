@@ -704,8 +704,23 @@
   letter-spacing: 0.01em;
 }
 
+.canvas-menu-options-scroll-host {
+  flex: 1 1 auto;
+  min-height: 0;
+}
+
+.canvas-menu-options-scroll-host[hidden],
+.canvas-menu-body-scroll-host[hidden] {
+  display: none !important;
+}
+
+.canvas-menu-body-scroll-host {
+  flex: 1 1 auto;
+  min-height: 0;
+}
+
 .canvas-menu-options {
-  flex: 1;
+  flex: 1 1 auto;
   min-height: 0;
   overflow-y: auto;
 }
@@ -730,6 +745,11 @@
 
 .canvas-menu-footer[hidden] {
   display: none !important;
+}
+
+.canvas-slot-menu.is-empty-body .canvas-menu-footer {
+  margin-top: 0;
+  border-top: none;
 }
 
 .canvas-menu-remove-btn {
@@ -3061,7 +3081,12 @@
   width: 100%;
   max-width: 100%;
   max-height: 440px;
-  overflow-y: auto;
+  overflow: hidden;
+}
+
+.mount-live-hover-scroll-host {
+  flex: 1 1 auto;
+  min-height: 0;
 }
 
 .mount-live-hover-card.is-single-metric {
@@ -3079,6 +3104,7 @@
   gap: 8px;
   font-size: var(--fs-2xs);
   color: var(--text-muted);
+  flex-shrink: 0;
 }
 
 .preview-capsule-bar[data-preview-layout="compact"] .wm-cap-slot[data-vis-rank="3"],
@@ -3118,8 +3144,35 @@
   max-height: 440px;
 }
 
-.canvas-slot-menu.is-wide-menu .canvas-menu-options {
+.canvas-slot-menu.is-wide-menu.is-beside-preview {
+  min-width: 228px;
+  max-width: 288px;
+}
+
+.canvas-slot-menu.is-beside-preview .canvas-menu-section,
+.canvas-slot-menu.is-beside-preview .stage-rule-editor {
+  padding: 6px 7px;
+}
+
+.canvas-slot-menu.is-beside-preview .canvas-menu-section-row {
+  gap: 6px;
+}
+
+.canvas-slot-menu.is-beside-preview .stage-rule-head {
+  gap: 4px;
+}
+
+.canvas-slot-menu.is-beside-preview .stage-rule-threshold {
+  width: 86px;
+}
+
+.canvas-slot-menu.is-wide-menu .canvas-menu-options-scroll-host {
   flex: 0 1 auto;
+  max-height: 156px;
+}
+
+.canvas-slot-menu.is-wide-menu .canvas-menu-options {
+  flex: 1 1 auto;
   max-height: 156px;
 }
 
@@ -3129,6 +3182,10 @@
   flex: 1 1 auto;
   min-height: 0;
   overflow-y: auto;
+}
+
+.canvas-menu-body-scroll[hidden] {
+  display: none !important;
 }
 
 .canvas-menu-before,
@@ -3145,6 +3202,8 @@
   display: none !important;
 }
 
+.canvas-menu-before:not([hidden]) + .canvas-menu-options-scroll-host:not([hidden]),
+.canvas-menu-options-scroll-host:not([hidden]) + .canvas-menu-after:not([hidden]),
 .canvas-menu-before:not([hidden]) + .canvas-menu-options:not([hidden]),
 .canvas-menu-options:not([hidden]) + .canvas-menu-after:not([hidden]) {
   border-top: 1px solid var(--border-hairline);
@@ -3191,6 +3250,9 @@
   font-weight: 500;
   color: var(--text-secondary);
   white-space: nowrap;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
 }
 
 .canvas-menu-section-hint {
@@ -3253,6 +3315,7 @@
   display: inline-flex;
   align-items: center;
   gap: 4px;
+  min-width: 0;
   font-size: var(--fs-xs);
   font-weight: 600;
   color: var(--text-primary);
@@ -3560,7 +3623,7 @@
   cursor: default;
 }
 
-/* --- 其他页：应用代理 (.settings-proxy-panel) --- */
+/* --- 其他页：插件代理 (.settings-proxy-panel) --- */
 .settings-proxy-panel[hidden] {
   display: none !important;
 }
@@ -3584,13 +3647,6 @@
 
 .proxy-header-status.is-error {
   color: var(--metric-danger);
-}
-
-.proxy-runtime-pills {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  gap: 4px 14px;
 }
 
 .proxy-status-pill {
@@ -3631,60 +3687,6 @@
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
-}
-
-.proxy-status-banner {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  flex-wrap: wrap;
-  gap: var(--space-2);
-  padding: 7px var(--space-3);
-  border-radius: var(--radius-sm);
-  border: none;
-  background: var(--modern-surface-subtle);
-  font-size: var(--fs-sm);
-  line-height: 1.4;
-  color: var(--text-secondary);
-}
-
-.proxy-status-banner.is-active {
-  background: color-mix(in srgb, var(--metric-ok) 12%, var(--modern-surface-subtle));
-  color: var(--text-primary);
-}
-
-.proxy-status-banner.is-warn {
-  background: color-mix(in srgb, var(--metric-warn) 12%, var(--modern-surface-subtle));
-  color: var(--text-primary);
-}
-
-.proxy-status-lead {
-  display: inline-flex;
-  align-items: center;
-  gap: 7px;
-  min-width: 0;
-  flex: 1 1 160px;
-}
-
-.proxy-status-dot {
-  width: 7px;
-  height: 7px;
-  border-radius: 50%;
-  background: var(--text-muted);
-  flex-shrink: 0;
-}
-
-.proxy-status-banner.is-active .proxy-status-dot {
-  background: var(--metric-ok);
-}
-
-.proxy-status-banner.is-warn .proxy-status-dot {
-  background: var(--metric-warn);
-}
-
-.proxy-status-text {
-  min-width: 0;
-  word-break: break-word;
 }
 
 .proxy-field-group {
@@ -3783,26 +3785,23 @@
   }
 }
 
-.proxy-h1-row {
-  padding-top: var(--space-2);
-  border-top: none;
-}
-
 .proxy-actions-row {
   display: flex;
   align-items: center;
-  justify-content: space-between;
   flex-wrap: wrap;
-  gap: 6px;
+  gap: 6px 10px;
   padding-top: 2px;
 }
 
-.proxy-actions-left {
-  display: inline-flex;
-  align-items: center;
-  flex-wrap: wrap;
-  gap: 6px;
-  min-width: 0;
+.proxy-actions-row .proxy-status-pill {
+  flex: 1 1 120px;
+  justify-content: flex-end;
+  margin-left: auto;
+}
+
+.proxy-actions-row .btn-secondary,
+.proxy-actions-row .btn-primary {
+  flex-shrink: 0;
 }
 
 .settings-proxy-panel .btn-primary,
@@ -3813,47 +3812,111 @@
   white-space: nowrap;
 }
 
-.settings-proxy-panel .btn-primary.proxy-inline-btn,
-.settings-proxy-panel .btn-secondary.proxy-inline-btn,
-.settings-proxy-panel .proxy-inline-btn {
-  min-height: calc(24px * var(--ui-font-scale, 1));
-  padding: 2px 8px;
-  font-size: var(--fs-xs);
-  flex-shrink: 0;
-}
-
-.proxy-feedback-box {
+.cloud-update-alert {
   display: flex;
-  align-items: center;
-  justify-content: space-between;
-  flex-wrap: wrap;
+  align-items: flex-start;
   gap: var(--space-2);
-  padding: 6px var(--space-3);
+  padding: 7px var(--space-3);
   border-radius: var(--radius-sm);
-  border: none;
-  background: var(--modern-surface-subtle);
+  background: color-mix(in srgb, var(--metric-danger) 12%, var(--modern-surface-subtle));
+  color: var(--metric-danger);
   font-size: var(--fs-sm);
   line-height: 1.45;
-  color: var(--text-primary);
 }
 
-.proxy-feedback-box.is-ok {
-  background: color-mix(in srgb, var(--metric-ok) 12%, var(--modern-surface-subtle));
-  color: var(--metric-ok);
+.cloud-update-alert[hidden] {
+  display: none !important;
 }
 
-.proxy-feedback-box.is-warn {
+.cloud-update-alert.is-warn {
   background: color-mix(in srgb, var(--metric-warn) 12%, var(--modern-surface-subtle));
   color: var(--metric-warn);
 }
 
-.proxy-feedback-box.is-error {
-  background: color-mix(in srgb, var(--metric-danger) 12%, var(--modern-surface-subtle));
-  color: var(--metric-danger);
+.cloud-update-alert > .svg-icon {
+  flex-shrink: 0;
+  margin-top: 2px;
 }
 
-.proxy-feedback-text {
+.cloud-update-alert-text {
+  flex: 1 1 0;
   min-width: 0;
-  flex: 1 1 150px;
   word-break: break-word;
+}
+
+.cloud-update-alert-close {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  flex-shrink: 0;
+  width: 20px;
+  height: 20px;
+  padding: 0;
+  border: none;
+  border-radius: var(--radius-xs);
+  background: transparent;
+  color: currentColor;
+  opacity: 0.72;
+  cursor: pointer;
+}
+
+.cloud-update-alert-close:hover {
+  opacity: 1;
+  background: var(--surface-hover);
+}
+
+/* --- 运行设置：主会话 Prompt Cache 临期预警 --- */
+.prompt-cache-settings-group {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-2);
+}
+
+.prompt-cache-master-actions {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  flex-shrink: 0;
+}
+
+.prompt-cache-expand-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 3px;
+  min-height: calc(24px * var(--ui-font-scale, 1));
+  padding: 2px 8px;
+  font-size: var(--fs-xs);
+  white-space: nowrap;
+}
+
+.prompt-cache-expand-btn[hidden] {
+  display: none !important;
+}
+
+.prompt-cache-config-box {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  margin-top: 2px;
+  padding: 4px 0 2px 12px;
+  background: transparent;
+  border-left: 2px solid var(--border-subtle);
+}
+
+.prompt-cache-config-box[hidden] {
+  display: none !important;
+}
+
+.prompt-cache-subrow {
+  padding-top: 2px;
+}
+
+.prompt-cache-target-select {
+  min-width: 0;
+  max-width: 240px;
+}
+
+.prompt-cache-estimate-hint {
+  margin-top: 2px;
+  line-height: 1.45;
 }

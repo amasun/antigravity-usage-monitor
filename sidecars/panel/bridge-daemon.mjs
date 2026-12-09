@@ -21,6 +21,7 @@ export async function startBridgeDaemon() {
     { normalizeStandalonePort },
     { createStandaloneWebServer, parseStandaloneCliArgs },
     { stopLocalBackgroundCacheRebuild },
+    { isPluginUpdateBusy },
   ] = await Promise.all([
     import('./backend/api/telemetry.mjs'),
     import('./backend/api/router.mjs'),
@@ -30,6 +31,7 @@ export async function startBridgeDaemon() {
     import('./backend/settings/schema.mjs'),
     import('./backend/runtime/standalone-server.mjs'),
     import('./backend/scanner/background-drain.mjs'),
+    import('./backend/updater/staged-apply.mjs'),
   ]);
 
   let shuttingDown = false;
@@ -52,7 +54,7 @@ export async function startBridgeDaemon() {
   });
 
   const driftWatchTimer = setInterval(() => {
-    if (shuttingDown) return;
+    if (shuttingDown || isPluginUpdateBusy()) return;
     try {
       const diskVersion = String(computeRuntimeCodeVersion() || '');
       if (bootBundleVersion && diskVersion && diskVersion !== String(bootBundleVersion)) {

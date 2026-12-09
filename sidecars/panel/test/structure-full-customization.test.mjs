@@ -26,6 +26,7 @@ import {
   normalizeMultiSessionCapsuleStyle,
   normalizeStepColumnConfigs,
   normalizeStructurePresets,
+  resolveCapsuleSlotConfig,
   resolveEffectiveModuleConfigs,
 } from '../shared/settings-normalization.mjs';
 import {
@@ -37,7 +38,7 @@ import {
   buildExportableSettingsJson,
   parseImportedSettingsJson,
 } from '../src/core/settingsBackup.js';
-import { setI18nLanguage } from '../src/i18n/index.js';
+import { setI18nLanguage, t } from '../src/i18n/index.js';
 import { buildStructurePreviewTelemetry } from '../src/components/settings/structurePreviewMock.js';
 import { resolveCapsuleMetricPresentation } from '../src/registries/metricRegistry.js';
 import { STEP_COLUMN_REGISTRY } from '../src/registries/stepColumnRegistry.js';
@@ -50,6 +51,7 @@ import { SettingsGeneralTab } from '../src/views/settings/SettingsGeneralTab.js'
 import { SettingsStructureTab } from '../src/views/settings/SettingsStructureTab.js';
 import { StageRuleEditor } from '../src/components/settings/StageRuleEditor.js';
 import { hexToHsv, hsvToHex } from '../src/components/ui/CustomColorPicker.js';
+import { CustomSelect } from '../src/components/ui/CustomSelect.js';
 import { mountWindowOverlay } from '../src/components/layout/WindowOverlayShell.js';
 import { telemetryStore } from '../src/store/telemetryState.js';
 import { stopAsyncTelemetryLoop } from '../src/store/telemetryActions.js';
@@ -572,7 +574,6 @@ test('5. SettingsGeneralTab layout preset dropdown (apply/save/delete), Structur
       'tokens_combo',
       'cache',
       'cost',
-      'time',
     ]);
 
     // Apply built-in 'compact_focus' preset via StructurePresetBar dropdown
@@ -916,4 +917,568 @@ test('8. Channel & stage color editors replace native <input type="color"> with 
   stHex.dispatchEvent({ type: 'change', target: stHex, stopPropagation() {} });
   assert.equal(stageEmitted.at(-1)?.colors?.[0], '#ff7a45', 'Stage color rule commits custom hex from CustomColorPicker');
   stEd.destroy();
+});
+
+test('9. Single-slot context hover legend decouples from 2-column panorama hover and supports per-slot override', (ctx) => {
+  const dom = setupDomEnv(ctx);
+  ctx.after(() => dom.cleanup());
+  setI18nLanguage('zh-CN');
+
+  // 9A. Sparse normalization & backup round-trip for capsuleSlotConfigs.context.hoverLegendMode
+  assert.equal(resolveCapsuleSlotConfig('context', {}).hoverLegendMode, 'detailed_list');
+  assert.deepEqual(
+    normalizeCapsuleSlotConfigs({
+      context: { density: 'full', graphic: 'ring', hoverLegendMode: 'detailed_list' },
+    }),
+    {},
+    'Default single-slot context legend (detailed_list) is omitted sparsely'
+  );
+  assert.deepEqual(
+    normalizeCapsuleSlotConfigs({
+      context: { density: 'compact', graphic: 'bar', hoverLegendMode: 'detailed_list' },
+    }),
+    { context: { density: 'compact', graphic: 'bar' } },
+    'Default hoverLegendMode stays omitted when other slot props differ'
+  );
+  assert.deepEqual(
+    normalizeCapsuleSlotConfigs({
+      context: { density: 'full', graphic: 'ring', hoverLegendMode: 'detailed' },
+      tps: { density: 'compact', hoverLegendMode: 'detailed' },
+    }),
+    {
+      context: { density: 'full', graphic: 'ring', hoverLegendMode: 'detailed' },
+      tps: { density: 'compact', graphic: 'text' },
+    },
+    'Only context slot persists non-default hoverLegendMode'
+  );
+  const exported = buildExportableSettingsJson({
+    capsuleSlotConfigs: {
+      context: { density: 'full', graphic: 'ring', hoverLegendMode: 'hidden' },
+    },
+  });
+  const parsed = parseImportedSettingsJson(exported);
+  assert.equal(parsed.ok, true);
+  assert.deepEqual(parsed.patch.capsuleSlotConfigs, {
+    context: { density: 'full', graphic: 'ring', hoverLegendMode: 'hidden' },
+  });
+
+  // 9B. Live WindowOverlayShell: panorama hover stays 2-column while single-slot defaults to single-column and overrides independently
+  const prevTelState = telemetryStore.getState();
+  const prevUiState = uiStore.getState();
+  const makeTel = (overrides = {}) =>
+    buildStructurePreviewTelemetry(null, {
+      topbarCapsuleSlots: ['tps', 'context'],
+      capsuleHoverMode: 'overview',
+      hoverInteractive: true,
+      hoverSyncOverviewMetrics: false,
+      hoverModules: ['metrics', 'context'],
+      hoverModuleConfigs: {
+        context: { legendMode: 'detailed', showFreeChannel: true },
+      },
+      capsuleSlotConfigs: {},
+      ...overrides,
+    });
+
+  telemetryStore.setState({ telemetry: makeTel(), syncState: 'idle' }, { sync: true });
+  uiStore.setState({ activeView: 'overview' }, { sync: true });
+
+  const ov = mountWindowOverlay();
+  try {
+    const capsuleHost = document.getElementById('ag-usage-monitor-capsule');
+    const portalHost = document.getElementById('ag-usage-monitor-portal');
+    const capsuleBtn = capsuleHost.shadowRoot.querySelector('.wm-capsule-btn');
+    const hoverTipEl = portalHost.shadowRoot.querySelector('.wm-hover-tip');
+
+    // Panorama hover uses 2-column legend ('detailed')
+    capsuleBtn.dispatchEvent({ type: 'mouseenter', clientX: 980, clientY: 18 });
+    const overviewGrid = hoverTipEl.querySelector('.wm-hover-widgets .ctx-legend-grid');
+    assert.ok(overviewGrid, 'Panorama hover renders context legend grid');
+    assert.equal(
+      overviewGrid.classList.contains('is-vertical-list'),
+      false,
+      'Panorama hover keeps 2-column grid when hoverModuleConfigs.context.legendMode is detailed'
+    );
+
+    // Switch to single-slot hover with the same 2-column hoverModuleConfigs (and synced overview): defaults to single-column
+    telemetryStore.setState(
+      {
+        telemetry: makeTel({
+          capsuleHoverMode: 'slot',
+          hoverSyncOverviewMetrics: true,
+          overviewModuleConfigs: { context: { legendMode: 'detailed', showFreeChannel: true } },
+        }),
+        syncState: 'idle',
+      },
+      { sync: true }
+    );
+    const ctxSlot = capsuleBtn.querySelector('.wm-cap-slot[data-metric="context"]');
+    ctxSlot.dispatchEvent({ type: 'mouseenter', clientX: 980, clientY: 18 });
+    const singleHost = hoverTipEl.querySelector('.wm-hover-single-slot');
+    const singleGrid = singleHost?.querySelector('.ctx-legend-grid');
+    assert.ok(singleGrid, 'Single-slot hover renders context legend grid');
+    assert.equal(
+      singleGrid.classList.contains('is-vertical-list'),
+      true,
+      'Single-slot context hover defaults to single-column even when overview/panorama uses 2-column'
+    );
+    assert.equal(singleGrid.hasAttribute('hidden'), false);
+
+    // Explicit per-slot override: detailed (2-column) and hidden
+    telemetryStore.setState(
+      {
+        telemetry: makeTel({
+          capsuleHoverMode: 'slot',
+          capsuleSlotConfigs: {
+            context: { density: 'full', graphic: 'ring', hoverLegendMode: 'detailed' },
+          },
+        }),
+        syncState: 'idle',
+      },
+      { sync: true }
+    );
+    assert.equal(
+      singleGrid.classList.contains('is-vertical-list'),
+      false,
+      'Explicit hoverLegendMode=detailed renders 2-column in single-slot context hover'
+    );
+
+    telemetryStore.setState(
+      {
+        telemetry: makeTel({
+          capsuleHoverMode: 'slot',
+          capsuleSlotConfigs: {
+            context: { density: 'full', graphic: 'ring', hoverLegendMode: 'hidden' },
+          },
+        }),
+        syncState: 'idle',
+      },
+      { sync: true }
+    );
+    assert.equal(
+      singleGrid.hasAttribute('hidden'),
+      true,
+      'Explicit hoverLegendMode=hidden hides legend in single-slot context hover'
+    );
+  } finally {
+    ov.dispose();
+    telemetryStore.setState(prevTelState, { sync: true });
+    uiStore.setState(prevUiState, { sync: true });
+  }
+
+  // 9C. MountSettingsSection context slot menu exposes single-slot legend selector & updates live preview
+  const prevUiState2 = uiStore.getState();
+  uiStore.setState(
+    {
+      activeView: 'settings',
+      settingsSubTab: 'structure',
+      settingsStructureTab: 'mount',
+      monitorVisible: true,
+    },
+    { sync: true }
+  );
+  const strTab = SettingsStructureTab({});
+  document.body.appendChild(strTab.el);
+  try {
+    strTab.refs.renderSettings({
+      topbarCapsuleSlots: ['tps', 'context'],
+      capsuleHoverMode: 'slot',
+      hoverSyncOverviewMetrics: false,
+      hoverModuleConfigs: { context: { legendMode: 'detailed', showFreeChannel: true } },
+      capsuleSlotConfigs: {},
+    });
+    const ctxPreviewSlot = strTab.el.querySelector('.wm-cap-slot[data-metric="context"]');
+    assert.ok(ctxPreviewSlot, 'Mount preview renders context capsule slot');
+    ctxPreviewSlot.dispatchEvent({ type: 'click', stopPropagation() {} });
+
+    const menuEl = strTab.el.querySelector('.canvas-slot-menu');
+    const legendSeg = menuEl?.querySelector(
+      `[aria-label="${t('settings.str.slotContextLegendLabel')}"]`
+    );
+    assert.ok(legendSeg, 'Context slot menu renders single-slot legend segmented control');
+    const livePreviewGrid = strTab.el.querySelector('.mount-live-hover-host .ctx-legend-grid');
+    assert.ok(livePreviewGrid, 'Mount settings renders live single-slot context hover preview');
+    assert.equal(
+      livePreviewGrid.classList.contains('is-vertical-list'),
+      true,
+      'Live single-slot context preview starts in single-column mode'
+    );
+
+    const twoColBtn = legendSeg.querySelector('.seg-btn[data-seg-value="detailed"]');
+    assert.ok(twoColBtn, 'Two-column option button exists');
+    twoColBtn.parentNode.dispatchEvent({ type: 'mouseover', target: twoColBtn });
+    assert.equal(
+      livePreviewGrid.classList.contains('is-vertical-list'),
+      false,
+      'Hovering 2-column option previews 2-column grid in live single-slot context card'
+    );
+    twoColBtn.parentNode.dispatchEvent({ type: 'mouseleave' });
+    assert.equal(
+      livePreviewGrid.classList.contains('is-vertical-list'),
+      true,
+      'Leaving option restores saved single-column mode in live preview'
+    );
+
+    twoColBtn.dispatchEvent({ type: 'click', stopPropagation() {} });
+    assert.equal(
+      livePreviewGrid.classList.contains('is-vertical-list'),
+      false,
+      'Selecting 2-column in context slot menu updates live preview immediately'
+    );
+  } finally {
+    strTab.destroy();
+    uiStore.setState(prevUiState2, { sync: true });
+  }
+});
+
+test('10. Empty-body inspect menu collapses duplicate divider, and default 540px popover guarantees right-side mount preview', (ctx) => {
+  const dom = setupDomEnv(ctx);
+  ctx.after(() => dom.cleanup());
+  setI18nLanguage('zh-CN');
+
+  const prevUi = uiStore.getState();
+  uiStore.setState(
+    {
+      activeView: 'settings',
+      settingsSubTab: 'structure',
+      settingsStructureTab: 'hover',
+      monitorVisible: true,
+    },
+    { sync: true }
+  );
+
+  // 10A. Inspect menu with title + Remove and zero body controls marks .is-empty-body & hides empty body scroll container
+  const scrollHost = document.createElement('div');
+  scrollHost.className = 'custom-scroll-content';
+  scrollHost.getBoundingClientRect = () => ({
+    left: 14,
+    top: 96,
+    right: 526,
+    bottom: 600,
+    width: 512,
+    height: 504,
+  });
+  document.body.appendChild(scrollHost);
+
+  const tab = SettingsStructureTab({ onLayoutChange() {} });
+  scrollHost.appendChild(tab.el);
+  tab.el.getBoundingClientRect = () => ({
+    left: 14,
+    top: 96,
+    right: 520,
+    bottom: 600,
+    width: 506,
+    height: 504,
+  });
+
+  try {
+    tab.refs.renderSettings({
+      topbarCapsuleSlots: ['tps', 'context', 'gemini_5h'],
+      capsuleHoverMode: 'slot',
+      hoverSyncOverviewMetrics: false,
+      hoverModules: ['context'],
+      capsuleSlotConfigs: {},
+    });
+
+    const capacityEl = tab.el.querySelector('[data-sub-part="capacity"]');
+    assert.ok(capacityEl, 'Context preview renders clickable capacity sub-element');
+    capacityEl.dispatchEvent({ type: 'click', stopPropagation() {} });
+
+    const menuEl = tab.el.querySelector('.canvas-slot-menu');
+    const bodyScrollEl = menuEl?.querySelector('.canvas-menu-body-scroll');
+    const headerEl = menuEl?.querySelector('.canvas-menu-header');
+    const footerEl = menuEl?.querySelector('.canvas-menu-footer');
+    assert.equal(menuEl.hasAttribute('hidden'), false, 'Clicking capacity opens inspect menu');
+    assert.equal(headerEl.hasAttribute('hidden'), false, 'Inspect menu shows title header');
+    assert.equal(footerEl.hasAttribute('hidden'), false, 'Inspect menu shows Remove footer');
+    assert.equal(
+      bodyScrollEl.hasAttribute('hidden'),
+      true,
+      'Empty body scroll container is hidden so header/footer do not stack double dividers'
+    );
+    assert.equal(
+      menuEl.classList.contains('is-empty-body'),
+      true,
+      'Empty-body inspect menu receives .is-empty-body class'
+    );
+
+    // Clicking a sub-element WITH inline controls (legendItem) restores normal body visibility
+    const legendEl = tab.el.querySelector('[data-sub-part="legendItem"]');
+    assert.ok(legendEl, 'Context preview renders legendItem sub-element');
+    legendEl.dispatchEvent({ type: 'click', stopPropagation() {} });
+    assert.equal(
+      bodyScrollEl.hasAttribute('hidden'),
+      false,
+      'Inspect menu with inline controls displays body scroll container'
+    );
+    assert.equal(
+      menuEl.classList.contains('is-empty-body'),
+      false,
+      'Inspect menu with inline controls clears .is-empty-body class'
+    );
+    tab.refs.canvasMenu.close();
+
+    // 10B. Default 540px popover geometry keeps live hover preview on the right of the upward-flipped slot menu
+    uiStore.setState({ settingsStructureTab: 'mount' }, { sync: true });
+    const stageEl = tab.el.querySelector('.mount-preview-stage');
+    const tpsSlot = tab.el.querySelector('.preview-capsule-bar .wm-cap-slot[data-metric="tps"]');
+    assert.ok(stageEl && tpsSlot, 'Mount stage and TPS slot exist');
+
+    stageEl.getBoundingClientRect = () => ({
+      left: 28,
+      top: 450,
+      right: 506,
+      bottom: 482,
+      width: 478,
+      height: 32,
+    });
+    tpsSlot.getBoundingClientRect = () => ({
+      left: 80,
+      top: 454,
+      right: 160,
+      bottom: 478,
+      width: 80,
+      height: 24,
+    });
+    menuEl.getBoundingClientRect = () => {
+      const capW = Number.parseFloat(menuEl.style.maxWidth) || 280;
+      const w = Math.min(280, capW);
+      return {
+        left: 20,
+        top: 102,
+        right: 20 + w,
+        bottom: 449,
+        width: w,
+        height: 347,
+      };
+    };
+
+    tpsSlot.dispatchEvent({ type: 'click', stopPropagation() {} });
+    assert.equal(
+      menuEl.classList.contains('is-beside-preview'),
+      true,
+      'Slot editor menu marks .is-beside-preview when capsule hover preview is active'
+    );
+    assert.equal(
+      menuEl.style.maxWidth,
+      '256px',
+      'Paired slot menu caps width to 256px inside default 540px popover (512px scroll viewport)'
+    );
+
+    const liveHoverHost = tab.el.querySelector('.mount-live-hover-host');
+    const liveHoverCard = tab.el.querySelector('.mount-live-hover-card');
+    assert.equal(liveHoverHost.hasAttribute('hidden'), false, 'Live hover preview opens beside slot menu');
+    assert.equal(
+      liveHoverHost.style.left,
+      '254px',
+      'Live hover preview docks directly to the right of the 256px menu (visual left = 20+256+6 = 282; offset from stage left 28 = 254px)'
+    );
+    assert.equal(
+      liveHoverHost.style.width,
+      '238px',
+      'Live hover preview uses full popup right margin (520 - 282 = 238px) instead of inset stageRect.right'
+    );
+    assert.equal(
+      liveHoverHost.style.top,
+      '-348px',
+      'Live hover preview aligns top-to-top with upward-flipped menu (102 - 450 = -348px) instead of clamping to 0px'
+    );
+    assert.equal(
+      liveHoverCard.style.maxHeight,
+      '440px',
+      'Live hover card receives bounded maxHeight within visible popup viewport'
+    );
+
+    // Narrow viewport (< 430px usable) falls back gracefully without clipping outside safe bounds
+    scrollHost.getBoundingClientRect = () => ({
+      left: 10,
+      top: 96,
+      right: 390,
+      bottom: 600,
+      width: 380,
+      height: 504,
+    });
+    tab.refs.canvasMenu.refreshLayout();
+    assert.equal(
+      liveHoverHost.style.width,
+      '368px',
+      'Narrow fallback spans safe viewport width (380 - 12 = 368px)'
+    );
+  } finally {
+    tab.destroy();
+    scrollHost.remove?.();
+    uiStore.setState(prevUi, { sync: true });
+  }
+});
+
+test('11. Secondary menus and floating popovers expose CustomScrollbar rails and track overflow', async (ctx) => {
+  const env = setupDomEnv(ctx);
+  ctx.after(() => env.cleanup());
+  setI18nLanguage('zh-CN');
+  const prevUi = { ...uiStore.getState() };
+  uiStore.setState(
+    {
+      activeView: 'settings',
+      settingsSubTab: 'structure',
+      settingsStructureTab: 'mount',
+      monitorVisible: true,
+    },
+    { sync: true }
+  );
+
+  const selectInst = CustomSelect({
+    modelValue: 'opt-1',
+    options: Array.from({ length: 12 }, (_, idx) => ({
+      value: `opt-${idx + 1}`,
+      label: `Option ${idx + 1}`,
+    })),
+  });
+  const scrollHost = env.document.createElement('div');
+  scrollHost.className = 'custom-scroll-content';
+  env.document.body.appendChild(scrollHost);
+  const tab = SettingsStructureTab({ onLayoutChange() {} });
+  scrollHost.appendChild(tab.el);
+  const quotaWidget = QuotaPoolsWidget({
+    mode: 'overview',
+    hoverInteractive: true,
+    preview: true,
+  });
+  const ctxWidget = ContextWindowWidget({
+    mode: 'hover',
+    hoverInteractive: true,
+    preview: true,
+  });
+
+  try {
+    // 11A. CustomSelect wraps options in a compact CustomScrollbar host, reflects overflow, and ignores rail clicks
+    env.document.body.appendChild(selectInst.el);
+    const selectScrollHost = selectInst.el.querySelector('.select-options-scroll-host');
+    const selectRail = selectScrollHost?.querySelector('.scrollbar-rail');
+    const selectOptions = selectInst.el.querySelector('.select-options-list');
+    assert.ok(
+      selectScrollHost && selectScrollHost.classList.contains('is-compact-scroll') && selectRail,
+      'CustomSelect mounts compact CustomScrollbar rail'
+    );
+    selectOptions.clientHeight = 120;
+    selectOptions.scrollHeight = 360;
+    selectOptions.scrollTop = 60;
+    selectInst.el.querySelector('.select-trigger').dispatchEvent({
+      type: 'click',
+      stopPropagation() {},
+    });
+    assert.equal(selectInst.el.classList.contains('is-open'), true, 'CustomSelect opens');
+    assert.equal(
+      selectScrollHost.classList.contains('has-scroll-overflow'),
+      true,
+      'CustomSelect scroll host flags .has-scroll-overflow when options overflow'
+    );
+    assert.equal(
+      selectRail.classList.contains('is-inactive'),
+      false,
+      'CustomSelect scrollbar rail becomes active when options overflow'
+    );
+    let stopped = false;
+    selectRail.dispatchEvent({
+      type: 'mousedown',
+      button: 0,
+      clientY: 20,
+      preventDefault() {},
+      stopPropagation() {
+        stopped = true;
+      },
+    });
+    assert.equal(stopped, true, 'CustomScrollbar rail stops mousedown propagation');
+    assert.equal(
+      selectInst.el.classList.contains('is-open'),
+      true,
+      'Interacting with scrollbar rail keeps CustomSelect open'
+    );
+
+    // 11B. CanvasSlotMenu and Mount live hover card mount compact CustomScrollbar rails without breaking empty-body hide
+    const mockData = buildStructurePreviewTelemetry({ language: 'zh-CN' });
+    tab.refs.renderSettings({
+      topbarCapsuleSlots: ['tps', 'context', 'gemini_5h'],
+      capsuleHoverMode: 'slot',
+      hoverSyncOverviewMetrics: false,
+      hoverModules: ['context'],
+      capsuleSlotConfigs: {},
+    });
+
+    const menuEl = tab.refs.canvasMenu.el;
+    const menuOptionsHost = menuEl.querySelector('.canvas-menu-options-scroll-host');
+    const menuBodyHost = menuEl.querySelector('.canvas-menu-body-scroll-host');
+    const liveHoverScrollHost = tab.el.querySelector('.mount-live-hover-scroll-host');
+    assert.ok(
+      menuOptionsHost?.querySelector('.scrollbar-rail') &&
+        menuBodyHost?.querySelector('.scrollbar-rail'),
+      'CanvasSlotMenu mounts CustomScrollbar rails for both options list and inline controls body'
+    );
+    assert.ok(
+      liveHoverScrollHost?.classList.contains('is-compact-scroll') &&
+        liveHoverScrollHost.querySelector('.scrollbar-rail'),
+      'Mount live hover preview card mounts compact CustomScrollbar rail'
+    );
+
+    const tpsSlot = tab.el.querySelector('.preview-capsule-bar .wm-cap-slot[data-metric="tps"]');
+    const menuOptionsEl = menuEl.querySelector('.canvas-menu-options');
+    const menuBodyEl = menuEl.querySelector('.canvas-menu-body-scroll');
+    menuOptionsEl.clientHeight = 110;
+    menuOptionsEl.scrollHeight = 280;
+    menuBodyEl.clientHeight = 140;
+    menuBodyEl.scrollHeight = 260;
+    tpsSlot.dispatchEvent({ type: 'click', stopPropagation() {} });
+    assert.equal(
+      menuOptionsHost.classList.contains('has-scroll-overflow'),
+      true,
+      'CanvasSlotMenu options host flags overflow when metric list scrolls'
+    );
+    assert.equal(
+      menuBodyHost.classList.contains('has-scroll-overflow'),
+      true,
+      'CanvasSlotMenu body host flags overflow when inline controls scroll'
+    );
+    tab.refs.canvasMenu.close();
+
+    uiStore.setState({ settingsStructureTab: 'hover' }, { sync: true });
+    const hoverCtxCap = tab.el.querySelector('[data-sub-part="capacity"]');
+    assert.ok(hoverCtxCap, 'Hover context preview renders clickable capacity sub-element');
+    hoverCtxCap.dispatchEvent({ type: 'click', stopPropagation() {} });
+    assert.equal(
+      menuBodyHost.hasAttribute('hidden'),
+      true,
+      'Empty-body inspect menu hides body CustomScrollbar host to prevent double divider'
+    );
+    tab.refs.canvasMenu.close();
+
+    // 11C. Quota rate popover and Context detail hover popover expose compact CustomScrollbar rails
+    env.document.body.appendChild(quotaWidget.el);
+    quotaWidget.refs.update({ data: mockData });
+    const quotaRateScrollHost = quotaWidget.el.querySelector('.quota-rate-scroll-host');
+    assert.ok(
+      quotaRateScrollHost?.classList.contains('is-compact-scroll') &&
+        quotaRateScrollHost.querySelector('.scrollbar-rail'),
+      'Quota rate info popover wraps body in compact CustomScrollbar'
+    );
+
+    env.document.body.appendChild(ctxWidget.el);
+    ctxWidget.refs.update({ data: mockData });
+    const legendLabel = ctxWidget.el.querySelector(
+      '.legend-item[data-ch-key="mcpTools"] .legend-label'
+    );
+    assert.ok(legendLabel, 'Context widget renders interactive mcpTools legend label');
+    legendLabel.dispatchEvent({ type: 'mouseenter' });
+    await new Promise((r) => setTimeout(r, 85));
+    const ctxDetailScrollHost = ctxWidget.el.querySelector('.ctx-detail-scroll-host');
+    assert.ok(
+      ctxDetailScrollHost?.classList.contains('is-compact-scroll') &&
+        ctxDetailScrollHost.querySelector('.scrollbar-rail'),
+      'Context legend detail hover popover wraps item list in compact CustomScrollbar'
+    );
+  } finally {
+    selectInst.destroy();
+    tab.destroy();
+    scrollHost.remove?.();
+    quotaWidget.destroy();
+    ctxWidget.destroy();
+    uiStore.setState(prevUi, { sync: true });
+  }
 });

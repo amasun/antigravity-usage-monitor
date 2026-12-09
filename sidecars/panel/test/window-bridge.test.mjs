@@ -19,6 +19,8 @@ import {
 import {
   createWindowBridgeController,
 } from '../backend/bridge/controller.mjs';
+import { detectRemoteHostEnvironment } from '../backend/core/environment.mjs';
+import { executeBridgeRelaunchAction } from '../backend/api/settings.mjs';
 import {
   isAllowedBridgeOrigin,
 } from '../backend/bridge/transports.mjs';
@@ -115,29 +117,33 @@ test('DevToolsActivePort parsing, cross-platform discovery (2.0 + IDE), and stri
   assert.equal(winPaths[3], path.join('C:\\Local', 'Antigravity IDE', 'DevToolsActivePort'));
 
   const macPaths = resolveDevToolsPortCandidates({}, 'darwin', '/Users/dev');
-  assert.equal(macPaths.length, 6);
+  assert.equal(macPaths.length, 7);
   assert.equal(
     macPaths[0],
     path.join('/Users/dev', 'Library', 'Application Support', 'Antigravity', 'DevToolsActivePort')
   );
   assert.equal(
     macPaths[1],
-    path.join('/Users/dev', 'Library', 'Application Support', 'Antigravity IDE', 'DevToolsActivePort')
+    path.join('/Users/dev', 'Library', 'Application Support', 'Antigravity Desktop', 'DevToolsActivePort')
   );
   assert.equal(
     macPaths[2],
-    path.join('/Users/dev', 'Library', 'Application Support', 'antigravity', 'DevToolsActivePort')
+    path.join('/Users/dev', 'Library', 'Application Support', 'Antigravity IDE', 'DevToolsActivePort')
   );
   assert.equal(
     macPaths[3],
-    path.join('/Users/dev', 'Library', 'Application Support', 'antigravity-ide', 'DevToolsActivePort')
+    path.join('/Users/dev', 'Library', 'Application Support', 'antigravity', 'DevToolsActivePort')
   );
   assert.equal(
     macPaths[4],
-    path.join('/Users/dev', '.config', 'Antigravity', 'DevToolsActivePort')
+    path.join('/Users/dev', 'Library', 'Application Support', 'antigravity-ide', 'DevToolsActivePort')
   );
   assert.equal(
     macPaths[5],
+    path.join('/Users/dev', '.config', 'Antigravity', 'DevToolsActivePort')
+  );
+  assert.equal(
+    macPaths[6],
     path.join('/Users/dev', '.config', 'Antigravity IDE', 'DevToolsActivePort')
   );
 
@@ -1385,7 +1391,16 @@ test('Compiled app.js mounts dual Shadow DOM hosts, tracks /c/<uuid> routes, pro
     const multiPanelEl = portalHost.shadowRoot.querySelector('.wm-multi-panel');
     const hoverTipEl = portalHost.shadowRoot.querySelector('.wm-hover-tip');
     assert.ok(multiPanelEl, 'Multi-session floating panel mounted in portal shadow root');
-    assert.equal(multiPanelEl.children.length, 3, 'Single-layer online sessions panel (header + empty state + running list)');
+    assert.equal(multiPanelEl.children.length, 2, 'Online sessions panel keeps header pinned above compact CustomScrollbar host');
+    assert.ok(
+      multiPanelEl.querySelector('.wm-multi-scroll-host.is-compact-scroll > .scrollbar-rail'),
+      'Online sessions panel exposes compact CustomScrollbar rail'
+    );
+    assert.equal(
+      multiPanelEl.querySelector('.wm-multi-body')?.children.length,
+      2,
+      'Online sessions scrollable body contains empty state + running list'
+    );
 
     multiBtn.dispatchEvent({ type: 'mouseenter', clientX: 930, clientY: 18 });
     assert.equal(ov.isMultiOpen(), true);
@@ -2430,7 +2445,7 @@ test('Compiled app.js mounts dual Shadow DOM hosts, tracks /c/<uuid> routes, pro
     await new Promise((r) => setTimeout(r, 15));
     sec3.querySelector('.btn-ghost-sm').dispatchEvent({ type: 'click', stopPropagation() {} });
     await new Promise((r) => setTimeout(r, 40));
-    assert.equal(mockSettings.stepTableColumns.length, 8);
+    assert.equal(mockSettings.stepTableColumns.length, 7);
     assert.deepEqual(mockSettings.stepColumnConfigs, {}, 'Section reset clears per-column color overrides');
     assert.equal(mockSettings.showStepTurnRail, false, 'Section reset restores showStepTurnRail to false');
     assert.equal(mockSettings.showStepAgentBadge, true, 'Section reset restores showStepAgentBadge to true');
@@ -2575,7 +2590,8 @@ test('Compiled app.js mounts dual Shadow DOM hosts, tracks /c/<uuid> routes, pro
     assert.equal(otherPane.hasAttribute('hidden'), false);
     assert.equal(thirdNavBar.hasAttribute('hidden'), true, '3rd-level menu hidden when switching to Other tab');
     const otherSelects = otherPane.querySelectorAll('.custom-select');
-    assert.equal(otherSelects.length, 4);
+    assert.equal(otherSelects.length, 8);
+    assert.equal(otherPane.querySelector('.prompt-cache-config-box').hasAttribute('hidden'), true);
     const modelFormatSelectEl = otherSelects[0];
     assert.ok(otherSelects[1].classList.contains('proxy-protocol-select'));
     assert.equal(otherPane.querySelector('.settings-proxy-panel').hasAttribute('hidden'), false);
@@ -2595,7 +2611,7 @@ test('Compiled app.js mounts dual Shadow DOM hosts, tracks /c/<uuid> routes, pro
     assert.equal(mockSettings.showUpstreamModel, true);
     assert.ok(modelFormatSelectEl.querySelector('.select-label').textContent.includes('去前缀原始 ID'));
 
-    const [contextModel, contextWindow] = otherSelects.slice(2);
+    const [contextModel, contextWindow] = otherSelects.slice(6);
     const selectOption = (select, index) => {
       select.querySelector('.select-trigger').dispatchEvent({ type: 'click', stopPropagation() {} });
       if (select.querySelector('.select-trigger').hasAttribute('disabled')) {
@@ -6635,7 +6651,10 @@ test('Issue #26: Antigravity Desktop 2.33.0+ automatic shortcut/launcher provisi
     assert.match(macSpawnArgs.args[1], /if osascript .* then .* is_alive.* fi/);
     assert.match(macSpawnArgs.args[1], /kill -TERM \$pids/);
     assert.match(macSpawnArgs.args[1], /kill -KILL \$pids/);
-    assert.match(macSpawnArgs.args[1], /open -a "\$AGY_RELAUNCH_APP" --args --remote-debugging-port=0/);
+    assert.match(
+      macSpawnArgs.args[1],
+      /open -n -a "\$AGY_RELAUNCH_APP" --args --remote-debugging-port=0 .* \|\| open -a "\$AGY_RELAUNCH_APP" --args --remote-debugging-port=0/
+    );
 
     // macOS TCC-blocked osascript falls back to ps -axo comm= and derives custom .app name
     let macPsFallbackSpawn = null;
@@ -9962,4 +9981,385 @@ test('Overlay hover popover smooth morph across slots, multi-session handoff, mi
     ov?.dispose?.();
   }
   assert.equal(rafQueue.size, 0, 'dispose cancels any pending morph rAF');
+});
+
+test('Issue #118: detectRemoteHostEnvironment classifies WSL2, Remote SSH, antigravity-server, and native Linux desktops without false positives', () => {
+  // WSL2 via WSL_DISTRO_NAME / WSL_INTEROP / /proc/version (even with WSLg DISPLAY/WAYLAND_DISPLAY)
+  assert.deepEqual(
+    detectRemoteHostEnvironment({
+      platform: 'linux',
+      env: { WSL_DISTRO_NAME: 'Ubuntu-24.04', DISPLAY: ':0', WAYLAND_DISPLAY: 'wayland-0' },
+    }),
+    { isWslRemote: true, isRemoteSsh: false, isRemoteHost: true, remoteKind: 'wsl' }
+  );
+  assert.deepEqual(
+    detectRemoteHostEnvironment({
+      platform: 'linux',
+      env: { WSL_INTEROP: '/run/WSL/123_interop' },
+    }),
+    { isWslRemote: true, isRemoteSsh: false, isRemoteHost: true, remoteKind: 'wsl' }
+  );
+  assert.deepEqual(
+    detectRemoteHostEnvironment({
+      platform: 'linux',
+      env: {},
+      procVersion: 'Linux version 5.15.153.1-microsoft-standard-WSL2 (root@build)',
+    }),
+    { isWslRemote: true, isRemoteSsh: false, isRemoteHost: true, remoteKind: 'wsl' }
+  );
+  // WSL2 launched by remote server keeps remoteKind === 'wsl'
+  assert.deepEqual(
+    detectRemoteHostEnvironment({
+      platform: 'linux',
+      env: {
+        WSL_DISTRO_NAME: 'Ubuntu',
+        ANTIGRAVITY_AGENTAPI_EXE: '/home/dev/.antigravity-server/bin/abc/agentapi',
+      },
+    }),
+    { isWslRemote: true, isRemoteSsh: true, isRemoteHost: true, remoteKind: 'wsl' }
+  );
+
+  // Remote SSH via SSH_CONNECTION / ANTIGRAVITY_REMOTE / antigravity-server / headless VSCODE_IPC_HOOK_CLI
+  assert.deepEqual(
+    detectRemoteHostEnvironment({
+      platform: 'linux',
+      env: { SSH_CONNECTION: '10.0.0.1 54321 10.0.0.2 22' },
+    }),
+    { isWslRemote: false, isRemoteSsh: true, isRemoteHost: true, remoteKind: 'ssh' }
+  );
+  assert.deepEqual(
+    detectRemoteHostEnvironment({
+      platform: 'linux',
+      env: { ANTIGRAVITY_REMOTE: '1' },
+    }),
+    { isWslRemote: false, isRemoteSsh: true, isRemoteHost: true, remoteKind: 'ssh' }
+  );
+  assert.deepEqual(
+    detectRemoteHostEnvironment({
+      platform: 'linux',
+      env: {},
+      execPath: '/home/dev/.antigravity-server/bin/1.0/node',
+    }),
+    { isWslRemote: false, isRemoteSsh: true, isRemoteHost: true, remoteKind: 'ssh' }
+  );
+  assert.deepEqual(
+    detectRemoteHostEnvironment({
+      platform: 'linux',
+      env: { VSCODE_IPC_HOOK_CLI: '/run/user/1000/vscode-ipc-remote.sock' },
+    }),
+    { isWslRemote: false, isRemoteSsh: true, isRemoteHost: true, remoteKind: 'ssh' }
+  );
+
+  // Native Linux desktop (including launching from local IDE terminal with DISPLAY + VSCODE_IPC_HOOK_CLI)
+  assert.deepEqual(
+    detectRemoteHostEnvironment({
+      platform: 'linux',
+      env: {
+        DISPLAY: ':0',
+        VSCODE_IPC_HOOK_CLI: '/run/user/1000/vscode-ipc-local.sock',
+        SSH_AUTH_SOCK: '/run/user/1000/keyring/ssh',
+      },
+      procVersion: 'Linux version 6.8.0-45-generic (Ubuntu)',
+      execPath: '/usr/share/antigravity/antigravity',
+    }),
+    { isWslRemote: false, isRemoteSsh: false, isRemoteHost: false, remoteKind: '' }
+  );
+  assert.deepEqual(
+    detectRemoteHostEnvironment({
+      platform: 'linux',
+      env: { XDG_CONFIG_HOME: '/home/dev/.config' },
+      procVersion: 'Linux version 6.8.0-45-generic (Ubuntu)',
+    }),
+    { isWslRemote: false, isRemoteSsh: false, isRemoteHost: false, remoteKind: '' }
+  );
+  // Non-Linux platforms never flag WSL even if WSL_* leaked into env
+  assert.deepEqual(
+    detectRemoteHostEnvironment({
+      platform: 'win32',
+      env: { WSL_DISTRO_NAME: 'Ubuntu' },
+    }),
+    { isWslRemote: false, isRemoteSsh: false, isRemoteHost: false, remoteKind: '' }
+  );
+});
+
+test('Issue #118: bridge controller, launcher provisioning, and relaunch API handle WSL2, Remote SSH, native Linux desktop, and WSL active CDP targets cleanly', async () => {
+  const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), 'ag-issue118-remote-'));
+  const desktopFileContent = [
+    '[Desktop Entry]',
+    'Type=Application',
+    'Name=Antigravity',
+    'Exec=/opt/Antigravity/antigravity %U',
+    '',
+  ].join('\n');
+
+  const createHomeWithDesktopEntry = (name) => {
+    const home = path.join(tmpDir, name);
+    const appsDir = path.join(home, '.local', 'share', 'applications');
+    const ideDir = path.join(home, '.antigravity-ide');
+    fs.mkdirSync(appsDir, { recursive: true });
+    fs.mkdirSync(ideDir, { recursive: true });
+    const desktopFile = path.join(appsDir, 'antigravity.desktop');
+    const argvFile = path.join(ideDir, 'argv.json');
+    fs.writeFileSync(desktopFile, desktopFileContent, 'utf8');
+    fs.writeFileSync(argvFile, '{\n  "enable-crash-reporter": true\n}\n', 'utf8');
+    return { home, desktopFile, argvFile };
+  };
+
+  let cdpHttpServer = null;
+  try {
+    // 1. WSL2 without local CDP: reports remote WSL, disables relaunch, skips .desktop and argv.json auto-patching
+    const wslHome = createHomeWithDesktopEntry('wsl-home');
+    const wslEnv = {
+      WSL_DISTRO_NAME: 'Ubuntu-24.04',
+      XDG_CONFIG_HOME: path.join(wslHome.home, '.config'),
+      XDG_DATA_HOME: path.join(wslHome.home, '.local', 'share'),
+    };
+    const wslCtrl = createWindowBridgeController({
+      handleApiRequest: async () => ({ status: 200, body: '{}' }),
+      readAssetFn: async () => '',
+      getSettingsFn: () => ({ enableWindowOverlay: true, windowMountMode: 'dual', autoConfigureLaunch: true }),
+      getBundleVersionFn: () => 'v118',
+      env: wslEnv,
+      platform: 'linux',
+      homeDir: wslHome.home,
+      autoConfigureIdeArgv: true,
+      allowDesktopLauncherInTest: true,
+    });
+    const wslSync = await wslCtrl.syncAllWindows();
+    const wslStatus = wslCtrl.getBridgeStatus();
+    assert.equal(wslSync.reason, 'no_devtools_port');
+    assert.equal(wslStatus.state, 'no_devtools_port');
+    assert.equal(wslStatus.isRemoteHost, true);
+    assert.equal(wslStatus.isWslRemote, true);
+    assert.equal(wslStatus.remoteKind, 'wsl');
+    assert.equal(wslStatus.canRelaunch, false);
+    assert.equal(wslStatus.launcherConfigured, false);
+    assert.equal(fs.readFileSync(wslHome.desktopFile, 'utf8'), desktopFileContent, 'WSL must not patch .desktop');
+    assert.equal(
+      fs.readFileSync(wslHome.argvFile, 'utf8'),
+      '{\n  "enable-crash-reporter": true\n}\n',
+      'WSL must not patch IDE argv.json'
+    );
+    await wslCtrl.stop();
+
+    // 2. Remote SSH (SSH_CONNECTION & antigravity-server): reports remote SSH, disables relaunch, skips .desktop patching
+    const sshHome = createHomeWithDesktopEntry('ssh-home');
+    const sshEnv = {
+      SSH_CONNECTION: '192.168.1.10 51234 192.168.1.20 22',
+      XDG_CONFIG_HOME: path.join(sshHome.home, '.config'),
+      XDG_DATA_HOME: path.join(sshHome.home, '.local', 'share'),
+    };
+    const sshCtrl = createWindowBridgeController({
+      handleApiRequest: async () => ({ status: 200, body: '{}' }),
+      readAssetFn: async () => '',
+      getSettingsFn: () => ({ enableWindowOverlay: true, windowMountMode: 'dual', autoConfigureLaunch: true }),
+      getBundleVersionFn: () => 'v118',
+      env: sshEnv,
+      platform: 'linux',
+      homeDir: sshHome.home,
+      autoConfigureIdeArgv: true,
+      allowDesktopLauncherInTest: true,
+    });
+    await sshCtrl.syncAllWindows();
+    const sshStatus = sshCtrl.getBridgeStatus();
+    assert.equal(sshStatus.isRemoteHost, true);
+    assert.equal(sshStatus.isWslRemote, false);
+    assert.equal(sshStatus.remoteKind, 'ssh');
+    assert.equal(sshStatus.canRelaunch, false);
+    assert.equal(fs.readFileSync(sshHome.desktopFile, 'utf8'), desktopFileContent, 'Remote SSH must not patch .desktop');
+    await sshCtrl.stop();
+
+    // 3. Native Linux desktop: preserves isRemoteHost=false, canRelaunch=true, and .desktop auto-patch flow
+    const nativeHome = createHomeWithDesktopEntry('native-linux-home');
+    const nativeEnv = {
+      DISPLAY: ':0',
+      XDG_CONFIG_HOME: path.join(nativeHome.home, '.config'),
+      XDG_DATA_HOME: path.join(nativeHome.home, '.local', 'share'),
+    };
+    const nativeCtrl = createWindowBridgeController({
+      handleApiRequest: async () => ({ status: 200, body: '{}' }),
+      readAssetFn: async () => '',
+      getSettingsFn: () => ({ enableWindowOverlay: true, windowMountMode: 'dual', autoConfigureLaunch: true }),
+      getBundleVersionFn: () => 'v118',
+      env: nativeEnv,
+      platform: 'linux',
+      homeDir: nativeHome.home,
+      procVersion: 'Linux version 6.8.0-45-generic (Ubuntu)',
+      autoConfigureIdeArgv: true,
+      allowDesktopLauncherInTest: true,
+    });
+    await nativeCtrl.syncAllWindows();
+    const nativeStatus = nativeCtrl.getBridgeStatus();
+    assert.equal(nativeStatus.isRemoteHost, false);
+    assert.equal(nativeStatus.isWslRemote, false);
+    assert.equal(nativeStatus.remoteKind, '');
+    assert.equal(nativeStatus.canRelaunch, true);
+    assert.equal(nativeStatus.launcherConfigured, true);
+    assert.match(
+      fs.readFileSync(nativeHome.desktopFile, 'utf8'),
+      /--remote-debugging-port=0/,
+      'Native Linux desktop .desktop auto-patch remains intact'
+    );
+    await nativeCtrl.stop();
+
+    // 4. Direct launcher & API guards in WSL2 / Remote SSH skip cleanly with structured 400 error
+    const wslProvRes = await ensureDesktopLaunchEntriesConfigured({
+      enabled: true,
+      product: 'both',
+      env: wslEnv,
+      platform: 'linux',
+      homeDir: wslHome.home,
+      allowInTest: true,
+    });
+    assert.equal(wslProvRes.checked, false);
+    assert.equal(wslProvRes.updated, false);
+    assert.equal(wslProvRes.reason, 'wsl_remote_skipped');
+
+    const sshProvRes = await ensureDesktopLaunchEntriesConfigured({
+      enabled: true,
+      product: 'both',
+      env: { ANTIGRAVITY_AGENTAPI_EXE: '/home/dev/.antigravity-server/bin/agentapi' },
+      platform: 'linux',
+      homeDir: sshHome.home,
+      allowInTest: true,
+    });
+    assert.equal(sshProvRes.checked, false);
+    assert.equal(sshProvRes.reason, 'remote_host_skipped');
+
+    const wslRelaunchDirect = await triggerDesktopHostRelaunch({
+      env: wslEnv,
+      platform: 'linux',
+      homeDir: wslHome.home,
+      allowInTest: true,
+    });
+    assert.equal(wslRelaunchDirect.ok, false);
+    assert.equal(wslRelaunchDirect.status, 400);
+    assert.equal(wslRelaunchDirect.errorCode, 'unsupported_remote_host');
+    assert.equal(wslRelaunchDirect.remoteKind, 'wsl');
+
+    const apiWslRes = await executeBridgeRelaunchAction(
+      { product: 'desktop' },
+      { env: wslEnv, platform: 'linux' }
+    );
+    assert.equal(apiWslRes.status, 400);
+    const apiWslBody = JSON.parse(apiWslRes.body);
+    assert.equal(apiWslBody.ok, false);
+    assert.equal(apiWslBody.errorCode, 'unsupported_remote_host');
+    assert.equal(apiWslBody.isRemoteHost, true);
+    assert.equal(apiWslBody.isWslRemote, true);
+    assert.equal(apiWslBody.remoteKind, 'wsl');
+
+    const apiSshRes = await executeBridgeRelaunchAction(
+      { product: 'desktop' },
+      { env: sshEnv, platform: 'linux' }
+    );
+    assert.equal(apiSshRes.status, 400);
+    const apiSshBody = JSON.parse(apiSshRes.body);
+    assert.equal(apiSshBody.ok, false);
+    assert.equal(apiSshBody.errorCode, 'unsupported_remote_host');
+    assert.equal(apiSshBody.isRemoteHost, true);
+    assert.equal(apiSshBody.isWslRemote, false);
+    assert.equal(apiSshBody.remoteKind, 'ssh');
+
+    // 5. WSL2 with manually linked active DevToolsActivePort stays mounted/active normally
+    const wslCdpHome = path.join(tmpDir, 'wsl-active-cdp');
+    fs.mkdirSync(wslCdpHome, { recursive: true });
+    const wslPortFile = path.join(wslCdpHome, 'DevToolsActivePort');
+    const winCtx = vm.createContext({});
+    winCtx.window = winCtx;
+    winCtx.globalThis = winCtx;
+
+    class WslActiveMockWs {
+      constructor(url) {
+        this.url = url;
+        this.listeners = new Map();
+        queueMicrotask(() => this._emit('open', {}));
+      }
+      addEventListener(type, fn) {
+        if (!this.listeners.has(type)) this.listeners.set(type, []);
+        this.listeners.get(type).push(fn);
+      }
+      send(raw) {
+        const msg = JSON.parse(raw);
+        if (msg.method === 'Runtime.evaluate') {
+          const val = vm.runInContext(msg.params.expression, winCtx);
+          Promise.resolve(val).then((result) =>
+            this._emit('message', {
+              data: JSON.stringify({ id: msg.id, result: { result: { value: result } } }),
+            })
+          );
+        }
+      }
+      close() {}
+      _emit(type, ev) {
+        for (const fn of this.listeners.get(type) || []) fn(ev);
+      }
+    }
+
+    cdpHttpServer = http.createServer((req, res) => {
+      const port = cdpHttpServer.address().port;
+      if (req.url === '/json/version') {
+        res.writeHead(200, { 'Content-Type': 'application/json' });
+        res.end(JSON.stringify({ webSocketDebuggerUrl: `ws://127.0.0.1:${port}/devtools/browser/wsl-linked` }));
+        return;
+      }
+      if (req.url === '/json/list') {
+        res.writeHead(200, { 'Content-Type': 'application/json' });
+        res.end(
+          JSON.stringify([
+            {
+              id: 'wsl-win1',
+              type: 'page',
+              url: 'https://127.0.0.1:61001/c/11111111-1111-1111-1111-111111111111',
+              webSocketDebuggerUrl: `ws://127.0.0.1:${port}/devtools/page/wsl-win1`,
+            },
+          ])
+        );
+        return;
+      }
+      res.writeHead(404);
+      res.end();
+    });
+    await new Promise((resolve) => cdpHttpServer.listen(0, '127.0.0.1', resolve));
+    fs.writeFileSync(wslPortFile, `${cdpHttpServer.address().port}\n/devtools/browser/wsl-linked`, 'utf8');
+
+    const mockOverlayJs = `
+      (() => {
+        const br = window.__AGUsageMonitorBridge;
+        window.__AGUsageMonitorOverlay = {
+          bundleVersion: br.bundleVersion,
+          ensureAlive: () => true,
+          dispose: () => {},
+        };
+      })();
+    `;
+    const wslActiveCtrl = createWindowBridgeController({
+      handleApiRequest: async () => ({ status: 200, body: '{}' }),
+      readAssetFn: async (rel) => (rel === 'styles.css' ? ':host{}' : mockOverlayJs),
+      getSettingsFn: () => ({ enableWindowOverlay: true, windowMountMode: 'dual' }),
+      getBundleVersionFn: () => 'v118-active',
+      env: {
+        WSL_DISTRO_NAME: 'Ubuntu-24.04',
+        ANTIGRAVITY_DEVTOOLS_PORT_FILE: wslPortFile,
+      },
+      platform: 'linux',
+      homeDir: wslCdpHome,
+      WebSocketImpl: WslActiveMockWs,
+    });
+    const activeSync = await wslActiveCtrl.syncAllWindows();
+    const activeStatus = wslActiveCtrl.getBridgeStatus();
+    assert.equal(activeSync.ok, true);
+    assert.equal(activeSync.aliveCount, 1);
+    assert.equal(activeStatus.state, 'active');
+    assert.equal(activeStatus.aliveCount, 1);
+    assert.equal(activeStatus.isRemoteHost, true);
+    assert.equal(activeStatus.isWslRemote, true);
+    assert.equal(activeStatus.canRelaunch, false);
+    await wslActiveCtrl.stop();
+  } finally {
+    if (cdpHttpServer) {
+      await new Promise((resolve) => cdpHttpServer.close(resolve));
+    }
+    fs.rmSync(tmpDir, { recursive: true, force: true });
+  }
 });

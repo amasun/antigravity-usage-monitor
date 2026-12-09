@@ -427,6 +427,88 @@ function createMockDom() {
   return { win, doc, body, MockElement, MockText, observers };
 }
 
+test('host packs distinguish free context tokens from the Free plan', (t) => {
+  const { win, doc, body, MockElement, MockText } = createMockDom();
+  const prevWindow = globalThis.window;
+  const prevDocument = globalThis.document;
+  globalThis.window = win;
+  globalThis.document = doc;
+  t.after(() => {
+    win[HOST_I18N_GLOBAL_KEY]?.dispose();
+    globalThis.window = prevWindow;
+    globalThis.document = prevDocument;
+  });
+
+  const plan = body.appendChild(new MockElement('span')).appendChild(new MockText('Free'));
+  const panel = body.appendChild(new MockElement('div', { attrs: { 'data-testid': 'context-usage-panel' } }));
+  const list = panel.appendChild(new MockElement('dl'));
+  const label = list.appendChild(new MockElement('dt')).appendChild(new MockText('Free'));
+  const count = list.appendChild(new MockElement('dd')).appendChild(new MockText('347.5K'));
+
+  const labels = [
+    ['zh-CN', '剩余', '免费版'],
+    ['zh-TW', '剩餘', '免費版'],
+    ['ja-JP', '残り', '無料'],
+    ['ko-KR', '남음', '무료'],
+    ['de-DE', 'Verbleibend', 'Kostenlos'],
+    ['fr-FR', 'Restant', 'Gratuit'],
+  ];
+  for (const [locale, remaining, freePlan] of labels) {
+    const pack = JSON.parse(readFileSync(join(REAL_HOST_I18N_ROOT, 'dist', 'packs', `${locale}.json`), 'utf8'));
+    for (const depth of ['light', 'deep']) {
+      const payload = compileHostI18nRuntimePayload(pack, depth);
+      applyHostI18nInPage(payload, 'context-free');
+      assert.equal(label.nodeValue, remaining);
+      assert.equal(count.nodeValue, '347.5K');
+      assert.equal(plan.nodeValue, freePlan);
+    }
+  }
+  win[HOST_I18N_GLOBAL_KEY].dispose();
+  assert.equal(label.nodeValue, 'Free');
+  assert.equal(plan.nodeValue, 'Free');
+});
+
+test('Chinese packs translate joined and split token totals and quota percentages', (t) => {
+  const { win, doc, body, MockElement, MockText } = createMockDom();
+  const prevWindow = globalThis.window;
+  const prevDocument = globalThis.document;
+  globalThis.window = win;
+  globalThis.document = doc;
+  t.after(() => {
+    win[HOST_I18N_GLOBAL_KEY]?.dispose();
+    globalThis.window = prevWindow;
+    globalThis.document = prevDocument;
+  });
+
+  const cases = [
+    { parts: ['164.5K', ' of', ' ', '512K', ' tokens'], ratio: '164.5K / 512K' },
+    { parts: ['0 of 1.5M tokens'], ratio: '0 / 1.5M' },
+    { parts: ['58', '% left'], simplified: '剩余 58%', traditional: '剩餘 58%' },
+    { parts: ['58% left'], simplified: '剩余 58%', traditional: '剩餘 58%' },
+    { parts: ['32', '% used'], simplified: '已用 32%', traditional: '已用 32%' },
+    { parts: ['32% used'], simplified: '已用 32%', traditional: '已用 32%' },
+  ];
+  const rows = cases.map(({ parts }) => {
+    const row = body.appendChild(new MockElement('span'));
+    return parts.map((part) => row.appendChild(new MockText(part)));
+  });
+  for (const [locale, language, tokenUnit] of [
+    ['zh-CN', 'simplified', '词元'],
+    ['zh-TW', 'traditional', '詞元'],
+  ]) {
+    const pack = JSON.parse(readFileSync(join(REAL_HOST_I18N_ROOT, 'dist', 'packs', `${locale}.json`), 'utf8'));
+    for (const depth of ['light', 'deep']) {
+      applyHostI18nInPage(compileHostI18nRuntimePayload(pack, depth), 'context-totals');
+      for (const [i, sample] of cases.entries()) {
+        const expected = sample.ratio ? `${sample.ratio} ${depth === 'light' ? 'Token' : tokenUnit}` : sample[language];
+        assert.equal(rows[i].map((node) => node.nodeValue).join(''), expected);
+      }
+    }
+  }
+  win[HOST_I18N_GLOBAL_KEY].dispose();
+  assert.deepEqual(rows.map((row) => row.map((node) => node.nodeValue)), cases.map(({ parts }) => parts));
+});
+
 test('Issue #77: runtime translator handles NodeList mutations for dynamic UI and adjacent text', (t) => {
   const { win, doc, body, MockElement, MockText, observers } = createMockDom();
   const prevWindow = globalThis.window;

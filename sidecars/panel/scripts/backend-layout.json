@@ -37,10 +37,6 @@
       "wave": 1,
       "loader": "vm"
     },
-    "backend/proxy/host-profile.mjs": {
-      "wave": 1,
-      "loader": "vm"
-    },
     "backend/metrics/activity.mjs": {
       "wave": 1,
       "loader": "native"
@@ -654,7 +650,6 @@
     "launcher": [
       "core",
       "settings",
-      "proxy",
       "host",
       "shared"
     ],
@@ -826,7 +821,6 @@
     "backend/core/http-helpers.mjs",
     "backend/proxy/system-proxy.mjs",
     "backend/proxy/tunnel.mjs",
-    "backend/proxy/host-profile.mjs",
     "backend/storage/sqlite/client.mjs",
     "backend/storage/ledger/codec.mjs",
     "backend/storage/cache/json-files.mjs",
@@ -967,6 +961,8 @@
     "Response",
     "SidecarApp",
     "basename",
+    "chmodSync",
+    "closeSync",
     "console",
     "cpSync",
     "delimiter",
@@ -975,20 +971,25 @@
     "existsSync",
     "fetch",
     "fileURLToPath",
+    "fsyncSync",
     "homedir",
     "join",
     "lstatSync",
     "mkdirSync",
+    "openSync",
+    "parentPort",
     "pathWin32",
     "posixPath",
     "process",
     "readFileSync",
     "readdirSync",
     "readlinkSync",
+    "realpathSync",
     "renameSync",
     "rmSync",
     "spawnSync",
     "statSync",
+    "threadId",
     "tmpdir",
     "unlinkSync",
     "winPath",

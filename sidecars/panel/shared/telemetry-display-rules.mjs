@@ -4,7 +4,11 @@
 
 import {
   METRIC_STAGE_FAMILY_DEFS,
+  normalizePromptCacheAlertEnabled,
+  normalizePromptCacheMinContextPct,
+  normalizePromptCacheWarnBeforeSec,
   resolveMetricStageRule,
+  resolvePromptCacheTtlSec,
 } from './settings-normalization.mjs';
 
 export const THIRD_PARTY_POOL_RE =
@@ -415,4 +419,155 @@ export function scaleBucketsExact(buckets, keys, targetTotal) {
     }
   }
   return out;
+}
+
+/**
+ * 将剩余缓存秒数格式化为紧凑倒计时文本（如 `4m12s`、`45s`、`1h05m`）。
+ *
+ * @param {number} totalSeconds
+ * @returns {string}
+ */
+export function formatPromptCacheCountdown(totalSeconds) {
+  const sec = Math.max(0, Math.floor(Number(totalSeconds) || 0));
+  if (sec < 60) return `${sec}s`;
+  const mins = Math.floor(sec / 60);
+  const remSec = sec % 60;
+  if (mins < 60) {
+    return remSec > 0 ? `${mins}m${String(remSec).padStart(2, '0')}s` : `${mins}m`;
+  }
+  const hrs = Math.floor(mins / 60);
+  const remMin = mins % 60;
+  return remMin > 0 ? `${hrs}h${String(remMin).padStart(2, '0')}m` : `${hrs}h`;
+}
+
+export function formatPromptCacheContextSummary(contextPct, contextTokens = 0) {
+  const pctNum = Number(contextPct);
+  const tokNum = Math.max(0, Number(contextTokens || 0));
+  const hasPct = Number.isFinite(pctNum) && pctNum > 0;
+  const pctStr = hasPct ? `${Math.round(pctNum)}%` : '';
+  const tokStr = tokNum > 0 ? formatCompactTokens(tokNum) : '';
+  if (pctStr && tokStr) return `${pctStr} (${tokStr})`;
+  return pctStr || tokStr || '0%';
+}
+
+/**
+ * 统一评估主会话 Prompt Cache 参考状态与临期触发条件（跨后端通知调度、胶囊槽位、上下文徽章与浮层提醒共用）。
+ *
+ * @param {Record<string, any> | null | undefined} promptCache
+ * @param {Record<string, any> | null | undefined} settings
+ * @param {number} [nowMs=Date.now()]
+ */
+export function evaluatePromptCacheStatus(promptCache, settings = null, nowMs = Date.now()) {
+  const enabled = normalizePromptCacheAlertEnabled(settings?.promptCacheAlertEnabled);
+  const minContextPct = normalizePromptCacheMinContextPct(settings?.promptCacheMinContextPct);
+  const configuredWarnSec = normalizePromptCacheWarnBeforeSec(settings?.promptCacheWarnBeforeSec);
+  const contextTokens = Math.max(0, Number(promptCache?.contextTokens || 0));
+  const contextLimitTokens = Math.max(0, Number(promptCache?.contextLimitTokens || 0));
+  const rawPct = Number(promptCache?.contextPct);
+  const contextPct =
+    Number.isFinite(rawPct) && rawPct > 0
+      ? Math.round(rawPct * 10) / 10
+      : contextLimitTokens > 0 && contextTokens > 0
+        ? Math.round((contextTokens / contextLimitTokens) * 1000) / 10
+        : 0;
+  const base = {
+    enabled,
+    state: 'disabled', // 'disabled' | 'idle_empty' | 'model_disabled' | 'running' | 'compacted' | 'below_threshold' | 'warm' | 'expiring' | 'expired'
+    toneClass: '',
+    tier: 'muted',
+    ttlSec: 0,
+    ttlSource: 'disabled',
+    warnBeforeSec: configuredWarnSec,
+    minContextPct,
+    elapsedSec: 0,
+    remainingSec: 0,
+    shouldAlert: false,
+    cycleKey: '',
+    lastTouchMs: 0,
+    cascadeId: String(promptCache?.cascadeId || ''),
+    title: String(promptCache?.title || ''),
+    hasRunningSubagents: Boolean(promptCache?.hasRunningSubagents),
+    waitingApproval: Boolean(promptCache?.waitingApproval),
+    contextTokens,
+    contextPct,
+    modelLabel: String(promptCache?.modelLabel || ''),
+    modelFamily: String(promptCache?.modelFamily || 'Other'),
+    modelGroupId: String(promptCache?.modelGroupId || ''),
+  };
+
+  if (!enabled) return base;
+  if (!promptCache || typeof promptCache !== 'object') {
+    return { ...base, state: 'idle_empty' };
+  }
+
+  const lastTouchMs = Number(promptCache.lastTouchMs || 0);
+  const resolvedTtl = resolvePromptCacheTtlSec(promptCache, settings);
+  const ttlSec = resolvedTtl.ttlSec;
+  const effectiveWarnSec = ttlSec > 0 ? Math.min(configuredWarnSec, Math.max(15, ttlSec - 10)) : configuredWarnSec;
+  const common = {
+    ...base,
+    ttlSec,
+    ttlSource: resolvedTtl.source,
+    warnBeforeSec: effectiveWarnSec,
+    lastTouchMs: lastTouchMs > 0 ? Math.floor(lastTouchMs) : 0,
+    modelFamily: resolvedTtl.family,
+    cycleKey:
+      promptCache.cascadeId && lastTouchMs > 0
+        ? `${String(promptCache.cascadeId).toLowerCase()}:${Math.floor(lastTouchMs)}`
+        : '',
+  };
+
+  if (ttlSec <= 0) {
+    return { ...common, state: 'model_disabled' };
+  }
+  if (promptCache.isMainRunning === true) {
+    return { ...common, state: 'running', toneClass: 'tone-info', tier: 'info' };
+  }
+  if (!(lastTouchMs > 0)) {
+    return { ...common, state: 'idle_empty' };
+  }
+  if (promptCache.lastStepIsCompaction === true) {
+    return { ...common, state: 'compacted' };
+  }
+  if (minContextPct > 0 && common.contextPct < minContextPct) {
+    return { ...common, state: 'below_threshold' };
+  }
+
+  const safeNow = Number.isFinite(Number(nowMs)) ? Number(nowMs) : Date.now();
+  const elapsedSec = Math.max(0, Math.floor((safeNow - lastTouchMs) / 1000));
+  const remainingSec = ttlSec - elapsedSec;
+
+  if (remainingSec <= 0) {
+    return {
+      ...common,
+      state: 'expired',
+      toneClass: 'tone-danger',
+      tier: 'danger',
+      elapsedSec,
+      remainingSec: 0,
+      shouldAlert: false,
+    };
+  }
+
+  if (remainingSec <= effectiveWarnSec) {
+    return {
+      ...common,
+      state: 'expiring',
+      toneClass: 'tone-warn',
+      tier: 'warn',
+      elapsedSec,
+      remainingSec,
+      shouldAlert: !common.hasRunningSubagents && !common.waitingApproval,
+    };
+  }
+
+  return {
+    ...common,
+    state: 'warm',
+    toneClass: 'tone-good',
+    tier: 'good',
+    elapsedSec,
+    remainingSec,
+    shouldAlert: false,
+  };
 }

@@ -516,3 +516,162 @@ export function createDevToolsPortProber(options = {}) {
     getNegativeCacheSize: () => negativeCache.size,
   };
 }
+
+/**
+ * 结合当前宿主产品身份、DevTools 探活报告与已发现的主窗口目标，计算当前宿主自身是否已连通调试端口及是否存在陈旧端口。
+ * 当 `ownHostProduct` 明确为 `'desktop'` 或 `'ide'` 时，另一端已挂载不会掩盖当前宿主缺失调试端口的状态。
+ *
+ * @param {{
+ *   ownHostProduct?: 'desktop'|'ide'|'',
+ *   probeReport?: Record<string, any>|null,
+ *   discoveredTargets?: Array<Record<string, any>>,
+ * }} [options]
+ */
+export function resolveCurrentHostProbeState({
+  ownHostProduct = '',
+  probeReport = null,
+  discoveredTargets = [],
+} = {}) {
+  const ownProd = ownHostProduct === 'desktop' || ownHostProduct === 'ide' ? ownHostProduct : '';
+  const nonVsLiveProducts = (
+    Array.isArray(probeReport?.liveProducts) ? probeReport.liveProducts : []
+  ).filter((p) => p === 'desktop' || p === 'ide');
+  const nonVsStaleFiles = (
+    Array.isArray(probeReport?.staleFiles) ? probeReport.staleFiles : []
+  ).filter((f) => f?.product === 'desktop' || f?.product === 'ide');
+  const nonVsTransientFiles = (
+    Array.isArray(probeReport?.transientTimeoutFiles) ? probeReport.transientTimeoutFiles : []
+  ).filter((f) => f?.product === 'desktop' || f?.product === 'ide');
+  const nonVsStaleProducts = Array.from(
+    new Set([
+      ...nonVsStaleFiles.map((f) => f.product),
+      ...nonVsTransientFiles.map((f) => f.product),
+    ])
+  );
+  const effectiveLiveSet = new Set(nonVsLiveProducts);
+  if (discoveredTargets.some((t) => !t.isVsCodeHost && !t.isIdeWorkbench)) {
+    effectiveLiveSet.add('desktop');
+  }
+  if (discoveredTargets.some((t) => !t.isVsCodeHost && t.isIdeWorkbench)) {
+    effectiveLiveSet.add('ide');
+  }
+  const effectiveLiveProducts = Array.from(effectiveLiveSet);
+
+  if (!ownProd) {
+    const vsCodePortSet = new Set(
+      Array.isArray(probeReport?.vsCodeLivePorts) ? probeReport.vsCodeLivePorts : []
+    );
+    const hasAnyNonVsLivePort =
+      Array.isArray(probeReport?.livePorts) &&
+      probeReport.livePorts.some((p) => !vsCodePortSet.has(p));
+    return {
+      ownProd: '',
+      hasLive:
+        effectiveLiveProducts.length > 0 ||
+        discoveredTargets.some((t) => !t.isVsCodeHost) ||
+        hasAnyNonVsLivePort,
+      hasDead:
+        nonVsStaleFiles.length > 0 ||
+        nonVsTransientFiles.length > 0 ||
+        Boolean(probeReport?.explicitPortUnreachable),
+      staleDetected: nonVsStaleFiles.length > 0,
+      hasTransientTimeout:
+        nonVsTransientFiles.length > 0 ||
+        nonVsStaleFiles.some((f) => f?.reason === 'PROBE_TIMEOUT'),
+      liveProducts: effectiveLiveProducts,
+      staleProducts: nonVsStaleProducts,
+    };
+  }
+
+  const ownStaleFiles = nonVsStaleFiles.filter((f) => f?.product === ownProd);
+  const ownTransientFiles = nonVsTransientFiles.filter((f) => f?.product === ownProd);
+  return {
+    ownProd,
+    hasLive: effectiveLiveSet.has(ownProd),
+    hasDead:
+      ownStaleFiles.length > 0 ||
+      ownTransientFiles.length > 0 ||
+      Boolean(probeReport?.explicitPortUnreachable),
+    staleDetected: ownStaleFiles.length > 0,
+    hasTransientTimeout:
+      ownTransientFiles.length > 0 ||
+      ownStaleFiles.some((f) => f?.reason === 'PROBE_TIMEOUT'),
+    liveProducts: effectiveLiveProducts,
+    staleProducts: nonVsStaleProducts,
+  };
+}
+
+/**
+ * 在共享桥接租约 follower 退让分支中合并状态：当本进程已确认自身宿主产品时，
+ * 优先锁定自身 `targetProduct`，防止外部跨端 leader 租约中的 `targetProduct`、`argvConfigured` 或另一端存活状态倒灌。
+ */
+export function resolveFollowerBridgeStatus({
+  lease,
+  ownHostProduct = '',
+  lastTargetProduct = 'auto',
+  lastStalePortDetected = false,
+  enabled = true,
+  antigravityNeedsCdp = true,
+  localLauncherFlags,
+  macFollowerSnap,
+  canRelaunch = false,
+} = {}) {
+  const ownProd = ownHostProduct === 'desktop' || ownHostProduct === 'ide' ? ownHostProduct : '';
+  const targetProduct = String(ownProd || lease?.targetProduct || lastTargetProduct || 'auto');
+  const leaseTargetMatchesOwn =
+    !ownProd ||
+    !lease?.targetProduct ||
+    lease.targetProduct === 'auto' ||
+    lease.targetProduct === ownProd;
+  const hasLeaseConfiguredFlag =
+    leaseTargetMatchesOwn &&
+    (typeof lease?.launcherConfigured === 'boolean' || typeof lease?.argvConfigured === 'boolean');
+  const mergedConfigured = hasLeaseConfiguredFlag
+    ? Boolean(lease?.launcherConfigured || lease?.argvConfigured)
+    : Boolean(localLauncherFlags?.launcherConfigured);
+  const leaseHasProductBreakdown =
+    Array.isArray(lease?.liveProducts) || Array.isArray(lease?.staleProducts);
+  const leaseLiveProducts = Array.isArray(lease?.liveProducts) ? lease.liveProducts : [];
+  const leaseStaleProducts = Array.isArray(lease?.staleProducts) ? lease.staleProducts : [];
+  let state = String(lease?.syncState || 'active');
+  let stalePortDetected =
+    leaseTargetMatchesOwn && typeof lease?.stalePortDetected === 'boolean'
+      ? lease.stalePortDetected
+      : Boolean(lastStalePortDetected);
+  if (ownProd && leaseHasProductBreakdown) {
+    const ownLiveInLease = leaseLiveProducts.includes(ownProd);
+    const ownStaleInLease = leaseStaleProducts.includes(ownProd);
+    stalePortDetected = ownStaleInLease;
+    state = ownLiveInLease
+      ? 'active'
+      : antigravityNeedsCdp
+        ? ownStaleInLease
+          ? 'cdp_unreachable'
+          : 'no_devtools_port'
+        : 'disabled';
+  }
+  return {
+    state,
+    enabled: Boolean(enabled),
+    aliveCount: Number(lease?.aliveCount || 0),
+    targets: Number(lease?.targets || 0),
+    argvUpdatedThisBoot:
+      leaseTargetMatchesOwn && typeof lease?.argvUpdatedThisBoot === 'boolean'
+        ? lease.argvUpdatedThisBoot
+        : Boolean(localLauncherFlags?.argvUpdatedThisBoot),
+    argvConfigured: mergedConfigured,
+    launcherConfigured: mergedConfigured,
+    hasReadOnlyShortcuts:
+      leaseTargetMatchesOwn && typeof lease?.hasReadOnlyShortcuts === 'boolean'
+        ? lease.hasReadOnlyShortcuts
+        : Boolean(localLauncherFlags?.hasReadOnlyShortcuts),
+    stalePortDetected,
+    targetProduct,
+    macWrapperExists: Boolean(macFollowerSnap?.exists),
+    macDesktopWrapperExists: Boolean(macFollowerSnap?.desktopExists),
+    macIdeWrapperExists: Boolean(macFollowerSnap?.ideExists),
+    macWrapperPaths: macFollowerSnap?.paths || [],
+    canRelaunch: Boolean(leaseTargetMatchesOwn ? (lease?.canRelaunch ?? canRelaunch) : canRelaunch),
+    updatedAtMs: Date.now(),
+  };
+}

@@ -2,6 +2,12 @@
 
 import { LOCAL_ENDPOINT_ID } from '../../shared/window-bridge-protocol.mjs';
 import {
+  evaluatePromptCacheStatus,
+  formatPromptCacheContextSummary,
+  formatPromptCacheCountdown,
+} from '../../shared/telemetry-display-rules.mjs';
+import { execFile } from 'node:child_process';
+import {
   buildEndpointErrorResponse,
   clearRemoteEndpointCaches,
   clearRuntimeCaches,
@@ -21,6 +27,7 @@ import { ensureLsEndpointDiscovered } from '../upstream/discovery.mjs';
 import { getQuotaReservationLogSnapshot } from '../quota/reservation-tracker.mjs';
 import { isDeepStrictEqual } from 'node:util';
 import { isLocalBackgroundRebuildActive } from '../scanner/background-drain.mjs';
+import { loadSettings } from '../settings/store.mjs';
 import { lsRuntimeEndpoint } from '../core/environment.mjs';
 import { randomUUID } from 'node:crypto';
 import { scheduleSidecarRestart, syncCloudCatalog } from '../updater/plugin-updater.mjs';
@@ -369,6 +376,237 @@ function serializeDisplayTelemetry(payload, requestedListRevision) {
   return conversationsUnchanged ? body : `${body.slice(0, -1)},"conversations":${list.json}}`;
 }
 
+const MAX_PROMPT_CACHE_DESKTOP_TIMERS = 8;
+const MAX_NOTIFIED_PROMPT_CACHE_CYCLES = 64;
+const promptCacheDesktopTimers = new Map();
+const notifiedPromptCacheDesktopCycles = new Set();
+
+function rememberNotifiedPromptCacheCycle(cycleKey) {
+  if (!cycleKey) return;
+  if (notifiedPromptCacheDesktopCycles.has(cycleKey)) {
+    notifiedPromptCacheDesktopCycles.delete(cycleKey);
+  }
+  notifiedPromptCacheDesktopCycles.add(cycleKey);
+  while (notifiedPromptCacheDesktopCycles.size > MAX_NOTIFIED_PROMPT_CACHE_CYCLES) {
+    const oldest = notifiedPromptCacheDesktopCycles.values().next().value;
+    if (!oldest) break;
+    notifiedPromptCacheDesktopCycles.delete(oldest);
+  }
+}
+
+function clearPromptCacheDesktopTimerForKey(timerKey) {
+  const existing = promptCacheDesktopTimers.get(timerKey);
+  if (existing?.timer) {
+    clearTimeout(existing.timer);
+  }
+  promptCacheDesktopTimers.delete(timerKey);
+}
+
+export function clearPromptCacheDesktopAlerts() {
+  for (const rec of promptCacheDesktopTimers.values()) {
+    if (rec?.timer) clearTimeout(rec.timer);
+  }
+  promptCacheDesktopTimers.clear();
+}
+
+export function resetPromptCacheDesktopAlertState() {
+  clearPromptCacheDesktopAlerts();
+  notifiedPromptCacheDesktopCycles.clear();
+}
+
+function formatPromptCacheDesktopNotificationCopy(evalRes, settings) {
+  const lang = String(settings?.language || 'auto').toLowerCase();
+  const isZh = lang.startsWith('zh') || lang === 'auto';
+  const remText = formatPromptCacheCountdown(evalRes.remainingSec);
+  const ctxText = formatPromptCacheContextSummary(evalRes.contextPct, evalRes.contextTokens);
+  const modelText = evalRes.modelLabel || evalRes.modelFamily || 'Model';
+  const sessionText = String(evalRes.title || '').trim();
+  const shortSession = sessionText.length > 32 ? `${sessionText.slice(0, 31)}…` : sessionText;
+  if (isZh) {
+    return {
+      title: `主会话缓存即将过期（约剩 ${remText}）`,
+      body: `${shortSession ? `${shortSession} · ` : ''}${modelText} · 上下文 ${ctxText}，可尽快续聊或执行 /compact`,
+    };
+  }
+  return {
+    title: `Main session cache expiring (~${remText} left)`,
+    body: `${shortSession ? `${shortSession} · ` : ''}${modelText} · Context ${ctxText}. Resume or run /compact while warm.`,
+  };
+}
+
+function sendOsDesktopNotification(title, body, { platform = process.platform, execFileFn = execFile } = {}) {
+  const cleanTitle = String(title || '').replace(/[\r\n]+/g, ' ').trim().slice(0, 140);
+  const cleanBody = String(body || '').replace(/[\r\n]+/g, ' ').trim().slice(0, 240);
+  if (!cleanTitle || typeof execFileFn !== 'function') return;
+  try {
+    if (platform === 'darwin') {
+      execFileFn(
+        'osascript',
+        [
+          '-e',
+          'on run argv',
+          '-e',
+          'display notification (item 2 of argv) with title (item 1 of argv)',
+          '-e',
+          'end run',
+          '--',
+          cleanTitle,
+          cleanBody,
+        ],
+        { timeout: 5000 },
+        () => {}
+      );
+      return;
+    }
+    if (platform === 'win32') {
+      const psScript = [
+        "$ErrorActionPreference = 'SilentlyContinue'",
+        '$t = [string]$env:AG_PC_TITLE',
+        '$b = [string]$env:AG_PC_BODY',
+        'try {',
+        '  [Windows.UI.Notifications.ToastNotificationManager, Windows.UI.Notifications, ContentType = WindowsRuntime] > $null',
+        '  [Windows.Data.Xml.Dom.XmlDocument, Windows.Data.Xml.Dom.XmlDocument, ContentType = WindowsRuntime] > $null',
+        '  $escT = [System.Security.SecurityElement]::Escape($t)',
+        '  $escB = [System.Security.SecurityElement]::Escape($b)',
+        '  $xml = New-Object Windows.Data.Xml.Dom.XmlDocument',
+        '  $xml.LoadXml("<toast><visual><binding template=`"ToastGeneric`"><text>$escT</text><text>$escB</text></binding></visual></toast>")',
+        '  $toast = [Windows.UI.Notifications.ToastNotification]::new($xml)',
+        '  $appId = "{1AC14E77-02E7-4E5D-B744-2EB1AE5198B7}\\WindowsPowerShell\\v1.0\\powershell.exe"',
+        '  [Windows.UI.Notifications.ToastNotificationManager]::CreateToastNotifier($appId).Show($toast)',
+        '} catch {}',
+      ].join('; ');
+      execFileFn(
+        'powershell.exe',
+        ['-NoProfile', '-NonInteractive', '-WindowStyle', 'Hidden', '-Command', psScript],
+        {
+          timeout: 6000,
+          windowsHide: true,
+          env: {
+            ...process.env,
+            AG_PC_TITLE: cleanTitle,
+            AG_PC_BODY: cleanBody,
+          },
+        },
+        () => {}
+      );
+      return;
+    }
+    execFileFn(
+      'notify-send',
+      ['-a', 'Antigravity Usage Monitor', '-u', 'normal', '--', cleanTitle, cleanBody],
+      { timeout: 5000 },
+      () => {}
+    );
+  } catch {
+    // 桌面通知属于旁路提醒，任何异常静默忽略
+  }
+}
+
+export function syncPromptCacheDesktopAlertTimer(
+  promptCache,
+  settings,
+  {
+    endpointId = LOCAL_ENDPOINT_ID,
+    nowMs = Date.now(),
+    platform = process.platform,
+    execFileFn = execFile,
+    dispatchDesktopNotificationFn = null,
+    getLatestSettingsFn = loadSettings,
+  } = {}
+) {
+  const cascadeKey = String(promptCache?.cascadeId || '').trim().toLowerCase();
+  const timerKey = `${String(endpointId || LOCAL_ENDPOINT_ID)}::${cascadeKey}`;
+
+  if (
+    !settings ||
+    settings.promptCacheAlertEnabled !== true ||
+    settings.promptCacheDesktopNotify !== true
+  ) {
+    clearPromptCacheDesktopAlerts();
+    return { action: 'disabled' };
+  }
+  if (!cascadeKey) {
+    return { action: 'noop' };
+  }
+  if (lsRuntimeEndpoint.addr === 'test.invalid' && typeof dispatchDesktopNotificationFn !== 'function') {
+    clearPromptCacheDesktopTimerForKey(timerKey);
+    return { action: 'skipped_test_env' };
+  }
+
+  const evalRes = evaluatePromptCacheStatus(promptCache, settings, nowMs);
+  if (!evalRes.cycleKey || notifiedPromptCacheDesktopCycles.has(evalRes.cycleKey)) {
+    clearPromptCacheDesktopTimerForKey(timerKey);
+    return { action: 'already_notified_or_empty' };
+  }
+  if (evalRes.hasRunningSubagents || evalRes.waitingApproval) {
+    clearPromptCacheDesktopTimerForKey(timerKey);
+    return { action: 'paused_busy' };
+  }
+
+  const dispatchNow = (currentEval, currentSettings) => {
+    if (!currentEval.cycleKey || notifiedPromptCacheDesktopCycles.has(currentEval.cycleKey)) return false;
+    rememberNotifiedPromptCacheCycle(currentEval.cycleKey);
+    const copy = formatPromptCacheDesktopNotificationCopy(currentEval, currentSettings);
+    if (typeof dispatchDesktopNotificationFn === 'function') {
+      dispatchDesktopNotificationFn(copy, currentEval);
+    } else {
+      sendOsDesktopNotification(copy.title, copy.body, { platform, execFileFn });
+    }
+    return true;
+  };
+
+  if (evalRes.shouldAlert) {
+    clearPromptCacheDesktopTimerForKey(timerKey);
+    dispatchNow(evalRes, settings);
+    return { action: 'notified', cycleKey: evalRes.cycleKey };
+  }
+
+  if (evalRes.state === 'warm') {
+    const triggerAtMs =
+      evalRes.lastTouchMs + Math.max(0, evalRes.ttlSec - evalRes.warnBeforeSec) * 1000;
+    const delayMs = Math.max(0, triggerAtMs - nowMs);
+    const existing = promptCacheDesktopTimers.get(timerKey);
+    if (
+      existing &&
+      existing.cycleKey === evalRes.cycleKey &&
+      Math.abs(existing.triggerAtMs - triggerAtMs) <= 1000
+    ) {
+      return { action: 'kept_timer', cycleKey: evalRes.cycleKey, delayMs };
+    }
+    clearPromptCacheDesktopTimerForKey(timerKey);
+    const timer = setTimeout(() => {
+      promptCacheDesktopTimers.delete(timerKey);
+      const latestSettings =
+        typeof getLatestSettingsFn === 'function' ? getLatestSettingsFn() : settings;
+      if (
+        latestSettings?.promptCacheAlertEnabled !== true ||
+        latestSettings?.promptCacheDesktopNotify !== true
+      ) {
+        return;
+      }
+      const firedEval = evaluatePromptCacheStatus(promptCache, latestSettings, Date.now());
+      if (firedEval.shouldAlert) {
+        dispatchNow(firedEval, latestSettings);
+      }
+    }, delayMs);
+    timer?.unref?.();
+    promptCacheDesktopTimers.set(timerKey, {
+      cycleKey: evalRes.cycleKey,
+      triggerAtMs,
+      timer,
+    });
+    while (promptCacheDesktopTimers.size > MAX_PROMPT_CACHE_DESKTOP_TIMERS) {
+      const oldestKey = promptCacheDesktopTimers.keys().next().value;
+      if (!oldestKey) break;
+      clearPromptCacheDesktopTimerForKey(oldestKey);
+    }
+    return { action: 'scheduled', cycleKey: evalRes.cycleKey, delayMs };
+  }
+
+  clearPromptCacheDesktopTimerForKey(timerKey);
+  return { action: 'cleared', state: evalRes.state };
+}
+
 export async function executeTelemetryAction(data, opts = {}) {
   const { onRestart = null } = opts || {};
   const epCtx = resolveActionEndpoint(data, opts);
@@ -452,6 +690,11 @@ export async function executeTelemetryAction(data, opts = {}) {
   }
   const isScopedConsumptionPayload =
     payload?.scope === 'consumption' || payload?.scope === 'consumption-presets';
+  if (!isScopedConsumptionPayload && payload?.activeConversation?.promptCache) {
+    syncPromptCacheDesktopAlertTimer(payload.activeConversation.promptCache, payload.settings, {
+      endpointId: epCtx.id,
+    });
+  }
   const displayMode = !isScopedConsumptionPayload && data?.stepDetails === 'display';
   const omitSteps =
     !isScopedConsumptionPayload &&

@@ -89,17 +89,16 @@
   right: 0;
   min-width: 210px;
   max-height: 220px;
-  overflow-y: auto;
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
   border: none;
   padding: 4px;
   z-index: 60;
 }
 
 .select-menu.has-search {
-  display: flex;
-  flex-direction: column;
   max-height: 268px;
-  overflow: hidden;
 }
 
 .ui-search-wrap {
@@ -186,15 +185,19 @@
   box-shadow: 0 0 0 1.5px color-mix(in srgb, var(--accent-primary) 50%, transparent);
 }
 
+.select-options-scroll-host {
+  flex: 1 1 auto;
+  min-height: 0;
+}
+
+.select-options-scroll-host[hidden] {
+  display: none !important;
+}
+
 .select-options-list {
   display: flex;
   flex-direction: column;
   min-height: 0;
-}
-
-.select-menu.has-search .select-options-list {
-  flex: 1;
-  overflow-y: auto;
 }
 
 .select-empty {

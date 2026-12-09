@@ -2,6 +2,29 @@
 
 All notable changes to **Antigravity Usage & Speed Monitor** are documented in this file.
 
+## [1.6.2] - 2026-12
+
+### Added
+- **Main Session Prompt Cache Expiry Alert (#137 / @Gruu6y)**: Added an opt-in (`promptCacheAlertEnabled: false`), default-collapsed configuration panel under **Control Center → Other → Runtime Settings** with customizable context-percentage threshold (`0%` / `20%–90%`), warn-before lead time, per-family defaults (`Claude` / `Gemini` / `GPT` / `Other`), and per-model group TTL overrides across all 10 locales and portable JSON backup; anchored countdowns strictly to the main session's latest valid LLM step `createdAtMs` (filtering failed retries, image generation, reverted steps, and subagents), wired a Context Window badge, optional `cache_ttl` capsule slot, borderless soft-red chat-pane ambient glow with an above-composer `/compact` copy bar (Toast fallback in sidebar/standalone), and deduplicated one-shot Windows/macOS/Linux OS desktop notifications.
+- **Gemini Nano Banana 3 Model Identity, 8K Tier & Pricing**: Added `gemini-nano-banana-3` and `nano-banana-3` to `pricing-catalog.json`, extended image-generation resolution detection to `8K` with `1K`/`2K`/`4K`/`8K` output token estimates, and added Gemini family and display-name rules.
+- **Independent Single-Column Context Hover Mode**: Allowed single-slot `context` capsule hover popovers to choose single-column or two-column channel legends independently from the Live Overview Context Window layout.
+- **WSL2 / Remote SSH Environment Detection (#118 / @CSerht)**: Detected WSL2 and Remote SSH host environments in the sidebar and replaced inapplicable local Linux desktop mount/relaunch prompts with remote-aware guidance.
+
+### Changed & Optimized
+- **Plugin-Only Network Proxy**: Removed Antigravity host proxy injection and host relaunch management (`host-profile.mjs`, `--proxy-server` launcher/account-switch flags) now that Antigravity 2.39.0 natively detects system proxy, streamlining the settings card to a focused **Plugin Proxy** panel with right-aligned status pills.
+- **Compact Custom Scrollbars for Menus & Popovers**: Attached compact custom scrollbars to secondary Structure preview menus, select dropdowns, and floating lists so scroll position and overflow stay clearly visible.
+- **Streamlined Default Step Table Columns**: Removed the `time` column from default Step Table columns (`step`, `model`, `tps`, `ttft`, `tokens_combo`, `cache`, `cost`) to save horizontal space while keeping it selectable under **Control Center → Structure → Step Table**.
+- **Host UI Chinese Localization Refinements (@mikessslxxx)**: Corrected the context free-space label and completed missing Chinese usage and quota translations in host UI packs.
+
+### Fixed
+- **Dual Desktop/IDE Host Product Lock (#124 / @chenggangpro)**: Locked mount and relaunch actions to the currently running Antigravity host product so dual Desktop + IDE installs no longer restart or target the wrong application.
+- **Standalone `/fork` Root Session Classification (#119 / @zy150, #126 / @Vinkury)**: Kept standalone `/fork` conversations as top-level root sessions instead of nesting them as subagents, with automatic self-healing for existing cached entries.
+- **Windows Account Switch Reliability (#125 / @sinneh)**: Fixed Windows account switching console window flashes, orphan helper processes, and proxy argument serialization.
+- **Built-In ZIP Fallback & Actionable Update Failure Notice (#123 / @TheAutomatic)**: Added a pure built-in ZIP extraction fallback when `unzip` is unavailable on Linux/WSL and added a direct jump to error diagnostics when in-app updates fail.
+- **Interrupted Git Update Auto-Recovery (#122 / @mikessslxxx)**: Automatically resumed pending staged Git updates after an unexpected host restart.
+- **CLI Quota Snapshot Timestamps & Archived Redacted Sessions (#121, #120 / @mikessslxxx)**: Read CLI quota queries directly from snapshots with accurate fetch timestamps and stale badges, and preserved archive status and original titles for redacted sessions.
+- **Default-Width Mount Preview Wrap & Empty Menu Double Divider**: Fixed Structure mount preview dropping below controls at default panel width and eliminated duplicate dividers in empty custom slot menus.
+
 ## [1.6.1] - 2026-12
 
 ### Fixed

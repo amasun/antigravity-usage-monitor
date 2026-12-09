@@ -29,8 +29,10 @@ import {
   resolveCapsuleSlotConfig,
 } from '../../shared/settings-normalization.mjs';
 import {
+  evaluatePromptCacheStatus,
   formatCompactCapsuleCost,
   formatCompactCapsuleTtft,
+  formatPromptCacheCountdown,
   hasAnyAvailableQuotaPool,
   hasArgonWeeklyQuotaPool,
   hasClaudeQuotaPool,
@@ -48,12 +50,21 @@ export {
 };
 export const CAPSULE_METRIC_KEYS = TOPBAR_SLOT_KEYS;
 
-export function getCapsuleMetricOptions({ quotas = null, selectedSlots = [] } = {}) {
+export function getCapsuleMetricOptions({
+  quotas = null,
+  selectedSlots = [],
+  settings = null,
+  includeCacheTtl = false,
+} = {}) {
   const selectedSet = new Set(Array.isArray(selectedSlots) ? selectedSlots : []);
   const showArgonWeekly = hasArgonWeeklyQuotaPool(quotas) || selectedSet.has('argon_weekly');
   const hideClaudeSlots = hasAnyAvailableQuotaPool(quotas) && !hasClaudeQuotaPool(quotas);
+  const showCacheTtl =
+    (includeCacheTtl && settings?.promptCacheAlertEnabled === true) ||
+    selectedSet.has('cache_ttl');
   return CAPSULE_METRIC_KEYS.filter((key) => {
     if (key === 'argon_weekly') return showArgonWeekly;
+    if (key === 'cache_ttl') return showCacheTtl;
     if ((key === 'claude_5h' || key === 'claude_weekly') && hideClaudeSlots) {
       return selectedSet.has(key);
     }
@@ -763,6 +774,60 @@ export function resolveCapsuleMetricPresentation(
       running: false,
       warn: stage?.tier === 'warn',
       danger: stage?.tier === 'danger',
+    };
+  }
+
+  if (metricKey === 'cache_ttl') {
+    const extraSegCls = isCompact ? ' is-slot-compact' : '';
+    const ev = slotCtx.hasTelemetry
+      ? evaluatePromptCacheStatus(slotCtx.promptCache, effSettings)
+      : null;
+    let text = '--';
+    let prefix = isCompact ? '' : t('fmt.capsuleCacheTtlPrefix');
+    let toneClass = '';
+    let running = false;
+    let warn = false;
+    let danger = false;
+    if (ev && ev.enabled) {
+      if (ev.state === 'warm') {
+        text = formatPromptCacheCountdown(ev.remainingSec);
+        toneClass = 'tone-good';
+      } else if (ev.state === 'expiring') {
+        text = formatPromptCacheCountdown(ev.remainingSec);
+        prefix = isCompact ? '' : t('fmt.capsuleCacheExpiringPrefix');
+        toneClass = 'tone-warn';
+        warn = true;
+      } else if (ev.state === 'expired') {
+        text = t('capsule.cacheExpired');
+        prefix = '';
+        toneClass = 'tone-danger';
+        danger = true;
+      } else if (ev.state === 'running') {
+        text = t('capsule.cacheRunning');
+        prefix = '';
+        toneClass = 'tone-info';
+        running = true;
+      }
+    }
+    return {
+      hidden: false,
+      metric: 'cache_ttl',
+      segClass: `wm-cap-slot wm-seg-cache-ttl${extraSegCls}`,
+      textClass: 'wm-slot-text wm-cache-ttl-text',
+      showRing: false,
+      showBar: false,
+      barPct: 0,
+      hideText: false,
+      isCompact,
+      graphic: 'text',
+      dashOffset: ringCircumference,
+      prefix,
+      text,
+      toneClass,
+      customHex: '',
+      running,
+      warn,
+      danger,
     };
   }
 

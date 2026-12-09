@@ -95,6 +95,15 @@ export function formatCliPreviewSlot(slotKey, slotCtx) {
         pillPct: showBar ? pct : null,
       };
     }
+    case 'cache_ttl': {
+      return {
+        prefix: isCompact ? '' : t('fmt.capsuleCacheTtlPrefix'),
+        text: '3m40s',
+        tone: 'good',
+        customHex: '',
+        pillPct: null,
+      };
+    }
     case 'session_tokens': {
       const tokStr = Number.isFinite(Number(safeCtx.sessionTokens))
         ? formatTokens(Number(safeCtx.sessionTokens))

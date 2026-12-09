@@ -1,18 +1,28 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { execFileSync } from 'node:child_process';
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, utimesSync, writeFileSync } from 'node:fs';
+import { execFile, execFileSync, spawnSync } from 'node:child_process';
+import { on } from 'node:events';
+import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, realpathSync, rmSync, statSync, utimesSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
-import { join } from 'node:path';
-import { backendHarness } from './backend-harness.mjs';
+import { basename, dirname, join } from 'node:path';
+import { promisify } from 'node:util';
+import { runInNewContext } from 'node:vm';
+import { Worker } from 'node:worker_threads';
+import { deflateRawSync } from 'node:zlib';
+import { BACKEND_MODULE_FILES, backendHarness } from './backend-harness.mjs';
+import { stripModuleSyntax } from '../scripts/build-bundle.mjs';
 import {
   applyExtractedPluginUpdate,
   cleanupStaleUpdateStagingDirs,
+  extractZipArchive,
+  extractZipWithNodeBuiltin,
 } from '../backend/updater/plugin-updater.mjs';
 import {
   applyStagedGitFastForwardUpdate,
   inspectPluginInstallHealth,
+  isGitUpdateRecoveryInFlight,
   parseGitDiffTreeNameStatusZ,
+  recoverStagedGitFastForwardUpdate,
 } from '../backend/updater/staged-apply.mjs';
 import { pluginUpdateState } from '../backend/pricing/catalog.mjs';
 
@@ -478,7 +488,11 @@ test('performPluginUpdate uses staged git fast-forward (never raw git pull) when
         return;
       }
       if (args.includes('rev-parse') && args.includes('--absolute-git-dir')) {
-        fn(null, `${pluginRoot}/.git\n`, '');
+        fn(null, `${pluginRoot}/.git\n${args.includes('HEAD') ? `${'1'.repeat(40)}\n` : ''}`, '');
+        return;
+      }
+      if (args.includes('symbolic-ref')) {
+        fn(null, 'refs/heads/main\n', '');
         return;
       }
       if (args.includes('rev-parse') && args.includes('HEAD')) {
@@ -606,7 +620,11 @@ test('repository migration: scrubs legacy yuhuan2498281558 cache URLs/TTL and mi
         return;
       }
       if (args.includes('rev-parse') && args.includes('--absolute-git-dir')) {
-        fn(null, `${migrateRoot}/.git\n`, '');
+        fn(null, `${migrateRoot}/.git\n${args.includes('HEAD') ? `${'a'.repeat(40)}\n` : ''}`, '');
+        return;
+      }
+      if (args.includes('symbolic-ref')) {
+        fn(null, 'refs/heads/main\n', '');
         return;
       }
       if (args.includes('rev-parse') && args.includes('HEAD')) {
@@ -933,15 +951,14 @@ test('applyStagedGitFastForwardUpdate writes styles.css and advances HEAD/index 
 
   const originRepo = join(root, 'origin');
   const pluginRoot = join(root, 'plugin');
-  const dataDir = join(root, 'data');
   mkdirSync(originRepo, { recursive: true });
-  mkdirSync(dataDir, { recursive: true });
 
   const git = (cwd, args) =>
     execFileSync('git', ['-C', cwd, ...args], { encoding: 'utf8', windowsHide: true }).trim();
 
   // Seed origin repo at v1.5.9
   git(originRepo, ['init', '-b', 'main']);
+  git(originRepo, ['config', 'core.autocrlf', 'false']);
   git(originRepo, ['config', 'user.email', 'test@example.com']);
   git(originRepo, ['config', 'user.name', 'Test User']);
   mkdirSync(join(originRepo, 'sidecars', 'panel', 'backend'), { recursive: true });
@@ -959,7 +976,7 @@ test('applyStagedGitFastForwardUpdate writes styles.css and advances HEAD/index 
   git(originRepo, ['commit', '-m', 'release v1.5.9']);
 
   // Clone into pluginRoot at v1.5.9 and add gitignored user files
-  execFileSync('git', ['clone', originRepo, pluginRoot], { encoding: 'utf8', windowsHide: true });
+  execFileSync('git', ['clone', '-c', 'core.autocrlf=false', originRepo, pluginRoot], { encoding: 'utf8', windowsHide: true });
   const oldHeadSha = git(pluginRoot, ['rev-parse', '--verify', 'HEAD']);
   const gitDir = git(pluginRoot, ['rev-parse', '--absolute-git-dir']);
   mkdirSync(join(pluginRoot, 'sidecars', 'panel', '.data'), { recursive: true });
@@ -995,6 +1012,7 @@ test('applyStagedGitFastForwardUpdate writes styles.css and advances HEAD/index 
   const targetSha = git(pluginRoot, ['rev-parse', '--verify', 'origin/main^{commit}']);
 
   // 1. Verify full rollback when a deferred trigger file write fails (simulated EPERM on plugin.json)
+  const writeError = new Error('simulated EPERM on plugin.json');
   await assert.rejects(
     () =>
       applyStagedGitFastForwardUpdate({
@@ -1003,15 +1021,14 @@ test('applyStagedGitFastForwardUpdate writes styles.css and advances HEAD/index 
         oldHeadSha,
         targetSha,
         gitDir,
-        dataDir,
         previousVersion: '1.5.9',
         onBeforeWriteFile: (relPath) => {
           if (relPath === 'plugin.json') {
-            throw new Error('simulated EPERM on plugin.json');
+            throw writeError;
           }
         },
       }),
-    /simulated EPERM/
+    (err) => err === writeError
   );
   assert.equal(git(pluginRoot, ['rev-parse', 'HEAD']), oldHeadSha, 'HEAD must roll back to v1.5.9');
   assert.equal(git(pluginRoot, ['status', '--porcelain']), '', 'worktree and index must be clean after rollback');
@@ -1030,7 +1047,6 @@ test('applyStagedGitFastForwardUpdate writes styles.css and advances HEAD/index 
     oldHeadSha,
     targetSha,
     gitDir,
-    dataDir,
     previousVersion: '1.5.9',
     onBeforeUpdateRef: () => {
       sawBeforeUpdateRef = true;
@@ -1092,7 +1108,6 @@ test('applyStagedGitFastForwardUpdate writes styles.css and advances HEAD/index 
         oldHeadSha: targetSha,
         targetSha: brokenSha,
         gitDir,
-        dataDir,
         previousVersion: '1.6.0',
       }),
     /空文件\(0 字节\): sidecars\/panel\/styles\.css/
@@ -1100,6 +1115,396 @@ test('applyStagedGitFastForwardUpdate writes styles.css and advances HEAD/index 
   assert.equal(git(pluginRoot, ['rev-parse', 'HEAD']), targetSha);
   assert.equal(readFileSync(join(pluginRoot, 'sidecars', 'panel', 'styles.css'), 'utf8'), v160Css);
   assert.equal(git(pluginRoot, ['status', '--porcelain']), '');
+});
+
+test('staged Git update resumes cleanly after mid-update termination across phases, handles cross-process/worker reloads, and preserves conflicts/user edits', async (t) => {
+  const root = mkdtempSync(join(tmpdir(), 'um-git-recovery-'));
+  t.after(() => rmSync(root, { recursive: true, force: true }));
+  const normPath = (p) => {
+    const resolved = typeof realpathSync.native === 'function' ? realpathSync.native(p) : realpathSync(p);
+    const slash = resolved.replace(/\\/g, '/').replace(/\/+$/, '');
+    return process.platform === 'win32' ? slash.toLowerCase() : slash;
+  };
+  const git = (cwd, ...args) =>
+    execFileSync('git', ['-C', cwd, ...args], { encoding: 'utf8', windowsHide: true }).trim();
+
+  const origin = join(root, 'origin');
+  const mainFile = 'sidecars/panel/main.mjs';
+  const sidecarFile = 'sidecars/panel/sidecar.json';
+  const cssFile = 'sidecars/panel/styles.css';
+  const manifestFile = 'plugin.json';
+  const v1 = '{"version":"1.0.0"}';
+  const v2 = '{"version":"2.0.0"}';
+  mkdirSync(join(origin, 'sidecars', 'panel'), { recursive: true });
+  git(origin, 'init', '-b', 'main');
+  git(origin, 'config', 'core.autocrlf', 'false');
+  git(origin, 'config', 'user.email', 'test@example.com');
+  git(origin, 'config', 'user.name', 'Test User');
+  for (const [rel, content] of [
+    [manifestFile, v1],
+    [sidecarFile, v1],
+    [mainFile, '// v1\n'],
+    [cssFile, '/* v1 */\n'],
+    ['sidecars/panel/app.js', '// app\n'],
+    ['sidecars/panel/index.html', '<html></html>'],
+  ]) {
+    writeFileSync(join(origin, rel), content, 'utf8');
+  }
+  git(origin, 'add', '.');
+  git(origin, 'commit', '-m', 'v1');
+  const oldHeadSha = git(origin, 'rev-parse', 'HEAD');
+  const oldTree = git(origin, 'rev-parse', 'HEAD^{tree}');
+  git(origin, 'checkout', '-b', 'release/2');
+  for (const [rel, content] of [
+    [manifestFile, v2],
+    [sidecarFile, v2],
+    [mainFile, '// v2\n'],
+    [cssFile, '/* v2 */\n'],
+  ]) {
+    writeFileSync(join(origin, rel), content, 'utf8');
+  }
+  git(origin, 'commit', '-am', 'v2');
+  const targetSha = git(origin, 'rev-parse', 'HEAD');
+  const targetTree = git(origin, 'rev-parse', 'HEAD^{tree}');
+  git(origin, 'checkout', 'main');
+
+  const updaterUrl = new URL('../backend/updater/staged-apply.mjs', import.meta.url).href;
+  const childScript = `
+    import { parentPort, workerData } from 'node:worker_threads';
+    import { applyStagedGitFastForwardUpdate, runUpdaterExecFile } from ${JSON.stringify(updaterUrl)};
+    const [phase, pluginRoot, gitDir, oldHeadSha, targetSha] = workerData ?? process.argv.slice(1);
+    await applyStagedGitFastForwardUpdate({
+      pluginRoot, gitDir, oldHeadSha, targetSha,
+      execGit(cmd, args, opts) {
+        if (args[0] === '-C' && (
+          (phase === 'before-ref' && args[2] === 'update-ref') ||
+          (phase === 'before-index' && args[2] === 'read-tree')
+        )) process.exit(85);
+        return runUpdaterExecFile(cmd, args, opts);
+      },
+      onBeforeWriteFile(rel) {
+        if (rel !== ${JSON.stringify(sidecarFile)}) return;
+        if (phase === 'partial-triggers') process.exit(85);
+        if (phase === 'worker-reload') {
+          parentPort.postMessage({ type: 'paused', pid: process.pid });
+          Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0);
+        }
+      },
+    });
+  `;
+
+  for (const phase of ['before-ref', 'before-index', 'partial-triggers', 'worker-reload']) {
+    await t.test(phase, async (subtest) => {
+      const pluginRoot = join(root, phase);
+      git(root, 'clone', '-c', 'core.autocrlf=false', origin, pluginRoot);
+      const gitDir = git(pluginRoot, 'rev-parse', '--absolute-git-dir');
+      const journalPath = join(gitDir, 'usage-monitor-update', 'pending.json');
+      const childOptions = {
+        encoding: 'utf8',
+        timeout: 15_000,
+        env: {
+          ...process.env,
+          USAGE_MONITOR_DATA_DIR: join(root, 'data'),
+          ANTIGRAVITY_GEMINI_DIR: join(root, 'gemini'),
+          ANTIGRAVITY_LS_ADDRESS: 'test.invalid',
+        },
+      };
+
+      if (phase === 'worker-reload') {
+        const workers = [];
+        const resumeScript = `
+          import { parentPort, workerData } from 'node:worker_threads';
+          import { recoverStagedGitFastForwardUpdate } from ${JSON.stringify(updaterUrl)};
+          const recovered = await recoverStagedGitFastForwardUpdate({ pluginRoot: workerData[1] });
+          parentPort.postMessage({ type: 'recovered', recovered, pid: process.pid });
+          parentPort.on('message', ({ id }) => parentPort.postMessage({ type: 'shutdown_ack', id }));
+        `;
+        class FixtureWorker extends Worker {
+          constructor() {
+            super(workers.length ? resumeScript : childScript, {
+              eval: true,
+              execArgv: [],
+              workerData: [phase, pluginRoot, gitDir, oldHeadSha, targetSha],
+              env: childOptions.env,
+            });
+            workers.push(this);
+          }
+        }
+        const waitFor = async (worker, type) => {
+          for await (const [message] of on(worker, 'message', { signal: AbortSignal.timeout(10_000) })) {
+            if (message.type === type) return message;
+          }
+        };
+        const mainUrl = new URL('../main.mjs', import.meta.url);
+        const source = stripModuleSyntax(readFileSync(mainUrl, 'utf8')).replaceAll(
+          'import.meta.url',
+          JSON.stringify(mainUrl.href)
+        );
+        const runtime = runInNewContext(
+          `${source}
+          ({ reloadBackendWorker, async stop() {
+            const worker = activeWorker;
+            activeWorker = null;
+            await stopWorkerGracefully(worker);
+          } });`,
+          {
+            Worker: FixtureWorker,
+            SidecarApp: class { page() {} api() {} run() {} },
+            BRIDGE_API_ROUTE_DEFS: [],
+            PLUGIN_ROOT: pluginRoot,
+            URL,
+            basename,
+            dirname,
+            join,
+            existsSync,
+            readdirSync,
+            readFileSync,
+            rmSync,
+            statSync,
+            console,
+            clearTimeout,
+            setTimeout,
+            process: {
+              pid: process.pid,
+              env: { ANTIGRAVITY_LS_ADDRESS: 'fixture-host' },
+              versions: {},
+              execArgv: [],
+              once() {},
+            },
+          }
+        );
+        subtest.after(() => runtime.stop());
+        const [first] = workers;
+        const firstThread = first.threadId;
+        assert.equal((await waitFor(first, 'paused')).pid, process.pid);
+        assert.equal(readFileSync(join(pluginRoot, mainFile), 'utf8'), '// v2\n');
+        assert.equal(readFileSync(join(pluginRoot, sidecarFile), 'utf8'), v1);
+        assert.equal(existsSync(journalPath), true);
+
+        // Unreported same-thread claim (simulates abrupt terminate before postMessage arrives) must be swept on exit,
+        // while a sibling worker thread's claim must remain untouched.
+        const unreportedOwnClaim = join(
+          gitDir,
+          `usage-monitor-update-claim-${process.pid}-${firstThread}-11111111-1111-4111-8111-111111111111`
+        );
+        const otherThreadClaim = join(
+          root,
+          `usage-monitor-update-claim-${process.pid}-${firstThread + 1}-00000000-0000-0000-0000-000000000000`
+        );
+        writeFileSync(unreportedOwnClaim, '', 'utf8');
+        writeFileSync(otherThreadClaim, '', 'utf8');
+        first.emit('message', { type: 'git_update_claim', path: otherThreadClaim });
+
+        const replacement = await runtime.reloadBackendWorker();
+        assert.notEqual(replacement.threadId, firstThread);
+        assert.deepEqual(await waitFor(replacement, 'recovered'), {
+          type: 'recovered',
+          recovered: true,
+          pid: process.pid,
+        });
+        assert.equal(existsSync(unreportedOwnClaim), false, 'abrupt-terminate own-thread claim must be swept by prefix');
+        assert.equal(existsSync(otherThreadClaim), true, 'other thread claim must never be deleted');
+        assert.equal(existsSync(journalPath), false);
+        assert.equal(git(pluginRoot, 'status', '--porcelain'), '');
+        return;
+      }
+
+      const result = spawnSync(
+        process.execPath,
+        ['--input-type=module', '-e', childScript, phase, pluginRoot, gitDir, oldHeadSha, targetSha],
+        childOptions
+      );
+      assert.equal(result.status, 85, result.stderr);
+      const read = (rel) => readFileSync(join(pluginRoot, rel), 'utf8');
+      const recover = () => recoverStagedGitFastForwardUpdate({ pluginRoot });
+      const partial = phase === 'partial-triggers';
+
+      assert.equal(existsSync(journalPath), true);
+      assert.equal(inspectPluginInstallHealth({ pluginRoot, logWarning: false }).ok, false);
+      assert.equal(git(pluginRoot, 'rev-parse', 'HEAD'), phase === 'before-ref' ? oldHeadSha : targetSha);
+      assert.equal(git(pluginRoot, 'write-tree'), partial ? targetTree : oldTree);
+      assert.equal(read(mainFile), partial ? '// v2\n' : '// v1\n');
+      assert.equal(read(sidecarFile), v1);
+      assert.equal(read(manifestFile), v1);
+      assert.equal(read(cssFile), '/* v2 */\n');
+
+      if (phase === 'before-ref') {
+        git(pluginRoot, 'branch', 'other');
+        git(pluginRoot, 'symbolic-ref', 'HEAD', 'refs/heads/other');
+        await assert.rejects(recover, /分支与更新记录不匹配/);
+        assert.equal(git(pluginRoot, 'rev-parse', 'HEAD'), oldHeadSha);
+        git(pluginRoot, 'symbolic-ref', 'HEAD', 'refs/heads/main');
+      }
+
+      if (phase === 'before-index') {
+        const indexLock = join(gitDir, 'index.lock');
+        writeFileSync(indexLock, '', 'utf8');
+        await assert.rejects(recover, /检测到 Git 索引锁/);
+        assert.equal(existsSync(indexLock), true);
+        rmSync(indexLock);
+        git(pluginRoot, 'add', cssFile);
+        const userTree = git(pluginRoot, 'write-tree');
+        await assert.rejects(recover, /索引与预期提交不匹配/);
+        assert.equal(git(pluginRoot, 'write-tree'), userTree);
+        assert.equal(read(mainFile), '// v1\n');
+        git(pluginRoot, 'read-tree', oldHeadSha);
+      }
+
+      if (partial) {
+        for (const [rel, original] of [[mainFile, '// v2\n'], [manifestFile, v1]]) {
+          writeFileSync(join(pluginRoot, rel), 'user edit', 'utf8');
+          await assert.rejects(recover, /触发文件与记录中的更新前、更新后内容均不匹配/);
+          assert.equal(read(rel), 'user edit');
+          assert.equal(read(sidecarFile), v1);
+          assert.equal(existsSync(journalPath), true);
+          writeFileSync(join(pluginRoot, rel), original, 'utf8');
+        }
+        writeFileSync(join(pluginRoot, manifestFile), '', 'utf8');
+        const warning = t.mock.method(console, 'error', () => {});
+        try {
+          const health = inspectPluginInstallHealth({ pluginRoot });
+          assert.equal(health.ok, false);
+          assert.equal(normPath(health.pendingGitUpdate.path), normPath(journalPath));
+          assert.deepEqual(health.emptyFiles, [manifestFile]);
+          assert.match(warning.mock.calls[0].arguments[0], /Git 更新待恢复/);
+          assert.doesNotMatch(warning.mock.calls[0].arguments[0], /reset --hard/);
+        } finally {
+          warning.mock.restore();
+        }
+        writeFileSync(join(pluginRoot, manifestFile), v1, 'utf8');
+        writeFileSync(join(pluginRoot, cssFile), '/* user edit */\n', 'utf8');
+      }
+
+      // Cross-process + concurrent in-thread recovery: exactly one completes recovery and the others cleanly see false.
+      const peerScript = `
+        import { recoverStagedGitFastForwardUpdate } from ${JSON.stringify(updaterUrl)};
+        console.log(await recoverStagedGitFastForwardUpdate({ pluginRoot: process.argv[1] }));
+      `;
+      const otherProc = promisify(execFile)(
+        process.execPath,
+        ['--input-type=module', '-e', peerScript, pluginRoot],
+        childOptions
+      ).then(({ stdout }) => stdout.trim() === 'true');
+      const [localA, localB, remote] = await Promise.all([recover(), recover(), otherProc]);
+      assert.deepEqual([localA, localB, remote].sort(), [false, false, true]);
+      assert.equal(isGitUpdateRecoveryInFlight(), false);
+      assert.equal(await recover(), false);
+      assert.equal(existsSync(journalPath), false);
+      assert.equal(git(pluginRoot, 'rev-parse', 'HEAD'), targetSha);
+      assert.equal(git(pluginRoot, 'write-tree'), targetTree);
+      assert.equal(read(mainFile), '// v2\n');
+      assert.equal(read(sidecarFile), v2);
+      assert.equal(read(manifestFile), v2);
+      assert.equal(read(cssFile), partial ? '/* user edit */\n' : '/* v2 */\n');
+      assert.equal(git(pluginRoot, 'status', '--porcelain'), partial ? `M ${cssFile}` : '');
+    });
+  }
+});
+
+test('staged Git update tolerates pre-existing pending.json.tmp and case/mixed-slash gitDir paths', async (t) => {
+  const root = mkdtempSync(join(tmpdir(), 'um-git-path-tmp-'));
+  t.after(() => rmSync(root, { recursive: true, force: true }));
+  const git = (cwd, ...args) =>
+    execFileSync('git', ['-C', cwd, ...args], { encoding: 'utf8', windowsHide: true }).trim();
+
+  const origin = join(root, 'origin');
+  const pluginRoot = join(root, 'plugin');
+  mkdirSync(join(origin, 'sidecars', 'panel'), { recursive: true });
+  git(origin, 'init', '-b', 'main');
+  git(origin, 'config', 'core.autocrlf', 'false');
+  git(origin, 'config', 'user.email', 'test@example.com');
+  git(origin, 'config', 'user.name', 'Test User');
+  for (const [rel, content] of [
+    ['plugin.json', '{"version":"1.0.0"}'],
+    ['sidecars/panel/main.mjs', '// v1\n'],
+    ['sidecars/panel/app.js', '// app\n'],
+    ['sidecars/panel/styles.css', '/* v1 */\n'],
+    ['sidecars/panel/index.html', '<html></html>'],
+  ]) {
+    writeFileSync(join(origin, rel), content, 'utf8');
+  }
+  git(origin, 'add', '.');
+  git(origin, 'commit', '-m', 'v1');
+  const oldHeadSha = git(origin, 'rev-parse', 'HEAD');
+  git(origin, 'checkout', '-b', 'release/1.1');
+  writeFileSync(join(origin, 'plugin.json'), '{"version":"1.1.0"}', 'utf8');
+  writeFileSync(join(origin, 'sidecars/panel/main.mjs'), '// v2\n', 'utf8');
+  git(origin, 'commit', '-am', 'v2');
+  const targetSha = git(origin, 'rev-parse', 'HEAD');
+  git(origin, 'checkout', 'main');
+
+  git(root, 'clone', '-c', 'core.autocrlf=false', origin, pluginRoot);
+  const rawGitDir = git(pluginRoot, 'rev-parse', '--absolute-git-dir');
+  const mixedCaseGitDir =
+    process.platform === 'win32'
+      ? rawGitDir.replace(/^[a-zA-Z]:/, (m) => (m === m.toLowerCase() ? m.toUpperCase() : m.toLowerCase()))
+      : rawGitDir;
+  mkdirSync(join(rawGitDir, 'usage-monitor-update'), { recursive: true });
+  writeFileSync(join(rawGitDir, 'usage-monitor-update', 'pending.json.tmp'), 'stale', 'utf8');
+
+  const res = await applyStagedGitFastForwardUpdate({
+    pluginRoot,
+    targetBranch: 'main',
+    oldHeadSha,
+    targetSha,
+    gitDir: mixedCaseGitDir,
+    previousVersion: '1.0.0',
+  });
+  assert.equal(res.targetSha, targetSha);
+  assert.equal(JSON.parse(readFileSync(join(pluginRoot, 'plugin.json'), 'utf8')).version, '1.1.0');
+  assert.equal(git(pluginRoot, 'status', '--porcelain'), '');
+});
+
+test('bridge startup runs maintenance after Git recovery, defers mid-recovery version drift, and reloads once on success', async () => {
+  const source = BACKEND_MODULE_FILES.map((rel) => readFileSync(new URL(rel, import.meta.url), 'utf8')).join('\n');
+  for (const succeeds of [true, false]) {
+    let finishRecovery = null;
+    const h = backendHarness({
+      sourceText: `${source}
+        lsRuntimeEndpoint.addr = 'startup.test';
+        ensureCliStatusLineConfigured = () => {};
+        ensureCliUsageHookConfigured = () => {};
+        let capturedDrift = null;
+        startDefaultWindowBridge = (opts) => { capturedDrift = opts.onVersionDrift; return null; };
+        ensureLsEndpointDiscovered = async () => false;
+        syncFxRates = async () => {};
+        recoverStagedGitFastForwardUpdate = () => new Promise((res, rej) => {
+          console.error('recover-start');
+          setTimeout(() => {
+            console.error('recover-end');
+            if (${succeeds}) res(true);
+            else rej(new Error('recover conflict'));
+          }, 9999);
+        });
+        cleanupStaleUpdateStagingDirs = () => console.error('cleanup');
+        inspectPluginInstallHealth = () => console.error('health');
+        bootWindowBridgeRuntime({ onRestart: () => console.error('reload') });
+        if (${succeeds}) capturedDrift?.();
+      `,
+      timerApi: {
+        setTimeout(callback, delay) {
+          if (delay === 1500) callback();
+          if (delay === 9999) finishRecovery = callback;
+          return { unref() {} };
+        },
+        clearTimeout() {},
+      },
+    });
+    await new Promise((resolve) => setImmediate(resolve));
+    assert.equal(typeof finishRecovery, 'function');
+    // Mid-recovery drift MUST NOT trigger reload before recovery finishes.
+    assert.deepEqual(h.state.errors, ['recover-start']);
+    finishRecovery();
+    await new Promise((resolve) => setImmediate(resolve));
+    await new Promise((resolve) => setImmediate(resolve));
+    assert.deepEqual(
+      h.state.errors,
+      succeeds
+        ? ['recover-start', 'recover-end', 'cleanup', 'health', 'reload']
+        : ['recover-start', 'recover-end', '[usage-monitor] recover conflict', 'cleanup', 'health']
+    );
+    assert.equal(h.getCloudStatus().lastUpdateError, succeeds ? null : 'recover conflict');
+  }
 });
 
 test('inspectPluginInstallHealth detects 0-byte core assets and stale .git/index.lock while ignoring fresh locks, and performPluginUpdate reports lock recovery hint', async (t) => {
@@ -1169,4 +1574,236 @@ test('inspectPluginInstallHealth detects 0-byte core assets and stale .git/index
   assert.equal(lockRes.ok, false);
   assert.match(lockRes.message, /\.git\/index\.lock/);
   assert.match(lockRes.message, /git reset --hard/);
+});
+
+function crc32ForTest(buf) {
+  let crc = 0xffffffff;
+  for (let i = 0; i < buf.length; i += 1) {
+    crc ^= buf[i];
+    for (let k = 0; k < 8; k += 1) crc = (crc & 1) !== 0 ? 0xedb88320 ^ (crc >>> 1) : crc >>> 1;
+  }
+  return (crc ^ 0xffffffff) >>> 0;
+}
+
+function buildTestZip(entries) {
+  const localParts = [];
+  const cdParts = [];
+  let offset = 0;
+  for (const item of entries) {
+    const nameBuf = Buffer.from(item.name, 'utf8');
+    const rawData = item.isDir ? Buffer.alloc(0) : Buffer.isBuffer(item.data) ? item.data : Buffer.from(String(item.data ?? ''), 'utf8');
+    const method = item.method ?? (item.isDir ? 0 : 8);
+    const payload = item.rawPayload
+      ? item.rawPayload
+      : item.isDir
+        ? Buffer.alloc(0)
+        : method === 8
+          ? deflateRawSync(rawData)
+          : rawData;
+    const crc = item.crc32Override ?? crc32ForTest(rawData);
+    const uncompressedSize = item.uncompressedSizeOverride ?? rawData.length;
+    const flags = item.flags ?? 0;
+    const versionMadeBy = item.versionMadeBy ?? ((3 << 8) | 20);
+    const unixMode = item.unixMode ?? (item.isDir ? 0o040755 : 0o100644);
+    const extAttrs = item.extAttrsOverride ?? ((unixMode << 16) >>> 0);
+
+    const lfh = Buffer.alloc(30);
+    lfh.writeUInt32LE(item.lfhSigOverride ?? 0x04034b50, 0);
+    lfh.writeUInt16LE(20, 4);
+    lfh.writeUInt16LE(flags, 6);
+    lfh.writeUInt16LE(method, 8);
+    lfh.writeUInt32LE(crc, 14);
+    lfh.writeUInt32LE(payload.length, 18);
+    lfh.writeUInt32LE(uncompressedSize, 22);
+    lfh.writeUInt16LE(nameBuf.length, 26);
+    lfh.writeUInt16LE(0, 28);
+    localParts.push(lfh, nameBuf, payload);
+
+    const cdh = Buffer.alloc(46);
+    cdh.writeUInt32LE(0x02014b50, 0);
+    cdh.writeUInt16LE(versionMadeBy, 4);
+    cdh.writeUInt16LE(20, 6);
+    cdh.writeUInt16LE(flags, 8);
+    cdh.writeUInt16LE(method, 10);
+    cdh.writeUInt32LE(crc, 16);
+    cdh.writeUInt32LE(payload.length, 20);
+    cdh.writeUInt32LE(uncompressedSize, 24);
+    cdh.writeUInt16LE(nameBuf.length, 28);
+    cdh.writeUInt16LE(0, 30);
+    cdh.writeUInt16LE(0, 32);
+    cdh.writeUInt32LE(extAttrs, 38);
+    cdh.writeUInt32LE(offset, 42);
+    cdParts.push(cdh, nameBuf);
+
+    offset += lfh.length + nameBuf.length + payload.length;
+  }
+  const cdBuf = Buffer.concat(cdParts);
+  const eocd = Buffer.alloc(22);
+  eocd.writeUInt32LE(0x06054b50, 0);
+  eocd.writeUInt16LE(entries.length, 8);
+  eocd.writeUInt16LE(entries.length, 10);
+  eocd.writeUInt32LE(cdBuf.length, 12);
+  eocd.writeUInt32LE(offset, 16);
+  eocd.writeUInt16LE(0, 20);
+  return Buffer.concat([...localParts, cdBuf, eocd]);
+}
+
+test('extractZipWithNodeBuiltin extracts STORE/DEFLATE/nested/UTF-8 entries, preserves POSIX exec bit, and rejects unsafe or corrupted archives', (t) => {
+  const root = mkdtempSync(join(tmpdir(), 'um-builtin-zip-'));
+  t.after(() => rmSync(root, { recursive: true, force: true }));
+
+  const zipBuf = buildTestZip([
+    { name: 'usage-monitor/', isDir: true },
+    { name: 'usage-monitor/plugin.json', data: '{"name":"usage-monitor","version":"1.6.2"}', method: 0 },
+    { name: 'usage-monitor/sidecars/panel/main.mjs', data: 'export const ok = "中文-payload";\n'.repeat(40), method: 8 },
+    { name: 'usage-monitor/scripts/run.sh', data: '#!/bin/sh\necho hi\n', method: 8, unixMode: 0o100755 },
+    { name: 'usage-monitor/empty.txt', data: '', method: 8 },
+  ]);
+  const zipFile = join(root, 'release.zip');
+  const extractDir = join(root, 'extracted');
+  writeFileSync(zipFile, zipBuf);
+
+  const chmodCalls = [];
+  const stats = extractZipWithNodeBuiltin(zipFile, extractDir, {
+    platform: 'linux',
+    chmodFn: (p, mode) => chmodCalls.push({ path: p, mode }),
+  });
+  assert.equal(stats.extractedFiles, 4);
+  assert.equal(stats.extractedDirs, 1);
+  assert.equal(
+    readFileSync(join(extractDir, 'usage-monitor', 'plugin.json'), 'utf8'),
+    '{"name":"usage-monitor","version":"1.6.2"}'
+  );
+  assert.equal(
+    readFileSync(join(extractDir, 'usage-monitor', 'sidecars', 'panel', 'main.mjs'), 'utf8'),
+    'export const ok = "中文-payload";\n'.repeat(40)
+  );
+  assert.equal(readFileSync(join(extractDir, 'usage-monitor', 'empty.txt'), 'utf8'), '');
+  assert.equal(chmodCalls.length, 1);
+  assert.match(chmodCalls[0].path.replace(/\\/g, '/'), /usage-monitor\/scripts\/run\.sh$/);
+  assert.equal(chmodCalls[0].mode, 0o755);
+
+  // On win32, chmodFn is not called
+  const winDir = join(root, 'extracted-win');
+  const winChmodCalls = [];
+  extractZipWithNodeBuiltin(zipFile, winDir, {
+    platform: 'win32',
+    chmodFn: (p, mode) => winChmodCalls.push({ path: p, mode }),
+  });
+  assert.equal(winChmodCalls.length, 0);
+
+  // Reject path traversal, absolute/drive paths, NUL bytes, symlinks, encrypted entries, CRC/LFH mismatch, and size bombs
+  const unsafeCases = [
+    { label: 'zip-slip', zip: buildTestZip([{ name: '../escape.txt', data: 'x' }]), err: /不安全路径/ },
+    { label: 'abs-path', zip: buildTestZip([{ name: '/etc/passwd', data: 'x' }]), err: /不安全路径/ },
+    { label: 'drive-path', zip: buildTestZip([{ name: 'C:/Windows/win.ini', data: 'x' }]), err: /不安全路径/ },
+    { label: 'nul-byte', zip: buildTestZip([{ name: 'bad\0file.txt', data: 'x' }]), err: /不安全路径/ },
+    { label: 'symlink', zip: buildTestZip([{ name: 'link', data: '/etc/passwd', unixMode: 0o120777 }]), err: /符号链接/ },
+    { label: 'encrypted', zip: buildTestZip([{ name: 'secret.txt', data: 'x', flags: 0x0001 }]), err: /加密条目/ },
+    { label: 'bad-crc', zip: buildTestZip([{ name: 'a.txt', data: 'hello', crc32Override: 0x12345678 }]), err: /CRC32/ },
+    { label: 'bad-lfh', zip: buildTestZip([{ name: 'a.txt', data: 'hello', lfhSigOverride: 0xdeadbeef }]), err: /本地文件头/ },
+    {
+      label: 'deflate-bomb-lying-header',
+      zip: buildTestZip([{ name: 'bomb.txt', data: 'A'.repeat(4096), uncompressedSizeOverride: 16, method: 8 }]),
+      err: /解压体积超出限制|解压长度校验失败/,
+      opts: { maxUncompressedBytes: 512 },
+    },
+  ];
+  for (const tc of unsafeCases) {
+    const outDir = join(root, `bad-${tc.label}`);
+    assert.throws(
+      () => extractZipWithNodeBuiltin(zipFile, outDir, { zipBuffer: tc.zip, ...(tc.opts || {}) }),
+      tc.err,
+      tc.label
+    );
+  }
+});
+
+test('extractZipArchive falls back to Node built-in on missing unzip/PowerShell, chains python3/bsdtar for exotic methods, and surfaces clear guidance', async (t) => {
+  const root = mkdtempSync(join(tmpdir(), 'um-zip-fallback-'));
+  t.after(() => rmSync(root, { recursive: true, force: true }));
+
+  const validZip = buildTestZip([
+    { name: 'usage-monitor/plugin.json', data: '{"name":"usage-monitor","version":"1.6.2"}', method: 8 },
+    { name: 'usage-monitor/sidecars/panel/app.js', data: 'console.log("ok");', method: 0 },
+  ]);
+  const zipFile = join(root, 'bundle.zip');
+  writeFileSync(zipFile, validZip);
+
+  // 1. Linux without `unzip` (ENOENT) transparently succeeds via pure-Node built-in extractor
+  const linuxDir = join(root, 'linux-out');
+  const linuxCalls = [];
+  const linuxRes = await extractZipArchive(zipFile, linuxDir, {
+    platform: 'linux',
+    zipBuffer: validZip,
+    execFileFn: async (cmd, args) => {
+      linuxCalls.push([cmd, args]);
+      throw new Error('spawn unzip ENOENT');
+    },
+  });
+  assert.equal(linuxRes.method, 'node-builtin');
+  assert.equal(linuxCalls.length, 1);
+  assert.equal(linuxCalls[0][0], 'unzip');
+  assert.equal(
+    readFileSync(join(linuxDir, 'usage-monitor', 'plugin.json'), 'utf8'),
+    '{"name":"usage-monitor","version":"1.6.2"}'
+  );
+  assert.equal(
+    readFileSync(join(linuxDir, 'usage-monitor', 'sidecars', 'panel', 'app.js'), 'utf8'),
+    'console.log("ok");'
+  );
+
+  // 2. Windows PowerShell failure transparently falls back to Node built-in extractor
+  const winDir = join(root, 'win-out');
+  const winRes = await extractZipArchive(zipFile, winDir, {
+    platform: 'win32',
+    zipBuffer: validZip,
+    execFileFn: async () => {
+      throw new Error('powershell restricted');
+    },
+  });
+  assert.equal(winRes.method, 'node-builtin');
+  assert.equal(
+    readFileSync(join(winDir, 'usage-monitor', 'plugin.json'), 'utf8'),
+    '{"name":"usage-monitor","version":"1.6.2"}'
+  );
+
+  // 3. Exotic compression method (e.g. Deflate64 = 9) when unzip is missing tries python3 then bsdtar, and shows actionable message when all fail
+  const exoticZip = buildTestZip([
+    { name: 'usage-monitor/plugin.json', data: '{"version":"1.6.2"}', method: 9, rawPayload: Buffer.from('raw') },
+  ]);
+  const exoticFile = join(root, 'exotic.zip');
+  writeFileSync(exoticFile, exoticZip);
+
+  const triedCmds = [];
+  await assert.rejects(
+    () =>
+      extractZipArchive(exoticFile, join(root, 'exotic-fail'), {
+        platform: 'linux',
+        zipBuffer: exoticZip,
+        execFileFn: async (cmd) => {
+          triedCmds.push(cmd);
+          throw new Error(`spawn ${cmd} ENOENT`);
+        },
+      }),
+    /未安装 unzip[\s\S]*安装 unzip[\s\S]*Git/
+  );
+  assert.deepEqual(triedCmds, ['unzip', 'python3', 'bsdtar']);
+
+  // 4. Integrity/security error is immediately rethrown without invoking python3/bsdtar
+  const badCrcZip = buildTestZip([{ name: 'a.txt', data: 'abc', crc32Override: 0x01020304 }]);
+  const integrityCalls = [];
+  await assert.rejects(
+    () =>
+      extractZipArchive(zipFile, join(root, 'bad-crc'), {
+        platform: 'linux',
+        zipBuffer: badCrcZip,
+        execFileFn: async (cmd) => {
+          integrityCalls.push(cmd);
+          throw new Error('spawn unzip ENOENT');
+        },
+      }),
+    /CRC32/
+  );
+  assert.deepEqual(integrityCalls, ['unzip']);
 });

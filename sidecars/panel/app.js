@@ -2,7 +2,7 @@
 'use strict';
 
 // --- shared/settings-normalization.mjs ---
-const { SUPPORTED_LOCALE_ENTRIES, SUPPORTED_LOCALES, SUPPORTED_LANGUAGES, THEME_ACCENT_KEYS, FONT_SCALE_KEYS, TOPBAR_SLOT_KEYS, DEFAULT_TOPBAR_SLOTS, MIN_TOPBAR_SLOTS, MAX_TOPBAR_SLOTS, DEFAULT_CLI_STATUSLINE_SLOTS, MIN_CLI_STATUSLINE_SLOTS, MAX_CLI_STATUSLINE_SLOTS, CLI_STATUSLINE_PRESETS, OVERVIEW_MODULE_KEYS, DEFAULT_OVERVIEW_MODULES, DEFAULT_HOVER_MODULES, METRIC_CARD_STYLES, HOVER_METRIC_STYLES, DEFAULT_OVERVIEW_METRIC_STYLE, DEFAULT_HOVER_METRIC_STYLE, DEFAULT_HOVER_SYNC_OVERVIEW_METRICS, MAX_LARGE_METRIC_SLOTS, METRIC_GRID_COLS, METRIC_GRID_ROWS, DEFAULT_METRIC_ROWS, DEFAULT_OVERVIEW_METRIC_ROWS, DEFAULT_HOVER_METRIC_ROWS, METRIC_CARD_SIZES, DEFAULT_OVERVIEW_METRIC_SIZES, DEFAULT_HOVER_METRIC_SIZES, METRIC_TEXT_MODES, DEFAULT_METRIC_TEXT_MODE, DEFAULT_OVERVIEW_METRIC_TEXT_MODE, DEFAULT_HOVER_METRIC_TEXT_MODE, MAX_OVERVIEW_METRICS, OVERVIEW_METRIC_KEYS, DEFAULT_OVERVIEW_METRICS, DEFAULT_HOVER_METRICS, STEP_TABLE_COLUMN_KEYS, DEFAULT_STEP_TABLE_COLUMNS, DEFAULT_STEP_TOKEN_COMBO_FORMAT, STEP_TOKEN_SEGMENT_ALIASES, POPOVER_WIDTH_MODES, MIN_POPOVER_WIDTH, MAX_POPOVER_WIDTH, DEFAULT_POPOVER_WIDTH, resolveLocaleFromLanguageTag, normalizeLanguageSetting, normalizeThemeAccent, normalizeFontScale, normalizeModelDisplayMode, normalizePopoverWidthMode, normalizePopoverWidth, parseStepTokenComboSegments, normalizeStepTokenComboFormat, normalizePluginUpdateMode, normalizeWindowMountMode, VSCODE_MOUNT_MODES, DEFAULT_VSCODE_MOUNT_MODE, normalizeVsCodeMountMode, normalizeWeeklyLimitMode, normalizeTopbarCapsuleSlots, normalizeCliStatusLineSlots, resolveEffectiveCliStatusLineSlots, normalizeOverviewMetrics, normalizeOverviewModules, normalizeHoverModules, normalizeMetricCardStyle, normalizeOverviewMetricStyle, normalizeHoverMetricStyle, normalizeMetricGridRows, normalizeOverviewMetricRows, normalizeHoverMetricRows, normalizeMetricCardSize, normalizeMetricCardSizes, normalizeOverviewMetricSizes, normalizeHoverMetricSizes, normalizeMetricTextMode, normalizeOverviewMetricTextMode, normalizeHoverMetricTextMode, deriveMetricCardStyleFromLayout, packMetricBentoLayout, normalizeHoverSyncOverviewMetrics, normalizeHoverMetrics, resolveEffectiveMetricMatrixConfig, normalizeStepTableColumns, normalizeStandalonePort, normalizeModernUi, CONTEXT_AGENT_MODES, DEFAULT_CONTEXT_AGENT_MODE, TOPBAR_MULTI_SESSION_MODES, DEFAULT_TOPBAR_MULTI_SESSION_MODE, normalizeTopbarMultiSessionMode, isTopbarMultiSessionVisible, QUOTA_DISPLAY_MODES, DEFAULT_QUOTA_DISPLAY_MODE, normalizeQuotaDisplayMode, QUOTA_RESET_TIME_FORMATS, DEFAULT_QUOTA_RESET_TIME_FORMAT, normalizeQuotaResetTimeFormat, QUOTA_PACE_MARKER_MODES, DEFAULT_QUOTA_PACE_MARKER, normalizeQuotaPaceMarker, ACCOUNT_QUOTA_REFRESH_MINUTES, DEFAULT_ACCOUNT_QUOTA_REFRESH_MINUTES, normalizeAccountQuotaRefreshMinutes, ACCOUNT_AUTO_SWITCH_THRESHOLDS, DEFAULT_ACCOUNT_AUTO_SWITCH_THRESHOLD, normalizeAccountAutoSwitchThreshold, normalizeContextAgentMode, normalizeExperimentalQuotaReservation, normalizeExperimentalModernUi, normalizeAutoConfigureLaunch, normalizeEnableRemoteSshTelemetry, normalizeEnableCliUsageHook, normalizeDeveloperModeEnabled, normalizeRiskyFeaturesEnabled, isRiskyFeaturesGateOpen, isContextWindowFeatureActive, isAccountSwitchFeatureActive, STAGE_COLOR_TOKENS, METRIC_STAGE_FAMILY_KEYS, METRIC_STAGE_FAMILY_DEFS, CONTEXT_UI_CHANNEL_KEYS, QUOTA_LEGEND_ITEM_KEYS, CAPSULE_HOVER_MODES, DEFAULT_CAPSULE_HOVER_MODE, DEFAULT_HOVER_INTERACTIVE, CAPSULE_CLICK_ACTIONS, DEFAULT_CAPSULE_CLICK_ACTION, MULTI_SESSION_CAPSULE_STYLES, DEFAULT_MULTI_SESSION_CAPSULE_STYLE, CAPSULE_PCT_SLOT_KEYS, CAPSULE_GRAPHIC_MODES, CLI_GRAPHIC_MODES, SLOT_DENSITY_MODES, STEP_COLORABLE_COLUMN_KEYS, STEP_UNIT_COLUMN_KEYS, MAX_CUSTOM_STRUCTURE_PRESETS, DEFAULT_MODULE_CONFIGS, DEFAULT_HOVER_MODULE_CONFIGS, cloneDefaultHoverModuleConfigs, normalizeStageColorValue, getDefaultMetricStageRule, normalizeSingleMetricStageRule, isDefaultMetricStageRule, normalizeMetricStageRules, resolveMetricStageRule, resolveMetricStageFamilyForKey, normalizeContextChannelColors, normalizeCapsuleHoverMode, normalizeHoverInteractive, normalizeCapsuleClickAction, normalizeMultiSessionCapsuleStyle, getDefaultCapsuleSlotConfig, resolveCapsuleSlotConfig, normalizeCapsuleSlotConfigs, getDefaultCliSlotConfig, resolveCliSlotConfig, normalizeCliSlotConfigs, normalizeModuleConfigs, normalizeHoverModuleConfigs, resolveEffectiveModuleConfigs, normalizeStepColumnConfigs, normalizeStructurePresetSnapshot, normalizeStructurePresets, BUILT_IN_STRUCTURE_PRESETS, NETWORK_PROXY_MODES, DEFAULT_NETWORK_PROXY_MODE, DEFAULT_NETWORK_PROXY_BYPASS, normalizeNetworkProxyMode, formatNetworkProxyHost, normalizeNetworkProxyUrl, isValidNetworkProxyUrl, maskNetworkProxyUrl, normalizeNetworkProxyBypass, isValidNetworkProxyBypass, normalizeNetworkProxyForceHttp1, normalizeNetworkProxyAutoRelaunch, isNetworkProxyGateOpen, isNetworkProxyFeatureActive } = (() => {
+const { SUPPORTED_LOCALE_ENTRIES, SUPPORTED_LOCALES, SUPPORTED_LANGUAGES, THEME_ACCENT_KEYS, FONT_SCALE_KEYS, TOPBAR_SLOT_KEYS, DEFAULT_TOPBAR_SLOTS, MIN_TOPBAR_SLOTS, MAX_TOPBAR_SLOTS, DEFAULT_CLI_STATUSLINE_SLOTS, MIN_CLI_STATUSLINE_SLOTS, MAX_CLI_STATUSLINE_SLOTS, CLI_STATUSLINE_PRESETS, OVERVIEW_MODULE_KEYS, DEFAULT_OVERVIEW_MODULES, DEFAULT_HOVER_MODULES, METRIC_CARD_STYLES, HOVER_METRIC_STYLES, DEFAULT_OVERVIEW_METRIC_STYLE, DEFAULT_HOVER_METRIC_STYLE, DEFAULT_HOVER_SYNC_OVERVIEW_METRICS, MAX_LARGE_METRIC_SLOTS, METRIC_GRID_COLS, METRIC_GRID_ROWS, DEFAULT_METRIC_ROWS, DEFAULT_OVERVIEW_METRIC_ROWS, DEFAULT_HOVER_METRIC_ROWS, METRIC_CARD_SIZES, DEFAULT_OVERVIEW_METRIC_SIZES, DEFAULT_HOVER_METRIC_SIZES, METRIC_TEXT_MODES, DEFAULT_METRIC_TEXT_MODE, DEFAULT_OVERVIEW_METRIC_TEXT_MODE, DEFAULT_HOVER_METRIC_TEXT_MODE, MAX_OVERVIEW_METRICS, OVERVIEW_METRIC_KEYS, DEFAULT_OVERVIEW_METRICS, DEFAULT_HOVER_METRICS, STEP_TABLE_COLUMN_KEYS, DEFAULT_STEP_TABLE_COLUMNS, DEFAULT_STEP_TOKEN_COMBO_FORMAT, STEP_TOKEN_SEGMENT_ALIASES, POPOVER_WIDTH_MODES, MIN_POPOVER_WIDTH, MAX_POPOVER_WIDTH, DEFAULT_POPOVER_WIDTH, resolveLocaleFromLanguageTag, normalizeLanguageSetting, normalizeThemeAccent, normalizeFontScale, normalizeModelDisplayMode, normalizePopoverWidthMode, normalizePopoverWidth, parseStepTokenComboSegments, normalizeStepTokenComboFormat, normalizePluginUpdateMode, normalizeWindowMountMode, VSCODE_MOUNT_MODES, DEFAULT_VSCODE_MOUNT_MODE, normalizeVsCodeMountMode, normalizeWeeklyLimitMode, normalizeTopbarCapsuleSlots, normalizeCliStatusLineSlots, resolveEffectiveCliStatusLineSlots, normalizeOverviewMetrics, normalizeOverviewModules, normalizeHoverModules, normalizeMetricCardStyle, normalizeOverviewMetricStyle, normalizeHoverMetricStyle, normalizeMetricGridRows, normalizeOverviewMetricRows, normalizeHoverMetricRows, normalizeMetricCardSize, normalizeMetricCardSizes, normalizeOverviewMetricSizes, normalizeHoverMetricSizes, normalizeMetricTextMode, normalizeOverviewMetricTextMode, normalizeHoverMetricTextMode, deriveMetricCardStyleFromLayout, packMetricBentoLayout, normalizeHoverSyncOverviewMetrics, normalizeHoverMetrics, resolveEffectiveMetricMatrixConfig, normalizeStepTableColumns, normalizeStandalonePort, normalizeModernUi, CONTEXT_AGENT_MODES, DEFAULT_CONTEXT_AGENT_MODE, TOPBAR_MULTI_SESSION_MODES, DEFAULT_TOPBAR_MULTI_SESSION_MODE, normalizeTopbarMultiSessionMode, isTopbarMultiSessionVisible, QUOTA_DISPLAY_MODES, DEFAULT_QUOTA_DISPLAY_MODE, normalizeQuotaDisplayMode, QUOTA_RESET_TIME_FORMATS, DEFAULT_QUOTA_RESET_TIME_FORMAT, normalizeQuotaResetTimeFormat, QUOTA_PACE_MARKER_MODES, DEFAULT_QUOTA_PACE_MARKER, normalizeQuotaPaceMarker, ACCOUNT_QUOTA_REFRESH_MINUTES, DEFAULT_ACCOUNT_QUOTA_REFRESH_MINUTES, normalizeAccountQuotaRefreshMinutes, ACCOUNT_AUTO_SWITCH_THRESHOLDS, DEFAULT_ACCOUNT_AUTO_SWITCH_THRESHOLD, normalizeAccountAutoSwitchThreshold, normalizeContextAgentMode, normalizeExperimentalQuotaReservation, normalizeExperimentalModernUi, normalizeAutoConfigureLaunch, normalizeEnableRemoteSshTelemetry, normalizeEnableCliUsageHook, normalizeDeveloperModeEnabled, normalizeRiskyFeaturesEnabled, isRiskyFeaturesGateOpen, isContextWindowFeatureActive, isAccountSwitchFeatureActive, STAGE_COLOR_TOKENS, METRIC_STAGE_FAMILY_KEYS, METRIC_STAGE_FAMILY_DEFS, CONTEXT_UI_CHANNEL_KEYS, QUOTA_LEGEND_ITEM_KEYS, CAPSULE_HOVER_MODES, DEFAULT_CAPSULE_HOVER_MODE, DEFAULT_HOVER_INTERACTIVE, CAPSULE_CLICK_ACTIONS, DEFAULT_CAPSULE_CLICK_ACTION, MULTI_SESSION_CAPSULE_STYLES, DEFAULT_MULTI_SESSION_CAPSULE_STYLE, CAPSULE_PCT_SLOT_KEYS, CAPSULE_GRAPHIC_MODES, CAPSULE_CONTEXT_HOVER_LEGEND_MODES, DEFAULT_CAPSULE_CONTEXT_HOVER_LEGEND_MODE, CLI_GRAPHIC_MODES, SLOT_DENSITY_MODES, STEP_COLORABLE_COLUMN_KEYS, STEP_UNIT_COLUMN_KEYS, MAX_CUSTOM_STRUCTURE_PRESETS, DEFAULT_MODULE_CONFIGS, DEFAULT_HOVER_MODULE_CONFIGS, cloneDefaultHoverModuleConfigs, normalizeStageColorValue, getDefaultMetricStageRule, normalizeSingleMetricStageRule, isDefaultMetricStageRule, normalizeMetricStageRules, resolveMetricStageRule, resolveMetricStageFamilyForKey, normalizeContextChannelColors, normalizeCapsuleHoverMode, normalizeHoverInteractive, normalizeCapsuleClickAction, normalizeMultiSessionCapsuleStyle, normalizeCapsuleContextHoverLegendMode, getDefaultCapsuleSlotConfig, resolveCapsuleSlotConfig, normalizeCapsuleSlotConfigs, getDefaultCliSlotConfig, resolveCliSlotConfig, normalizeCliSlotConfigs, normalizeModuleConfigs, normalizeHoverModuleConfigs, resolveEffectiveModuleConfigs, normalizeStepColumnConfigs, normalizeStructurePresetSnapshot, normalizeStructurePresets, BUILT_IN_STRUCTURE_PRESETS, NETWORK_PROXY_MODES, DEFAULT_NETWORK_PROXY_MODE, DEFAULT_NETWORK_PROXY_BYPASS, normalizeNetworkProxyMode, formatNetworkProxyHost, normalizeNetworkProxyUrl, isValidNetworkProxyUrl, maskNetworkProxyUrl, normalizeNetworkProxyBypass, isValidNetworkProxyBypass, isNetworkProxyGateOpen, isNetworkProxyFeatureActive, DEFAULT_PROMPT_CACHE_ALERT_ENABLED, DEFAULT_PROMPT_CACHE_MIN_CONTEXT_PCT, PROMPT_CACHE_MIN_CONTEXT_PCT_PRESETS, DEFAULT_PROMPT_CACHE_WARN_BEFORE_SEC, PROMPT_CACHE_WARN_BEFORE_PRESETS, DEFAULT_PROMPT_CACHE_OVERLAY_ALERT, DEFAULT_PROMPT_CACHE_DESKTOP_NOTIFY, PROMPT_CACHE_FAMILIES, DEFAULT_PROMPT_CACHE_FAMILY_TTL_SEC, PROMPT_CACHE_TTL_PRESET_SECONDS, MIN_PROMPT_CACHE_TTL_SEC, MAX_PROMPT_CACHE_TTL_SEC, normalizePromptCacheAlertEnabled, normalizePromptCacheMinContextPct, normalizePromptCacheWarnBeforeSec, normalizePromptCacheOverlayAlert, normalizePromptCacheDesktopNotify, normalizePromptCacheTtlSeconds, normalizePromptCacheFamilyTtlSec, normalizePromptCacheModelTtlSec, normalizePromptCacheFamilyName, derivePromptCacheModelGroupId, resolvePromptCacheTtlSec } = (() => {
 const SUPPORTED_LOCALE_ENTRIES = Object.freeze([
 Object.freeze({
 locale: 'zh-CN',
@@ -99,6 +99,7 @@ const TOPBAR_SLOT_KEYS = Object.freeze([
 'cost',
 'session_cost',
 'cache_hit',
+'cache_ttl',
 'session_tokens',
 'quota_auto',
 'gemini_5h',
@@ -200,7 +201,6 @@ const DEFAULT_STEP_TABLE_COLUMNS = Object.freeze([
 'tokens_combo',
 'cache',
 'cost',
-'time',
 ]);
 const DEFAULT_STEP_TOKEN_COMBO_FORMAT = 'context:in:cache';
 const STEP_TOKEN_SEGMENT_ALIASES = Object.freeze({
@@ -1263,6 +1263,12 @@ const CAPSULE_PCT_SLOT_KEYS = Object.freeze([
 'claude_weekly',
 ]);
 const CAPSULE_GRAPHIC_MODES = Object.freeze(['ring','bar','text']);
+const CAPSULE_CONTEXT_HOVER_LEGEND_MODES = Object.freeze([
+'detailed_list',
+'detailed',
+'hidden',
+]);
+const DEFAULT_CAPSULE_CONTEXT_HOVER_LEGEND_MODE = 'detailed_list';
 const CLI_GRAPHIC_MODES = Object.freeze(['pill','bar','text']);
 const SLOT_DENSITY_MODES = Object.freeze(['full','compact']);
 const STEP_COLORABLE_COLUMN_KEYS = Object.freeze([
@@ -1488,6 +1494,12 @@ if(val === 'dot_only' || val === 'dot')return 'dot_only';
 if(val === 'compact_count' || val === 'compact' || val === 'count')return 'compact_count';
 return DEFAULT_MULTI_SESSION_CAPSULE_STYLE;
 }
+function normalizeCapsuleContextHoverLegendMode(raw){
+const val = String(raw ?? '').trim().toLowerCase();
+if(val === 'detailed')return 'detailed';
+if(val === 'hidden')return 'hidden';
+return DEFAULT_CAPSULE_CONTEXT_HOVER_LEGEND_MODE;
+}
 function getDefaultCapsuleSlotConfig(slotKey){
 const hasRingDefault =
 slotKey === 'context' ||
@@ -1497,10 +1509,14 @@ slotKey === 'gemini_weekly' ||
 slotKey === 'argon_weekly' ||
 slotKey === 'claude_5h' ||
 slotKey === 'claude_weekly';
-return{
+const base ={
 density: 'full',
 graphic: hasRingDefault ? 'ring' : 'text',
 };
+if(slotKey === 'context'){
+base.hoverLegendMode = DEFAULT_CAPSULE_CONTEXT_HOVER_LEGEND_MODE;
+}
+return base;
 }
 function resolveCapsuleSlotConfig(slotKey,settings = null){
 const def = getDefaultCapsuleSlotConfig(slotKey);
@@ -1510,6 +1526,10 @@ const density = raw.density === 'compact' ? 'compact' : 'full';
 const canGraphic = CAPSULE_PCT_SLOT_KEYS.includes(slotKey);
 const graphic =
 canGraphic && CAPSULE_GRAPHIC_MODES.includes(raw.graphic)? raw.graphic : def.graphic;
+if(slotKey === 'context'){
+const hoverLegendMode = normalizeCapsuleContextHoverLegendMode(raw.hoverLegendMode);
+return{density,graphic,hoverLegendMode};
+}
 return{density,graphic};
 }
 function normalizeCapsuleSlotConfigs(raw){
@@ -1524,8 +1544,13 @@ const density = val.density === 'compact' ? 'compact' : 'full';
 const canGraphic = CAPSULE_PCT_SLOT_KEYS.includes(key);
 const graphic =
 canGraphic && CAPSULE_GRAPHIC_MODES.includes(val.graphic)? val.graphic : def.graphic;
-if(density !== def.density || graphic !== def.graphic){
-out[key]={density,graphic};
+const hoverLegendMode =
+key === 'context'
+? normalizeCapsuleContextHoverLegendMode(val.hoverLegendMode)
+: undefined;
+const legendChanged = key === 'context' && hoverLegendMode !== def.hoverLegendMode;
+if(density !== def.density || graphic !== def.graphic || legendChanged){
+out[key]= legendChanged ?{density,graphic,hoverLegendMode} :{density,graphic};
 }
 }
 return out;
@@ -1969,14 +1994,6 @@ if(typeof raw !== 'string')return false;
 return raw.length <= 512 && !NETWORK_PROXY_UNSAFE_BYPASS_RE.test(raw);
 }
 
-function normalizeNetworkProxyForceHttp1(val){
-return val === true;
-}
-
-function normalizeNetworkProxyAutoRelaunch(val){
-return val === true;
-}
-
 function isNetworkProxyGateOpen(){
 return true;
 }
@@ -1988,7 +2005,195 @@ if(mode === 'system')return true;
 if(mode === 'manual')return Boolean(normalizeNetworkProxyUrl(settings.networkProxyUrl));
 return false;
 }
-return { SUPPORTED_LOCALE_ENTRIES, SUPPORTED_LOCALES, SUPPORTED_LANGUAGES, THEME_ACCENT_KEYS, FONT_SCALE_KEYS, TOPBAR_SLOT_KEYS, DEFAULT_TOPBAR_SLOTS, MIN_TOPBAR_SLOTS, MAX_TOPBAR_SLOTS, DEFAULT_CLI_STATUSLINE_SLOTS, MIN_CLI_STATUSLINE_SLOTS, MAX_CLI_STATUSLINE_SLOTS, CLI_STATUSLINE_PRESETS, OVERVIEW_MODULE_KEYS, DEFAULT_OVERVIEW_MODULES, DEFAULT_HOVER_MODULES, METRIC_CARD_STYLES, HOVER_METRIC_STYLES, DEFAULT_OVERVIEW_METRIC_STYLE, DEFAULT_HOVER_METRIC_STYLE, DEFAULT_HOVER_SYNC_OVERVIEW_METRICS, MAX_LARGE_METRIC_SLOTS, METRIC_GRID_COLS, METRIC_GRID_ROWS, DEFAULT_METRIC_ROWS, DEFAULT_OVERVIEW_METRIC_ROWS, DEFAULT_HOVER_METRIC_ROWS, METRIC_CARD_SIZES, DEFAULT_OVERVIEW_METRIC_SIZES, DEFAULT_HOVER_METRIC_SIZES, METRIC_TEXT_MODES, DEFAULT_METRIC_TEXT_MODE, DEFAULT_OVERVIEW_METRIC_TEXT_MODE, DEFAULT_HOVER_METRIC_TEXT_MODE, MAX_OVERVIEW_METRICS, OVERVIEW_METRIC_KEYS, DEFAULT_OVERVIEW_METRICS, DEFAULT_HOVER_METRICS, STEP_TABLE_COLUMN_KEYS, DEFAULT_STEP_TABLE_COLUMNS, DEFAULT_STEP_TOKEN_COMBO_FORMAT, STEP_TOKEN_SEGMENT_ALIASES, POPOVER_WIDTH_MODES, MIN_POPOVER_WIDTH, MAX_POPOVER_WIDTH, DEFAULT_POPOVER_WIDTH, resolveLocaleFromLanguageTag, normalizeLanguageSetting, normalizeThemeAccent, normalizeFontScale, normalizeModelDisplayMode, normalizePopoverWidthMode, normalizePopoverWidth, parseStepTokenComboSegments, normalizeStepTokenComboFormat, normalizePluginUpdateMode, normalizeWindowMountMode, VSCODE_MOUNT_MODES, DEFAULT_VSCODE_MOUNT_MODE, normalizeVsCodeMountMode, normalizeWeeklyLimitMode, normalizeTopbarCapsuleSlots, normalizeCliStatusLineSlots, resolveEffectiveCliStatusLineSlots, normalizeOverviewMetrics, normalizeOverviewModules, normalizeHoverModules, normalizeMetricCardStyle, normalizeOverviewMetricStyle, normalizeHoverMetricStyle, normalizeMetricGridRows, normalizeOverviewMetricRows, normalizeHoverMetricRows, normalizeMetricCardSize, normalizeMetricCardSizes, normalizeOverviewMetricSizes, normalizeHoverMetricSizes, normalizeMetricTextMode, normalizeOverviewMetricTextMode, normalizeHoverMetricTextMode, deriveMetricCardStyleFromLayout, packMetricBentoLayout, normalizeHoverSyncOverviewMetrics, normalizeHoverMetrics, resolveEffectiveMetricMatrixConfig, normalizeStepTableColumns, normalizeStandalonePort, normalizeModernUi, CONTEXT_AGENT_MODES, DEFAULT_CONTEXT_AGENT_MODE, TOPBAR_MULTI_SESSION_MODES, DEFAULT_TOPBAR_MULTI_SESSION_MODE, normalizeTopbarMultiSessionMode, isTopbarMultiSessionVisible, QUOTA_DISPLAY_MODES, DEFAULT_QUOTA_DISPLAY_MODE, normalizeQuotaDisplayMode, QUOTA_RESET_TIME_FORMATS, DEFAULT_QUOTA_RESET_TIME_FORMAT, normalizeQuotaResetTimeFormat, QUOTA_PACE_MARKER_MODES, DEFAULT_QUOTA_PACE_MARKER, normalizeQuotaPaceMarker, ACCOUNT_QUOTA_REFRESH_MINUTES, DEFAULT_ACCOUNT_QUOTA_REFRESH_MINUTES, normalizeAccountQuotaRefreshMinutes, ACCOUNT_AUTO_SWITCH_THRESHOLDS, DEFAULT_ACCOUNT_AUTO_SWITCH_THRESHOLD, normalizeAccountAutoSwitchThreshold, normalizeContextAgentMode, normalizeExperimentalQuotaReservation, normalizeExperimentalModernUi, normalizeAutoConfigureLaunch, normalizeEnableRemoteSshTelemetry, normalizeEnableCliUsageHook, normalizeDeveloperModeEnabled, normalizeRiskyFeaturesEnabled, isRiskyFeaturesGateOpen, isContextWindowFeatureActive, isAccountSwitchFeatureActive, STAGE_COLOR_TOKENS, METRIC_STAGE_FAMILY_KEYS, METRIC_STAGE_FAMILY_DEFS, CONTEXT_UI_CHANNEL_KEYS, QUOTA_LEGEND_ITEM_KEYS, CAPSULE_HOVER_MODES, DEFAULT_CAPSULE_HOVER_MODE, DEFAULT_HOVER_INTERACTIVE, CAPSULE_CLICK_ACTIONS, DEFAULT_CAPSULE_CLICK_ACTION, MULTI_SESSION_CAPSULE_STYLES, DEFAULT_MULTI_SESSION_CAPSULE_STYLE, CAPSULE_PCT_SLOT_KEYS, CAPSULE_GRAPHIC_MODES, CLI_GRAPHIC_MODES, SLOT_DENSITY_MODES, STEP_COLORABLE_COLUMN_KEYS, STEP_UNIT_COLUMN_KEYS, MAX_CUSTOM_STRUCTURE_PRESETS, DEFAULT_MODULE_CONFIGS, DEFAULT_HOVER_MODULE_CONFIGS, cloneDefaultHoverModuleConfigs, normalizeStageColorValue, getDefaultMetricStageRule, normalizeSingleMetricStageRule, isDefaultMetricStageRule, normalizeMetricStageRules, resolveMetricStageRule, resolveMetricStageFamilyForKey, normalizeContextChannelColors, normalizeCapsuleHoverMode, normalizeHoverInteractive, normalizeCapsuleClickAction, normalizeMultiSessionCapsuleStyle, getDefaultCapsuleSlotConfig, resolveCapsuleSlotConfig, normalizeCapsuleSlotConfigs, getDefaultCliSlotConfig, resolveCliSlotConfig, normalizeCliSlotConfigs, normalizeModuleConfigs, normalizeHoverModuleConfigs, resolveEffectiveModuleConfigs, normalizeStepColumnConfigs, normalizeStructurePresetSnapshot, normalizeStructurePresets, BUILT_IN_STRUCTURE_PRESETS, NETWORK_PROXY_MODES, DEFAULT_NETWORK_PROXY_MODE, DEFAULT_NETWORK_PROXY_BYPASS, normalizeNetworkProxyMode, formatNetworkProxyHost, normalizeNetworkProxyUrl, isValidNetworkProxyUrl, maskNetworkProxyUrl, normalizeNetworkProxyBypass, isValidNetworkProxyBypass, normalizeNetworkProxyForceHttp1, normalizeNetworkProxyAutoRelaunch, isNetworkProxyGateOpen, isNetworkProxyFeatureActive };
+
+const DEFAULT_PROMPT_CACHE_ALERT_ENABLED = false;
+const DEFAULT_PROMPT_CACHE_MIN_CONTEXT_PCT = 50;
+const PROMPT_CACHE_MIN_CONTEXT_PCT_PRESETS = Object.freeze([
+0,
+20,
+30,
+40,
+50,
+60,
+70,
+80,
+90,
+]);
+const DEFAULT_PROMPT_CACHE_WARN_BEFORE_SEC = 60;
+const PROMPT_CACHE_WARN_BEFORE_PRESETS = Object.freeze([30,60,90,120,180]);
+const DEFAULT_PROMPT_CACHE_OVERLAY_ALERT = true;
+const DEFAULT_PROMPT_CACHE_DESKTOP_NOTIFY = false;
+const PROMPT_CACHE_FAMILIES = Object.freeze(['Claude','Gemini','GPT','Other']);
+const DEFAULT_PROMPT_CACHE_FAMILY_TTL_SEC = Object.freeze({
+Claude: 300,
+Gemini: 300,
+GPT: 300,
+Other: 0,
+});
+const PROMPT_CACHE_TTL_PRESET_SECONDS = Object.freeze([
+0,
+120,
+180,
+240,
+300,
+480,
+600,
+900,
+1800,
+3600,
+]);
+const MIN_PROMPT_CACHE_TTL_SEC = 60;
+const MAX_PROMPT_CACHE_TTL_SEC = 7200;
+const MAX_PROMPT_CACHE_MODEL_OVERRIDES = 128;
+const PROMPT_CACHE_MODEL_KEY_RE =
+/^(?:model:[a-z0-9][a-z0-9._-]{0,119}|MODEL_[A-Z0-9_]{1,120})$/;
+function normalizePromptCacheAlertEnabled(val){
+return val === true;
+}
+function normalizePromptCacheMinContextPct(val){
+if(val === undefined || val === null || val === ''){
+return DEFAULT_PROMPT_CACHE_MIN_CONTEXT_PCT;
+}
+const num = Number(val);
+if(!Number.isFinite(num)|| num < 0)return DEFAULT_PROMPT_CACHE_MIN_CONTEXT_PCT;
+return Math.min(100,Math.round(num));
+}
+function normalizePromptCacheWarnBeforeSec(val){
+if(val === undefined || val === null || val === ''){
+return DEFAULT_PROMPT_CACHE_WARN_BEFORE_SEC;
+}
+const num = Number(val);
+if(!Number.isFinite(num)|| num <= 0)return DEFAULT_PROMPT_CACHE_WARN_BEFORE_SEC;
+return Math.max(15,Math.min(600,Math.round(num)));
+}
+function normalizePromptCacheOverlayAlert(val){
+return val !== false;
+}
+function normalizePromptCacheDesktopNotify(val){
+return val === true;
+}
+function normalizePromptCacheTtlSeconds(val,fallback = null){
+if(val === undefined || val === null || val === '')return fallback;
+const num = Number(val);
+if(!Number.isFinite(num)|| num < 0)return fallback;
+if(num === 0)return 0;
+return Math.max(MIN_PROMPT_CACHE_TTL_SEC,Math.min(MAX_PROMPT_CACHE_TTL_SEC,Math.round(num)));
+}
+function normalizePromptCacheFamilyTtlSec(raw){
+const src = raw && typeof raw === 'object' && !Array.isArray(raw)? raw :{};
+const out ={};
+for(const family of PROMPT_CACHE_FAMILIES){
+const defVal = DEFAULT_PROMPT_CACHE_FAMILY_TTL_SEC[family];
+const parsed = normalizePromptCacheTtlSeconds(src[family],defVal);
+out[family]= parsed === null ? defVal : parsed;
+}
+return out;
+}
+function normalizePromptCacheModelTtlSec(raw){
+const src = raw && typeof raw === 'object' && !Array.isArray(raw)? raw :{};
+const out ={};
+let count = 0;
+for(const[rawKey,rawVal]of Object.entries(src)){
+if(count >= MAX_PROMPT_CACHE_MODEL_OVERRIDES)break;
+const key = String(rawKey || '').trim();
+if(!PROMPT_CACHE_MODEL_KEY_RE.test(key))continue;
+const parsed = normalizePromptCacheTtlSeconds(rawVal,null);
+if(parsed === null)continue;
+out[key]= parsed;
+count += 1;
+}
+return out;
+}
+function normalizePromptCacheFamilyName(rawFamily){
+const text = String(rawFamily || '').trim().toLowerCase();
+if(text === 'claude' || text.includes('anthropic'))return 'Claude';
+if(text === 'gemini' || text.includes('google'))return 'Gemini';
+if(text === 'gpt' || text.includes('openai'))return 'GPT';
+return 'Other';
+}
+
+function derivePromptCacheModelGroupId({
+modelKey = '',
+modelUpstream = '',
+modelLabel = '',
+} ={}){
+const cleanUpstream = String(modelUpstream || '')
+.trim()
+.replace(/·(?:压缩|Compact)\s*$/iu,'')
+.replace(/\s*\[[^\]]+\]\s*$/,'')
+.trim()
+.toLowerCase();
+const pickSlug =(raw)=>{
+const s = String(raw || '').trim().toLowerCase();
+if(!s || /^model_placeholder_/i.test(s)|| s === 'unknown')return '';
+const stripped = s
+.replace(/-(?:extra-high|extra-low|low|medium|high|xhigh|extra|max)$/i,'')
+.replace(/[^a-z0-9._-]+/g,'-')
+.replace(/-+/g,'-')
+.replace(/^-+|-+$/g,'');
+return stripped && /^[a-z0-9][a-z0-9._-]{0,119}$/.test(stripped)? `model:${stripped}` : '';
+};
+const fromUpstream = pickSlug(cleanUpstream);
+if(fromUpstream)return fromUpstream;
+const cleanKey = String(modelKey || '').trim();
+if(/^MODEL_[A-Z0-9_]{1,120}$/.test(cleanKey)&& cleanKey !== 'MODEL_UNSPECIFIED' && cleanKey !== 'MODEL_UNKNOWN'){
+return cleanKey;
+}
+const fromKey = pickSlug(cleanKey);
+if(fromKey)return fromKey;
+const cleanLabel = String(modelLabel || '')
+.trim()
+.replace(/\s*\[[^\]]+\]\s*$/,'')
+.replace(/\s*\((?:Max|XHigh|High|Medium|Low|Extra[ -]High|Extra[ -]Low|Extra)\)\s*$/i,'')
+.trim();
+return pickSlug(cleanLabel);
+}
+
+function resolvePromptCacheTtlSec(info,settings = null){
+const family = normalizePromptCacheFamilyName(info?.modelFamily);
+const familyMap = normalizePromptCacheFamilyTtlSec(settings?.promptCacheFamilyTtlSec);
+const modelMap = normalizePromptCacheModelTtlSec(settings?.promptCacheModelTtlSec);
+const familyDefaultSec = Number(familyMap[family]?? 0);
+const groupId = String(info?.modelGroupId || '').trim();
+const modelKey = String(info?.modelKey || '').trim();
+if(groupId && Object.prototype.hasOwnProperty.call(modelMap,groupId)){
+const val = Number(modelMap[groupId]);
+return{
+ttlSec: val,
+source: val > 0 ? 'model' : 'disabled',
+family,
+familyDefaultSec,
+};
+}
+if(groupId.endsWith('-thinking')){
+const baseGroupId = groupId.slice(0,-'-thinking'.length);
+if(baseGroupId && Object.prototype.hasOwnProperty.call(modelMap,baseGroupId)){
+const val = Number(modelMap[baseGroupId]);
+return{
+ttlSec: val,
+source: val > 0 ? 'model' : 'disabled',
+family,
+familyDefaultSec,
+};
+}
+}
+if(modelKey && Object.prototype.hasOwnProperty.call(modelMap,modelKey)){
+const val = Number(modelMap[modelKey]);
+return{
+ttlSec: val,
+source: val > 0 ? 'model' : 'disabled',
+family,
+familyDefaultSec,
+};
+}
+return{
+ttlSec: familyDefaultSec,
+source: familyDefaultSec > 0 ? 'family' : 'disabled',
+family,
+familyDefaultSec,
+};
+}
+return { SUPPORTED_LOCALE_ENTRIES, SUPPORTED_LOCALES, SUPPORTED_LANGUAGES, THEME_ACCENT_KEYS, FONT_SCALE_KEYS, TOPBAR_SLOT_KEYS, DEFAULT_TOPBAR_SLOTS, MIN_TOPBAR_SLOTS, MAX_TOPBAR_SLOTS, DEFAULT_CLI_STATUSLINE_SLOTS, MIN_CLI_STATUSLINE_SLOTS, MAX_CLI_STATUSLINE_SLOTS, CLI_STATUSLINE_PRESETS, OVERVIEW_MODULE_KEYS, DEFAULT_OVERVIEW_MODULES, DEFAULT_HOVER_MODULES, METRIC_CARD_STYLES, HOVER_METRIC_STYLES, DEFAULT_OVERVIEW_METRIC_STYLE, DEFAULT_HOVER_METRIC_STYLE, DEFAULT_HOVER_SYNC_OVERVIEW_METRICS, MAX_LARGE_METRIC_SLOTS, METRIC_GRID_COLS, METRIC_GRID_ROWS, DEFAULT_METRIC_ROWS, DEFAULT_OVERVIEW_METRIC_ROWS, DEFAULT_HOVER_METRIC_ROWS, METRIC_CARD_SIZES, DEFAULT_OVERVIEW_METRIC_SIZES, DEFAULT_HOVER_METRIC_SIZES, METRIC_TEXT_MODES, DEFAULT_METRIC_TEXT_MODE, DEFAULT_OVERVIEW_METRIC_TEXT_MODE, DEFAULT_HOVER_METRIC_TEXT_MODE, MAX_OVERVIEW_METRICS, OVERVIEW_METRIC_KEYS, DEFAULT_OVERVIEW_METRICS, DEFAULT_HOVER_METRICS, STEP_TABLE_COLUMN_KEYS, DEFAULT_STEP_TABLE_COLUMNS, DEFAULT_STEP_TOKEN_COMBO_FORMAT, STEP_TOKEN_SEGMENT_ALIASES, POPOVER_WIDTH_MODES, MIN_POPOVER_WIDTH, MAX_POPOVER_WIDTH, DEFAULT_POPOVER_WIDTH, resolveLocaleFromLanguageTag, normalizeLanguageSetting, normalizeThemeAccent, normalizeFontScale, normalizeModelDisplayMode, normalizePopoverWidthMode, normalizePopoverWidth, parseStepTokenComboSegments, normalizeStepTokenComboFormat, normalizePluginUpdateMode, normalizeWindowMountMode, VSCODE_MOUNT_MODES, DEFAULT_VSCODE_MOUNT_MODE, normalizeVsCodeMountMode, normalizeWeeklyLimitMode, normalizeTopbarCapsuleSlots, normalizeCliStatusLineSlots, resolveEffectiveCliStatusLineSlots, normalizeOverviewMetrics, normalizeOverviewModules, normalizeHoverModules, normalizeMetricCardStyle, normalizeOverviewMetricStyle, normalizeHoverMetricStyle, normalizeMetricGridRows, normalizeOverviewMetricRows, normalizeHoverMetricRows, normalizeMetricCardSize, normalizeMetricCardSizes, normalizeOverviewMetricSizes, normalizeHoverMetricSizes, normalizeMetricTextMode, normalizeOverviewMetricTextMode, normalizeHoverMetricTextMode, deriveMetricCardStyleFromLayout, packMetricBentoLayout, normalizeHoverSyncOverviewMetrics, normalizeHoverMetrics, resolveEffectiveMetricMatrixConfig, normalizeStepTableColumns, normalizeStandalonePort, normalizeModernUi, CONTEXT_AGENT_MODES, DEFAULT_CONTEXT_AGENT_MODE, TOPBAR_MULTI_SESSION_MODES, DEFAULT_TOPBAR_MULTI_SESSION_MODE, normalizeTopbarMultiSessionMode, isTopbarMultiSessionVisible, QUOTA_DISPLAY_MODES, DEFAULT_QUOTA_DISPLAY_MODE, normalizeQuotaDisplayMode, QUOTA_RESET_TIME_FORMATS, DEFAULT_QUOTA_RESET_TIME_FORMAT, normalizeQuotaResetTimeFormat, QUOTA_PACE_MARKER_MODES, DEFAULT_QUOTA_PACE_MARKER, normalizeQuotaPaceMarker, ACCOUNT_QUOTA_REFRESH_MINUTES, DEFAULT_ACCOUNT_QUOTA_REFRESH_MINUTES, normalizeAccountQuotaRefreshMinutes, ACCOUNT_AUTO_SWITCH_THRESHOLDS, DEFAULT_ACCOUNT_AUTO_SWITCH_THRESHOLD, normalizeAccountAutoSwitchThreshold, normalizeContextAgentMode, normalizeExperimentalQuotaReservation, normalizeExperimentalModernUi, normalizeAutoConfigureLaunch, normalizeEnableRemoteSshTelemetry, normalizeEnableCliUsageHook, normalizeDeveloperModeEnabled, normalizeRiskyFeaturesEnabled, isRiskyFeaturesGateOpen, isContextWindowFeatureActive, isAccountSwitchFeatureActive, STAGE_COLOR_TOKENS, METRIC_STAGE_FAMILY_KEYS, METRIC_STAGE_FAMILY_DEFS, CONTEXT_UI_CHANNEL_KEYS, QUOTA_LEGEND_ITEM_KEYS, CAPSULE_HOVER_MODES, DEFAULT_CAPSULE_HOVER_MODE, DEFAULT_HOVER_INTERACTIVE, CAPSULE_CLICK_ACTIONS, DEFAULT_CAPSULE_CLICK_ACTION, MULTI_SESSION_CAPSULE_STYLES, DEFAULT_MULTI_SESSION_CAPSULE_STYLE, CAPSULE_PCT_SLOT_KEYS, CAPSULE_GRAPHIC_MODES, CAPSULE_CONTEXT_HOVER_LEGEND_MODES, DEFAULT_CAPSULE_CONTEXT_HOVER_LEGEND_MODE, CLI_GRAPHIC_MODES, SLOT_DENSITY_MODES, STEP_COLORABLE_COLUMN_KEYS, STEP_UNIT_COLUMN_KEYS, MAX_CUSTOM_STRUCTURE_PRESETS, DEFAULT_MODULE_CONFIGS, DEFAULT_HOVER_MODULE_CONFIGS, cloneDefaultHoverModuleConfigs, normalizeStageColorValue, getDefaultMetricStageRule, normalizeSingleMetricStageRule, isDefaultMetricStageRule, normalizeMetricStageRules, resolveMetricStageRule, resolveMetricStageFamilyForKey, normalizeContextChannelColors, normalizeCapsuleHoverMode, normalizeHoverInteractive, normalizeCapsuleClickAction, normalizeMultiSessionCapsuleStyle, normalizeCapsuleContextHoverLegendMode, getDefaultCapsuleSlotConfig, resolveCapsuleSlotConfig, normalizeCapsuleSlotConfigs, getDefaultCliSlotConfig, resolveCliSlotConfig, normalizeCliSlotConfigs, normalizeModuleConfigs, normalizeHoverModuleConfigs, resolveEffectiveModuleConfigs, normalizeStepColumnConfigs, normalizeStructurePresetSnapshot, normalizeStructurePresets, BUILT_IN_STRUCTURE_PRESETS, NETWORK_PROXY_MODES, DEFAULT_NETWORK_PROXY_MODE, DEFAULT_NETWORK_PROXY_BYPASS, normalizeNetworkProxyMode, formatNetworkProxyHost, normalizeNetworkProxyUrl, isValidNetworkProxyUrl, maskNetworkProxyUrl, normalizeNetworkProxyBypass, isValidNetworkProxyBypass, isNetworkProxyGateOpen, isNetworkProxyFeatureActive, DEFAULT_PROMPT_CACHE_ALERT_ENABLED, DEFAULT_PROMPT_CACHE_MIN_CONTEXT_PCT, PROMPT_CACHE_MIN_CONTEXT_PCT_PRESETS, DEFAULT_PROMPT_CACHE_WARN_BEFORE_SEC, PROMPT_CACHE_WARN_BEFORE_PRESETS, DEFAULT_PROMPT_CACHE_OVERLAY_ALERT, DEFAULT_PROMPT_CACHE_DESKTOP_NOTIFY, PROMPT_CACHE_FAMILIES, DEFAULT_PROMPT_CACHE_FAMILY_TTL_SEC, PROMPT_CACHE_TTL_PRESET_SECONDS, MIN_PROMPT_CACHE_TTL_SEC, MAX_PROMPT_CACHE_TTL_SEC, normalizePromptCacheAlertEnabled, normalizePromptCacheMinContextPct, normalizePromptCacheWarnBeforeSec, normalizePromptCacheOverlayAlert, normalizePromptCacheDesktopNotify, normalizePromptCacheTtlSeconds, normalizePromptCacheFamilyTtlSec, normalizePromptCacheModelTtlSec, normalizePromptCacheFamilyName, derivePromptCacheModelGroupId, resolvePromptCacheTtlSec };
 })();
 
 // --- shared/currency-catalog.mjs ---
@@ -2141,7 +2346,7 @@ return { DEFAULT_DISPLAY_CURRENCY, LOCALE_DEFAULT_CURRENCY, CURRENCY_CATALOG, SU
 })();
 
 // --- shared/telemetry-display-rules.mjs ---
-const { THIRD_PARTY_POOL_RE, isThirdPartyPoolText, evaluateMetricStage, classifySpeedTier, classifyCacheTier, classifyStepCostTier, classifyTtftTier, formatCompactTokens, formatCompactCapsuleCost, formatCompactCapsuleTtft, formatPctNumber, stripMetricUnitText, hasAnyAvailableQuotaPool, hasClaudeQuotaPool, hasArgonWeeklyQuotaPool, resolveCapsuleQuotaSlotPct, scaleBucketsExact } = (() => {
+const { THIRD_PARTY_POOL_RE, isThirdPartyPoolText, evaluateMetricStage, classifySpeedTier, classifyCacheTier, classifyStepCostTier, classifyTtftTier, formatCompactTokens, formatCompactCapsuleCost, formatCompactCapsuleTtft, formatPctNumber, stripMetricUnitText, hasAnyAvailableQuotaPool, hasClaudeQuotaPool, hasArgonWeeklyQuotaPool, resolveCapsuleQuotaSlotPct, scaleBucketsExact, formatPromptCacheCountdown, formatPromptCacheContextSummary, evaluatePromptCacheStatus } = (() => {
 const THIRD_PARTY_POOL_RE =
 /3p|claude|anthropic|fable|gpt|openai|oss|sonnet|opus|haiku|third[-_\s]?party/i;
 
@@ -2466,7 +2671,137 @@ out[remainders[i % remainders.length].key]+= 1;
 }
 return out;
 }
-return { THIRD_PARTY_POOL_RE, isThirdPartyPoolText, evaluateMetricStage, classifySpeedTier, classifyCacheTier, classifyStepCostTier, classifyTtftTier, formatCompactTokens, formatCompactCapsuleCost, formatCompactCapsuleTtft, formatPctNumber, stripMetricUnitText, hasAnyAvailableQuotaPool, hasClaudeQuotaPool, hasArgonWeeklyQuotaPool, resolveCapsuleQuotaSlotPct, scaleBucketsExact };
+
+function formatPromptCacheCountdown(totalSeconds){
+const sec = Math.max(0,Math.floor(Number(totalSeconds)|| 0));
+if(sec < 60)return `${sec}s`;
+const mins = Math.floor(sec / 60);
+const remSec = sec % 60;
+if(mins < 60){
+return remSec > 0 ? `${mins}m${String(remSec).padStart(2,'0')}s` : `${mins}m`;
+}
+const hrs = Math.floor(mins / 60);
+const remMin = mins % 60;
+return remMin > 0 ? `${hrs}h${String(remMin).padStart(2,'0')}m` : `${hrs}h`;
+}
+function formatPromptCacheContextSummary(contextPct,contextTokens = 0){
+const pctNum = Number(contextPct);
+const tokNum = Math.max(0,Number(contextTokens || 0));
+const hasPct = Number.isFinite(pctNum)&& pctNum > 0;
+const pctStr = hasPct ? `${Math.round(pctNum)}%` : '';
+const tokStr = tokNum > 0 ? formatCompactTokens(tokNum): '';
+if(pctStr && tokStr)return `${pctStr} (${tokStr})`;
+return pctStr || tokStr || '0%';
+}
+
+function evaluatePromptCacheStatus(promptCache,settings = null,nowMs = Date.now()){
+const enabled = normalizePromptCacheAlertEnabled(settings?.promptCacheAlertEnabled);
+const minContextPct = normalizePromptCacheMinContextPct(settings?.promptCacheMinContextPct);
+const configuredWarnSec = normalizePromptCacheWarnBeforeSec(settings?.promptCacheWarnBeforeSec);
+const contextTokens = Math.max(0,Number(promptCache?.contextTokens || 0));
+const contextLimitTokens = Math.max(0,Number(promptCache?.contextLimitTokens || 0));
+const rawPct = Number(promptCache?.contextPct);
+const contextPct =
+Number.isFinite(rawPct)&& rawPct > 0
+? Math.round(rawPct * 10)/ 10
+: contextLimitTokens > 0 && contextTokens > 0
+? Math.round((contextTokens / contextLimitTokens)* 1000)/ 10
+: 0;
+const base ={
+enabled,
+state: 'disabled',
+toneClass: '',
+tier: 'muted',
+ttlSec: 0,
+ttlSource: 'disabled',
+warnBeforeSec: configuredWarnSec,
+minContextPct,
+elapsedSec: 0,
+remainingSec: 0,
+shouldAlert: false,
+cycleKey: '',
+lastTouchMs: 0,
+cascadeId: String(promptCache?.cascadeId || ''),
+title: String(promptCache?.title || ''),
+hasRunningSubagents: Boolean(promptCache?.hasRunningSubagents),
+waitingApproval: Boolean(promptCache?.waitingApproval),
+contextTokens,
+contextPct,
+modelLabel: String(promptCache?.modelLabel || ''),
+modelFamily: String(promptCache?.modelFamily || 'Other'),
+modelGroupId: String(promptCache?.modelGroupId || ''),
+};
+if(!enabled)return base;
+if(!promptCache || typeof promptCache !== 'object'){
+return{...base,state: 'idle_empty'};
+}
+const lastTouchMs = Number(promptCache.lastTouchMs || 0);
+const resolvedTtl = resolvePromptCacheTtlSec(promptCache,settings);
+const ttlSec = resolvedTtl.ttlSec;
+const effectiveWarnSec = ttlSec > 0 ? Math.min(configuredWarnSec,Math.max(15,ttlSec - 10)): configuredWarnSec;
+const common ={
+...base,
+ttlSec,
+ttlSource: resolvedTtl.source,
+warnBeforeSec: effectiveWarnSec,
+lastTouchMs: lastTouchMs > 0 ? Math.floor(lastTouchMs): 0,
+modelFamily: resolvedTtl.family,
+cycleKey:
+promptCache.cascadeId && lastTouchMs > 0
+? `${String(promptCache.cascadeId).toLowerCase()}:${Math.floor(lastTouchMs)}`
+: '',
+};
+if(ttlSec <= 0){
+return{...common,state: 'model_disabled'};
+}
+if(promptCache.isMainRunning === true){
+return{...common,state: 'running',toneClass: 'tone-info',tier: 'info'};
+}
+if(!(lastTouchMs > 0)){
+return{...common,state: 'idle_empty'};
+}
+if(promptCache.lastStepIsCompaction === true){
+return{...common,state: 'compacted'};
+}
+if(minContextPct > 0 && common.contextPct < minContextPct){
+return{...common,state: 'below_threshold'};
+}
+const safeNow = Number.isFinite(Number(nowMs))? Number(nowMs): Date.now();
+const elapsedSec = Math.max(0,Math.floor((safeNow - lastTouchMs)/ 1000));
+const remainingSec = ttlSec - elapsedSec;
+if(remainingSec <= 0){
+return{
+...common,
+state: 'expired',
+toneClass: 'tone-danger',
+tier: 'danger',
+elapsedSec,
+remainingSec: 0,
+shouldAlert: false,
+};
+}
+if(remainingSec <= effectiveWarnSec){
+return{
+...common,
+state: 'expiring',
+toneClass: 'tone-warn',
+tier: 'warn',
+elapsedSec,
+remainingSec,
+shouldAlert: !common.hasRunningSubagents && !common.waitingApproval,
+};
+}
+return{
+...common,
+state: 'warm',
+toneClass: 'tone-good',
+tier: 'good',
+elapsedSec,
+remainingSec,
+shouldAlert: false,
+};
+}
+return { THIRD_PARTY_POOL_RE, isThirdPartyPoolText, evaluateMetricStage, classifySpeedTier, classifyCacheTier, classifyStepCostTier, classifyTtftTier, formatCompactTokens, formatCompactCapsuleCost, formatCompactCapsuleTtft, formatPctNumber, stripMetricUnitText, hasAnyAvailableQuotaPool, hasClaudeQuotaPool, hasArgonWeeklyQuotaPool, resolveCapsuleQuotaSlotPct, scaleBucketsExact, formatPromptCacheCountdown, formatPromptCacheContextSummary, evaluatePromptCacheStatus };
 })();
 
 // --- shared/window-bridge-protocol.mjs ---
@@ -4142,6 +4477,12 @@ const I18N_MESSAGES_ZH_CN = Object.freeze({
 'settings.bridge.guideWin': 'Antigravity 2.33.0+ 默认不再开启调试端口。点击「立即重启并启用挂载」即可自动补齐快捷方式参数、退出托盘后台并带参重启生效。',
 'settings.bridge.guideMac': '受 macOS 应用签名限制，从 Dock 直接冷启动默认不带调试端口参数。可点击下方一键带参重启，或按需在 ~/Applications 生成带参启动器。',
 'settings.bridge.guideLinux': 'Antigravity 2.33.0+ 默认不再开启调试端口。点击「立即重启并启用挂载」即可自动写入 .desktop 启动器并重启生效。',
+'settings.bridge.remoteWslTitle': '当前运行于 WSL 远端环境 — 顶栏胶囊由本地宿主管理',
+'settings.bridge.remoteSshTitle': '当前运行于 Remote SSH 远端环境 — 顶栏胶囊由本地宿主管理',
+'settings.bridge.ctxRemoteWslTitle': '当前运行于 WSL 远端环境 — 主窗口注入由本地宿主管理',
+'settings.bridge.ctxRemoteSshTitle': '当前运行于 Remote SSH 远端环境 — 主窗口注入由本地宿主管理',
+'settings.bridge.remoteBody': '远端 Linux 环境无本地桌面 GUI 与调试端口，主窗口顶栏胶囊及窗口挂载由本机端插件统一托管。如需调整挂载或胶囊配置，请从本机顶栏胶囊或本地工作区面板操作。',
+'settings.bridge.ctxRemoteBody': '远端 Linux 环境无本地桌面调试通道，上下文覆写与宿主界面翻译等窗口注入功能由本机端插件统一托管。请在本地工作区或本机顶栏胶囊中配置并生效。',
 'settings.bridge.relaunchBtn': '立即重启并启用挂载',
 'settings.bridge.relaunchIdeBtn': '重启 IDE 并启用挂载',
 'settings.bridge.relaunchAuthBtn': '授权修补并立即重启',
@@ -4295,7 +4636,7 @@ const I18N_MESSAGES_ZH_CN = Object.freeze({
 'settings.oth.devModeLabel': '开发者模式',
 'settings.oth.riskyFeaturesLabel': '高风险功能',
 'settings.oth.riskyFeaturesDesc': '显示「账号」凭证管理与「模型上下文设置」入口；关闭后立即停用并重锁',
-'settings.oth.proxyTitle': '应用代理',
+'settings.oth.proxyTitle': '插件代理',
 'settings.oth.proxyModeLabel': '代理模式',
 'settings.oth.proxyModeOff': '关闭',
 'settings.oth.proxyModeSystem': '跟随系统',
@@ -4303,32 +4644,15 @@ const I18N_MESSAGES_ZH_CN = Object.freeze({
 'settings.oth.proxyPluginActive': '插件已代理：{url}',
 'settings.oth.proxyPluginDirect': '插件未代理（直连）',
 'settings.oth.proxyPluginSystemMissing': '插件未代理（无系统代理）',
-'settings.oth.proxyHostActive': 'Antigravity 已代理：{url}',
-'settings.oth.proxyHostDirect': 'Antigravity 未代理（直连）',
-'settings.oth.proxyHostPending': 'Antigravity 待重启生效',
-'settings.oth.proxyHostChanged': 'Antigravity 已代理（待重启切换）',
-'settings.oth.proxyHostNeedsRestore': 'Antigravity 仍带代理（待重启直连）',
 'settings.oth.proxySystemMissing': '未检测到已启用的系统代理，请检查代理软件或改用手动模式',
 'settings.oth.proxyServerLabel': '代理服务器',
 'settings.oth.proxyProtocolAria': '代理协议',
 'settings.oth.proxyHostPlaceholder': '127.0.0.1（支持粘贴完整 URL）',
 'settings.oth.proxyPortPlaceholder': '端口',
 'settings.oth.proxyBypassLabel': '直连绕过列表（逗号分隔）',
-'settings.oth.proxyAutoRelaunchLabel': '启动时自动重启生效',
-'settings.oth.proxyAutoRelaunchDesc': '首次打开 Antigravity 且代理端口可达时，自动重启一次并注入代理',
-'settings.oth.proxyForceHttp1Label': '强制 HTTP/1.1 兼容模式',
-'settings.oth.proxyForceHttp1Desc': '缓解部分代理节点上的 HTTP/2 断流或握手异常',
-'settings.oth.proxyStatusNeedsRestore': '代理模式已关闭，但当前宿主进程仍运行在代理环境中',
-'settings.oth.proxyStatusSystemLost': '当前系统代理已关闭，但宿主进程仍残留旧代理环境变量，建议重启恢复直连',
-'settings.oth.proxyStatusRemote': '当前处于 SSH 远程连接，无法从远端重启本地宿主客户端',
 'settings.oth.proxyTestBtn': '测试连通性',
 'settings.oth.proxyTestingBtn': '测试中…',
-'settings.oth.proxySaveBtn': '仅保存',
-'settings.oth.proxyApplyBtn': '保存并重启宿主',
-'settings.oth.proxyRelaunchBtn': '重启宿主生效',
-'settings.oth.proxyRestoreBtn': '重启恢复直连',
-'settings.oth.proxyRelaunchingBtn': '正在重启…',
-'settings.oth.proxyForceBtn': '仍然重启',
+'settings.oth.proxySaveBtn': '保存',
 'settings.oth.proxyTestOk': '代理端口可达（{tcpMs}ms），Google 隧道连通正常（{tunnelMs}ms）',
 'settings.oth.proxyTestPortFail': '无法连接代理端口：{detail}',
 'settings.oth.proxyTestAuth407': '代理服务器需要身份认证（HTTP 407），请粘贴含账号密码的完整 URL',
@@ -4336,12 +4660,7 @@ const I18N_MESSAGES_ZH_CN = Object.freeze({
 'settings.oth.proxyErrInvalidHost': '请输入有效的代理主机名或 IP 地址',
 'settings.oth.proxyErrInvalidPort': '请输入 1–65535 之间的有效端口号',
 'settings.oth.proxyErrInvalidBypass': '绕过列表包含非法引号或特殊控制字符，请使用逗号分隔主机名',
-'settings.oth.proxyErrCooldown': '刚刚已触发过重启，请等待数秒后再试',
 'settings.oth.proxyClearAuthBtn': '清除凭据',
-'settings.oth.proxyWarnRunningTurn': '当前仍有正在运行中的对话，立即重启宿主可能中断执行。确定继续？',
-'settings.oth.proxyWarnPortDown': '未检测到 {host}:{port} 正在监听，强行带代理重启可能导致 Antigravity 断网。仍要继续？',
-'settings.oth.proxyRelaunchSent': '已触发宿主重启，请稍候界面自动重连…',
-'settings.oth.proxyRelaunchFailed': '触发宿主重启失败，请确认本机桌面端或 IDE 路径有效',
 'settings.oth.baselineTitle': '模型上下文设置',
 'settings.oth.ctxRiskTitle': '非官方能力风险提示',
 'settings.oth.ctxRiskBody': 'Google 官方并未授权在 Antigravity App / IDE 中修改模型上下文上限。擅自修改可能导致 Antigravity 或 GCP 服务被禁用，甚至触发账号封禁；启用该功能即默认由你自行承担全部风险。你最好清楚自己在做什么！',
@@ -4782,6 +5101,7 @@ const I18N_MESSAGES_ZH_CN = Object.freeze({
 'settings.str.densityFull': '繁（完整）',
 'settings.str.densityCompact': '简（极简）',
 'settings.str.slotGraphicLabel': '图形样式',
+'settings.str.slotContextLegendLabel': '单项悬停明细',
 'settings.str.graphicRing': '圆环',
 'settings.str.graphicBar': '进度条',
 'settings.str.graphicPill': '胶囊块',
@@ -4805,6 +5125,47 @@ const I18N_MESSAGES_ZH_CN = Object.freeze({
 'settings.str.cardUnitModeLabel': '数值单位',
 'settings.str.stepColColorLabel': '该列阶段着色',
 'settings.str.stepColDensityLabel': '单元格单位',
+
+"capMetric.cache_ttl": "缓存剩余 (参考)",
+"fmt.capsuleCacheTtlPrefix": "缓存 ",
+"fmt.capsuleCacheExpiringPrefix": "临期 ",
+"capsule.cacheExpired": "缓存过期",
+"capsule.cacheRunning": "缓存热",
+"ctx.cacheWarm": "热缓存 {time}",
+"ctx.cacheExpiring": "临期 {time}",
+"ctx.cacheExpired": "可能过期",
+"ctx.cacheTooltip": "主会话缓存参考估算：{model} · 配置 TTL {ttl} · 已空闲 {elapsed}（非上游 SLA）",
+"promptCache.alertExpiringTitle": "主会话缓存即将过期（约剩 {time}）",
+"promptCache.alertExpiredTitle": "主会话缓存可能已过期",
+"promptCache.alertMeta": "{model} · 上下文 {ctx} · 本地参考估算",
+"promptCache.copyCompactBtn": "复制 /compact",
+"promptCache.copiedCompactBtn": "已复制",
+"promptCache.copiedCompactToast": "已复制 /compact，可直接粘贴到主会话输入框",
+"promptCache.dismissAlert": "关闭提醒",
+"settings.oth.promptCacheAlertLabel": "主会话缓存临期预警",
+"settings.oth.promptCacheAlertDesc": "追踪空闲主会话的 Prompt Cache 参考剩余时间，临期时主动提醒",
+"settings.oth.promptCacheExpandBtn": "配置",
+"settings.oth.promptCacheCollapseBtn": "收起",
+"settings.oth.promptCacheCollapsedSummary": "已开启 · {pct} · 提前 {warn} 提醒",
+"settings.oth.promptCacheMinCtxLabel": "触发上下文占比",
+"settings.oth.promptCacheMinCtxAny": "不限上下文大小",
+"settings.oth.promptCacheMinCtxPct": "≥ {pct}%",
+"settings.oth.promptCacheWarnBeforeLabel": "临期提前提醒",
+"settings.oth.promptCacheOverlayAlertLabel": "聊天区红光与输入框上方提醒",
+"settings.oth.promptCacheOverlayAlertDesc": "临期时在聊天框边缘泛起淡红光影，并在输入框上方弹出提醒",
+"settings.oth.promptCacheDesktopNotifyLabel": "系统桌面通知",
+"settings.oth.promptCacheDesktopNotifyDesc": "切出宿主窗口或最小化时通过系统通知提醒",
+"settings.oth.promptCacheModelTargetLabel": "配置对象（家族 / 模型）",
+"settings.oth.promptCacheTtlLabel": "参考缓存时长（TTL）",
+"settings.oth.promptCacheTtlOff": "关闭",
+"settings.oth.promptCacheTtlMinutes": "{count} 分钟",
+"settings.oth.promptCacheTtlSeconds": "{count} 秒",
+"settings.oth.promptCacheTtlInheritOption": "跟随家族默认（{duration}）",
+"settings.oth.promptCacheTtlInheritMeta": "跟随 · {duration}",
+"settings.oth.promptCacheTtlCustomMeta": "自定义 · {duration}",
+"settings.oth.promptCacheFamilyDefault": "{family} 家族默认",
+"settings.oth.promptCacheFamilyOther": "其他模型默认",
+"settings.oth.promptCacheEstimateHint": "仅追踪空闲主会话（排除子代理、蜂群和旁路提问）。倒计时按最后一次有效模型请求时间本地推算，上游隐式缓存无固定 SLA。",
 });
 return { I18N_MESSAGES_ZH_CN };
 })();
@@ -5723,6 +6084,12 @@ const I18N_MESSAGES_ZH_TW = Object.freeze({
 "settings.bridge.guideWin": "Antigravity 2.33.0+ 預設不再開啟偵錯連接埠。點擊「立即重啟並啟用掛載」即可自動補齊捷徑參數、結束系統匣背景程序並帶參數重新啟動生效。",
 "settings.bridge.guideMac": "受 macOS 應用程式簽章限制，從 Dock 直接冷啟動時預設不會帶入偵錯連接埠參數。可點擊下方一鍵帶參數重啟，或依需求在 ~/Applications 建立啟動器。",
 "settings.bridge.guideLinux": "Antigravity 2.33.0+ 預設不再開啟偵錯連接埠。點擊「立即重啟並啟用掛載」即可自動更新 .desktop 啟動器並重新啟動生效。",
+"settings.bridge.remoteWslTitle": "目前執行於 WSL 遠端環境 — 頂欄膠囊由本機宿主管理",
+"settings.bridge.remoteSshTitle": "目前執行於 Remote SSH 遠端環境 — 頂欄膠囊由本機宿主管理",
+"settings.bridge.ctxRemoteWslTitle": "目前執行於 WSL 遠端環境 — 主視窗注入由本機宿主管理",
+"settings.bridge.ctxRemoteSshTitle": "目前執行於 Remote SSH 遠端環境 — 主視窗注入由本機宿主管理",
+"settings.bridge.remoteBody": "遠端 Linux 環境沒有本機桌面 GUI 與偵錯連接埠，主視窗頂欄膠囊與視窗掛載由本機端外掛統一託管。如需調整掛載或膠囊設定，請從本機頂欄膠囊或本機工作區面板操作。",
+"settings.bridge.ctxRemoteBody": "遠端 Linux 環境沒有本機桌面偵錯通道，上下文覆寫與宿主介面翻譯等視窗注入功能由本機端外掛統一託管。請在本機工作區或本機頂欄膠囊中設定並套用。",
 "settings.bridge.relaunchBtn": "立即重啟並啟用掛載",
 "settings.bridge.relaunchIdeBtn": "重啟 IDE 並啟用掛載",
 "settings.bridge.relaunchAuthBtn": "授權修補並立即重啟",
@@ -5875,7 +6242,7 @@ const I18N_MESSAGES_ZH_TW = Object.freeze({
 "settings.oth.devModeLabel": "開發者模式",
 "settings.oth.riskyFeaturesLabel": "高風險功能",
 "settings.oth.riskyFeaturesDesc": "顯示「帳號」憑證管理與「模型上下文設定」入口；關閉後立即停用並重新鎖定",
-"settings.oth.proxyTitle": "應用代理",
+"settings.oth.proxyTitle": "外掛代理",
 "settings.oth.proxyModeLabel": "代理模式",
 "settings.oth.proxyModeOff": "關閉",
 "settings.oth.proxyModeSystem": "跟隨系統",
@@ -5883,32 +6250,15 @@ const I18N_MESSAGES_ZH_TW = Object.freeze({
 "settings.oth.proxyPluginActive": "外掛已代理：{url}",
 "settings.oth.proxyPluginDirect": "外掛未代理（直連）",
 "settings.oth.proxyPluginSystemMissing": "外掛未代理（無系統代理）",
-"settings.oth.proxyHostActive": "Antigravity 已代理：{url}",
-"settings.oth.proxyHostDirect": "Antigravity 未代理（直連）",
-"settings.oth.proxyHostPending": "Antigravity 待重新啟動生效",
-"settings.oth.proxyHostChanged": "Antigravity 已代理（待重新啟動切換）",
-"settings.oth.proxyHostNeedsRestore": "Antigravity 仍帶代理（待重新啟動直連）",
 "settings.oth.proxySystemMissing": "未偵測到已啟用的系統代理，請檢查代理軟體或改用手動模式",
 "settings.oth.proxyServerLabel": "代理伺服器",
 "settings.oth.proxyProtocolAria": "代理協定",
 "settings.oth.proxyHostPlaceholder": "127.0.0.1（支援貼上完整 URL）",
 "settings.oth.proxyPortPlaceholder": "連接埠",
 "settings.oth.proxyBypassLabel": "直連繞過清單（逗號分隔）",
-"settings.oth.proxyAutoRelaunchLabel": "啟動時自動重新啟動生效",
-"settings.oth.proxyAutoRelaunchDesc": "首次開啟 Antigravity 且代理連接埠可達時，自動重新啟動一次並注入代理",
-"settings.oth.proxyForceHttp1Label": "強制 HTTP/1.1 相容模式",
-"settings.oth.proxyForceHttp1Desc": "緩解部分代理節點上的 HTTP/2 斷流或握手異常",
-"settings.oth.proxyStatusNeedsRestore": "代理模式已關閉，但目前宿主程序仍執行於代理環境中",
-"settings.oth.proxyStatusSystemLost": "系統代理已關閉，但宿主程序仍殘留舊代理環境變數，建議重啟恢復直連",
-"settings.oth.proxyStatusRemote": "目前處於 SSH 遠端連線，無法從遠端重啟本地宿主用戶端",
 "settings.oth.proxyTestBtn": "測試連通性",
 "settings.oth.proxyTestingBtn": "測試中…",
-"settings.oth.proxySaveBtn": "僅儲存",
-"settings.oth.proxyApplyBtn": "儲存並重啟宿主",
-"settings.oth.proxyRelaunchBtn": "重啟宿主生效",
-"settings.oth.proxyRestoreBtn": "重啟恢復直連",
-"settings.oth.proxyRelaunchingBtn": "正在重啟…",
-"settings.oth.proxyForceBtn": "仍然重啟",
+"settings.oth.proxySaveBtn": "儲存",
 "settings.oth.proxyTestOk": "代理連接埠可達（{tcpMs}ms），Google 通道連通正常（{tunnelMs}ms）",
 "settings.oth.proxyTestPortFail": "無法連線至代理連接埠：{detail}",
 "settings.oth.proxyTestAuth407": "代理伺服器需要身分驗證（HTTP 407），請貼上含帳號密碼的完整 URL",
@@ -5916,12 +6266,7 @@ const I18N_MESSAGES_ZH_TW = Object.freeze({
 "settings.oth.proxyErrInvalidHost": "請輸入有效的代理主機名稱或 IP 位址",
 "settings.oth.proxyErrInvalidPort": "請輸入 1–65535 之間的有效連接埠號",
 "settings.oth.proxyErrInvalidBypass": "繞過清單包含非法引號或特殊控制字元，請使用逗號分隔主機名稱",
-"settings.oth.proxyErrCooldown": "剛剛已觸發過重啟，請等待數秒後再試",
 "settings.oth.proxyClearAuthBtn": "清除憑證",
-"settings.oth.proxyWarnRunningTurn": "目前仍有執行中的對話，立即重啟宿主可能中斷執行。確定繼續？",
-"settings.oth.proxyWarnPortDown": "未偵測到 {host}:{port} 正在監聽，強行帶代理重啟可能導致 Antigravity 斷網。仍要繼續？",
-"settings.oth.proxyRelaunchSent": "已觸發宿主重啟，請稍候介面自動重新連線…",
-"settings.oth.proxyRelaunchFailed": "觸發宿主重啟失敗，請確認本機桌面端或 IDE 路徑有效",
 "settings.oth.baselineTitle": "模型上下文設定",
 "settings.oth.ctxRiskTitle": "非官方覆寫風險提示",
 "settings.oth.ctxRiskBody": "Google 官方並未授權在 Antigravity App / IDE 中修改模型上下文上限。擅自修改可能導致您的 Antigravity 存取權限、GCP 服務或 Google 帳號遭到停用或封鎖；啟用此功能即代表您自行承擔所有相關風險。請務必確認您清楚自己在做什麼！",
@@ -6383,6 +6728,7 @@ const I18N_MESSAGES_ZH_TW = Object.freeze({
 'settings.str.densityFull': '繁（完整）',
 'settings.str.densityCompact': '簡（極簡）',
 'settings.str.slotGraphicLabel': '圖形樣式',
+'settings.str.slotContextLegendLabel': '單項懸停明細',
 'settings.str.graphicRing': '圓環',
 'settings.str.graphicBar': '進度條',
 'settings.str.graphicPill': '膠囊塊',
@@ -6406,6 +6752,47 @@ const I18N_MESSAGES_ZH_TW = Object.freeze({
 'settings.str.cardUnitModeLabel': '數值單位',
 'settings.str.stepColColorLabel': '該欄階段著色',
 'settings.str.stepColDensityLabel': '儲存格單位',
+
+"capMetric.cache_ttl": "快取剩餘 (參考)",
+"fmt.capsuleCacheTtlPrefix": "快取 ",
+"fmt.capsuleCacheExpiringPrefix": "臨期 ",
+"capsule.cacheExpired": "快取過期",
+"capsule.cacheRunning": "快取熱",
+"ctx.cacheWarm": "熱快取 {time}",
+"ctx.cacheExpiring": "臨期 {time}",
+"ctx.cacheExpired": "可能過期",
+"ctx.cacheTooltip": "主會話快取參考估算：{model} · 設定 TTL {ttl} · 已閒置 {elapsed}（非上游 SLA）",
+"promptCache.alertExpiringTitle": "主會話快取即將過期（約剩 {time}）",
+"promptCache.alertExpiredTitle": "主會話快取可能已過期",
+"promptCache.alertMeta": "{model} · 上下文 {ctx} · 本機參考估算",
+"promptCache.copyCompactBtn": "複製 /compact",
+"promptCache.copiedCompactBtn": "已複製",
+"promptCache.copiedCompactToast": "已複製 /compact，可直接貼到主會話輸入框",
+"promptCache.dismissAlert": "關閉提醒",
+"settings.oth.promptCacheAlertLabel": "主會話快取臨期預警",
+"settings.oth.promptCacheAlertDesc": "追蹤空閒主會話的 Prompt Cache 參考剩餘時間，臨期時主動提醒",
+"settings.oth.promptCacheExpandBtn": "設定",
+"settings.oth.promptCacheCollapseBtn": "收合",
+"settings.oth.promptCacheCollapsedSummary": "已開啟 · {pct} · 提前 {warn} 提醒",
+"settings.oth.promptCacheMinCtxLabel": "觸發上下文佔比",
+"settings.oth.promptCacheMinCtxAny": "不限上下文大小",
+"settings.oth.promptCacheMinCtxPct": "≥ {pct}%",
+"settings.oth.promptCacheWarnBeforeLabel": "臨期提前提醒",
+"settings.oth.promptCacheOverlayAlertLabel": "聊天區紅光與輸入框上方提醒",
+"settings.oth.promptCacheOverlayAlertDesc": "臨期時在聊天框邊緣泛起淡紅光影，並在輸入框上方彈出提醒",
+"settings.oth.promptCacheDesktopNotifyLabel": "系統桌面通知",
+"settings.oth.promptCacheDesktopNotifyDesc": "切出宿主視窗或最小化時透過系統通知提醒",
+"settings.oth.promptCacheModelTargetLabel": "設定對象（家族 / 模型）",
+"settings.oth.promptCacheTtlLabel": "參考快取時長（TTL）",
+"settings.oth.promptCacheTtlOff": "關閉",
+"settings.oth.promptCacheTtlMinutes": "{count} 分鐘",
+"settings.oth.promptCacheTtlSeconds": "{count} 秒",
+"settings.oth.promptCacheTtlInheritOption": "跟隨家族預設（{duration}）",
+"settings.oth.promptCacheTtlInheritMeta": "跟隨 · {duration}",
+"settings.oth.promptCacheTtlCustomMeta": "自訂 · {duration}",
+"settings.oth.promptCacheFamilyDefault": "{family} 家族預設",
+"settings.oth.promptCacheFamilyOther": "其他模型預設",
+"settings.oth.promptCacheEstimateHint": "僅追蹤閒置主會話（排除子代理、蜂群與旁路提問）。倒數依最後一次有效模型請求時間本機推算，上游隱式快取無固定 SLA。",
 });
 return { I18N_MESSAGES_ZH_TW };
 })();
@@ -7367,6 +7754,12 @@ const I18N_MESSAGES_EN_US = Object.freeze({
 'settings.bridge.guideWin': 'Antigravity 2.33.0+ no longer opens a debug port by default. Click "Relaunch & Enable Mount" to auto-configure shortcuts, close tray background processes, and relaunch.',
 'settings.bridge.guideMac': 'Due to macOS app code signing, cold launches from Dock omit the debug port flag. Click below to relaunch now, or create an optional launcher in ~/Applications.',
 'settings.bridge.guideLinux': 'Antigravity 2.33.0+ no longer opens a debug port by default. Click "Relaunch & Enable Mount" to update your .desktop launcher and relaunch.',
+'settings.bridge.remoteWslTitle': 'Running in WSL Remote — Top-Bar Capsule Managed by Local Host',
+'settings.bridge.remoteSshTitle': 'Running in Remote SSH — Top-Bar Capsule Managed by Local Host',
+'settings.bridge.ctxRemoteWslTitle': 'Running in WSL Remote — Window Injection Managed by Local Host',
+'settings.bridge.ctxRemoteSshTitle': 'Running in Remote SSH — Window Injection Managed by Local Host',
+'settings.bridge.remoteBody': 'Remote Linux environments have no local desktop GUI or debug port. The main window top-bar capsule and window mount are managed by the plugin on your local host — adjust mount or capsule settings from the local host top-bar capsule or a local workspace.',
+'settings.bridge.ctxRemoteBody': 'Remote Linux environments have no local desktop debug channel. Window injection features such as context overrides and host UI localization are managed by the plugin on your local host — configure them from a local workspace or the local top-bar capsule.',
 'settings.bridge.relaunchBtn': 'Relaunch & Enable Mount',
 'settings.bridge.relaunchIdeBtn': 'Relaunch IDE & Enable Mount',
 'settings.bridge.relaunchAuthBtn': 'Authorize & Relaunch',
@@ -7520,7 +7913,7 @@ const I18N_MESSAGES_EN_US = Object.freeze({
 'settings.oth.devModeLabel': 'Developer Mode',
 'settings.oth.riskyFeaturesLabel': 'High-Risk Features',
 'settings.oth.riskyFeaturesDesc': 'Shows Account credentials & Model Context Settings; turning off immediately disables and re-locks them',
-'settings.oth.proxyTitle': 'Application Proxy',
+'settings.oth.proxyTitle': 'Plugin Proxy',
 'settings.oth.proxyModeLabel': 'Proxy Mode',
 'settings.oth.proxyModeOff': 'Off',
 'settings.oth.proxyModeSystem': 'System',
@@ -7528,32 +7921,15 @@ const I18N_MESSAGES_EN_US = Object.freeze({
 'settings.oth.proxyPluginActive': 'Plugin proxied: {url}',
 'settings.oth.proxyPluginDirect': 'Plugin direct',
 'settings.oth.proxyPluginSystemMissing': 'Plugin direct (no system proxy)',
-'settings.oth.proxyHostActive': 'Antigravity proxied: {url}',
-'settings.oth.proxyHostDirect': 'Antigravity direct',
-'settings.oth.proxyHostPending': 'Antigravity pending relaunch',
-'settings.oth.proxyHostChanged': 'Antigravity proxied (relaunch to switch)',
-'settings.oth.proxyHostNeedsRestore': 'Antigravity still proxied (relaunch to direct)',
 'settings.oth.proxySystemMissing': 'No active OS system proxy detected. Enable your proxy client or switch to Manual mode',
 'settings.oth.proxyServerLabel': 'Proxy Server',
 'settings.oth.proxyProtocolAria': 'Proxy Protocol',
 'settings.oth.proxyHostPlaceholder': '127.0.0.1 (or paste full URL)',
 'settings.oth.proxyPortPlaceholder': 'Port',
 'settings.oth.proxyBypassLabel': 'Bypass List (comma-separated)',
-'settings.oth.proxyAutoRelaunchLabel': 'Auto-relaunch on startup',
-'settings.oth.proxyAutoRelaunchDesc': 'Automatically relaunch once with proxy when Antigravity starts and the proxy port is reachable',
-'settings.oth.proxyForceHttp1Label': 'Force HTTP/1.1 Compatibility',
-'settings.oth.proxyForceHttp1Desc': 'Mitigate HTTP/2 stream resets or handshake drops on some proxy nodes',
-'settings.oth.proxyStatusNeedsRestore': 'Proxy mode is off, but the running host still has proxy env vars',
-'settings.oth.proxyStatusSystemLost': 'OS system proxy is no longer active, but the host still runs with proxy env vars. Relaunch to restore direct connection',
-'settings.oth.proxyStatusRemote': 'Connected over SSH remote; local host relaunch is unavailable here',
 'settings.oth.proxyTestBtn': 'Test Connection',
 'settings.oth.proxyTestingBtn': 'Testing…',
-'settings.oth.proxySaveBtn': 'Save Only',
-'settings.oth.proxyApplyBtn': 'Save & Relaunch',
-'settings.oth.proxyRelaunchBtn': 'Relaunch Host',
-'settings.oth.proxyRestoreBtn': 'Relaunch to Direct',
-'settings.oth.proxyRelaunchingBtn': 'Relaunching…',
-'settings.oth.proxyForceBtn': 'Relaunch Anyway',
+'settings.oth.proxySaveBtn': 'Save',
 'settings.oth.proxyTestOk': 'Proxy port reachable ({tcpMs}ms), Google tunnel connected ({tunnelMs}ms)',
 'settings.oth.proxyTestPortFail': 'Cannot reach proxy port: {detail}',
 'settings.oth.proxyTestAuth407': 'Proxy requires authentication (HTTP 407). Paste a URL with credentials',
@@ -7561,12 +7937,7 @@ const I18N_MESSAGES_EN_US = Object.freeze({
 'settings.oth.proxyErrInvalidHost': 'Please enter a valid proxy hostname or IP address',
 'settings.oth.proxyErrInvalidPort': 'Please enter a valid port number (1–65535)',
 'settings.oth.proxyErrInvalidBypass': 'Bypass list contains disallowed quotes or control characters; use comma-separated hosts',
-'settings.oth.proxyErrCooldown': 'A host relaunch was just triggered; please wait a few seconds before trying again',
 'settings.oth.proxyClearAuthBtn': 'Clear Auth',
-'settings.oth.proxyWarnRunningTurn': 'An active conversation turn is still running. Relaunching the host may interrupt it. Continue?',
-'settings.oth.proxyWarnPortDown': 'Nothing appears to be listening on {host}:{port}. Relaunching with this proxy may disconnect Antigravity. Continue?',
-'settings.oth.proxyRelaunchSent': 'Host relaunch triggered. Waiting for panel to reconnect…',
-'settings.oth.proxyRelaunchFailed': 'Failed to trigger host relaunch. Check that your local Desktop/IDE installation is available',
 'settings.oth.baselineTitle': 'Model Context Settings',
 'settings.oth.ctxRiskTitle': 'Unofficial Override Risk Warning',
 'settings.oth.ctxRiskBody': 'Google has not authorized modifying model context limits in Antigravity App / IDE. Altering context limits may get your Antigravity access, GCP services, or Google account disabled or banned; enabling this feature means you assume all associated risks. Make sure you know what you are doing!',
@@ -8007,6 +8378,7 @@ const I18N_MESSAGES_EN_US = Object.freeze({
 'settings.str.densityFull': 'Full',
 'settings.str.densityCompact': 'Compact',
 'settings.str.slotGraphicLabel': 'Visual Style',
+'settings.str.slotContextLegendLabel': 'Single-Slot List',
 'settings.str.graphicRing': 'Ring',
 'settings.str.graphicBar': 'Bar',
 'settings.str.graphicPill': 'Pill',
@@ -8030,6 +8402,47 @@ const I18N_MESSAGES_EN_US = Object.freeze({
 'settings.str.cardUnitModeLabel': 'Value Units',
 'settings.str.stepColColorLabel': 'Stage Coloring',
 'settings.str.stepColDensityLabel': 'Cell Units',
+
+"capMetric.cache_ttl": "Cache TTL (Est.)",
+"fmt.capsuleCacheTtlPrefix": "TTL ",
+"fmt.capsuleCacheExpiringPrefix": "Exp ",
+"capsule.cacheExpired": "Cold",
+"capsule.cacheRunning": "Warm",
+"ctx.cacheWarm": "Warm {time}",
+"ctx.cacheExpiring": "Expiring {time}",
+"ctx.cacheExpired": "Likely Cold",
+"ctx.cacheTooltip": "Main session cache estimate: {model} · Configured TTL {ttl} · Idle {elapsed} (local heuristic, not an upstream SLA)",
+"promptCache.alertExpiringTitle": "Main session cache expiring (~{time} left)",
+"promptCache.alertExpiredTitle": "Main session cache likely expired",
+"promptCache.alertMeta": "{model} · Context {ctx} · Local estimate",
+"promptCache.copyCompactBtn": "Copy /compact",
+"promptCache.copiedCompactBtn": "Copied",
+"promptCache.copiedCompactToast": "Copied /compact — paste into your main chat input",
+"promptCache.dismissAlert": "Dismiss alert",
+"settings.oth.promptCacheAlertLabel": "Main Session Cache Expiry Alert",
+"settings.oth.promptCacheAlertDesc": "Tracks estimated Prompt Cache lifetime on idle main sessions and alerts before expiry",
+"settings.oth.promptCacheExpandBtn": "Configure",
+"settings.oth.promptCacheCollapseBtn": "Collapse",
+"settings.oth.promptCacheCollapsedSummary": "Enabled · {pct} · warn {warn} before expiry",
+"settings.oth.promptCacheMinCtxLabel": "Min context usage",
+"settings.oth.promptCacheMinCtxAny": "Any context size",
+"settings.oth.promptCacheMinCtxPct": "≥ {pct}%",
+"settings.oth.promptCacheWarnBeforeLabel": "Warn Before Expiry",
+"settings.oth.promptCacheOverlayAlertLabel": "Chat glow & composer alert",
+"settings.oth.promptCacheOverlayAlertDesc": "Show a soft red edge glow around the chat pane and an alert above the input box",
+"settings.oth.promptCacheDesktopNotifyLabel": "OS Desktop Notification",
+"settings.oth.promptCacheDesktopNotifyDesc": "Notifies via native desktop alert when away from the host window",
+"settings.oth.promptCacheModelTargetLabel": "Target (Family / Model)",
+"settings.oth.promptCacheTtlLabel": "Reference Cache TTL",
+"settings.oth.promptCacheTtlOff": "Off",
+"settings.oth.promptCacheTtlMinutes": "{count} min",
+"settings.oth.promptCacheTtlSeconds": "{count} sec",
+"settings.oth.promptCacheTtlInheritOption": "Follow family default ({duration})",
+"settings.oth.promptCacheTtlInheritMeta": "Inherit · {duration}",
+"settings.oth.promptCacheTtlCustomMeta": "Custom · {duration}",
+"settings.oth.promptCacheFamilyDefault": "{family} Family Default",
+"settings.oth.promptCacheFamilyOther": "Other Models Default",
+"settings.oth.promptCacheEstimateHint": "Tracks idle main sessions only (excludes subagents, swarm workers, and side questions). Timers are local estimates from the last valid LLM call, not an upstream SLA.",
 });
 return { I18N_MESSAGES_EN_US };
 })();
@@ -8948,6 +9361,12 @@ const I18N_MESSAGES_JA_JP = Object.freeze({
 "settings.bridge.guideWin": "Antigravity 2.33.0+ では既定でデバッグポートが開きません。「再起動して配置を有効化」をクリックするとショートカット補完・トレイ終了・引数付き再起動を自動実行します。",
 "settings.bridge.guideMac": "macOS のコード署名制約により、Dock からのコールド起動にはデバッグポート引数が付きません。下から今すぐ再起動するか、~/Applications に専用ランチャーを作成してください。",
 "settings.bridge.guideLinux": "Antigravity 2.33.0+ では既定でデバッグポートが開きません。「再起動して配置を有効化」をクリックすると .desktop ランチャーを更新して再起動します。",
+"settings.bridge.remoteWslTitle": "WSL リモート環境で実行中 — トップバーカプセルはローカルホストが管理します",
+"settings.bridge.remoteSshTitle": "Remote SSH 環境で実行中 — トップバーカプセルはローカルホストが管理します",
+"settings.bridge.ctxRemoteWslTitle": "WSL リモート環境で実行中 — ウィンドウ注入はローカルホストが管理します",
+"settings.bridge.ctxRemoteSshTitle": "Remote SSH 環境で実行中 — ウィンドウ注入はローカルホストが管理します",
+"settings.bridge.remoteBody": "リモート Linux 環境にはローカルのデスクトップ GUI とデバッグポートがありません。メインウィンドウのトップバーカプセルと配置はローカルホスト側のプラグインで管理されます。配置やカプセルの設定はローカル側のトップバーカプセルまたはローカルワークスペースから行ってください。",
+"settings.bridge.ctxRemoteBody": "リモート Linux 環境にはローカルのデスクトップデバッグ経路がありません。コンテキスト上書きやホスト UI 翻訳などのウィンドウ注入機能はローカルホスト側のプラグインで管理されます。ローカルワークスペースまたはローカルのトップバーカプセルから設定してください。",
 "settings.bridge.relaunchBtn": "再起動して配置を有効化",
 "settings.bridge.relaunchIdeBtn": "IDE を再起動して有効化",
 "settings.bridge.relaunchAuthBtn": "権限許可して再起動",
@@ -9100,7 +9519,7 @@ const I18N_MESSAGES_JA_JP = Object.freeze({
 "settings.oth.devModeLabel": "開発者モード",
 "settings.oth.riskyFeaturesLabel": "高リスク機能",
 "settings.oth.riskyFeaturesDesc": "「アカウント」管理と「モデルコンテキスト設定」の入口を表示します。オフにすると即座に無効化・再ロックされます",
-"settings.oth.proxyTitle": "アプリプロキシ",
+"settings.oth.proxyTitle": "プラグインプロキシ",
 "settings.oth.proxyModeLabel": "プロキシモード",
 "settings.oth.proxyModeOff": "オフ",
 "settings.oth.proxyModeSystem": "システムに従う",
@@ -9108,32 +9527,15 @@ const I18N_MESSAGES_JA_JP = Object.freeze({
 "settings.oth.proxyPluginActive": "プラグイン経由：{url}",
 "settings.oth.proxyPluginDirect": "プラグイン直結",
 "settings.oth.proxyPluginSystemMissing": "プラグイン直結（システムプロキシなし）",
-"settings.oth.proxyHostActive": "Antigravity 経由：{url}",
-"settings.oth.proxyHostDirect": "Antigravity 直結",
-"settings.oth.proxyHostPending": "Antigravity 再起動待ち",
-"settings.oth.proxyHostChanged": "Antigravity 経由中（再起動で切替）",
-"settings.oth.proxyHostNeedsRestore": "Antigravity プロキシ残留（再起動で直結）",
 "settings.oth.proxySystemMissing": "有効なシステムプロキシが見つかりません。プロキシクライアントを確認するか手動モードを使用してください",
 "settings.oth.proxyServerLabel": "プロキシサーバー",
 "settings.oth.proxyProtocolAria": "プロキシプロトコル",
 "settings.oth.proxyHostPlaceholder": "127.0.0.1（完全な URL の貼り付け可）",
 "settings.oth.proxyPortPlaceholder": "ポート",
 "settings.oth.proxyBypassLabel": "バイパスリスト（カンマ区切り）",
-"settings.oth.proxyAutoRelaunchLabel": "起動時に自動で再起動して適用",
-"settings.oth.proxyAutoRelaunchDesc": "Antigravity の初回起動時にプロキシポートへ接続できる場合、自動で 1 回再起動してプロキシを適用します",
-"settings.oth.proxyForceHttp1Label": "HTTP/1.1 互換モードを強制",
-"settings.oth.proxyForceHttp1Desc": "一部プロキシでの HTTP/2 切断やハンドシェイク失敗を緩和します",
-"settings.oth.proxyStatusNeedsRestore": "プロキシはオフですが、現在のホストプロセスはプロキシ環境のままです",
-"settings.oth.proxyStatusSystemLost": "システムプロキシが無効になりましたが、ホストプロセスに旧プロキシ環境変数が残っています。再起動して直接接続へ戻してください",
-"settings.oth.proxyStatusRemote": "SSH リモート接続中のため、ローカルホストの再起動はできません",
 "settings.oth.proxyTestBtn": "接続テスト",
 "settings.oth.proxyTestingBtn": "テスト中…",
-"settings.oth.proxySaveBtn": "保存のみ",
-"settings.oth.proxyApplyBtn": "保存して再起動",
-"settings.oth.proxyRelaunchBtn": "ホストを再起動",
-"settings.oth.proxyRestoreBtn": "再起動して直接接続へ",
-"settings.oth.proxyRelaunchingBtn": "再起動中…",
-"settings.oth.proxyForceBtn": "そのまま再起動",
+"settings.oth.proxySaveBtn": "保存",
 "settings.oth.proxyTestOk": "プロキシポート到達（{tcpMs}ms）、Google トンネル接続正常（{tunnelMs}ms）",
 "settings.oth.proxyTestPortFail": "プロキシポートへ接続できません：{detail}",
 "settings.oth.proxyTestAuth407": "プロキシ認証が必要です（HTTP 407）。認証情報を含む完全な URL を貼り付けてください",
@@ -9141,12 +9543,7 @@ const I18N_MESSAGES_JA_JP = Object.freeze({
 "settings.oth.proxyErrInvalidHost": "有効なプロキシホスト名または IP アドレスを入力してください",
 "settings.oth.proxyErrInvalidPort": "1〜65535 の有効なポート番号を入力してください",
 "settings.oth.proxyErrInvalidBypass": "バイパスリストに不正な引用符または制御文字が含まれています。カンマ区切りでホスト名を入力してください",
-"settings.oth.proxyErrCooldown": "直前に再起動を実行しました。数秒待ってから再試行してください",
 "settings.oth.proxyClearAuthBtn": "認証をクリア",
-"settings.oth.proxyWarnRunningTurn": "実行中の会話ターンがあります。ホストを再起動すると中断される可能性があります。続行しますか？",
-"settings.oth.proxyWarnPortDown": "{host}:{port} が待機していないようです。このまま再起動すると通信不能になる恐れがあります。続行しますか？",
-"settings.oth.proxyRelaunchSent": "ホストの再起動を開始しました。再接続をお待ちください…",
-"settings.oth.proxyRelaunchFailed": "ホストの再起動に失敗しました。ローカルのデスクトップ／IDE パスを確認してください",
 "settings.oth.baselineTitle": "モデルコンテキスト設定",
 "settings.oth.ctxRiskTitle": "非公式上書きのリスク警告",
 "settings.oth.ctxRiskBody": "Google は Antigravity App / IDE のモデルコンテキスト上限変更を公式に認可していません。変更すると Antigravity・GCP サービス・Google アカウントの停止や凍結につながる恐れがあります。有効化するとすべてのリスクを自己責任で負うことになります。十分ご理解のうえ操作してください。",
@@ -9607,6 +10004,7 @@ const I18N_MESSAGES_JA_JP = Object.freeze({
 'settings.str.densityFull': '詳細',
 'settings.str.densityCompact': '簡易',
 'settings.str.slotGraphicLabel': 'グラフィック',
+'settings.str.slotContextLegendLabel': '単項ホバー明細',
 'settings.str.graphicRing': 'リング',
 'settings.str.graphicBar': 'バー',
 'settings.str.graphicPill': 'ピル',
@@ -9630,6 +10028,47 @@ const I18N_MESSAGES_JA_JP = Object.freeze({
 'settings.str.cardUnitModeLabel': '単位表示',
 'settings.str.stepColColorLabel': '列の段階カラー',
 'settings.str.stepColDensityLabel': 'セル単位',
+
+"capMetric.cache_ttl": "キャッシュ残時間 (参考)",
+"fmt.capsuleCacheTtlPrefix": "TTL ",
+"fmt.capsuleCacheExpiringPrefix": "期限 ",
+"capsule.cacheExpired": "期限切れ",
+"capsule.cacheRunning": "ウォーム",
+"ctx.cacheWarm": "温キャッシュ {time}",
+"ctx.cacheExpiring": "期限間近 {time}",
+"ctx.cacheExpired": "失効の可能性",
+"ctx.cacheTooltip": "メインセッションのキャッシュ推定: {model} · 設定 TTL {ttl} · アイドル {elapsed}（ローカル推定であり上流 SLA ではありません）",
+"promptCache.alertExpiringTitle": "メインセッションのキャッシュ期限間近（残り約 {time}）",
+"promptCache.alertExpiredTitle": "メインセッションのキャッシュが失効した可能性があります",
+"promptCache.alertMeta": "{model} · コンテキスト {ctx} · ローカル参考推定",
+"promptCache.copyCompactBtn": "/compact をコピー",
+"promptCache.copiedCompactBtn": "コピー済み",
+"promptCache.copiedCompactToast": "/compact をコピーしました。メイン入力欄に貼り付けて実行できます",
+"promptCache.dismissAlert": "通知を閉じる",
+"settings.oth.promptCacheAlertLabel": "メインセッションキャッシュ期限警告",
+"settings.oth.promptCacheAlertDesc": "待機中のメインセッションの Prompt Cache 残り時間を推定し、期限前に通知します",
+"settings.oth.promptCacheExpandBtn": "設定",
+"settings.oth.promptCacheCollapseBtn": "閉じる",
+"settings.oth.promptCacheCollapsedSummary": "有効 · {pct} · {warn} 前に通知",
+"settings.oth.promptCacheMinCtxLabel": "最小コンテキスト使用率",
+"settings.oth.promptCacheMinCtxAny": "制限なし",
+"settings.oth.promptCacheMinCtxPct": "≥ {pct}%",
+"settings.oth.promptCacheWarnBeforeLabel": "事前警告タイミング",
+"settings.oth.promptCacheOverlayAlertLabel": "チャット枠の赤発光と入力欄上の通知",
+"settings.oth.promptCacheOverlayAlertDesc": "期限間近にチャット領域の縁を淡い赤で光らせ、入力欄の上に通知を表示します",
+"settings.oth.promptCacheDesktopNotifyLabel": "OS デスクトップ通知",
+"settings.oth.promptCacheDesktopNotifyDesc": "ウィンドウを離れた際にシステムのデスクトップ通知でお知らせします",
+"settings.oth.promptCacheModelTargetLabel": "設定対象（ファミリー / モデル）",
+"settings.oth.promptCacheTtlLabel": "参考キャッシュ時間（TTL）",
+"settings.oth.promptCacheTtlOff": "オフ",
+"settings.oth.promptCacheTtlMinutes": "{count} 分",
+"settings.oth.promptCacheTtlSeconds": "{count} 秒",
+"settings.oth.promptCacheTtlInheritOption": "ファミリー既定に従う（{duration}）",
+"settings.oth.promptCacheTtlInheritMeta": "継承 · {duration}",
+"settings.oth.promptCacheTtlCustomMeta": "カスタム · {duration}",
+"settings.oth.promptCacheFamilyDefault": "{family} ファミリー既定",
+"settings.oth.promptCacheFamilyOther": "その他モデル既定",
+"settings.oth.promptCacheEstimateHint": "アイドル中のメインセッションのみ監視します（サブエージェント・スウォーム・サイド質問は除外）。最後の有効なモデル呼び出し時刻からのローカル推定であり、上流 SLA ではありません。",
 });
 return { I18N_MESSAGES_JA_JP };
 })();
@@ -10548,6 +10987,12 @@ const I18N_MESSAGES_KO_KR = Object.freeze({
 "settings.bridge.guideWin": "Antigravity 2.33.0+부터 기본으로 디버그 포트를 열지 않습니다. \"재실행 및 마운트 활성화\"를 클릭하면 바로가기를 자동 설정하고 트레이 백그라운드 프로세스를 종료한 뒤 다시 실행합니다.",
 "settings.bridge.guideMac": "macOS 앱 코드 서명 제한으로 Dock에서 바로 실행 시 디버그 포트 플래그가 생략됩니다. 아래를 클릭해 지금 다시 실행하거나 필요 시 ~/Applications에 런처를 생성하세요.",
 "settings.bridge.guideLinux": "Antigravity 2.33.0+부터 기본으로 디버그 포트를 열지 않습니다. \"재실행 및 마운트 활성화\"를 클릭해 .desktop 런처를 업데이트하고 다시 실행하세요.",
+"settings.bridge.remoteWslTitle": "WSL 원격 환경에서 실행 중 — 상단 바 캡슐은 로컬 호스트가 관리합니다",
+"settings.bridge.remoteSshTitle": "Remote SSH 환경에서 실행 중 — 상단 바 캡슐은 로컬 호스트가 관리합니다",
+"settings.bridge.ctxRemoteWslTitle": "WSL 원격 환경에서 실행 중 — 창 주입은 로컬 호스트가 관리합니다",
+"settings.bridge.ctxRemoteSshTitle": "Remote SSH 환경에서 실행 중 — 창 주입은 로컬 호스트가 관리합니다",
+"settings.bridge.remoteBody": "원격 Linux 환경에는 로컬 데스크톱 GUI와 디버그 포트가 없습니다. 메인 창 상단 바 캡슐과 창 마운트는 로컬 호스트의 플러그인이 관리하므로, 마운트나 캡슐 설정은 로컬 상단 바 캡슐 또는 로컬 워크스페이스에서 변경하세요.",
+"settings.bridge.ctxRemoteBody": "원격 Linux 환경에는 로컬 데스크톱 디버그 채널이 없습니다. 컨텍스트 재정의 및 호스트 UI 번역 같은 창 주입 기능은 로컬 호스트의 플러그인이 관리하므로, 로컬 워크스페이스 또는 로컬 상단 바 캡슐에서 설정하세요.",
 "settings.bridge.relaunchBtn": "재실행 및 마운트 활성화",
 "settings.bridge.relaunchIdeBtn": "IDE 재실행 및 마운트 활성화",
 "settings.bridge.relaunchAuthBtn": "권한 승인 및 재실행",
@@ -10700,7 +11145,7 @@ const I18N_MESSAGES_KO_KR = Object.freeze({
 "settings.oth.devModeLabel": "개발자 모드",
 "settings.oth.riskyFeaturesLabel": "고위험 기능",
 "settings.oth.riskyFeaturesDesc": "「계정」 자격 증명 관리와 「모델 컨텍스트 설정」 진입점을 표시합니다. 끄면 즉시 비활성화 및 재잠금됩니다",
-"settings.oth.proxyTitle": "앱 프록시",
+"settings.oth.proxyTitle": "플러그인 프록시",
 "settings.oth.proxyModeLabel": "프록시 모드",
 "settings.oth.proxyModeOff": "끄기",
 "settings.oth.proxyModeSystem": "시스템 따름",
@@ -10708,32 +11153,15 @@ const I18N_MESSAGES_KO_KR = Object.freeze({
 "settings.oth.proxyPluginActive": "플러그인 프록시 적용: {url}",
 "settings.oth.proxyPluginDirect": "플러그인 직접 연결",
 "settings.oth.proxyPluginSystemMissing": "플러그인 직접 연결 (시스템 프록시 없음)",
-"settings.oth.proxyHostActive": "Antigravity 프록시 적용: {url}",
-"settings.oth.proxyHostDirect": "Antigravity 직접 연결",
-"settings.oth.proxyHostPending": "Antigravity 재시작 대기 중",
-"settings.oth.proxyHostChanged": "Antigravity 프록시 적용 중 (재시작으로 전환)",
-"settings.oth.proxyHostNeedsRestore": "Antigravity 프록시 잔류 (재시작으로 직결)",
 "settings.oth.proxySystemMissing": "활성화된 시스템 프록시를 찾을 수 없습니다. 프록시 앱을 확인하거나 수동 모드를 사용하세요",
 "settings.oth.proxyServerLabel": "프록시 서버",
 "settings.oth.proxyProtocolAria": "프록시 프로토콜",
 "settings.oth.proxyHostPlaceholder": "127.0.0.1 (전체 URL 붙여넣기 지원)",
 "settings.oth.proxyPortPlaceholder": "포트",
 "settings.oth.proxyBypassLabel": "우회 목록 (쉼표로 구분)",
-"settings.oth.proxyAutoRelaunchLabel": "시작 시 자동 재시작으로 적용",
-"settings.oth.proxyAutoRelaunchDesc": "Antigravity 첫 실행 시 프록시 포트에 연결 가능하면 자동으로 한 번 재시작해 프록시를 적용합니다",
-"settings.oth.proxyForceHttp1Label": "HTTP/1.1 호환 모드 강제",
-"settings.oth.proxyForceHttp1Desc": "일부 프록시 노드의 HTTP/2 끊김이나 핸드셰이크 오류를 완화합니다",
-"settings.oth.proxyStatusNeedsRestore": "프록시가 꺼져 있지만 현재 호스트 프로세스는 아직 프록시 환경에서 실행 중입니다",
-"settings.oth.proxyStatusSystemLost": "시스템 프록시가 비활성화되었지만 호스트 프로세스에 이전 프록시 환경 변수가 남아 있습니다. 재시작하여 직접 연결로 복원하세요",
-"settings.oth.proxyStatusRemote": "SSH 원격 연결 상태에서는 로컬 호스트를 재시작할 수 없습니다",
 "settings.oth.proxyTestBtn": "연결 테스트",
 "settings.oth.proxyTestingBtn": "테스트 중…",
-"settings.oth.proxySaveBtn": "저장만",
-"settings.oth.proxyApplyBtn": "저장 후 재시작",
-"settings.oth.proxyRelaunchBtn": "호스트 재시작",
-"settings.oth.proxyRestoreBtn": "재시작하여 직접 연결 복원",
-"settings.oth.proxyRelaunchingBtn": "재시작 중…",
-"settings.oth.proxyForceBtn": "그래도 재시작",
+"settings.oth.proxySaveBtn": "저장",
 "settings.oth.proxyTestOk": "프록시 포트 연결됨 ({tcpMs}ms), Google 터널 정상 ({tunnelMs}ms)",
 "settings.oth.proxyTestPortFail": "프록시 포트에 연결할 수 없음: {detail}",
 "settings.oth.proxyTestAuth407": "프록시 인증이 필요합니다 (HTTP 407). 계정 정보가 포함된 전체 URL을 붙여넣으세요",
@@ -10741,12 +11169,7 @@ const I18N_MESSAGES_KO_KR = Object.freeze({
 "settings.oth.proxyErrInvalidHost": "유효한 프록시 호스트 이름 또는 IP 주소를 입력하세요",
 "settings.oth.proxyErrInvalidPort": "1–65535 사이의 유효한 포트 번호를 입력하세요",
 "settings.oth.proxyErrInvalidBypass": "우회 목록에 허용되지 않은 따옴표나 제어 문자가 포함되어 있습니다. 쉼표로 호스트 이름을 구분해 입력하세요",
-"settings.oth.proxyErrCooldown": "방금 재시작을 요청했습니다. 잠시 후 다시 시도하세요",
 "settings.oth.proxyClearAuthBtn": "인증 지우기",
-"settings.oth.proxyWarnRunningTurn": "진행 중인 대화가 있습니다. 호스트를 즉시 재시작하면 작업이 중단될 수 있습니다. 계속할까요?",
-"settings.oth.proxyWarnPortDown": "{host}:{port} 에서 수신 대기 중인 서비스가 감지되지 않았습니다. 강제로 재시작하면 연결이 끊길 수 있습니다. 계속할까요?",
-"settings.oth.proxyRelaunchSent": "호스트 재시작을 요청했습니다. 잠시 후 자동으로 다시 연결됩니다…",
-"settings.oth.proxyRelaunchFailed": "호스트 재시작에 실패했습니다. 로컬 데스크톱/IDE 설치 경로를 확인하세요",
 "settings.oth.baselineTitle": "모델 컨텍스트 설정",
 "settings.oth.ctxRiskTitle": "비공식 기능 위험 안내",
 "settings.oth.ctxRiskBody": "Google은 Antigravity App / IDE에서 모델 컨텍스트 제한을 수정하는 것을 공식 승인하지 않았습니다. 컨텍스트 제한을 임의로 변경하면 Antigravity 접근, GCP 서비스 또는 Google 계정이 비활성화되거나 정지될 수 있으며, 이 기능을 활성화하면 모든 위험을 사용자가 부담하게 됩니다. 위험을 충분히 인지한 상태에서 사용하세요.",
@@ -11207,6 +11630,7 @@ const I18N_MESSAGES_KO_KR = Object.freeze({
 'settings.str.densityFull': '상세',
 'settings.str.densityCompact': '간략',
 'settings.str.slotGraphicLabel': '시각 스타일',
+'settings.str.slotContextLegendLabel': '단일 호버 상세',
 'settings.str.graphicRing': '원형',
 'settings.str.graphicBar': '막대',
 'settings.str.graphicPill': '캡슐',
@@ -11230,6 +11654,47 @@ const I18N_MESSAGES_KO_KR = Object.freeze({
 'settings.str.cardUnitModeLabel': '수치 단위',
 'settings.str.stepColColorLabel': '열 단계 색상',
 'settings.str.stepColDensityLabel': '셀 단위',
+
+"capMetric.cache_ttl": "캐시 잔여 (참고)",
+"fmt.capsuleCacheTtlPrefix": "TTL ",
+"fmt.capsuleCacheExpiringPrefix": "만료 ",
+"capsule.cacheExpired": "만료됨",
+"capsule.cacheRunning": "유지중",
+"ctx.cacheWarm": "캐시 활성 {time}",
+"ctx.cacheExpiring": "만료 임박 {time}",
+"ctx.cacheExpired": "만료 추정",
+"ctx.cacheTooltip": "메인 세션 캐시 참고 추정: {model} · 설정 TTL {ttl} · 유휴 {elapsed} (로컬 추정치, 업스트림 SLA 아님)",
+"promptCache.alertExpiringTitle": "메인 세션 캐시 만료 임박 (약 {time} 남음)",
+"promptCache.alertExpiredTitle": "메인 세션 캐시가 만료되었을 수 있습니다",
+"promptCache.alertMeta": "{model} · 컨텍스트 {ctx} · 로컬 참고 추정",
+"promptCache.copyCompactBtn": "/compact 복사",
+"promptCache.copiedCompactBtn": "복사됨",
+"promptCache.copiedCompactToast": "/compact 복사됨 — 메인 입력창에 붙여넣어 실행하세요",
+"promptCache.dismissAlert": "알림 닫기",
+"settings.oth.promptCacheAlertLabel": "메인 세션 캐시 만료 경고",
+"settings.oth.promptCacheAlertDesc": "유휴 메인 세션의 Prompt Cache 예상 잔여 시간을 추적해 만료 전 알려줍니다",
+"settings.oth.promptCacheExpandBtn": "설정",
+"settings.oth.promptCacheCollapseBtn": "접기",
+"settings.oth.promptCacheCollapsedSummary": "켜짐 · {pct} · 만료 {warn} 전 알림",
+"settings.oth.promptCacheMinCtxLabel": "최소 컨텍스트 비율",
+"settings.oth.promptCacheMinCtxAny": "제한 없음",
+"settings.oth.promptCacheMinCtxPct": "≥ {pct}%",
+"settings.oth.promptCacheWarnBeforeLabel": "만료 사전 알림",
+"settings.oth.promptCacheOverlayAlertLabel": "채팅 테두리 붉은 빛 및 입력창 상단 알림",
+"settings.oth.promptCacheOverlayAlertDesc": "만료 임박 시 채팅 영역 테두리에 은은한 붉은 빛을 띄우고 입력창 위에 알림을 표시합니다",
+"settings.oth.promptCacheDesktopNotifyLabel": "OS 데스크톱 알림",
+"settings.oth.promptCacheDesktopNotifyDesc": "호스트 창을 벗어나거나 최소화했을 때 시스템 알림으로 알려줍니다",
+"settings.oth.promptCacheModelTargetLabel": "대상 (패밀리 / 모델)",
+"settings.oth.promptCacheTtlLabel": "참고 캐시 유지 시간 (TTL)",
+"settings.oth.promptCacheTtlOff": "끔",
+"settings.oth.promptCacheTtlMinutes": "{count}분",
+"settings.oth.promptCacheTtlSeconds": "{count}초",
+"settings.oth.promptCacheTtlInheritOption": "패밀리 기본값 따름 ({duration})",
+"settings.oth.promptCacheTtlInheritMeta": "상속 · {duration}",
+"settings.oth.promptCacheTtlCustomMeta": "사용자 지정 · {duration}",
+"settings.oth.promptCacheFamilyDefault": "{family} 패밀리 기본값",
+"settings.oth.promptCacheFamilyOther": "기타 모델 기본값",
+"settings.oth.promptCacheEstimateHint": "유휴 메인 세션만 추적합니다(서브에이전트·스웜·사이드 질문 제외). 마지막 유효 모델 호출 시각 기준 로컬 추정치이며 업스트림 SLA가 아닙니다.",
 });
 return { I18N_MESSAGES_KO_KR };
 })();
@@ -12148,6 +12613,12 @@ const I18N_MESSAGES_DE_DE = Object.freeze({
 "settings.bridge.guideWin": "Antigravity 2.33.0+ öffnet standardmäßig keinen Debug-Port mehr. Auf „Neu starten & aktivieren“ klicken, um Verknüpfungen zu patchen, Tray-Prozesse zu beenden und neu zu starten.",
 "settings.bridge.guideMac": "Wegen der macOS-App-Signierung fehlt bei Kaltstarts aus dem Dock das Debug-Flag. Unten direkt neu starten oder optional einen Starter in ~/Applications anlegen.",
 "settings.bridge.guideLinux": "Antigravity 2.33.0+ öffnet standardmäßig keinen Debug-Port mehr. Auf „Neu starten & aktivieren“ klicken, um den .desktop-Starter anzupassen und neu zu starten.",
+"settings.bridge.remoteWslTitle": "Läuft in WSL-Remote-Umgebung — Leistenkapsel wird vom lokalen Host verwaltet",
+"settings.bridge.remoteSshTitle": "Läuft in Remote-SSH-Umgebung — Leistenkapsel wird vom lokalen Host verwaltet",
+"settings.bridge.ctxRemoteWslTitle": "Läuft in WSL-Remote-Umgebung — Fenster-Injektion wird vom lokalen Host verwaltet",
+"settings.bridge.ctxRemoteSshTitle": "Läuft in Remote-SSH-Umgebung — Fenster-Injektion wird vom lokalen Host verwaltet",
+"settings.bridge.remoteBody": "Remote-Linux-Umgebungen besitzen keine lokale Desktop-GUI und keinen Debug-Port. Die Kapsel in der oberen Leiste und das Fenster-Andocken werden vom Plugin auf dem lokalen Host verwaltet — passen Sie diese Einstellungen über die lokale Leistenkapsel oder einen lokalen Arbeitsbereich an.",
+"settings.bridge.ctxRemoteBody": "Remote-Linux-Umgebungen besitzen keinen lokalen Desktop-Debug-Kanal. Fenster-Injektionsfunktionen wie Kontext-Overrides und Host-UI-Lokalisierung werden vom Plugin auf dem lokalen Host verwaltet — konfigurieren Sie sie in einem lokalen Arbeitsbereich oder über die lokale Leistenkapsel.",
 "settings.bridge.relaunchBtn": "Neu starten & aktivieren",
 "settings.bridge.relaunchIdeBtn": "IDE neu starten & aktivieren",
 "settings.bridge.relaunchAuthBtn": "Autorisieren & neu starten",
@@ -12300,7 +12771,7 @@ const I18N_MESSAGES_DE_DE = Object.freeze({
 "settings.oth.devModeLabel": "Entwicklermodus",
 "settings.oth.riskyFeaturesLabel": "Hochrisiko-Funktionen",
 "settings.oth.riskyFeaturesDesc": "Zeigt „Konto“-Verwaltung und „Modell-Kontexteinstellungen“ an; beim Ausschalten sofort deaktiviert und neu gesperrt",
-"settings.oth.proxyTitle": "App-Proxy",
+"settings.oth.proxyTitle": "Plugin-Proxy",
 "settings.oth.proxyModeLabel": "Proxy-Modus",
 "settings.oth.proxyModeOff": "Aus",
 "settings.oth.proxyModeSystem": "System",
@@ -12308,32 +12779,15 @@ const I18N_MESSAGES_DE_DE = Object.freeze({
 "settings.oth.proxyPluginActive": "Plugin über Proxy: {url}",
 "settings.oth.proxyPluginDirect": "Plugin direkt",
 "settings.oth.proxyPluginSystemMissing": "Plugin direkt (kein System-Proxy)",
-"settings.oth.proxyHostActive": "Antigravity über Proxy: {url}",
-"settings.oth.proxyHostDirect": "Antigravity direkt",
-"settings.oth.proxyHostPending": "Antigravity wartet auf Neustart",
-"settings.oth.proxyHostChanged": "Antigravity über Proxy (Neustart zum Wechseln)",
-"settings.oth.proxyHostNeedsRestore": "Antigravity noch über Proxy (Neustart für Direktverbindung)",
 "settings.oth.proxySystemMissing": "Kein aktiver System-Proxy erkannt. Proxy-Client aktivieren oder manuellen Modus wählen",
 "settings.oth.proxyServerLabel": "Proxy-Server",
 "settings.oth.proxyProtocolAria": "Proxy-Protokoll",
 "settings.oth.proxyHostPlaceholder": "127.0.0.1 (oder vollständige URL)",
 "settings.oth.proxyPortPlaceholder": "Port",
 "settings.oth.proxyBypassLabel": "Ausnahmeliste (kommagetrennt)",
-"settings.oth.proxyAutoRelaunchLabel": "Beim Start automatisch neu starten",
-"settings.oth.proxyAutoRelaunchDesc": "Startet Antigravity beim ersten Öffnen einmalig mit Proxy neu, wenn der Proxy-Port erreichbar ist",
-"settings.oth.proxyForceHttp1Label": "HTTP/1.1-Kompatibilitätsmodus",
-"settings.oth.proxyForceHttp1Desc": "Mildert HTTP/2-Abbrüche oder Handshake-Probleme auf manchen Proxy-Knoten",
-"settings.oth.proxyStatusNeedsRestore": "Proxy ist aus, aber der laufende Host nutzt noch Proxy-Variablen",
-"settings.oth.proxyStatusSystemLost": "System-Proxy ist nicht mehr aktiv, aber der Host nutzt noch Proxy-Variablen. Zum Wiederherstellen der Direktverbindung neu starten",
-"settings.oth.proxyStatusRemote": "SSH-Remote-Verbindung aktiv; lokaler Host-Neustart hier nicht verfügbar",
 "settings.oth.proxyTestBtn": "Verbindung testen",
 "settings.oth.proxyTestingBtn": "Teste…",
-"settings.oth.proxySaveBtn": "Nur speichern",
-"settings.oth.proxyApplyBtn": "Speichern & Neustart",
-"settings.oth.proxyRelaunchBtn": "Host neu starten",
-"settings.oth.proxyRestoreBtn": "Neustart auf Direktverbindung",
-"settings.oth.proxyRelaunchingBtn": "Starte neu…",
-"settings.oth.proxyForceBtn": "Trotzdem neu starten",
+"settings.oth.proxySaveBtn": "Speichern",
 "settings.oth.proxyTestOk": "Proxy-Port erreichbar ({tcpMs}ms), Google-Tunnel verbunden ({tunnelMs}ms)",
 "settings.oth.proxyTestPortFail": "Proxy-Port nicht erreichbar: {detail}",
 "settings.oth.proxyTestAuth407": "Proxy erfordert Authentifizierung (HTTP 407). URL mit Zugangsdaten einfügen",
@@ -12341,12 +12795,7 @@ const I18N_MESSAGES_DE_DE = Object.freeze({
 "settings.oth.proxyErrInvalidHost": "Bitte einen gültigen Proxy-Hostnamen oder eine IP-Adresse eingeben",
 "settings.oth.proxyErrInvalidPort": "Bitte eine gültige Portnummer (1–65535) eingeben",
 "settings.oth.proxyErrInvalidBypass": "Ausnahmeliste enthält unzulässige Anführungszeichen oder Steuerzeichen; Hosts mit Komma trennen",
-"settings.oth.proxyErrCooldown": "Ein Host-Neustart wurde gerade ausgelöst; bitte einige Sekunden warten",
 "settings.oth.proxyClearAuthBtn": "Zugangsdaten löschen",
-"settings.oth.proxyWarnRunningTurn": "Es läuft noch eine aktive Anfrage. Ein sofortiger Host-Neustart kann sie unterbrechen. Fortfahren?",
-"settings.oth.proxyWarnPortDown": "Auf {host}:{port} scheint kein Dienst zu lauschen. Ein Neustart mit diesem Proxy kann Antigravity trennen. Fortfahren?",
-"settings.oth.proxyRelaunchSent": "Host-Neustart ausgelöst. Warte auf erneute Verbindung…",
-"settings.oth.proxyRelaunchFailed": "Host-Neustart fehlgeschlagen. Lokale Desktop-/IDE-Installation prüfen",
 "settings.oth.baselineTitle": "Modell-Kontexteinstellungen",
 "settings.oth.ctxRiskTitle": "Risikohinweis für inoffizielle Überschreibung",
 "settings.oth.ctxRiskBody": "Google hat das Ändern von Modell-Kontextlimits in Antigravity App / IDE nicht autorisiert. Eine Änderung kann zur Sperrung oder Deaktivierung Ihres Antigravity-Zugangs, von GCP-Diensten oder Ihres Google-Kontos führen; mit der Aktivierung tragen Sie alle Risiken selbst. Stellen Sie sicher, dass Sie wissen, was Sie tun!",
@@ -12807,6 +13256,7 @@ const I18N_MESSAGES_DE_DE = Object.freeze({
 'settings.str.densityFull': 'Voll',
 'settings.str.densityCompact': 'Kompakt',
 'settings.str.slotGraphicLabel': 'Grafikstil',
+'settings.str.slotContextLegendLabel': 'Einzel-Hover-Liste',
 'settings.str.graphicRing': 'Ring',
 'settings.str.graphicBar': 'Balken',
 'settings.str.graphicPill': 'Kapsel',
@@ -12830,6 +13280,47 @@ const I18N_MESSAGES_DE_DE = Object.freeze({
 'settings.str.cardUnitModeLabel': 'Einheiten',
 'settings.str.stepColColorLabel': 'Stufenfärbung',
 'settings.str.stepColDensityLabel': 'Zelleneinheit',
+
+"capMetric.cache_ttl": "Cache-TTL (Schätz.)",
+"fmt.capsuleCacheTtlPrefix": "TTL ",
+"fmt.capsuleCacheExpiringPrefix": "Läuft ab ",
+"capsule.cacheExpired": "Kalt",
+"capsule.cacheRunning": "Warm",
+"ctx.cacheWarm": "Warm {time}",
+"ctx.cacheExpiring": "Läuft ab {time}",
+"ctx.cacheExpired": "Wohl kalt",
+"ctx.cacheTooltip": "Cache-Schätzung (Hauptsitzung): {model} · TTL {ttl} · Leerlauf {elapsed} (lokale Schätzung, kein Upstream-SLA)",
+"promptCache.alertExpiringTitle": "Cache der Hauptsitzung läuft bald ab (~{time})",
+"promptCache.alertExpiredTitle": "Cache der Hauptsitzung vermutlich abgelaufen",
+"promptCache.alertMeta": "{model} · Kontext {ctx} · Lokale Schätzung",
+"promptCache.copyCompactBtn": "/compact kopieren",
+"promptCache.copiedCompactBtn": "Kopiert",
+"promptCache.copiedCompactToast": "/compact kopiert – einfach im Hauptchat einfügen",
+"promptCache.dismissAlert": "Hinweis schließen",
+"settings.oth.promptCacheAlertLabel": "Cache-Ablaufwarnung (Hauptsitzung)",
+"settings.oth.promptCacheAlertDesc": "Verfolgt die geschätzte Prompt-Cache-Laufzeit inaktiver Hauptsitzungen und warnt vor Ablauf",
+"settings.oth.promptCacheExpandBtn": "Konfigurieren",
+"settings.oth.promptCacheCollapseBtn": "Einklappen",
+"settings.oth.promptCacheCollapsedSummary": "Aktiv · {pct} · Warnung {warn} vorher",
+"settings.oth.promptCacheMinCtxLabel": "Min. Kontextauslastung",
+"settings.oth.promptCacheMinCtxAny": "Beliebige Größe",
+"settings.oth.promptCacheMinCtxPct": "≥ {pct}%",
+"settings.oth.promptCacheWarnBeforeLabel": "Vorwarnzeit",
+"settings.oth.promptCacheOverlayAlertLabel": "Chat-Randleuchten & Hinweis über Eingabefeld",
+"settings.oth.promptCacheOverlayAlertDesc": "Zeigt ein sanft rotes Leuchten am Chat-Rand und einen Hinweis direkt über dem Eingabefeld",
+"settings.oth.promptCacheDesktopNotifyLabel": "System-Desktopbenachrichtigung",
+"settings.oth.promptCacheDesktopNotifyDesc": "Sendet eine native Desktop-Benachrichtigung, wenn das Host-Fenster im Hintergrund ist",
+"settings.oth.promptCacheModelTargetLabel": "Ziel (Familie / Modell)",
+"settings.oth.promptCacheTtlLabel": "Referenz-Cache-TTL",
+"settings.oth.promptCacheTtlOff": "Aus",
+"settings.oth.promptCacheTtlMinutes": "{count} Min.",
+"settings.oth.promptCacheTtlSeconds": "{count} Sek.",
+"settings.oth.promptCacheTtlInheritOption": "Familienstandard ({duration})",
+"settings.oth.promptCacheTtlInheritMeta": "Standard · {duration}",
+"settings.oth.promptCacheTtlCustomMeta": "Eigene · {duration}",
+"settings.oth.promptCacheFamilyDefault": "{family}-Familienstandard",
+"settings.oth.promptCacheFamilyOther": "Standard übrige Modelle",
+"settings.oth.promptCacheEstimateHint": "Verfolgt nur inaktive Hauptsitzungen (ohne Subagenten, Swarm-Worker und Nebenfragen). Lokale Schätzung ab dem letzten gültigen Modellaufruf, kein Upstream-SLA.",
 });
 return { I18N_MESSAGES_DE_DE };
 })();
@@ -13748,6 +14239,12 @@ const I18N_MESSAGES_FR_FR = Object.freeze({
 "settings.bridge.guideWin": "Antigravity 2.33.0+ n’ouvre plus de port de débogage par défaut. Cliquez sur « Relancer et activer » pour configurer les raccourcis, fermer le processus en barre d’état et relancer.",
 "settings.bridge.guideMac": "En raison de la signature macOS, les lancements à froid depuis le Dock omettent le port de débogage. Cliquez ci-dessous pour relancer, ou créez un lanceur optionnel dans ~/Applications.",
 "settings.bridge.guideLinux": "Antigravity 2.33.0+ n’ouvre plus de port de débogage par défaut. Cliquez sur « Relancer et activer » pour mettre à jour votre lanceur .desktop et relancer.",
+"settings.bridge.remoteWslTitle": "Exécution en environnement WSL distant — Capsule de barre gérée par l’hôte local",
+"settings.bridge.remoteSshTitle": "Exécution en Remote SSH — Capsule de barre gérée par l’hôte local",
+"settings.bridge.ctxRemoteWslTitle": "Exécution en environnement WSL distant — Injection fenêtre gérée par l’hôte local",
+"settings.bridge.ctxRemoteSshTitle": "Exécution en Remote SSH — Injection fenêtre gérée par l’hôte local",
+"settings.bridge.remoteBody": "Les environnements Linux distants ne disposent ni d’interface graphique locale ni de port de débogage. La capsule de la barre supérieure et l’ancrage de fenêtre sont gérés par l’extension sur votre hôte local — modifiez ces réglages depuis la capsule locale ou un espace de travail local.",
+"settings.bridge.ctxRemoteBody": "Les environnements Linux distants ne disposent pas de canal de débogage local. Les fonctions d’injection fenêtre (surcharge du contexte, traduction de l’interface hôte) sont gérées par l’extension sur votre hôte local — configurez-les depuis un espace de travail local ou la capsule locale.",
 "settings.bridge.relaunchBtn": "Relancer et activer",
 "settings.bridge.relaunchIdeBtn": "Relancer l’IDE et activer",
 "settings.bridge.relaunchAuthBtn": "Autoriser et relancer",
@@ -13900,7 +14397,7 @@ const I18N_MESSAGES_FR_FR = Object.freeze({
 "settings.oth.devModeLabel": "Mode développeur",
 "settings.oth.riskyFeaturesLabel": "Fonctions à haut risque",
 "settings.oth.riskyFeaturesDesc": "Affiche la gestion « Compte » et les « Paramètres de contexte » ; la désactivation les coupe et les reverrouille immédiatement",
-"settings.oth.proxyTitle": "Proxy d’application",
+"settings.oth.proxyTitle": "Proxy du plugin",
 "settings.oth.proxyModeLabel": "Mode proxy",
 "settings.oth.proxyModeOff": "Désactivé",
 "settings.oth.proxyModeSystem": "Système",
@@ -13908,32 +14405,15 @@ const I18N_MESSAGES_FR_FR = Object.freeze({
 "settings.oth.proxyPluginActive": "Plugin via proxy : {url}",
 "settings.oth.proxyPluginDirect": "Plugin direct",
 "settings.oth.proxyPluginSystemMissing": "Plugin direct (aucun proxy système)",
-"settings.oth.proxyHostActive": "Antigravity via proxy : {url}",
-"settings.oth.proxyHostDirect": "Antigravity direct",
-"settings.oth.proxyHostPending": "Antigravity en attente de redémarrage",
-"settings.oth.proxyHostChanged": "Antigravity via proxy (redémarrer pour basculer)",
-"settings.oth.proxyHostNeedsRestore": "Antigravity toujours sous proxy (redémarrer en direct)",
 "settings.oth.proxySystemMissing": "Aucun proxy système actif détecté. Activez votre client proxy ou passez en mode manuel",
 "settings.oth.proxyServerLabel": "Serveur proxy",
 "settings.oth.proxyProtocolAria": "Protocole proxy",
 "settings.oth.proxyHostPlaceholder": "127.0.0.1 (ou coller une URL complète)",
 "settings.oth.proxyPortPlaceholder": "Port",
 "settings.oth.proxyBypassLabel": "Liste d’exclusion (séparés par des virgules)",
-"settings.oth.proxyAutoRelaunchLabel": "Redémarrage auto au lancement",
-"settings.oth.proxyAutoRelaunchDesc": "Redémarre automatiquement Antigravity une fois avec le proxy au premier lancement si le port est joignable",
-"settings.oth.proxyForceHttp1Label": "Forcer la compatibilité HTTP/1.1",
-"settings.oth.proxyForceHttp1Desc": "Limite les coupures HTTP/2 ou échecs de négociation sur certains proxys",
-"settings.oth.proxyStatusNeedsRestore": "Le proxy est désactivé mais le processus hôte utilise encore les variables proxy",
-"settings.oth.proxyStatusSystemLost": "Le proxy système est désactivé mais l’hôte utilise encore des variables proxy. Redémarrez pour rétablir la connexion directe",
-"settings.oth.proxyStatusRemote": "Connexion SSH distante active ; impossible de redémarrer l’hôte local d’ici",
 "settings.oth.proxyTestBtn": "Tester la connexion",
 "settings.oth.proxyTestingBtn": "Test en cours…",
 "settings.oth.proxySaveBtn": "Enregistrer",
-"settings.oth.proxyApplyBtn": "Enregistrer et redémarrer",
-"settings.oth.proxyRelaunchBtn": "Redémarrer l’hôte",
-"settings.oth.proxyRestoreBtn": "Redémarrer en connexion directe",
-"settings.oth.proxyRelaunchingBtn": "Redémarrage…",
-"settings.oth.proxyForceBtn": "Redémarrer quand même",
 "settings.oth.proxyTestOk": "Port proxy joignable ({tcpMs}ms), tunnel Google connecté ({tunnelMs}ms)",
 "settings.oth.proxyTestPortFail": "Port proxy injoignable : {detail}",
 "settings.oth.proxyTestAuth407": "Authentification proxy requise (HTTP 407). Collez une URL avec identifiants",
@@ -13941,12 +14421,7 @@ const I18N_MESSAGES_FR_FR = Object.freeze({
 "settings.oth.proxyErrInvalidHost": "Veuillez saisir un nom d’hôte ou une adresse IP proxy valide",
 "settings.oth.proxyErrInvalidPort": "Veuillez saisir un numéro de port valide (1–65535)",
 "settings.oth.proxyErrInvalidBypass": "La liste d’exclusion contient des guillemets ou caractères de contrôle non autorisés ; séparez les hôtes par des virgules",
-"settings.oth.proxyErrCooldown": "Un redémarrage vient d’être déclenché ; veuillez patienter quelques secondes",
 "settings.oth.proxyClearAuthBtn": "Effacer l’auth",
-"settings.oth.proxyWarnRunningTurn": "Un tour de conversation est encore actif. Redémarrer l’hôte peut l’interrompre. Continuer ?",
-"settings.oth.proxyWarnPortDown": "Aucun service détecté sur {host}:{port}. Redémarrer avec ce proxy risque de couper Antigravity. Continuer ?",
-"settings.oth.proxyRelaunchSent": "Redémarrage de l’hôte déclenché. En attente de reconnexion…",
-"settings.oth.proxyRelaunchFailed": "Échec du redémarrage de l’hôte. Vérifiez l’installation locale Desktop/IDE",
 "settings.oth.baselineTitle": "Paramètres de contexte du modèle",
 "settings.oth.ctxRiskTitle": "Avertissement : surcharge non officielle",
 "settings.oth.ctxRiskBody": "Google n'autorise pas la modification des limites de contexte dans Antigravity App / IDE. Modifier ces limites peut entraîner la désactivation ou le bannissement de votre accès Antigravity, de vos services GCP ou de votre compte Google ; activer cette fonction implique d'en assumer tous les risques. Assurez-vous de savoir ce que vous faites !",
@@ -14407,6 +14882,7 @@ const I18N_MESSAGES_FR_FR = Object.freeze({
 'settings.str.densityFull': 'Complet',
 'settings.str.densityCompact': 'Compact',
 'settings.str.slotGraphicLabel': 'Style visuel',
+'settings.str.slotContextLegendLabel': 'Liste au survol',
 'settings.str.graphicRing': 'Anneau',
 'settings.str.graphicBar': 'Barre',
 'settings.str.graphicPill': 'Pilule',
@@ -14430,6 +14906,47 @@ const I18N_MESSAGES_FR_FR = Object.freeze({
 'settings.str.cardUnitModeLabel': 'Unités',
 'settings.str.stepColColorLabel': 'Couleur par palier',
 'settings.str.stepColDensityLabel': 'Unité de cellule',
+
+"capMetric.cache_ttl": "TTL cache (est.)",
+"fmt.capsuleCacheTtlPrefix": "TTL ",
+"fmt.capsuleCacheExpiringPrefix": "Exp. ",
+"capsule.cacheExpired": "Froid",
+"capsule.cacheRunning": "Chaud",
+"ctx.cacheWarm": "Chaud {time}",
+"ctx.cacheExpiring": "Expire {time}",
+"ctx.cacheExpired": "Prob. expiré",
+"ctx.cacheTooltip": "Estimation cache session principale : {model} · TTL {ttl} · Inactif {elapsed} (estimation locale, pas un SLA)",
+"promptCache.alertExpiringTitle": "Cache de la session principale bientôt expiré (~{time})",
+"promptCache.alertExpiredTitle": "Cache de la session principale probablement expiré",
+"promptCache.alertMeta": "{model} · Contexte {ctx} · Estimation locale",
+"promptCache.copyCompactBtn": "Copier /compact",
+"promptCache.copiedCompactBtn": "Copié",
+"promptCache.copiedCompactToast": "/compact copié — collez-le dans la saisie principale",
+"promptCache.dismissAlert": "Fermer l’alerte",
+"settings.oth.promptCacheAlertLabel": "Alerte d’expiration du cache principal",
+"settings.oth.promptCacheAlertDesc": "Suit la durée estimée du Prompt Cache des sessions principales inactives et alerte avant expiration",
+"settings.oth.promptCacheExpandBtn": "Configurer",
+"settings.oth.promptCacheCollapseBtn": "Réduire",
+"settings.oth.promptCacheCollapsedSummary": "Activé · {pct} · alerte {warn} avant",
+"settings.oth.promptCacheMinCtxLabel": "Contexte minimal",
+"settings.oth.promptCacheMinCtxAny": "Toute taille",
+"settings.oth.promptCacheMinCtxPct": "≥ {pct}%",
+"settings.oth.promptCacheWarnBeforeLabel": "Prévenir avant expiration",
+"settings.oth.promptCacheOverlayAlertLabel": "Halo rouge & alerte au-dessus de la saisie",
+"settings.oth.promptCacheOverlayAlertDesc": "Affiche un halo rouge discret autour du chat et une alerte juste au-dessus du champ de saisie",
+"settings.oth.promptCacheDesktopNotifyLabel": "Notification bureau système",
+"settings.oth.promptCacheDesktopNotifyDesc": "Envoie une notification bureau native lorsque la fenêtre hôte est en arrière-plan",
+"settings.oth.promptCacheModelTargetLabel": "Cible (famille / modèle)",
+"settings.oth.promptCacheTtlLabel": "Durée de cache de référence (TTL)",
+"settings.oth.promptCacheTtlOff": "Désactivé",
+"settings.oth.promptCacheTtlMinutes": "{count} min",
+"settings.oth.promptCacheTtlSeconds": "{count} s",
+"settings.oth.promptCacheTtlInheritOption": "Défaut famille ({duration})",
+"settings.oth.promptCacheTtlInheritMeta": "Hérité · {duration}",
+"settings.oth.promptCacheTtlCustomMeta": "Perso · {duration}",
+"settings.oth.promptCacheFamilyDefault": "Défaut famille {family}",
+"settings.oth.promptCacheFamilyOther": "Défaut autres modèles",
+"settings.oth.promptCacheEstimateHint": "Suit uniquement les sessions principales inactives (exclut sous-agents, swarm et questions annexes). Estimation locale depuis le dernier appel LLM valide, sans SLA amont.",
 });
 return { I18N_MESSAGES_FR_FR };
 })();
@@ -15368,6 +15885,12 @@ const I18N_MESSAGES_VI_VN = Object.freeze({
 'settings.bridge.guideWin': 'Antigravity 2.33.0+ mặc định không mở cổng debug. Bấm "Mở lại & Bật gắn" để tự cấu hình shortcut, tắt tiến trình khay hệ thống và mở lại.',
 'settings.bridge.guideMac': 'Do ký số ứng dụng macOS, mở trực tiếp từ Dock sẽ bỏ qua cờ cổng debug. Bấm bên dưới để mở lại ngay, hoặc tạo trình khởi chạy tùy chọn trong ~/Applications.',
 'settings.bridge.guideLinux': 'Antigravity 2.33.0+ mặc định không mở cổng debug. Bấm "Mở lại & Bật gắn" để cập nhật tệp .desktop và mở lại.',
+'settings.bridge.remoteWslTitle': 'Đang chạy trong môi trường WSL từ xa — Thanh viên nang do máy chủ cục bộ quản lý',
+'settings.bridge.remoteSshTitle': 'Đang chạy trong Remote SSH — Thanh viên nang do máy chủ cục bộ quản lý',
+'settings.bridge.ctxRemoteWslTitle': 'Đang chạy trong môi trường WSL từ xa — Chèn cửa sổ do máy chủ cục bộ quản lý',
+'settings.bridge.ctxRemoteSshTitle': 'Đang chạy trong Remote SSH — Chèn cửa sổ do máy chủ cục bộ quản lý',
+'settings.bridge.remoteBody': 'Môi trường Linux từ xa không có giao diện desktop cục bộ hoặc cổng debug. Thanh viên nang trên cửa sổ chính và việc gắn cửa sổ được plugin trên máy cục bộ quản lý — hãy điều chỉnh cài đặt gắn hoặc viên nang từ thanh viên nang cục bộ hoặc workspace cục bộ.',
+'settings.bridge.ctxRemoteBody': 'Môi trường Linux từ xa không có kênh debug desktop cục bộ. Các tính năng chèn cửa sổ như ghi đè ngữ cảnh và bản địa hóa giao diện máy chủ được plugin trên máy cục bộ quản lý — hãy cấu hình từ workspace cục bộ hoặc thanh viên nang cục bộ.',
 'settings.bridge.relaunchBtn': 'Mở lại & Bật gắn',
 'settings.bridge.relaunchIdeBtn': 'Mở lại IDE & Bật gắn',
 'settings.bridge.relaunchAuthBtn': 'Cấp quyền & Mở lại',
@@ -15521,7 +16044,7 @@ const I18N_MESSAGES_VI_VN = Object.freeze({
 'settings.oth.devModeLabel': 'Chế độ nhà phát triển',
 'settings.oth.riskyFeaturesLabel': 'Tính năng rủi ro cao',
 'settings.oth.riskyFeaturesDesc': 'Hiện mục Tài khoản & Cài đặt Context Model; tắt đi sẽ lập tức vô hiệu hóa và khóa lại',
-'settings.oth.proxyTitle': 'Proxy ứng dụng',
+'settings.oth.proxyTitle': 'Proxy tiện ích',
 'settings.oth.proxyModeLabel': 'Chế độ Proxy',
 'settings.oth.proxyModeOff': 'Tắt',
 'settings.oth.proxyModeSystem': 'Theo hệ thống',
@@ -15529,32 +16052,15 @@ const I18N_MESSAGES_VI_VN = Object.freeze({
 'settings.oth.proxyPluginActive': 'Plugin qua proxy: {url}',
 'settings.oth.proxyPluginDirect': 'Plugin trực tiếp',
 'settings.oth.proxyPluginSystemMissing': 'Plugin trực tiếp (không có proxy hệ thống)',
-'settings.oth.proxyHostActive': 'Antigravity qua proxy: {url}',
-'settings.oth.proxyHostDirect': 'Antigravity trực tiếp',
-'settings.oth.proxyHostPending': 'Antigravity chờ khởi động lại',
-'settings.oth.proxyHostChanged': 'Antigravity qua proxy (khởi động lại để đổi)',
-'settings.oth.proxyHostNeedsRestore': 'Antigravity còn proxy (khởi động lại về trực tiếp)',
 'settings.oth.proxySystemMissing': 'Không tìm thấy proxy hệ thống đang hoạt động. Hãy bật ứng dụng proxy hoặc chuyển sang chế độ Thủ công',
 'settings.oth.proxyServerLabel': 'Máy chủ Proxy',
 'settings.oth.proxyProtocolAria': 'Giao thức Proxy',
 'settings.oth.proxyHostPlaceholder': '127.0.0.1 (hoặc dán URL đầy đủ)',
 'settings.oth.proxyPortPlaceholder': 'Cổng',
 'settings.oth.proxyBypassLabel': 'Danh sách bỏ qua (phân tách bằng dấu phẩy)',
-'settings.oth.proxyAutoRelaunchLabel': 'Tự khởi động lại khi mở ứng dụng',
-'settings.oth.proxyAutoRelaunchDesc': 'Tự động khởi động lại Antigravity một lần kèm proxy khi mở lần đầu nếu cổng proxy truy cập được',
-'settings.oth.proxyForceHttp1Label': 'Bắt buộc tương thích HTTP/1.1',
-'settings.oth.proxyForceHttp1Desc': 'Giảm lỗi ngắt luồng HTTP/2 hoặc bắt tay trên một số nút proxy',
-'settings.oth.proxyStatusNeedsRestore': 'Chế độ proxy đã tắt, nhưng tiến trình host hiện tại vẫn đang giữ biến môi trường proxy',
-'settings.oth.proxyStatusSystemLost': 'Proxy hệ thống không còn hoạt động, nhưng host vẫn chạy với biến proxy cũ. Hãy khởi động lại để khôi phục kết nối trực tiếp',
-'settings.oth.proxyStatusRemote': 'Đang kết nối qua SSH từ xa; không thể khởi động lại host cục bộ tại đây',
 'settings.oth.proxyTestBtn': 'Kiểm tra kết nối',
 'settings.oth.proxyTestingBtn': 'Đang kiểm tra…',
-'settings.oth.proxySaveBtn': 'Chỉ lưu',
-'settings.oth.proxyApplyBtn': 'Lưu & Khởi động lại',
-'settings.oth.proxyRelaunchBtn': 'Khởi động lại Host',
-'settings.oth.proxyRestoreBtn': 'Khởi động lại về trực tiếp',
-'settings.oth.proxyRelaunchingBtn': 'Đang khởi động lại…',
-'settings.oth.proxyForceBtn': 'Vẫn khởi động lại',
+'settings.oth.proxySaveBtn': 'Lưu',
 'settings.oth.proxyTestOk': 'Kết nối cổng proxy thành công ({tcpMs}ms), đường hầm Google ổn định ({tunnelMs}ms)',
 'settings.oth.proxyTestPortFail': 'Không thể kết nối tới cổng proxy: {detail}',
 'settings.oth.proxyTestAuth407': 'Proxy yêu cầu xác thực (HTTP 407). Hãy dán URL đầy đủ có thông tin đăng nhập',
@@ -15562,12 +16068,7 @@ const I18N_MESSAGES_VI_VN = Object.freeze({
 'settings.oth.proxyErrInvalidHost': 'Vui lòng nhập tên máy chủ hoặc địa chỉ IP proxy hợp lệ',
 'settings.oth.proxyErrInvalidPort': 'Vui lòng nhập số cổng hợp lệ (1–65535)',
 'settings.oth.proxyErrInvalidBypass': 'Danh sách bỏ qua chứa dấu ngoặc kép hoặc ký tự điều khiển không hợp lệ; hãy phân tách tên máy chủ bằng dấu phẩy',
-'settings.oth.proxyErrCooldown': 'Vừa mới kích hoạt khởi động lại host; vui lòng đợi vài giây rồi thử lại',
 'settings.oth.proxyClearAuthBtn': 'Xóa xác thực',
-'settings.oth.proxyWarnRunningTurn': 'Vẫn còn lượt hội thoại đang chạy. Khởi động lại host có thể làm gián đoạn nó. Tiếp tục?',
-'settings.oth.proxyWarnPortDown': 'Không thấy dịch vụ nào đang lắng nghe trên {host}:{port}. Khởi động lại với proxy này có thể làm mất kết nối Antigravity. Tiếp tục?',
-'settings.oth.proxyRelaunchSent': 'Đã gửi yêu cầu khởi động lại host. Đang chờ bảng điều khiển kết nối lại…',
-'settings.oth.proxyRelaunchFailed': 'Không thể kích hoạt khởi động lại host. Vui lòng kiểm tra bản cài đặt Desktop/IDE cục bộ',
 'settings.oth.baselineTitle': 'Cài đặt Context Model',
 'settings.oth.ctxRiskTitle': 'Cảnh báo rủi ro ghi đè không chính thức',
 'settings.oth.ctxRiskBody': 'Google không cấp phép chỉnh sửa giới hạn context của model trong Antigravity App / IDE. Thay đổi giới hạn context có thể khiến quyền truy cập Antigravity, dịch vụ GCP hoặc tài khoản Google bị vô hiệu hóa hoặc khóa; bật tính năng này đồng nghĩa bạn tự chịu mọi rủi ro.',
@@ -16032,6 +16533,7 @@ const I18N_MESSAGES_VI_VN = Object.freeze({
 'settings.str.densityFull': 'Đầy đủ',
 'settings.str.densityCompact': 'Tối giản',
 'settings.str.slotGraphicLabel': 'Kiểu đồ họa',
+'settings.str.slotContextLegendLabel': 'Chi tiết hover đơn',
 'settings.str.graphicRing': 'Vòng tròn',
 'settings.str.graphicBar': 'Thanh',
 'settings.str.graphicPill': 'Viên thuốc',
@@ -16055,6 +16557,47 @@ const I18N_MESSAGES_VI_VN = Object.freeze({
 'settings.str.cardUnitModeLabel': 'Đơn vị giá trị',
 'settings.str.stepColColorLabel': 'Tô màu theo mức',
 'settings.str.stepColDensityLabel': 'Đơn vị ô',
+
+"capMetric.cache_ttl": "TTL Cache (Ước tính)",
+"fmt.capsuleCacheTtlPrefix": "TTL ",
+"fmt.capsuleCacheExpiringPrefix": "Sắp hết ",
+"capsule.cacheExpired": "Hết hạn",
+"capsule.cacheRunning": "Nóng",
+"ctx.cacheWarm": "Cache nóng {time}",
+"ctx.cacheExpiring": "Sắp hết {time}",
+"ctx.cacheExpired": "Có thể hết",
+"ctx.cacheTooltip": "Ước tính cache phiên chính: {model} · TTL cấu hình {ttl} · Rảnh {elapsed} (ước lượng cục bộ, không phải SLA)",
+"promptCache.alertExpiringTitle": "Cache phiên chính sắp hết hạn (còn ~{time})",
+"promptCache.alertExpiredTitle": "Cache phiên chính có thể đã hết hạn",
+"promptCache.alertMeta": "{model} · Ngữ cảnh {ctx} · Ước tính cục bộ",
+"promptCache.copyCompactBtn": "Sao chép /compact",
+"promptCache.copiedCompactBtn": "Đã sao chép",
+"promptCache.copiedCompactToast": "Đã sao chép /compact — dán vào ô nhập phiên chính để chạy",
+"promptCache.dismissAlert": "Đóng cảnh báo",
+"settings.oth.promptCacheAlertLabel": "Cảnh báo sắp hết hạn Cache phiên chính",
+"settings.oth.promptCacheAlertDesc": "Theo dõi thời gian ước tính của Prompt Cache trên phiên chính đang nhàn rỗi và cảnh báo trước khi hết hạn",
+"settings.oth.promptCacheExpandBtn": "Cấu hình",
+"settings.oth.promptCacheCollapseBtn": "Thu gọn",
+"settings.oth.promptCacheCollapsedSummary": "Đang bật · {pct} · báo trước {warn}",
+"settings.oth.promptCacheMinCtxLabel": "Ngưỡng ngữ cảnh tối thiểu",
+"settings.oth.promptCacheMinCtxAny": "Không giới hạn",
+"settings.oth.promptCacheMinCtxPct": "≥ {pct}%",
+"settings.oth.promptCacheWarnBeforeLabel": "Cảnh báo sớm trước",
+"settings.oth.promptCacheOverlayAlertLabel": "Viền đỏ khung chat & cảnh báo trên ô nhập",
+"settings.oth.promptCacheOverlayAlertDesc": "Tỏa ánh đỏ dịu quanh viền khung chat và hiện cảnh báo ngay phía trên ô nhập liệu",
+"settings.oth.promptCacheDesktopNotifyLabel": "Thông báo hệ điều hành",
+"settings.oth.promptCacheDesktopNotifyDesc": "Gửi thông báo hệ thống khi rời khỏi hoặc thu nhỏ cửa sổ ứng dụng",
+"settings.oth.promptCacheModelTargetLabel": "Đối tượng (Nhóm / Mô hình)",
+"settings.oth.promptCacheTtlLabel": "Thời lượng Cache tham khảo (TTL)",
+"settings.oth.promptCacheTtlOff": "Tắt",
+"settings.oth.promptCacheTtlMinutes": "{count} phút",
+"settings.oth.promptCacheTtlSeconds": "{count} giây",
+"settings.oth.promptCacheTtlInheritOption": "Theo mặc định nhóm ({duration})",
+"settings.oth.promptCacheTtlInheritMeta": "Kế thừa · {duration}",
+"settings.oth.promptCacheTtlCustomMeta": "Tùy chỉnh · {duration}",
+"settings.oth.promptCacheFamilyDefault": "Mặc định nhóm {family}",
+"settings.oth.promptCacheFamilyOther": "Mặc định mô hình khác",
+"settings.oth.promptCacheEstimateHint": "Chỉ theo dõi phiên chính đang rảnh (loại trừ subagent, swarm và câu hỏi phụ). Đồng hồ ước tính cục bộ từ lần gọi LLM hợp lệ cuối cùng, không phải SLA.",
 });
 return { I18N_MESSAGES_VI_VN };
 })();
@@ -16993,6 +17536,12 @@ const I18N_MESSAGES_RU_RU = Object.freeze({
 'settings.bridge.guideWin': 'Antigravity 2.33.0+ больше не открывает порт отладки по умолчанию. Нажмите «Перезапустить и включить встройку», чтобы настроить ярлыки, закрыть фоновые процессы в трее и перезапустить.',
 'settings.bridge.guideMac': 'Из-за подписи кода macOS холодный запуск из Dock не передаёт флаг порта отладки. Нажмите ниже для перезапуска сейчас или создайте вспомогательный лаунчер в ~/Applications.',
 'settings.bridge.guideLinux': 'Antigravity 2.33.0+ больше не открывает порт отладки по умолчанию. Нажмите «Перезапустить и включить встройку», чтобы обновить .desktop-ярлык и перезапустить.',
+'settings.bridge.remoteWslTitle': 'Работает в удалённой среде WSL — капсулой верхней панели управляет локальный хост',
+'settings.bridge.remoteSshTitle': 'Работает в Remote SSH — капсулой верхней панели управляет локальный хост',
+'settings.bridge.ctxRemoteWslTitle': 'Работает в удалённой среде WSL — инъекцией в окно управляет локальный хост',
+'settings.bridge.ctxRemoteSshTitle': 'Работает в Remote SSH — инъекцией в окно управляет локальный хост',
+'settings.bridge.remoteBody': 'В удалённых средах Linux нет локального графического интерфейса и порта отладки. Капсулой в верхней панели и встройкой в окно управляет плагин на локальном хосте — изменяйте настройки встройки и капсулы через локальную капсулу или локальное рабочее пространство.',
+'settings.bridge.ctxRemoteBody': 'В удалённых средах Linux нет локального канала отладки рабочего стола. Функции инъекции в окно, включая переопределение контекста и перевод интерфейса хоста, управляются плагином на локальном хосте — настройте их в локальном рабочем пространстве или через локальную капсулу.',
 'settings.bridge.relaunchBtn': 'Перезапустить и включить встройку',
 'settings.bridge.relaunchIdeBtn': 'Перезапустить IDE и включить встройку',
 'settings.bridge.relaunchAuthBtn': 'Подтвердить и перезапустить',
@@ -17146,7 +17695,7 @@ const I18N_MESSAGES_RU_RU = Object.freeze({
 'settings.oth.devModeLabel': 'Режим разработчика',
 'settings.oth.riskyFeaturesLabel': 'Функции повышенного риска',
 'settings.oth.riskyFeaturesDesc': 'Показывает разделы «Аккаунт» и «Лимиты контекста моделей»; выключение сразу отключает и блокирует их обратно',
-'settings.oth.proxyTitle': 'Прокси приложения',
+'settings.oth.proxyTitle': 'Прокси плагина',
 'settings.oth.proxyModeLabel': 'Режим прокси',
 'settings.oth.proxyModeOff': 'Выкл',
 'settings.oth.proxyModeSystem': 'Системный',
@@ -17154,32 +17703,15 @@ const I18N_MESSAGES_RU_RU = Object.freeze({
 'settings.oth.proxyPluginActive': 'Плагин через прокси: {url}',
 'settings.oth.proxyPluginDirect': 'Плагин напрямую',
 'settings.oth.proxyPluginSystemMissing': 'Плагин напрямую (нет системного прокси)',
-'settings.oth.proxyHostActive': 'Antigravity через прокси: {url}',
-'settings.oth.proxyHostDirect': 'Antigravity напрямую',
-'settings.oth.proxyHostPending': 'Antigravity ждёт перезапуска',
-'settings.oth.proxyHostChanged': 'Antigravity через прокси (перезапустите для смены)',
-'settings.oth.proxyHostNeedsRestore': 'Antigravity ещё с прокси (перезапустите без прокси)',
 'settings.oth.proxySystemMissing': 'Активный системный прокси не обнаружен. Включите клиент прокси или переключитесь в ручной режим',
 'settings.oth.proxyServerLabel': 'Прокси-сервер',
 'settings.oth.proxyProtocolAria': 'Протокол прокси',
 'settings.oth.proxyHostPlaceholder': '127.0.0.1 (или вставьте полный URL)',
 'settings.oth.proxyPortPlaceholder': 'Порт',
 'settings.oth.proxyBypassLabel': 'Список исключений (через запятую)',
-'settings.oth.proxyAutoRelaunchLabel': 'Автоперезапуск при запуске',
-'settings.oth.proxyAutoRelaunchDesc': 'При первом открытии Antigravity автоматически перезапускает его один раз с прокси, если порт доступен',
-'settings.oth.proxyForceHttp1Label': 'Принудительная совместимость HTTP/1.1',
-'settings.oth.proxyForceHttp1Desc': 'Устраняет обрывы HTTP/2 и ошибки рукопожатия на некоторых прокси-узлах',
-'settings.oth.proxyStatusNeedsRestore': 'Режим прокси выключен, но запущенный хост всё ещё использует переменные прокси',
-'settings.oth.proxyStatusSystemLost': 'Системный прокси больше не активен, но хост всё ещё работает с переменными прокси. Перезапустите для прямого подключения',
-'settings.oth.proxyStatusRemote': 'Подключено по SSH; локальный перезапуск хоста здесь недоступен',
 'settings.oth.proxyTestBtn': 'Проверить соединение',
 'settings.oth.proxyTestingBtn': 'Проверка…',
-'settings.oth.proxySaveBtn': 'Только сохранить',
-'settings.oth.proxyApplyBtn': 'Сохранить и перезапустить',
-'settings.oth.proxyRelaunchBtn': 'Перезапустить хост',
-'settings.oth.proxyRestoreBtn': 'Перезапустить без прокси',
-'settings.oth.proxyRelaunchingBtn': 'Перезапуск…',
-'settings.oth.proxyForceBtn': 'Всё равно перезапустить',
+'settings.oth.proxySaveBtn': 'Сохранить',
 'settings.oth.proxyTestOk': 'Порт прокси доступен ({tcpMs} мс), туннель Google подключён ({tunnelMs} мс)',
 'settings.oth.proxyTestPortFail': 'Не удалось подключиться к порту прокси: {detail}',
 'settings.oth.proxyTestAuth407': 'Прокси требует авторизацию (HTTP 407). Вставьте полный URL с учётными данными',
@@ -17187,12 +17719,7 @@ const I18N_MESSAGES_RU_RU = Object.freeze({
 'settings.oth.proxyErrInvalidHost': 'Введите корректное имя хоста или IP-адрес прокси',
 'settings.oth.proxyErrInvalidPort': 'Введите корректный номер порта (1–65535)',
 'settings.oth.proxyErrInvalidBypass': 'Список исключений содержит недопустимые кавычки или управляющие символы; указывайте хосты через запятую',
-'settings.oth.proxyErrCooldown': 'Перезапуск хоста только что был запущен; подождите несколько секунд перед повтором',
 'settings.oth.proxyClearAuthBtn': 'Очистить авторизацию',
-'settings.oth.proxyWarnRunningTurn': 'Активный диалог ещё выполняется. Перезапуск хоста может прервать его. Продолжить?',
-'settings.oth.proxyWarnPortDown': 'На {host}:{port} не обнаружено прослушивающих служб. Перезапуск с этим прокси может нарушить связь Antigravity. Продолжить?',
-'settings.oth.proxyRelaunchSent': 'Перезапуск хоста запущен. Ожидание переподключения панели…',
-'settings.oth.proxyRelaunchFailed': 'Не удалось перезапустить хост. Проверьте наличие локальной установки Desktop/IDE',
 'settings.oth.baselineTitle': 'Лимиты контекста моделей',
 'settings.oth.ctxRiskTitle': 'Предупреждение о рисках неофициального переопределения',
 'settings.oth.ctxRiskBody': 'Google не разрешает изменять лимиты контекста моделей в Antigravity App / IDE. Изменение лимитов контекста может привести к блокировке доступа к Antigravity, сервисов GCP или аккаунта Google; включая эту функцию, вы принимаете все риски на себя. Убедитесь, что понимаете последствия!',
@@ -17657,6 +18184,7 @@ const I18N_MESSAGES_RU_RU = Object.freeze({
 'settings.str.densityFull': 'Полный',
 'settings.str.densityCompact': 'Краткий',
 'settings.str.slotGraphicLabel': 'Графика',
+'settings.str.slotContextLegendLabel': 'Детали при наведении',
 'settings.str.graphicRing': 'Кольцо',
 'settings.str.graphicBar': 'Полоса',
 'settings.str.graphicPill': 'Капсула',
@@ -17680,6 +18208,47 @@ const I18N_MESSAGES_RU_RU = Object.freeze({
 'settings.str.cardUnitModeLabel': 'Единицы',
 'settings.str.stepColColorLabel': 'Цвет по уровням',
 'settings.str.stepColDensityLabel': 'Единицы ячейки',
+
+"capMetric.cache_ttl": "TTL кэша (оценка)",
+"fmt.capsuleCacheTtlPrefix": "TTL ",
+"fmt.capsuleCacheExpiringPrefix": "Истек. ",
+"capsule.cacheExpired": "Остыл",
+"capsule.cacheRunning": "Тёплый",
+"ctx.cacheWarm": "Тёплый {time}",
+"ctx.cacheExpiring": "Истекает {time}",
+"ctx.cacheExpired": "Вероятно остыл",
+"ctx.cacheTooltip": "Оценка кэша основной сессии: {model} · TTL {ttl} · Простой {elapsed} (локальная оценка, не SLA)",
+"promptCache.alertExpiringTitle": "Кэш основной сессии скоро истечёт (~{time})",
+"promptCache.alertExpiredTitle": "Кэш основной сессии, вероятно, истёк",
+"promptCache.alertMeta": "{model} · Контекст {ctx} · Локальная оценка",
+"promptCache.copyCompactBtn": "Копировать /compact",
+"promptCache.copiedCompactBtn": "Скопировано",
+"promptCache.copiedCompactToast": "/compact скопирован — вставьте в поле ввода основной сессии",
+"promptCache.dismissAlert": "Закрыть уведомление",
+"settings.oth.promptCacheAlertLabel": "Предупреждение об истечении кэша основной сессии",
+"settings.oth.promptCacheAlertDesc": "Отслеживает примерное время жизни Prompt Cache в неактивной основной сессии и предупреждает до истечения",
+"settings.oth.promptCacheExpandBtn": "Настроить",
+"settings.oth.promptCacheCollapseBtn": "Свернуть",
+"settings.oth.promptCacheCollapsedSummary": "Вкл. · {pct} · за {warn} до истечения",
+"settings.oth.promptCacheMinCtxLabel": "Мин. заполнение контекста",
+"settings.oth.promptCacheMinCtxAny": "Любой размер",
+"settings.oth.promptCacheMinCtxPct": "≥ {pct}%",
+"settings.oth.promptCacheWarnBeforeLabel": "Предупреждать за",
+"settings.oth.promptCacheOverlayAlertLabel": "Красное свечение чата и баннер над вводом",
+"settings.oth.promptCacheOverlayAlertDesc": "Подсвечивает края чата мягким красным свечением и показывает предупреждение над полем ввода",
+"settings.oth.promptCacheDesktopNotifyLabel": "Системное уведомление ОС",
+"settings.oth.promptCacheDesktopNotifyDesc": "Отправляет системное уведомление, когда окно приложения свёрнуто или в фоне",
+"settings.oth.promptCacheModelTargetLabel": "Цель (семейство / модель)",
+"settings.oth.promptCacheTtlLabel": "Ориентировочный TTL кэша",
+"settings.oth.promptCacheTtlOff": "Выкл.",
+"settings.oth.promptCacheTtlMinutes": "{count} мин",
+"settings.oth.promptCacheTtlSeconds": "{count} сек",
+"settings.oth.promptCacheTtlInheritOption": "По умолчанию семейства ({duration})",
+"settings.oth.promptCacheTtlInheritMeta": "Наследует · {duration}",
+"settings.oth.promptCacheTtlCustomMeta": "Свой · {duration}",
+"settings.oth.promptCacheFamilyDefault": "Семейство {family}",
+"settings.oth.promptCacheFamilyOther": "Другие модели",
+"settings.oth.promptCacheEstimateHint": "Отслеживаются только простаивающие основные сессии (исключая субагентов, swarm и побочные вопросы). Отсчёт ведётся локально от последнего валидного вызова LLM и не является SLA провайдера.",
 });
 return { I18N_MESSAGES_RU_RU };
 })();
@@ -18618,6 +19187,12 @@ const I18N_MESSAGES_IT_IT = Object.freeze({
 'settings.bridge.guideWin': 'Antigravity 2.33.0+ non apre più una porta di debug per impostazione predefinita. Fai clic su «Riavvia e attiva aggancio» per configurare le scorciatoie, chiudere i processi nel tray e riavviare.',
 'settings.bridge.guideMac': 'A causa della firma codice di macOS, l’avvio dal Dock omette il flag della porta di debug. Fai clic sotto per riavviare ora o crea un launcher opzionale in ~/Applications.',
 'settings.bridge.guideLinux': 'Antigravity 2.33.0+ non apre più una porta di debug per impostazione predefinita. Fai clic su «Riavvia e attiva aggancio» per aggiornare il launcher .desktop e riavviare.',
+'settings.bridge.remoteWslTitle': 'In esecuzione in WSL remoto — Capsula barra superiore gestita dall’host locale',
+'settings.bridge.remoteSshTitle': 'In esecuzione in Remote SSH — Capsula barra superiore gestita dall’host locale',
+'settings.bridge.ctxRemoteWslTitle': 'In esecuzione in WSL remoto — Iniezione finestra gestita dall’host locale',
+'settings.bridge.ctxRemoteSshTitle': 'In esecuzione in Remote SSH — Iniezione finestra gestita dall’host locale',
+'settings.bridge.remoteBody': 'Gli ambienti Linux remoti non dispongono di una GUI desktop locale né di una porta di debug. La capsula nella barra superiore e l’aggancio finestra sono gestiti dal plugin sull’host locale: regola le impostazioni dalla capsula locale o da uno spazio di lavoro locale.',
+'settings.bridge.ctxRemoteBody': 'Gli ambienti Linux remoti non dispongono di un canale di debug desktop locale. Le funzioni di iniezione finestra come il limite di contesto e la localizzazione dell’interfaccia host sono gestite dal plugin sull’host locale: configurale da uno spazio di lavoro locale o dalla capsula locale.',
 'settings.bridge.relaunchBtn': 'Riavvia e attiva aggancio',
 'settings.bridge.relaunchIdeBtn': 'Riavvia IDE e attiva aggancio',
 'settings.bridge.relaunchAuthBtn': 'Autorizza e riavvia',
@@ -18771,7 +19346,7 @@ const I18N_MESSAGES_IT_IT = Object.freeze({
 'settings.oth.devModeLabel': 'Modalità sviluppatore',
 'settings.oth.riskyFeaturesLabel': 'Funzioni ad alto rischio',
 'settings.oth.riskyFeaturesDesc': 'Mostra credenziali Account e Impostazioni contesto modello; disattivandola vengono subito disabilitate e ribloccate',
-'settings.oth.proxyTitle': 'Proxy applicazione',
+'settings.oth.proxyTitle': 'Proxy del plugin',
 'settings.oth.proxyModeLabel': 'Modalità proxy',
 'settings.oth.proxyModeOff': 'Off',
 'settings.oth.proxyModeSystem': 'Sistema',
@@ -18779,32 +19354,15 @@ const I18N_MESSAGES_IT_IT = Object.freeze({
 'settings.oth.proxyPluginActive': 'Plugin via proxy: {url}',
 'settings.oth.proxyPluginDirect': 'Plugin diretto',
 'settings.oth.proxyPluginSystemMissing': 'Plugin diretto (nessun proxy di sistema)',
-'settings.oth.proxyHostActive': 'Antigravity via proxy: {url}',
-'settings.oth.proxyHostDirect': 'Antigravity diretto',
-'settings.oth.proxyHostPending': 'Antigravity in attesa di riavvio',
-'settings.oth.proxyHostChanged': 'Antigravity via proxy (riavvia per cambiare)',
-'settings.oth.proxyHostNeedsRestore': 'Antigravity ancora via proxy (riavvia per diretto)',
 'settings.oth.proxySystemMissing': 'Nessun proxy di sistema attivo rilevato. Attiva il client proxy o passa a modalità Manuale',
 'settings.oth.proxyServerLabel': 'Server proxy',
 'settings.oth.proxyProtocolAria': 'Protocollo proxy',
 'settings.oth.proxyHostPlaceholder': '127.0.0.1 (o incolla URL completo)',
 'settings.oth.proxyPortPlaceholder': 'Porta',
 'settings.oth.proxyBypassLabel': 'Lista esclusione (separata da virgole)',
-'settings.oth.proxyAutoRelaunchLabel': 'Riavvio automatico all’avvio',
-'settings.oth.proxyAutoRelaunchDesc': 'Riavvia automaticamente una volta con proxy all’avvio di Antigravity se la porta proxy è raggiungibile',
-'settings.oth.proxyForceHttp1Label': 'Forza compatibilità HTTP/1.1',
-'settings.oth.proxyForceHttp1Desc': 'Riduce reset di stream HTTP/2 o cadute di handshake su alcuni nodi proxy',
-'settings.oth.proxyStatusNeedsRestore': 'La modalità proxy è disattivata, ma l’host in esecuzione usa ancora variabili d’ambiente proxy',
-'settings.oth.proxyStatusSystemLost': 'Il proxy di sistema non è più attivo, ma l’host usa ancora variabili proxy. Riavvia per ripristinare la connessione diretta',
-'settings.oth.proxyStatusRemote': 'Connesso via SSH remoto; il riavvio dell’host locale non è disponibile qui',
 'settings.oth.proxyTestBtn': 'Testa connessione',
 'settings.oth.proxyTestingBtn': 'Test in corso…',
-'settings.oth.proxySaveBtn': 'Salva soltanto',
-'settings.oth.proxyApplyBtn': 'Salva e riavvia',
-'settings.oth.proxyRelaunchBtn': 'Riavvia host',
-'settings.oth.proxyRestoreBtn': 'Riavvia in diretto',
-'settings.oth.proxyRelaunchingBtn': 'Riavvio…',
-'settings.oth.proxyForceBtn': 'Riavvia comunque',
+'settings.oth.proxySaveBtn': 'Salva',
 'settings.oth.proxyTestOk': 'Porta proxy raggiungibile ({tcpMs}ms), tunnel Google connesso ({tunnelMs}ms)',
 'settings.oth.proxyTestPortFail': 'Impossibile raggiungere la porta proxy: {detail}',
 'settings.oth.proxyTestAuth407': 'Il proxy richiede autenticazione (HTTP 407). Incolla un URL con credenziali',
@@ -18812,12 +19370,7 @@ const I18N_MESSAGES_IT_IT = Object.freeze({
 'settings.oth.proxyErrInvalidHost': 'Inserisci un nome host o indirizzo IP proxy valido',
 'settings.oth.proxyErrInvalidPort': 'Inserisci un numero di porta valido (1–65535)',
 'settings.oth.proxyErrInvalidBypass': 'La lista esclusioni contiene virgolette o caratteri di controllo non consentiti; usa host separati da virgola',
-'settings.oth.proxyErrCooldown': 'Un riavvio host è appena stato avviato; attendi qualche secondo prima di riprovare',
 'settings.oth.proxyClearAuthBtn': 'Cancella auth',
-'settings.oth.proxyWarnRunningTurn': 'Un turno di conversazione è ancora in esecuzione. Riavviare l’host potrebbe interromperlo. Continuare?',
-'settings.oth.proxyWarnPortDown': 'Nessun servizio sembra in ascolto su {host}:{port}. Riavviare con questo proxy potrebbe disconnettere Antigravity. Continuare?',
-'settings.oth.proxyRelaunchSent': 'Riavvio host avviato. In attesa che il pannello si riconnetta…',
-'settings.oth.proxyRelaunchFailed': 'Impossibile avviare il riavvio host. Verifica che l’installazione locale Desktop/IDE sia disponibile',
 'settings.oth.baselineTitle': 'Impostazioni contesto modello',
 'settings.oth.ctxRiskTitle': 'Avviso rischio override non ufficiale',
 'settings.oth.ctxRiskBody': 'Google non ha autorizzato la modifica dei limiti di contesto del modello in Antigravity App / IDE. Alterare i limiti di contesto può comportare la disabilitazione o il blocco dell’accesso ad Antigravity, dei servizi GCP o dell’account Google; attivando questa funzione ti assumi tutti i rischi associati. Assicurati di sapere cosa stai facendo!',
@@ -19221,6 +19774,7 @@ const I18N_MESSAGES_IT_IT = Object.freeze({
 'settings.str.densityFull': 'Completa',
 'settings.str.densityCompact': 'Compatta',
 'settings.str.slotGraphicLabel': 'Stile grafico',
+'settings.str.slotContextLegendLabel': 'Dettagli hover singolo',
 'settings.str.graphicRing': 'Anello',
 'settings.str.graphicBar': 'Barra',
 'settings.str.graphicPill': 'Capsula',
@@ -19304,6 +19858,47 @@ const I18N_MESSAGES_IT_IT = Object.freeze({
 'cons.forecastToday5hRisk': '{count} blocchi a rischio',
 'cons.forecastNow': 'Ora',
 'cons.forecastPast': 'Passato',
+
+"capMetric.cache_ttl": "TTL cache (stima)",
+"fmt.capsuleCacheTtlPrefix": "TTL ",
+"fmt.capsuleCacheExpiringPrefix": "Scade ",
+"capsule.cacheExpired": "Fredda",
+"capsule.cacheRunning": "Calda",
+"ctx.cacheWarm": "Calda {time}",
+"ctx.cacheExpiring": "In scadenza {time}",
+"ctx.cacheExpired": "Prob. scaduta",
+"ctx.cacheTooltip": "Stima cache sessione principale: {model} · TTL {ttl} · Inattiva {elapsed} (stima locale, non SLA upstream)",
+"promptCache.alertExpiringTitle": "Cache sessione principale in scadenza (~{time})",
+"promptCache.alertExpiredTitle": "Cache sessione principale probabilmente scaduta",
+"promptCache.alertMeta": "{model} · Contesto {ctx} · Stima locale",
+"promptCache.copyCompactBtn": "Copia /compact",
+"promptCache.copiedCompactBtn": "Copiato",
+"promptCache.copiedCompactToast": "/compact copiato — incollalo nella chat principale",
+"promptCache.dismissAlert": "Chiudi avviso",
+"settings.oth.promptCacheAlertLabel": "Avviso scadenza cache sessione principale",
+"settings.oth.promptCacheAlertDesc": "Monitora la durata stimata del Prompt Cache nelle sessioni principali inattive e avvisa prima della scadenza",
+"settings.oth.promptCacheExpandBtn": "Configura",
+"settings.oth.promptCacheCollapseBtn": "Comprimi",
+"settings.oth.promptCacheCollapsedSummary": "Attivo · {pct} · avviso {warn} prima",
+"settings.oth.promptCacheMinCtxLabel": "Contesto minimo",
+"settings.oth.promptCacheMinCtxAny": "Qualsiasi dimensione",
+"settings.oth.promptCacheMinCtxPct": "≥ {pct}%",
+"settings.oth.promptCacheWarnBeforeLabel": "Avvisa in anticipo",
+"settings.oth.promptCacheOverlayAlertLabel": "Bagliore rosso chat e avviso sopra input",
+"settings.oth.promptCacheOverlayAlertDesc": "Mostra un tenue bagliore rosso ai bordi della chat e un avviso sopra la casella di testo",
+"settings.oth.promptCacheDesktopNotifyLabel": "Notifica desktop di sistema",
+"settings.oth.promptCacheDesktopNotifyDesc": "Invia una notifica desktop nativa quando la finestra host è in background",
+"settings.oth.promptCacheModelTargetLabel": "Target (Famiglia / Modello)",
+"settings.oth.promptCacheTtlLabel": "TTL cache di riferimento",
+"settings.oth.promptCacheTtlOff": "Disattivato",
+"settings.oth.promptCacheTtlMinutes": "{count} min",
+"settings.oth.promptCacheTtlSeconds": "{count} sec",
+"settings.oth.promptCacheTtlInheritOption": "Predefinito famiglia ({duration})",
+"settings.oth.promptCacheTtlInheritMeta": "Eredita · {duration}",
+"settings.oth.promptCacheTtlCustomMeta": "Personalizzato · {duration}",
+"settings.oth.promptCacheFamilyDefault": "Predefinito famiglia {family}",
+"settings.oth.promptCacheFamilyOther": "Predefinito altri modelli",
+"settings.oth.promptCacheEstimateHint": "Monitora solo sessioni principali inattive (esclusi subagent, swarm e domande laterali). Il timer è una stima locale dall’ultima chiamata LLM valida, non uno SLA upstream.",
 });
 return { I18N_MESSAGES_IT_IT };
 })();
@@ -20289,7 +20884,7 @@ return { h, patchText, patchAttr, patchClasses, patchStyleVar, applyStageColorVa
 })();
 
 // --- src/core/geometry.js ---
-const { getElementContentWidth, getVisualTransformScale, positionAnchoredPopup, positionFloatingPopup } = (() => {
+const { getElementContentWidth, getVisualTransformScale, resolvePopupBoundaryRect, positionAnchoredPopup, positionFloatingPopup } = (() => {
 function parseCssTransformScale(transformStr){
 const raw = String(transformStr || '').trim();
 if(!raw || raw === 'none')return null;
@@ -20571,6 +21166,7 @@ popupEl,
 margin = 6,
 gap = 4,
 maxHeight = 256,
+maxWidth = 0,
 minFlipSpace = 140,
 align = 'left',
 pointerX = null,
@@ -20594,6 +21190,7 @@ popupEl.style.left = '';
 popupEl.style.right = 'auto';
 popupEl.style.top = '';
 popupEl.style.bottom = 'auto';
+popupEl.style.minWidth = '';
 popupEl.style.maxWidth = '';
 popupEl.style.maxHeight = '';
 const availWidth = Math.max(120,Math.floor(bound.width - margin * 2));
@@ -20604,16 +21201,22 @@ if(rawMaxW && rawMaxW !== 'none'){
 cssMaxW = Number.parseFloat(rawMaxW);
 }
 }
-const effectiveMaxW =
+let effectiveMaxW =
 Number.isFinite(cssMaxW)&& cssMaxW > 0
 ? Math.max(120,Math.min(availWidth,Math.floor(cssMaxW)))
 : availWidth;
+if(Number.isFinite(maxWidth)&& maxWidth > 0){
+effectiveMaxW = Math.max(120,Math.min(effectiveMaxW,Math.floor(maxWidth)));
+}
 popupEl.style.maxWidth = `${effectiveMaxW}px`;
 const rawRect = popupEl.getBoundingClientRect?.();
 const naturalW = Math.max(
 Number(popupEl.offsetWidth || 0),
 Math.ceil(Number(rawRect?.width || 0))
 );
+if(naturalW > effectiveMaxW){
+popupEl.style.minWidth = '0px';
+}
 const popupW = Math.min(effectiveMaxW,naturalW > 0 ? naturalW : 210);
 const safeLeft = bound.left + margin;
 const safeRight = bound.right - margin;
@@ -20667,7 +21270,7 @@ const targetTop = shouldOpenAbove
 : anchorRect.bottom + gap;
 popupEl.style.top = `${Math.round(targetTop - hostRect.top)}px`;
 }
-return { getElementContentWidth, getVisualTransformScale, positionAnchoredPopup, positionFloatingPopup };
+return { getElementContentWidth, getVisualTransformScale, resolvePopupBoundaryRect, positionAnchoredPopup, positionFloatingPopup };
 })();
 
 // --- src/core/drag.js ---
@@ -23765,6 +24368,13 @@ normField('standalonePort',normalizeStandalonePort),
 normField('autoConfigureLaunch',normalizeAutoConfigureLaunch),
 normField('enableRemoteSshTelemetry',normalizeEnableRemoteSshTelemetry),
 boolField('detectExternalQuotaUsage',false),
+normField('promptCacheAlertEnabled',normalizePromptCacheAlertEnabled),
+normField('promptCacheMinContextPct',normalizePromptCacheMinContextPct),
+normField('promptCacheWarnBeforeSec',normalizePromptCacheWarnBeforeSec),
+normField('promptCacheOverlayAlert',normalizePromptCacheOverlayAlert),
+normField('promptCacheDesktopNotify',normalizePromptCacheDesktopNotify),
+normField('promptCacheFamilyTtlSec',normalizePromptCacheFamilyTtlSec),
+normField('promptCacheModelTtlSec',normalizePromptCacheModelTtlSec),
 {
 exportTo:(src,out)=>{
 const mode = normalizeTopbarMultiSessionMode(
@@ -26871,7 +27481,7 @@ return { postCacheRebuild, postCloudSync, postPluginUpdate, postFxSync, postBrid
 })();
 
 // --- src/api/networkProxyApi.js ---
-const { requestNetworkProxyStatus, postNetworkProxyTest, postNetworkProxyRelaunch } = (() => {
+const { requestNetworkProxyStatus, postNetworkProxyTest } = (() => {
 function requestNetworkProxyStatus({refresh = false} ={},context){
 return callSidecarApiWithCompatibility(
 refresh ? '/api/network-proxy?refresh=1' : '/api/network-proxy',
@@ -26896,18 +27506,7 @@ context,
 businessResult: true,
 });
 }
-function postNetworkProxyRelaunch(payload ={},context){
-const action = payload?.action === 'restore_direct' ? 'restore_direct' : 'relaunch';
-const body ={...(payload && typeof payload === 'object' ? payload :{}),action};
-return callSidecarApiWithCompatibility('/api/network-proxy',{
-method: 'POST',
-body,
-compatibilityBody:{__networkProxyAction: action,payload: body},
-context,
-businessResult: true,
-});
-}
-return { requestNetworkProxyStatus, postNetworkProxyTest, postNetworkProxyRelaunch };
+return { requestNetworkProxyStatus, postNetworkProxyTest };
 })();
 
 // --- src/api/exportApi.js ---
@@ -26934,7 +27533,7 @@ return { requestLocalFileExport, requestExportReveal };
 })();
 
 // --- src/store/uiStore.js ---
-const { getViewTabs, uiStore, showUiToast, dismissUiToast, getVisibleMonitorView } = (() => {
+const { getViewTabs, uiStore, showUiToast, dismissUiToast, setPluginUpdateNotice, clearPluginUpdateNotice, consumeSettingsFocusTarget, navigateToPluginUpdateFailure, getVisibleMonitorView } = (() => {
 function getViewTabs(){
 return[
 {value: 'overview',label: t('nav.overview'),icon: 'pulse'},
@@ -26952,8 +27551,12 @@ settingsStructureTab: 'mount',
 selectedAgentScope: 'all',
 ctxInspectorAgentId: 'main',
 toast: null,
+pluginUpdateNotice: null,
+settingsFocusTarget: null,
 });
 let toastSeq = 0;
+let pluginUpdateNoticeSeq = 0;
+let settingsFocusSeq = 0;
 
 function showUiToast(toastConfig){
 if(!toastConfig || !toastConfig.message)return 0;
@@ -26977,10 +27580,60 @@ if(!cur)return;
 if(toastId && cur.id !== toastId)return;
 uiStore.setState({toast: null});
 }
+function setPluginUpdateNotice(message,{tone = 'error'} ={}){
+const text = String(message || '').trim();
+if(!text)return 0;
+pluginUpdateNoticeSeq += 1;
+uiStore.setState({
+pluginUpdateNotice:{
+id: pluginUpdateNoticeSeq,
+message: text,
+tone: tone === 'warn' ? 'warn' : 'error',
+createdAtMs: Date.now(),
+},
+});
+return pluginUpdateNoticeSeq;
+}
+function clearPluginUpdateNotice(noticeId = 0){
+const cur = uiStore.getState().pluginUpdateNotice;
+if(!cur)return;
+if(noticeId && cur.id !== noticeId)return;
+uiStore.setState({pluginUpdateNotice: null});
+}
+function consumeSettingsFocusTarget(targetId = 0){
+const cur = uiStore.getState().settingsFocusTarget;
+if(!cur)return;
+if(targetId && cur.id !== targetId)return;
+uiStore.setState({settingsFocusTarget: null});
+}
+function navigateToPluginUpdateFailure(message = '',{tone = 'error'} ={}){
+const cur = uiStore.getState().pluginUpdateNotice;
+const text = String(message || cur?.message || t('settings.gen.updateFailedMsg')).trim();
+pluginUpdateNoticeSeq += 1;
+settingsFocusSeq += 1;
+uiStore.setState({
+activeView: 'settings',
+settingsSubTab: 'general',
+pluginUpdateNotice: text
+?{
+id: pluginUpdateNoticeSeq,
+message: text,
+tone: tone === 'warn' ? 'warn' : 'error',
+createdAtMs: Date.now(),
+}
+: cur,
+settingsFocusTarget:{
+id: settingsFocusSeq,
+tab: 'general',
+section: 'plugin-update',
+},
+});
+return settingsFocusSeq;
+}
 function getVisibleMonitorView(state = uiStore.getState()){
 return state.monitorVisible ? state.activeView : null;
 }
-return { getViewTabs, uiStore, showUiToast, dismissUiToast, getVisibleMonitorView };
+return { getViewTabs, uiStore, showUiToast, dismissUiToast, setPluginUpdateNotice, clearPluginUpdateNotice, consumeSettingsFocusTarget, navigateToPluginUpdateFailure, getVisibleMonitorView };
 })();
 
 // --- src/core/fileExportClient.js ---
@@ -27766,21 +28419,13 @@ if(
 String(pSet?.networkProxyMode || 'off')!== String(nSet?.networkProxyMode || 'off')||
 String(pSet?.networkProxyUrl || '')!== String(nSet?.networkProxyUrl || '')||
 String(pSet?.networkProxyBypass || '')!== String(nSet?.networkProxyBypass || '')||
-Boolean(pSet?.networkProxyForceHttp1)!== Boolean(nSet?.networkProxyForceHttp1)||
-String(prev.networkProxy?.state || 'disabled')!== String(next.networkProxy?.state || 'disabled')||
+String(prev.networkProxy?.state || 'direct')!== String(next.networkProxy?.state || 'direct')||
 String(prev.networkProxy?.configuredUrl || '')!== String(next.networkProxy?.configuredUrl || '')||
-String(prev.networkProxy?.activeUrl || '')!== String(next.networkProxy?.activeUrl || '')||
-Boolean(prev.networkProxy?.activeForceHttp1)!== Boolean(next.networkProxy?.activeForceHttp1)||
-Boolean(prev.networkProxy?.canRelaunch)!== Boolean(next.networkProxy?.canRelaunch)||
 String(prev.networkProxy?.systemProxyDetected || '')!==
 String(next.networkProxy?.systemProxyDetected || '')||
 Boolean(prev.networkProxy?.pluginActive)!== Boolean(next.networkProxy?.pluginActive)||
 String(prev.networkProxy?.pluginUrl || '')!== String(next.networkProxy?.pluginUrl || '')||
-String(prev.networkProxy?.pluginSource || '')!== String(next.networkProxy?.pluginSource || '')||
-Boolean(prev.networkProxy?.hostActive)!== Boolean(next.networkProxy?.hostActive)||
-String(prev.networkProxy?.hostUrl || '')!== String(next.networkProxy?.hostUrl || '')||
-String(prev.networkProxy?.hostState || '')!== String(next.networkProxy?.hostState || '')||
-Boolean(prev.networkProxy?.mismatch)!== Boolean(next.networkProxy?.mismatch)
+String(prev.networkProxy?.pluginSource || '')!== String(next.networkProxy?.pluginSource || '')
 ){
 return false;
 }
@@ -28046,6 +28691,9 @@ Boolean(pWb?.macWrapperExists)!== Boolean(nWb?.macWrapperExists)||
 Boolean(pWb?.macDesktopWrapperExists)!== Boolean(nWb?.macDesktopWrapperExists)||
 Boolean(pWb?.macIdeWrapperExists)!== Boolean(nWb?.macIdeWrapperExists)||
 Boolean(pWb?.canRelaunch)!== Boolean(nWb?.canRelaunch)||
+Boolean(pWb?.isRemoteHost)!== Boolean(nWb?.isRemoteHost)||
+Boolean(pWb?.isWslRemote)!== Boolean(nWb?.isWslRemote)||
+String(pWb?.remoteKind || '')!== String(nWb?.remoteKind || '')||
 Number(pWb?.aliveCount || 0)!== Number(nWb?.aliveCount || 0)
 ){
 return false;
@@ -29982,7 +30630,6 @@ const TELEMETRY_RECOMPUTE_SETTING_KEYS = new Set([
 'networkProxyMode',
 'networkProxyUrl',
 'networkProxyBypass',
-'networkProxyForceHttp1',
 'contextWindowRiskAccepted',
 'contextWindowMainEnabled',
 'contextWindowSwarmEnabled',
@@ -30271,11 +30918,6 @@ safePatch.networkProxyUrl = normalizeNetworkProxyUrl(safePatch.networkProxyUrl);
 }
 if(Object.prototype.hasOwnProperty.call(safePatch,'networkProxyBypass')){
 safePatch.networkProxyBypass = normalizeNetworkProxyBypass(safePatch.networkProxyBypass);
-}
-if(Object.prototype.hasOwnProperty.call(safePatch,'networkProxyForceHttp1')){
-safePatch.networkProxyForceHttp1 = normalizeNetworkProxyForceHttp1(
-safePatch.networkProxyForceHttp1
-);
 }
 if(Object.prototype.hasOwnProperty.call(safePatch,'riskyFeaturesEnabled')){
 const effectiveDevMode = Object.prototype.hasOwnProperty.call(safePatch,'developerModeEnabled')
@@ -30788,9 +31430,32 @@ void fetchTelemetry({force: true});
 return res;
 }
 async function triggerPluginUpdate(){
+clearPluginUpdateNotice();
 const context = captureEndpointContext();
 const res = await postPluginUpdate(context);
 assertRequestContext(context);
+if(res?.cloudStatus){
+const cur = telemetryStore.getState().telemetry;
+if(cur){
+telemetryStore.setState({
+telemetry:{...cur,cloudStatus: res.cloudStatus},
+});
+}
+}
+if(!res?.ok){
+const failureMsg =
+res?.message ||
+res?.cloudStatus?.lastUpdateError ||
+res?.cloudStatus?.lastUpdateResult?.message ||
+'';
+if(failureMsg){
+setPluginUpdateNotice(failureMsg,{tone: res?.skipped ? 'warn' : 'error'});
+}
+void fetchTelemetry({force: true}).catch((refreshError)=>{
+console.error('Telemetry refresh after plugin update failure failed',refreshError);
+});
+return res;
+}
 if(res?.ok && res?.restarting){
 await new Promise((r)=> setTimeout(r,1100));
 const reloadAction = triggerSidecarBundleReload(`plugin-update-${Date.now()}`);
@@ -30808,7 +31473,7 @@ return { rebuildTrajectoryCache, triggerCloudSync, triggerFxSync, triggerBridgeH
 })();
 
 // --- src/store/networkProxyActions.js ---
-const { fetchNetworkProxyStatus, testNetworkProxyConnectivity, relaunchHostWithNetworkProxy } = (() => {
+const { fetchNetworkProxyStatus, testNetworkProxyConnectivity } = (() => {
 async function fetchNetworkProxyStatus({refresh = false} ={}){
 const context = captureEndpointContext();
 const res = await requestNetworkProxyStatus({refresh},context);
@@ -30829,13 +31494,7 @@ const res = await postNetworkProxyTest(payload,context);
 assertRequestContext(context);
 return res;
 }
-async function relaunchHostWithNetworkProxy(payload ={}){
-const context = captureEndpointContext();
-const res = await postNetworkProxyRelaunch(payload,context);
-assertRequestContext(context);
-return res;
-}
-return { fetchNetworkProxyStatus, testNetworkProxyConnectivity, relaunchHostWithNetworkProxy };
+return { fetchNetworkProxyStatus, testNetworkProxyConnectivity };
 })();
 
 // --- src/components/ui/TopLongPillNav.js ---
@@ -31040,6 +31699,169 @@ inputEl.focus?.();
 return { createSearchInput };
 })();
 
+// --- src/components/ui/CustomScrollbar.js ---
+const { CustomScrollbar } = (() => {
+const CustomScrollbar = defineComponent({
+name: 'CustomScrollbar',
+setup({getProps,onCleanup}){
+const contentEl = getProps().contentEl || h('div');
+contentEl.classList.add('custom-scroll-content');
+const thumbEl = h('div',{className: 'scrollbar-thumb'});
+const railEl = h(
+'div',
+{
+className: 'scrollbar-rail is-inactive',
+'aria-hidden': 'true',
+},
+[thumbEl]
+);
+const hostEl = h(
+'div',
+{
+className: `custom-scroll-host ${getProps().className || ''}`.trim(),
+},
+[contentEl,railEl]
+);
+let isDragging = false;
+let dragStartY = 0;
+let dragStartScrollTop = 0;
+let scrollRafId = 0;
+function syncThumb(){
+const scrollHeight = Number(contentEl.scrollHeight || 0);
+const clientHeight = Number(contentEl.clientHeight || 0);
+const scrollTop = Number(contentEl.scrollTop || 0);
+const overflow = scrollHeight - clientHeight;
+if(overflow <= 1 || clientHeight <= 0){
+patchClasses(hostEl,{'has-scroll-overflow': false});
+patchClasses(railEl,{'is-inactive': true});
+patchStyleVar(thumbEl,'--thumb-h','0px');
+patchStyleVar(thumbEl,'--thumb-y','0px');
+return;
+}
+patchClasses(hostEl,{'has-scroll-overflow': true});
+patchClasses(railEl,{'is-inactive': false});
+const railHeight = Math.max(24,clientHeight - 4);
+const thumbHeight = Math.max(24,Math.round((clientHeight / scrollHeight)* railHeight));
+const maxThumbTop = Math.max(0,railHeight - thumbHeight);
+const ratio = Math.max(0,Math.min(1,scrollTop / overflow));
+const thumbTop = Math.round(ratio * maxThumbTop);
+patchStyleVar(thumbEl,'--thumb-h',`${thumbHeight}px`);
+patchStyleVar(thumbEl,'--thumb-y',`${thumbTop}px`);
+}
+function onContentScroll(){
+if(isDragging || typeof requestAnimationFrame !== 'function'){
+syncThumb();
+return;
+}
+if(scrollRafId)return;
+scrollRafId = requestAnimationFrame(()=>{
+scrollRafId = 0;
+syncThumb();
+});
+}
+function onDocMouseMove(e){
+if(!isDragging)return;
+const clientHeight = Number(contentEl.clientHeight || 0);
+const scrollHeight = Number(contentEl.scrollHeight || 0);
+const overflow = scrollHeight - clientHeight;
+if(overflow <= 1)return;
+const railHeight = Math.max(24,clientHeight - 4);
+const thumbHeight = Math.max(24,Math.round((clientHeight / scrollHeight)* railHeight));
+const maxThumbTop = Math.max(1,railHeight - thumbHeight);
+const deltaY =(e.clientY || 0)- dragStartY;
+const scrollDelta =(deltaY / maxThumbTop)* overflow;
+contentEl.scrollTop = Math.max(0,Math.min(overflow,dragStartScrollTop + scrollDelta));
+syncThumb();
+}
+function onDocMouseUp(){
+if(!isDragging)return;
+isDragging = false;
+patchClasses(railEl,{'is-dragging': false});
+if(typeof document !== 'undefined'){
+document.removeEventListener('mousemove',onDocMouseMove);
+document.removeEventListener('mouseup',onDocMouseUp);
+}
+}
+thumbEl.addEventListener('mousedown',(e)=>{
+e.preventDefault();
+e.stopPropagation();
+isDragging = true;
+dragStartY = e.clientY || 0;
+dragStartScrollTop = Number(contentEl.scrollTop || 0);
+patchClasses(railEl,{'is-dragging': true});
+if(typeof document !== 'undefined'){
+document.addEventListener('mousemove',onDocMouseMove);
+document.addEventListener('mouseup',onDocMouseUp);
+}
+});
+railEl.addEventListener('mousedown',(e)=>{
+if(e.target === thumbEl)return;
+e.preventDefault();
+e.stopPropagation();
+const rect = railEl.getBoundingClientRect ? railEl.getBoundingClientRect(): null;
+if(!rect || rect.height <= 0)return;
+const clickOffset =(e.clientY || 0)- rect.top;
+const ratio = Math.max(0,Math.min(1,clickOffset / rect.height));
+const overflow = Math.max(0,(contentEl.scrollHeight || 0)-(contentEl.clientHeight || 0));
+contentEl.scrollTop = Math.round(ratio * overflow);
+syncThumb();
+});
+railEl.addEventListener('click',(e)=>{
+e.stopPropagation();
+});
+contentEl.addEventListener('scroll',onContentScroll,{passive: true});
+hostEl.addEventListener('mouseenter',syncThumb);
+let resizeObserver = null;
+if(typeof ResizeObserver !== 'undefined'){
+resizeObserver = new ResizeObserver(()=> syncThumb());
+resizeObserver.observe(hostEl);
+resizeObserver.observe(contentEl);
+}
+syncThumb();
+onCleanup(()=>{
+onDocMouseUp();
+if(scrollRafId && typeof cancelAnimationFrame === 'function'){
+cancelAnimationFrame(scrollRafId);
+scrollRafId = 0;
+}
+contentEl.removeEventListener('scroll',onContentScroll);
+hostEl.removeEventListener('mouseenter',syncThumb);
+if(resizeObserver){
+resizeObserver.disconnect();
+}
+});
+let pendingSync = false;
+function scheduleSyncThumb(){
+if(typeof queueMicrotask === 'function'){
+if(pendingSync)return;
+pendingSync = true;
+queueMicrotask(()=>{
+pendingSync = false;
+syncThumb();
+});
+} else{
+syncThumb();
+}
+}
+return{
+el: hostEl,
+refs:{contentEl,railEl,thumbEl},
+onPropsChange: scheduleSyncThumb,
+methods:{
+refresh(opts){
+if(opts?.sync){
+syncThumb();
+} else{
+scheduleSyncThumb();
+}
+},
+},
+};
+},
+});
+return { CustomScrollbar };
+})();
+
 // --- src/components/ui/CustomSelect.js ---
 const { filterSelectOptionsByQuery, CustomSelect } = (() => {
 function normalizeMultiSelection(rawValue,options =[],allValue = ''){
@@ -31148,6 +31970,10 @@ const searchWrap = searchBox.el;
 const searchInput = searchBox.inputEl;
 const searchClearBtn = searchBox.clearBtnEl;
 const optionsListEl = h('div',{className: 'select-options-list'});
+const optionsScrollbar = CustomScrollbar({
+contentEl: optionsListEl,
+className: 'select-options-scroll-host is-compact-scroll',
+});
 const emptyHintEl = h('div',{
 className: 'select-empty text-muted',
 hidden: true,
@@ -31160,7 +31986,7 @@ className: 'select-menu',
 role: 'listbox',
 hidden: true,
 },
-[searchWrap,optionsListEl,emptyHintEl]
+[searchWrap,optionsScrollbar.el,emptyHintEl]
 );
 const initialClass =[
 'custom-select',
@@ -31204,6 +32030,8 @@ gap: 4,
 maxHeight: isSearchActiveForOptions(getProps().options ||[])? 268 : 220,
 minFlipSpace: 140,
 });
+optionsScrollbar.refresh({sync: true});
+optionsScrollbar.refresh();
 }
 let boundReposition = false;
 function handleViewportChange(e){
@@ -31370,7 +32198,9 @@ patchAttr(searchClearBtn,'hidden',!searchQuery);
 patchAttr(searchClearBtn,'aria-label',t('select.clearSearch'));
 }
 patchText(emptyHintEl,t('select.noMatches'));
-patchAttr(emptyHintEl,'hidden',!showSearch || visibleOpts.length > 0);
+const showEmpty = showSearch && visibleOpts.length === 0;
+patchAttr(emptyHintEl,'hidden',!showEmpty);
+patchAttr(optionsScrollbar.el,'hidden',showEmpty);
 const selSet = getSelectedSet();
 patchAttr(menuEl,'aria-multiselectable',multiple ? 'true' : null);
 patchKeyedList(optionsListEl,visibleOpts,{
@@ -31436,6 +32266,9 @@ patchAttr(el,'aria-selected',selected ? 'true' : 'false');
 patchAttr(el,'data-value',opt.value);
 },
 });
+if(isOpen){
+optionsScrollbar.refresh();
+}
 }
 function syncTriggerAndMenu(){
 const{
@@ -31505,9 +32338,13 @@ document.addEventListener('click',handleDocClick,true);
 onCleanup(()=>{
 setRepositionListeners(false);
 document.removeEventListener('click',handleDocClick,true);
+optionsScrollbar.destroy();
 });
 } else{
-onCleanup(()=> setRepositionListeners(false));
+onCleanup(()=>{
+setRepositionListeners(false);
+optionsScrollbar.destroy();
+});
 }
 syncTriggerAndMenu();
 return{
@@ -33232,159 +34069,6 @@ close:()=> togglePopover(false),
 },
 });
 return { CustomDateTimePicker };
-})();
-
-// --- src/components/ui/CustomScrollbar.js ---
-const { CustomScrollbar } = (() => {
-const CustomScrollbar = defineComponent({
-name: 'CustomScrollbar',
-setup({getProps,onCleanup}){
-const contentEl = getProps().contentEl || h('div');
-contentEl.classList.add('custom-scroll-content');
-const thumbEl = h('div',{className: 'scrollbar-thumb'});
-const railEl = h(
-'div',
-{
-className: 'scrollbar-rail is-inactive',
-'aria-hidden': 'true',
-},
-[thumbEl]
-);
-const hostEl = h(
-'div',
-{
-className: `custom-scroll-host ${getProps().className || ''}`.trim(),
-},
-[contentEl,railEl]
-);
-let isDragging = false;
-let dragStartY = 0;
-let dragStartScrollTop = 0;
-let scrollRafId = 0;
-function syncThumb(){
-const scrollHeight = Number(contentEl.scrollHeight || 0);
-const clientHeight = Number(contentEl.clientHeight || 0);
-const scrollTop = Number(contentEl.scrollTop || 0);
-const overflow = scrollHeight - clientHeight;
-if(overflow <= 1 || clientHeight <= 0){
-patchClasses(railEl,{'is-inactive': true});
-patchStyleVar(thumbEl,'--thumb-h','0px');
-patchStyleVar(thumbEl,'--thumb-y','0px');
-return;
-}
-patchClasses(railEl,{'is-inactive': false});
-const railHeight = Math.max(24,clientHeight - 4);
-const thumbHeight = Math.max(24,Math.round((clientHeight / scrollHeight)* railHeight));
-const maxThumbTop = Math.max(0,railHeight - thumbHeight);
-const ratio = Math.max(0,Math.min(1,scrollTop / overflow));
-const thumbTop = Math.round(ratio * maxThumbTop);
-patchStyleVar(thumbEl,'--thumb-h',`${thumbHeight}px`);
-patchStyleVar(thumbEl,'--thumb-y',`${thumbTop}px`);
-}
-function onContentScroll(){
-if(isDragging || typeof requestAnimationFrame !== 'function'){
-syncThumb();
-return;
-}
-if(scrollRafId)return;
-scrollRafId = requestAnimationFrame(()=>{
-scrollRafId = 0;
-syncThumb();
-});
-}
-function onDocMouseMove(e){
-if(!isDragging)return;
-const clientHeight = Number(contentEl.clientHeight || 0);
-const scrollHeight = Number(contentEl.scrollHeight || 0);
-const overflow = scrollHeight - clientHeight;
-if(overflow <= 1)return;
-const railHeight = Math.max(24,clientHeight - 4);
-const thumbHeight = Math.max(24,Math.round((clientHeight / scrollHeight)* railHeight));
-const maxThumbTop = Math.max(1,railHeight - thumbHeight);
-const deltaY =(e.clientY || 0)- dragStartY;
-const scrollDelta =(deltaY / maxThumbTop)* overflow;
-contentEl.scrollTop = Math.max(0,Math.min(overflow,dragStartScrollTop + scrollDelta));
-syncThumb();
-}
-function onDocMouseUp(){
-if(!isDragging)return;
-isDragging = false;
-patchClasses(railEl,{'is-dragging': false});
-if(typeof document !== 'undefined'){
-document.removeEventListener('mousemove',onDocMouseMove);
-document.removeEventListener('mouseup',onDocMouseUp);
-}
-}
-thumbEl.addEventListener('mousedown',(e)=>{
-e.preventDefault();
-e.stopPropagation();
-isDragging = true;
-dragStartY = e.clientY || 0;
-dragStartScrollTop = Number(contentEl.scrollTop || 0);
-patchClasses(railEl,{'is-dragging': true});
-if(typeof document !== 'undefined'){
-document.addEventListener('mousemove',onDocMouseMove);
-document.addEventListener('mouseup',onDocMouseUp);
-}
-});
-railEl.addEventListener('mousedown',(e)=>{
-if(e.target === thumbEl)return;
-e.preventDefault();
-const rect = railEl.getBoundingClientRect ? railEl.getBoundingClientRect(): null;
-if(!rect || rect.height <= 0)return;
-const clickOffset =(e.clientY || 0)- rect.top;
-const ratio = Math.max(0,Math.min(1,clickOffset / rect.height));
-const overflow = Math.max(0,(contentEl.scrollHeight || 0)-(contentEl.clientHeight || 0));
-contentEl.scrollTop = Math.round(ratio * overflow);
-syncThumb();
-});
-contentEl.addEventListener('scroll',onContentScroll,{passive: true});
-hostEl.addEventListener('mouseenter',syncThumb);
-let resizeObserver = null;
-if(typeof ResizeObserver !== 'undefined'){
-resizeObserver = new ResizeObserver(()=> syncThumb());
-resizeObserver.observe(hostEl);
-resizeObserver.observe(contentEl);
-}
-syncThumb();
-onCleanup(()=>{
-onDocMouseUp();
-if(scrollRafId && typeof cancelAnimationFrame === 'function'){
-cancelAnimationFrame(scrollRafId);
-scrollRafId = 0;
-}
-contentEl.removeEventListener('scroll',onContentScroll);
-hostEl.removeEventListener('mouseenter',syncThumb);
-if(resizeObserver){
-resizeObserver.disconnect();
-}
-});
-let pendingSync = false;
-function scheduleSyncThumb(){
-if(typeof queueMicrotask === 'function'){
-if(pendingSync)return;
-pendingSync = true;
-queueMicrotask(()=>{
-pendingSync = false;
-syncThumb();
-});
-} else{
-syncThumb();
-}
-}
-return{
-el: hostEl,
-refs:{contentEl,railEl,thumbEl},
-onPropsChange: scheduleSyncThumb,
-methods:{
-refresh(){
-scheduleSyncThumb();
-},
-},
-};
-},
-});
-return { CustomScrollbar };
 })();
 
 // --- src/components/ui/SessionVirtualList.js ---
@@ -39567,12 +40251,21 @@ return { createModelFitChart };
 // --- src/registries/metricRegistry.js ---
 const { CAPSULE_METRIC_KEYS, getCapsuleMetricOptions, getOverviewMetricOptions, splitMetricValueAndUnit, resolveAdaptiveSparklineSpec, extractOverviewMetricSeries, buildSparklineGeometry, resolveQuotaCapsuleSummary, resolveSpecificQuotaSlotSummary, resolveCapsuleMetricPresentation, resolveOverviewMetricCell } = (() => {
 const CAPSULE_METRIC_KEYS = TOPBAR_SLOT_KEYS;
-function getCapsuleMetricOptions({quotas = null,selectedSlots =[]} ={}){
+function getCapsuleMetricOptions({
+quotas = null,
+selectedSlots =[],
+settings = null,
+includeCacheTtl = false,
+} ={}){
 const selectedSet = new Set(Array.isArray(selectedSlots)? selectedSlots :[]);
 const showArgonWeekly = hasArgonWeeklyQuotaPool(quotas)|| selectedSet.has('argon_weekly');
 const hideClaudeSlots = hasAnyAvailableQuotaPool(quotas)&& !hasClaudeQuotaPool(quotas);
+const showCacheTtl =
+(includeCacheTtl && settings?.promptCacheAlertEnabled === true)||
+selectedSet.has('cache_ttl');
 return CAPSULE_METRIC_KEYS.filter((key)=>{
 if(key === 'argon_weekly')return showArgonWeekly;
+if(key === 'cache_ttl')return showCacheTtl;
 if((key === 'claude_5h' || key === 'claude_weekly')&& hideClaudeSlots){
 return selectedSet.has(key);
 }
@@ -40211,6 +40904,59 @@ customHex: stage?.customHex || '',
 running: false,
 warn: stage?.tier === 'warn',
 danger: stage?.tier === 'danger',
+};
+}
+if(metricKey === 'cache_ttl'){
+const extraSegCls = isCompact ? ' is-slot-compact' : '';
+const ev = slotCtx.hasTelemetry
+? evaluatePromptCacheStatus(slotCtx.promptCache,effSettings)
+: null;
+let text = '--';
+let prefix = isCompact ? '' : t('fmt.capsuleCacheTtlPrefix');
+let toneClass = '';
+let running = false;
+let warn = false;
+let danger = false;
+if(ev && ev.enabled){
+if(ev.state === 'warm'){
+text = formatPromptCacheCountdown(ev.remainingSec);
+toneClass = 'tone-good';
+} else if(ev.state === 'expiring'){
+text = formatPromptCacheCountdown(ev.remainingSec);
+prefix = isCompact ? '' : t('fmt.capsuleCacheExpiringPrefix');
+toneClass = 'tone-warn';
+warn = true;
+} else if(ev.state === 'expired'){
+text = t('capsule.cacheExpired');
+prefix = '';
+toneClass = 'tone-danger';
+danger = true;
+} else if(ev.state === 'running'){
+text = t('capsule.cacheRunning');
+prefix = '';
+toneClass = 'tone-info';
+running = true;
+}
+}
+return{
+hidden: false,
+metric: 'cache_ttl',
+segClass: `wm-cap-slot wm-seg-cache-ttl${extraSegCls}`,
+textClass: 'wm-slot-text wm-cache-ttl-text',
+showRing: false,
+showBar: false,
+barPct: 0,
+hideText: false,
+isCompact,
+graphic: 'text',
+dashOffset: ringCircumference,
+prefix,
+text,
+toneClass,
+customHex: '',
+running,
+warn,
+danger,
 };
 }
 if(metricKey === 'session_tokens'){
@@ -42658,13 +43404,19 @@ rowChildren.push(h('div',{className: 'ctx-detail-sub text-mono',text: subText}))
 }
 return h('div',{className: 'ctx-detail-row'},rowChildren);
 });
-nodes.push(h('div',{className: 'ctx-detail-list'},listRows));
-return nodes;
+const listEl = h('div',{className: 'ctx-detail-list'},listRows);
+const listScrollbar = CustomScrollbar({
+contentEl: listEl,
+className: 'ctx-detail-scroll-host is-compact-scroll',
+});
+nodes.push(listScrollbar.el);
+return{nodes,scrollbar: listScrollbar};
 }
 const ContextWindowWidget = defineComponent({
 name: 'ContextWindowWidget',
 setup({props,onCleanup}){
 const widgetMode = props.mode === 'hover' ? 'hover' : 'overview';
+const singleSlot = Boolean(props.singleSlot);
 const preview = Boolean(props.preview);
 const previewEditable = Boolean(props.previewEditable);
 const hoverInteractive = Boolean(props.hoverInteractive);
@@ -42710,6 +43462,12 @@ hidden: true,
 text: t('fmt.mainAgent'),
 });
 bindSubEditable(ctxAgentBadge,'agentBadge');
+const ctxCachePillTextEl = h('span',{className: 'ctx-cache-ttl-text',text: ''});
+const ctxCachePillEl = h(
+'span',
+{className: 'ctx-cache-ttl-pill text-mono',hidden: true},
+[createSvgIcon('clock',{size: 10}),ctxCachePillTextEl]
+);
 const ctxCapSpan = h('span',{className: 'ctx-header-cap',text: '0 / 256.0k'});
 const ctxSummarySep = h('span',{className: 'ctx-header-sep',text: ' '});
 const ctxPctSpan = h('span',{className: 'ctx-header-pct',text: '(0%)'});
@@ -42791,6 +43549,7 @@ const panelTitleEl = h('span',{className: 'panel-title'},[
 titleIconEl,
 titleTextEl,
 ctxAgentBadge,
+ctxCachePillEl,
 ]);
 const panelMetaEl = h('span',{className: 'panel-meta'},[
 ctxSummaryText,
@@ -42804,8 +43563,15 @@ let activeLegendEntry = null;
 let activePopoverKind = null;
 let activePopoverKey = '';
 let activePopoverSig = '';
+let activeDetailScrollbar = null;
 let legendOpenTimer = null;
 let ctxPanel = null;
+const destroyActiveDetailScrollbar =()=>{
+if(activeDetailScrollbar){
+activeDetailScrollbar.destroy();
+activeDetailScrollbar = null;
+}
+};
 const cancelLegendOpenIntent =()=>{
 if(legendOpenTimer){
 clearTimeout(legendOpenTimer);
@@ -42814,6 +43580,7 @@ legendOpenTimer = null;
 };
 const clearActiveLegendHighlight =()=>{
 cancelLegendOpenIntent();
+destroyActiveDetailScrollbar();
 if(activeLegendEntry){
 patchClasses(activeLegendEntry.labelEl,{'is-detail-hover': false});
 activeLegendEntry = null;
@@ -42853,6 +43620,7 @@ return;
 activePopoverKind = 'segment';
 activePopoverKey = ch.key;
 activePopoverSig = nextSig;
+destroyActiveDetailScrollbar();
 hoverPopover.show({
 anchorEl: slotEl,
 contentNodes: buildCtxSegmentHoverContent({
@@ -42898,14 +43666,17 @@ return;
 activePopoverKind = 'legend';
 activePopoverKey = entry.ch.key;
 activePopoverSig = nextSig;
-hoverPopover.show({
-anchorEl: entry.labelEl,
-contentNodes: buildCtxLegendHoverContent({
+destroyActiveDetailScrollbar();
+const built = buildCtxLegendHoverContent({
 ch: entry.ch,
 val,
 pct,
 details,
-}),
+});
+activeDetailScrollbar = built.scrollbar;
+hoverPopover.show({
+anchorEl: entry.labelEl,
+contentNodes: built.nodes,
 interactive: true,
 preferAbove: true,
 align: 'left',
@@ -42913,6 +43684,8 @@ gap: 6,
 maxHeight: 240,
 extraClasses:{'is-rich-detail': true},
 });
+activeDetailScrollbar.refresh({sync: true});
+activeDetailScrollbar.refresh();
 };
 const scheduleLegendHover =(entry)=>{
 if(!hoverPopover || !entry)return;
@@ -43032,8 +43805,69 @@ let latestData = null;
 let ctxPillsExpanded = false;
 let isCollapsingCtxPills = false;
 let ctxCollapseTimer = null;
+let cacheTickTimer = null;
 let lastCascadeId = '';
 let cachedBarWidth = 0;
+function stopCacheTicker(){
+if(cacheTickTimer){
+clearInterval(cacheTickTimer);
+cacheTickTimer = null;
+}
+}
+function syncPromptCachePill(data,{showHeader,isMainScope} ={}){
+const promptCache = data?.activeConversation?.promptCache || null;
+const ev = evaluatePromptCacheStatus(promptCache,data?.settings);
+const visible =
+Boolean(showHeader)&&
+Boolean(isMainScope)&&
+ev.enabled &&
+(ev.state === 'warm' || ev.state === 'expiring' || ev.state === 'expired');
+patchAttr(ctxCachePillEl,'hidden',!visible);
+if(!visible){
+stopCacheTicker();
+return false;
+}
+const remText = formatPromptCacheCountdown(ev.remainingSec);
+const pillLabel =
+ev.state === 'expired'
+? t('ctx.cacheExpired')
+: ev.state === 'expiring'
+? t('ctx.cacheExpiring',{time: remText})
+: t('ctx.cacheWarm',{time: remText});
+const ttlLabel = formatPromptCacheCountdown(ev.ttlSec);
+const elapsedLabel = formatPromptCacheCountdown(ev.elapsedSec);
+const tipText = t('ctx.cacheTooltip',{
+model: ev.modelLabel || ev.modelFamily || t('fmt.unknownModel'),
+ttl: ttlLabel,
+elapsed: elapsedLabel,
+});
+patchText(ctxCachePillTextEl,pillLabel);
+patchAttr(ctxCachePillEl,'title',tipText);
+patchClasses(ctxCachePillEl,{
+'is-warm': ev.state === 'warm',
+'is-expiring': ev.state === 'expiring',
+'is-expired': ev.state === 'expired',
+});
+const shouldTick = !preview &&(ev.state === 'warm' || ev.state === 'expiring');
+if(shouldTick && !cacheTickTimer){
+cacheTickTimer = setInterval(()=>{
+if(!latestData){
+stopCacheTicker();
+return;
+}
+const curScope = resolveScopedConversation(latestData,'all',getCtxAgentId());
+const curMain = !curScope.ctxAgent || Boolean(curScope.ctxAgent.isMain);
+const curCfg = resolveEffectiveModuleConfigs(widgetMode,latestData.settings).context;
+syncPromptCachePill(latestData,{
+showHeader: curCfg.showHeader !== false,
+isMainScope: curMain,
+});
+},1000);
+} else if(!shouldTick){
+stopCacheTicker();
+}
+return true;
+}
 function clearCtxExpandAnim(){
 if(ctxCollapseTimer){
 clearTimeout(ctxCollapseTimer);
@@ -43057,6 +43891,8 @@ latestData = data || null;
 const curLocale = getEffectiveLocale();
 patchText(titleTextEl,t('module.context'));
 if(!data){
+stopCacheTicker();
+patchAttr(ctxCachePillEl,'hidden',true);
 hoverPopover?.hide();
 if(curLocale !== lastLocale){
 lastLocale = curLocale;
@@ -43102,7 +43938,9 @@ const showCapacity = cfg.showCapacity !== false;
 const showPct = cfg.showPct !== false;
 const showBar = cfg.showBar !== false;
 const showAgentPills =(interactiveInspector || hoverInteractive || preview)&& cfg.showAgentPills !== false;
-const legendMode = cfg.legendMode || 'detailed';
+const legendMode = singleSlot
+? resolveCapsuleSlotConfig('context',data.settings).hoverLegendMode
+: cfg.legendMode || 'detailed';
 const hiddenChannelSet = new Set(Array.isArray(cfg.hiddenChannels)? cfg.hiddenChannels :[]);
 patchAttr(titleIconEl,'hidden',!showTitle);
 patchAttr(titleTextEl,'hidden',!showTitle);
@@ -43120,10 +43958,16 @@ if(interactiveInspector){
 patchAttr(ctxAgentBadge,'title',badgeFullText);
 }
 }
+const isMainScope = !ctxAgent || Boolean(ctxAgent.isMain);
+const showCachePill = syncPromptCachePill(data,{showHeader,isMainScope});
 const showInlineMeta = showHeader &&(showCapacity || showPct);
 patchAttr(panelMetaEl,'hidden',!showInlineMeta);
-patchAttr(panelTitleEl,'hidden',!showTitle && !showAgentBadge);
-patchAttr(panelHeaderEl,'hidden',!showHeader ||(!showTitle && !showAgentBadge && !showInlineMeta));
+patchAttr(panelTitleEl,'hidden',!showTitle && !showAgentBadge && !showCachePill);
+patchAttr(
+panelHeaderEl,
+'hidden',
+!showHeader ||(!showTitle && !showAgentBadge && !showCachePill && !showInlineMeta)
+);
 patchClasses(ctxPanel,{
 'is-headerless': !showHeader,
 });
@@ -43556,7 +44400,9 @@ update({data: latestData});
 ro.observe(ctxPanel);
 }
 onCleanup(()=>{
+stopCacheTicker();
 cancelLegendOpenIntent();
+destroyActiveDetailScrollbar();
 clearCtxExpandAnim();
 if(compactFeedbackTimer){
 clearTimeout(compactFeedbackTimer);
@@ -43570,6 +44416,7 @@ el: ctxPanel,
 refs:{
 update,
 ctxSegmentBar,
+ctxCachePillEl,
 ...(hoverPopover ?{hoverPopoverEl: hoverPopover.el} :{}),
 },
 };
@@ -45127,6 +45974,10 @@ className: 'quota-rate-pop-account',
 text: t('quota.ratePopAccountCurrent'),
 });
 const ratePopBodyEl = h('div',{className: 'quota-rate-pop-body'});
+const ratePopScrollbar = CustomScrollbar({
+contentEl: ratePopBodyEl,
+className: 'quota-rate-scroll-host is-compact-scroll',
+});
 const ratePopoverEl = h(
 'div',
 {
@@ -45136,7 +45987,7 @@ hidden: true,
 },
 [
 h('div',{className: 'quota-rate-pop-head'},[ratePopTitleEl,ratePopAccountEl]),
-ratePopBodyEl,
+ratePopScrollbar.el,
 ]
 );
 ratePopoverEl.hidden = true;
@@ -45156,6 +46007,10 @@ ratePopoverEl.hidden = !next;
 patchAttr(ratePopoverEl,'hidden',!next);
 patchAttr(rateHelpBtn,'aria-expanded',next ? 'true' : 'false');
 patchClasses(rateHelpBtn,{'is-open': next});
+if(next){
+ratePopScrollbar.refresh({sync: true});
+ratePopScrollbar.refresh();
+}
 };
 const openRatePop =()=>{
 cancelRatePopClose();
@@ -45207,6 +46062,7 @@ const otherAccountsSectionEl = otherAccountsGrid ? otherAccountsGrid.sectionEl :
 const otherAccountsGridEl = otherAccountsGrid ? otherAccountsGrid.gridEl : null;
 onCleanup?.(()=>{
 cancelRatePopClose();
+ratePopScrollbar.destroy();
 });
 function syncRatePopoverContent(data){
 const sig = buildRatePopoverSig(data);
@@ -45341,6 +46197,9 @@ h('div',{className: 'quota-rate-pop-empty',text: t('quota.ratePopEmpty')})
 for(const grp of populatedGroups){
 ratePopBodyEl.appendChild(grp);
 }
+}
+if(ratePopOpen){
+ratePopScrollbar.refresh();
 }
 }
 const poolsListEl = h(
@@ -49418,6 +50277,7 @@ Number(capActive.stepCount || 0)> 0
 : null,
 latestPromptTokens: capActive.latestPromptTokens ?? null,
 sessionTokens,
+promptCache: activeConv.promptCache || null,
 quotas: data.quotas,
 };
 }
@@ -54702,6 +55562,22 @@ activeConversation:{
 cascadeId: 'mock-preview-conv',
 title: sessionTitle,
 hasSubagents: true,
+promptCache:{
+cascadeId: 'mock-preview-conv',
+title: sessionTitle,
+isMainRunning: false,
+hasRunningSubagents: false,
+waitingApproval: false,
+lastTouchMs: Date.now()- 80_000,
+lastStepIsCompaction: false,
+contextTokens: mainContext.totalTokens,
+contextLimitTokens: mainContext.limitTokens,
+contextPct: mainContext.usedPct,
+modelKey: 'MODEL_PLACEHOLDER_M429',
+modelGroupId: 'model:gemini-4-carbon',
+modelFamily: 'Gemini',
+modelLabel: 'Gemini 4 Carbon',
+},
 agents:[mainAgent,subAgent1],
 aggregated,
 recentSteps: mockSteps,
@@ -54865,12 +55741,20 @@ const optionsListEl = h('div',{
 className: 'select-options-list canvas-menu-options',
 onMouseleave:()=> activeConfig?.onHoverOption?.(null),
 });
+const optionsScrollbar = CustomScrollbar({
+contentEl: optionsListEl,
+className: 'canvas-menu-options-scroll-host is-compact-scroll',
+});
 const afterSlotEl = h('div',{className: 'canvas-menu-after',hidden: true});
 const bodyScrollEl = h('div',{className: 'canvas-menu-body-scroll'},[
 beforeSlotEl,
-optionsListEl,
+optionsScrollbar.el,
 afterSlotEl,
 ]);
+const bodyScrollbar = CustomScrollbar({
+contentEl: bodyScrollEl,
+className: 'canvas-menu-body-scroll-host is-compact-scroll',
+});
 const removeLabelEl = h('span',{className: 'canvas-menu-remove-label',text: ''});
 const removeMetaEl = h('span',{
 className: 'canvas-menu-remove-meta text-muted',
@@ -54902,7 +55786,7 @@ tabindex: '-1',
 hidden: true,
 onKeydown: handleKeydown,
 },
-[headerEl,bodyScrollEl,footerEl]
+[headerEl,bodyScrollbar.el,footerEl]
 );
 function syncActiveAnchorClass(nextActive){
 const anchor = activeConfig?.anchorEl;
@@ -54936,6 +55820,16 @@ added = true;
 }
 return added;
 }
+function resolvePairedMaxWidth(hostEl){
+if(!activeConfig?.besidePreview)return 0;
+const bound = resolvePopupBoundaryRect(hostEl)|| hostEl?.getBoundingClientRect?.();
+if(!bound || !(bound.width > 0))return 0;
+const usableW = Math.floor(bound.width - 12);
+if(usableW < 430)return 0;
+const reservePreviewW = 238;
+const pairGap = 6;
+return Math.max(228,Math.min(288,usableW - reservePreviewW - pairGap));
+}
 function positionMenu(){
 if(!isOpen || !activeConfig?.anchorEl)return;
 const hostEl = getHostEl?.();
@@ -54944,9 +55838,14 @@ positionFloatingPopup(hostEl,activeConfig.anchorEl,menuEl,{
 margin: 6,
 gap: 5,
 maxHeight: activeConfig.wide ? 440 : 272,
+maxWidth: resolvePairedMaxWidth(hostEl),
 minFlipSpace: 140,
 align: activeConfig.align || 'left',
 });
+optionsScrollbar.refresh({sync: true});
+bodyScrollbar.refresh({sync: true});
+optionsScrollbar.refresh();
+bodyScrollbar.refresh();
 activeConfig?.onLayout?.(menuEl);
 }
 function handleViewportChange(e){
@@ -55021,9 +55920,11 @@ const swapTag = t('settings.str.canvasSwapMeta');
 if(mode === 'inspect' && rawOptions.length === 0){
 visibleOptions =[];
 patchAttr(optionsListEl,'hidden',true);
+patchAttr(optionsScrollbar.el,'hidden',true);
 return;
 }
 patchAttr(optionsListEl,'hidden',false);
+patchAttr(optionsScrollbar.el,'hidden',false);
 visibleOptions =
 mode === 'add'
 ? rawOptions.filter((opt)=> !usedSet.has(opt.value)&& !opt.disabled)
@@ -55093,6 +55994,8 @@ patchAttr(el,'aria-disabled',isDisabled ? 'true' : null);
 patchAttr(el,'data-value',opt.value);
 },
 });
+optionsScrollbar.refresh();
+bodyScrollbar.refresh();
 }
 function selectOption(opt){
 if(!activeConfig || !opt)return;
@@ -55186,11 +56089,16 @@ renderOptions();
 focusedIndex = 0;
 renderOptions();
 }
+const hasBodyContent = hasBefore || hasAfter || visibleOptions.length > 0;
+patchAttr(bodyScrollEl,'hidden',!hasBodyContent);
+patchAttr(bodyScrollbar.el,'hidden',!hasBodyContent);
 patchAttr(menuEl,'data-menu-mode',mode);
 patchAttr(menuEl,'hidden',false);
 patchClasses(menuEl,{
 'is-open': true,
 'is-wide-menu': Boolean(activeConfig.wide || hasBefore || hasAfter),
+'is-beside-preview': Boolean(activeConfig.besidePreview),
+'is-empty-body': !hasBodyContent,
 });
 syncActiveAnchorClass(true);
 setGlobalListeners(true);
@@ -55205,12 +56113,24 @@ isOpen = false;
 activeConfig = null;
 visibleOptions =[];
 focusedIndex = -1;
+patchAttr(bodyScrollEl,'hidden',false);
+patchAttr(bodyScrollbar.el,'hidden',false);
+optionsListEl.scrollTop = 0;
+bodyScrollEl.scrollTop = 0;
 patchAttr(menuEl,'hidden',true);
-patchClasses(menuEl,{'is-open': false,'is-above': false,'is-wide-menu': false});
+patchClasses(menuEl,{
+'is-open': false,
+'is-above': false,
+'is-wide-menu': false,
+'is-beside-preview': false,
+'is-empty-body': false,
+});
 setGlobalListeners(false);
 }
 onCleanup(()=>{
 close();
+optionsScrollbar.destroy();
+bodyScrollbar.destroy();
 });
 return{
 el: menuEl,
@@ -56385,9 +57305,11 @@ hidden: true,
 function syncActionButtons(){
 const wb = lastPayload.windowBridge;
 const plat = String(lastPayload.hostPlatform || '').trim().toLowerCase();
-const canRelaunch = wb?.canRelaunch !== false;
+const isRemoteHost = Boolean(wb?.isRemoteHost);
+const canRelaunch = !isRemoteHost && wb?.canRelaunch !== false;
 const needsAuth = Boolean(wb?.hasReadOnlyShortcuts);
 const isIdeTarget = String(wb?.targetProduct || '')=== 'ide';
+patchAttr(actionsRowEl,'hidden',isRemoteHost);
 patchAttr(relaunchBtnEl,'hidden',!canRelaunch);
 patchAttr(relaunchBtnEl,'disabled',relaunchState === 'relaunching');
 patchText(
@@ -56402,7 +57324,7 @@ relaunchState === 'relaunching'
 ? t('settings.bridge.relaunchIdeBtn')
 : t('settings.bridge.relaunchBtn')
 );
-const showMacWrapperBtn = plat === 'darwin';
+const showMacWrapperBtn = !isRemoteHost && plat === 'darwin';
 const wrapperExists = isTargetMacWrapperPresent(wb);
 patchAttr(macWrapperBtnEl,'hidden',!showMacWrapperBtn);
 patchAttr(macWrapperBtnEl,'disabled',macWrapperBusy);
@@ -56426,6 +57348,7 @@ macWrapperFeedback === 'created'
 ? t('settings.bridge.macRemoveWrapperBtn')
 : t('settings.bridge.macCreateWrapperBtn')
 );
+patchAttr(copyBtnEl,'hidden',isRemoteHost);
 const isCopied = copyFeedback.isCopied(true);
 patchSvgIcon(copyBtnIconEl,isCopied ? 'check' : 'copy');
 patchText(
@@ -56443,32 +57366,49 @@ patchAttr(dismissBtnEl,'title',aria);
 function render(){
 const wb = lastPayload.windowBridge;
 const state = String(wb?.state || '').trim();
+const aliveCount = Number(wb?.aliveCount || 0);
 if(state === 'active'){
 dismissed = false;
 }
+const isRemoteHost = Boolean(wb?.isRemoteHost);
 const shouldShow =
 !dismissed &&
 Boolean(lastPayload.visible)&&
 !isWindowOverlayMode()&&
+(!isRemoteHost || aliveCount === 0)&&
 (state === 'no_devtools_port' || state === 'cdp_unreachable');
 patchAttr(rootEl,'hidden',!shouldShow);
 if(!shouldShow)return;
 const plat = String(lastPayload.hostPlatform || '').trim().toLowerCase();
+const isWslRemote = Boolean(wb?.isWslRemote || wb?.remoteKind === 'wsl');
 const hasReadOnlyShortcuts = Boolean(wb?.hasReadOnlyShortcuts);
 const isStalePort = Boolean(wb?.stalePortDetected);
-const isMacDesktop = plat === 'darwin' && !wb?.argvConfigured;
-const isAutoConfigured = Boolean(
-wb?.launcherConfigured || wb?.argvUpdatedThisBoot || wb?.argvConfigured
-);
-const useRestartTheme = !hasReadOnlyShortcuts &&(isAutoConfigured || isMacDesktop);
+const isMacDesktop = !isRemoteHost && plat === 'darwin' && !wb?.argvConfigured;
+const isAutoConfigured =
+!isRemoteHost &&
+Boolean(wb?.launcherConfigured || wb?.argvUpdatedThisBoot || wb?.argvConfigured);
+const useRestartTheme =
+isRemoteHost ||(!hasReadOnlyShortcuts &&(isAutoConfigured || isMacDesktop));
 patchClasses(rootEl,{
 'is-restart': useRestartTheme,
 'is-warn': !useRestartTheme,
+'is-remote': isRemoteHost,
 });
-patchSvgIcon(headIconEl,useRestartTheme ? 'refresh' : 'warning');
+patchSvgIcon(headIconEl,isRemoteHost ? 'terminal' : useRestartTheme ? 'refresh' : 'warning');
 let titleText = '';
 let bodyText = '';
-if(hasReadOnlyShortcuts){
+if(isRemoteHost){
+titleText = contextMode
+? isWslRemote
+? t('settings.bridge.ctxRemoteWslTitle')
+: t('settings.bridge.ctxRemoteSshTitle')
+: isWslRemote
+? t('settings.bridge.remoteWslTitle')
+: t('settings.bridge.remoteSshTitle');
+bodyText = contextMode
+? t('settings.bridge.ctxRemoteBody')
+: t('settings.bridge.remoteBody');
+} else if(hasReadOnlyShortcuts){
 titleText = contextMode
 ? t('settings.bridge.ctxReadOnlyTitle')
 : t('settings.bridge.readOnlyTitle');
@@ -56533,6 +57473,7 @@ relaunchBtnEl,
 macWrapperBtnEl,
 copyBtnEl,
 dismissBtnEl,
+actionsRowEl,
 },
 };
 },
@@ -56618,7 +57559,6 @@ name: 'NetworkProxyCard',
 setup({getProps,onCleanup}){
 let latestSettings = null;
 let latestStatus = null;
-let latestHostPlatform = 'win32';
 let draftMode = 'system';
 let draftProtocol = 'http:';
 let draftHost = '';
@@ -56626,23 +57566,15 @@ let draftPort = '';
 let draftAuth = '';
 let draftAuthHost = '';
 let draftBypass = DEFAULT_NETWORK_PROXY_BYPASS;
-let draftAutoRelaunch = false;
-let draftForceHttp1 = false;
 let hasEditedMode = false;
 let hasEditedManual = false;
 let hasEditedBypass = false;
 let loadedInitialStatus = false;
 let isSaving = false;
 let isTesting = false;
-let isRelaunching = false;
 let isRefreshingSys = false;
 let isForceRefreshingSys = false;
 let lastExplicitStatusAtMs = 0;
-let confirmMode = '';
-let confirmRestoreDirect = false;
-let feedbackTone = '';
-let feedbackText = '';
-let feedbackTimer = null;
 let headerStatusTimer = null;
 let destroyed = false;
 
@@ -56656,12 +57588,6 @@ const headerStatusEl = h('span',{
 className: 'text-muted settings-panel-status proxy-header-status',
 text: '',
 });
-function clearFeedbackTimer(){
-if(feedbackTimer){
-clearTimeout(feedbackTimer);
-feedbackTimer = null;
-}
-}
 function clearHeaderStatusTimer(){
 if(headerStatusTimer){
 clearTimeout(headerStatusTimer);
@@ -56685,39 +57611,6 @@ if(!destroyed && headerStatusEl.textContent === str){
 patchText(headerStatusEl,'');
 patchAttr(headerStatusEl,'title',null);
 patchClasses(headerStatusEl,{'is-ok': false,'is-warn': false,'is-error': false});
-}
-},autoClearMs);
-}
-}
-function setFeedback(
-text,
-{tone = '',autoClearMs = 0,confirm = '',restoreDirect = false} ={}
-){
-clearFeedbackTimer();
-const str = String(text || '');
-if(!confirm){
-feedbackText = '';
-feedbackTone = '';
-confirmMode = '';
-confirmRestoreDirect = false;
-renderFeedback({notifyLayout: true});
-showHeaderStatus(str,autoClearMs,tone);
-return;
-}
-feedbackText = str;
-feedbackTone = tone;
-confirmMode = confirm;
-confirmRestoreDirect = Boolean(confirm && restoreDirect);
-renderFeedback({notifyLayout: true});
-if(feedbackText && autoClearMs > 0){
-feedbackTimer = setTimeout(()=>{
-feedbackTimer = null;
-if(!destroyed){
-feedbackText = '';
-feedbackTone = '';
-confirmMode = '';
-confirmRestoreDirect = false;
-renderFeedback({notifyLayout: true});
 }
 },autoClearMs);
 }
@@ -56788,46 +57681,12 @@ if(normalizeNetworkProxyBypass(draftBypass)!== savedBypass)return true;
 }
 return false;
 }
-function hasActiveRunningTurn(){
-const running = telemetryStore.getState().telemetry?.runningConversations;
-return Array.isArray(running)&& running.length > 0;
-}
 
 const pluginPillDotEl = h('span',{className: 'proxy-status-pill-dot'});
 const pluginPillTextEl = h('span',{className: 'proxy-status-pill-text'});
 const pluginPillEl = h('div',{className: 'proxy-status-pill'},[
 pluginPillDotEl,
 pluginPillTextEl,
-]);
-const hostPillDotEl = h('span',{className: 'proxy-status-pill-dot'});
-const hostPillTextEl = h('span',{className: 'proxy-status-pill-text'});
-const hostPillEl = h('div',{className: 'proxy-status-pill'},[
-hostPillDotEl,
-hostPillTextEl,
-]);
-const runtimePillsEl = h('div',{className: 'proxy-runtime-pills'},[
-pluginPillEl,
-hostPillEl,
-]);
-
-const statusDotEl = h('span',{className: 'proxy-status-dot'});
-const statusBannerTextEl = h('span',{className: 'proxy-status-text'});
-const restoreDirectBtnText = h('span',{text: t('settings.oth.proxyRestoreBtn')});
-const restoreDirectBtn = h(
-'button',
-{
-type: 'button',
-className: 'btn-primary proxy-inline-btn',
-hidden: true,
-onClick:()=>{
-void handleRelaunch({restoreDirect: true,force: false});
-},
-},
-[restoreDirectBtnText]
-);
-const statusBannerEl = h('div',{className: 'proxy-status-banner',hidden: true},[
-h('div',{className: 'proxy-status-lead'},[statusDotEl,statusBannerTextEl]),
-restoreDirectBtn,
 ]);
 
 const modeLabelEl = h('span',{
@@ -56839,13 +57698,13 @@ ariaLabel: t('settings.oth.proxyModeLabel'),
 modelValue: 'system',
 options: getProxyModeOptions(),
 onUpdateModelValue: async(nextVal)=>{
-if(isSaving || isRelaunching || destroyed)return;
+if(isSaving || destroyed)return;
 const prevMode = draftMode;
 const prevEditedMode = hasEditedMode;
 const nextMode = normalizeNetworkProxyMode(nextVal);
 draftMode = nextMode;
 hasEditedMode = nextMode === 'manual';
-setFeedback('');
+showHeaderStatus('');
 syncView();
 if(nextMode === 'system'){
 void refreshRuntimeStatus(true);
@@ -56893,7 +57752,7 @@ onClick:()=>{
 draftAuth = '';
 draftAuthHost = '';
 hasEditedManual = true;
-setFeedback('');
+showHeaderStatus('');
 syncView();
 },
 },
@@ -56907,7 +57766,7 @@ options:[...PROXY_PROTOCOL_OPTIONS],
 onUpdateModelValue:(val)=>{
 draftProtocol = val || 'http:';
 hasEditedManual = true;
-setFeedback('');
+showHeaderStatus('');
 syncView();
 },
 });
@@ -56922,7 +57781,7 @@ hostInput.addEventListener?.('paste',(e)=>{
 const pasted = e?.clipboardData?.getData?.('text')|| '';
 if(pasted && applySmartSplitIfComplete(pasted)){
 e?.preventDefault?.();
-setFeedback('');
+showHeaderStatus('');
 syncView();
 }
 });
@@ -56930,7 +57789,7 @@ hostInput.addEventListener?.('input',()=>{
 const raw = String(hostInput.value || '');
 const trimmed = raw.trim();
 hasEditedManual = true;
-setFeedback('');
+showHeaderStatus('');
 if(draftAuth && trimmed !== draftAuthHost){
 draftAuth = '';
 draftAuthHost = '';
@@ -56941,7 +57800,7 @@ syncView();
 hostInput.addEventListener?.('blur',()=>{
 const raw = String(hostInput.value || '').trim();
 if(raw && applySmartSplitIfComplete(raw)){
-setFeedback('');
+showHeaderStatus('');
 syncView();
 }
 });
@@ -56958,7 +57817,7 @@ const cleaned = String(portInput.value || '').replace(/[^\d]/g,'').slice(0,5);
 if(portInput.value !== cleaned)portInput.value = cleaned;
 draftPort = cleaned;
 hasEditedManual = true;
-setFeedback('');
+showHeaderStatus('');
 syncView();
 });
 const manualGroupEl = h('div',{className: 'proxy-field-group',hidden: true},[
@@ -56983,7 +57842,7 @@ placeholder: DEFAULT_NETWORK_PROXY_BYPASS,
 bypassInput.addEventListener?.('input',()=>{
 draftBypass = String(bypassInput.value || '');
 hasEditedBypass = true;
-setFeedback('');
+showHeaderStatus('');
 syncView();
 });
 const bypassHintEl = h('span',{
@@ -56996,87 +57855,6 @@ bypassLabelEl,
 bypassInput,
 bypassHintEl,
 ]);
-const autoRelaunchLabelEl = h('span',{
-className: 'settings-action-title',
-text: t('settings.oth.proxyAutoRelaunchLabel'),
-});
-const autoRelaunchDescEl = h('span',{
-className: 'settings-action-desc',
-text: t('settings.oth.proxyAutoRelaunchDesc'),
-});
-const autoRelaunchToggle = ToggleSwitch({
-modelValue: 'off',
-ariaLabelKey: 'settings.oth.proxyAutoRelaunchLabel',
-preset: 'enable',
-onUpdateModelValue: async(val)=>{
-if(isSaving || destroyed)return;
-const nextVal = val === 'on';
-const prevVal = draftAutoRelaunch;
-draftAutoRelaunch = nextVal;
-autoRelaunchToggle.setProps({modelValue: nextVal ? 'on' : 'off'});
-isSaving = true;
-showHeaderStatus(t('settings.saving'),0);
-try{
-const saved = await saveSettingsPatch({networkProxyAutoRelaunch: nextVal});
-if(saved && typeof saved === 'object'){
-latestSettings ={...(latestSettings ||{}),...saved};
-}
-showHeaderStatus(t('settings.saved'),1500);
-} catch{
-draftAutoRelaunch = prevVal;
-autoRelaunchToggle.setProps({modelValue: prevVal ? 'on' : 'off'});
-showHeaderStatus(t('settings.saveFailed'),2500);
-} finally{
-isSaving = false;
-if(!destroyed)syncView();
-}
-},
-});
-const autoRelaunchRowEl = h('div',{className: 'settings-action-block proxy-h1-row',hidden: true},[
-h('div',{className: 'settings-action-info'},[autoRelaunchLabelEl,autoRelaunchDescEl]),
-autoRelaunchToggle.el,
-]);
-const forceHttp1LabelEl = h('span',{
-className: 'settings-action-title',
-text: t('settings.oth.proxyForceHttp1Label'),
-});
-const forceHttp1DescEl = h('span',{
-className: 'settings-action-desc',
-text: t('settings.oth.proxyForceHttp1Desc'),
-});
-const forceHttp1Toggle = ToggleSwitch({
-modelValue: 'off',
-ariaLabelKey: 'settings.oth.proxyForceHttp1Label',
-preset: 'enable',
-onUpdateModelValue: async(val)=>{
-if(isSaving || destroyed)return;
-const nextVal = val === 'on';
-const prevVal = draftForceHttp1;
-draftForceHttp1 = nextVal;
-forceHttp1Toggle.setProps({modelValue: nextVal ? 'on' : 'off'});
-isSaving = true;
-showHeaderStatus(t('settings.saving'),0);
-try{
-const saved = await saveSettingsPatch({networkProxyForceHttp1: nextVal});
-if(saved && typeof saved === 'object'){
-latestSettings ={...(latestSettings ||{}),...saved};
-}
-showHeaderStatus(t('settings.saved'),1500);
-void refreshRuntimeStatus(false);
-} catch{
-draftForceHttp1 = prevVal;
-forceHttp1Toggle.setProps({modelValue: prevVal ? 'on' : 'off'});
-showHeaderStatus(t('settings.saveFailed'),2500);
-} finally{
-isSaving = false;
-if(!destroyed)syncView();
-}
-},
-});
-const forceHttp1RowEl = h('div',{className: 'settings-action-block',hidden: true},[
-h('div',{className: 'settings-action-info'},[forceHttp1LabelEl,forceHttp1DescEl]),
-forceHttp1Toggle.el,
-]);
 
 const testBtnText = h('span',{text: t('settings.oth.proxyTestBtn')});
 const testBtn = h(
@@ -57084,6 +57862,7 @@ const testBtn = h(
 {
 type: 'button',
 className: 'btn-secondary',
+hidden: true,
 onClick:()=>{
 void handleTest();
 },
@@ -57095,7 +57874,7 @@ const saveBtn = h(
 'button',
 {
 type: 'button',
-className: 'btn-secondary',
+className: 'btn-primary',
 hidden: true,
 onClick:()=>{
 void handleSaveDraft();
@@ -57103,62 +57882,11 @@ void handleSaveDraft();
 },
 [saveBtnText]
 );
-const applyBtnText = h('span',{text: t('settings.oth.proxyApplyBtn')});
-const applyBtn = h(
-'button',
-{
-type: 'button',
-className: 'btn-primary',
-onClick:()=>{
-void handleRelaunch({force: false,saveFirst: true});
-},
-},
-[applyBtnText]
-);
-const actionsRowEl = h('div',{className: 'proxy-actions-row',hidden: true},[
-h('div',{className: 'proxy-actions-left'},[testBtn,saveBtn]),
-applyBtn,
+const actionsRowEl = h('div',{className: 'proxy-actions-row'},[
+testBtn,
+saveBtn,
+pluginPillEl,
 ]);
-
-const feedbackTextEl = h('span',{className: 'proxy-feedback-text'});
-const forceConfirmBtnText = h('span',{text: t('settings.oth.proxyForceBtn')});
-const forceConfirmBtn = h(
-'button',
-{
-type: 'button',
-className: 'btn-secondary btn-danger-confirm proxy-inline-btn',
-hidden: true,
-onClick:()=>{
-const isPortForce = confirmMode === 'port_unreachable';
-const restore = confirmRestoreDirect;
-void handleRelaunch({
-restoreDirect: restore,
-force: isPortForce || restore,
-skipTurnCheck: true,
-saveFirst: false,
-});
-},
-},
-[forceConfirmBtnText]
-);
-const feedbackBoxEl = h('div',{className: 'proxy-feedback-box',hidden: true,role: 'status'},[
-feedbackTextEl,
-forceConfirmBtn,
-]);
-function renderFeedback({notifyLayout = true} ={}){
-patchAttr(feedbackBoxEl,'hidden',!feedbackText);
-patchClasses(feedbackBoxEl,{
-'is-ok': feedbackTone === 'ok',
-'is-warn': feedbackTone === 'warn',
-'is-error': feedbackTone === 'error',
-});
-patchText(feedbackTextEl,feedbackText);
-patchAttr(forceConfirmBtn,'hidden',!confirmMode);
-patchText(forceConfirmBtnText,t('settings.oth.proxyForceBtn'));
-if(notifyLayout){
-getProps().onLayoutChange?.();
-}
-}
 async function refreshRuntimeStatus(forceRefresh = false){
 if(isRefreshingSys || destroyed)return;
 isRefreshingSys = true;
@@ -57183,20 +57911,18 @@ syncView();
 async function handleSaveDraft(){
 if(isSaving || destroyed)return false;
 if(draftMode !== 'off' && !isValidNetworkProxyBypass(draftBypass)){
-setFeedback(t('settings.oth.proxyErrInvalidBypass'),{tone: 'error'});
+showHeaderStatus(t('settings.oth.proxyErrInvalidBypass'),0,'error');
 return false;
 }
 const patch ={
 networkProxyMode: draftMode,
 networkProxyBypass: normalizeNetworkProxyBypass(draftBypass),
-networkProxyAutoRelaunch: Boolean(draftAutoRelaunch),
-networkProxyForceHttp1: Boolean(draftForceHttp1),
 };
 if(draftMode === 'manual'){
 applySmartSplitIfComplete(hostInput.value);
 const built = composeManualUrl();
 if(built.errorKey || !built.url){
-setFeedback(t(built.errorKey || 'settings.oth.proxyErrInvalidHost'),{tone: 'error'});
+showHeaderStatus(t(built.errorKey || 'settings.oth.proxyErrInvalidHost'),0,'error');
 return false;
 }
 patch.networkProxyUrl = built.url;
@@ -57212,11 +57938,11 @@ latestSettings ={...(latestSettings ||{}),...saved};
 hasEditedMode = false;
 hasEditedManual = false;
 hasEditedBypass = false;
-showHeaderStatus(t('settings.saved'),1800);
+showHeaderStatus(t('settings.saved'),1800,'ok');
 void refreshRuntimeStatus(draftMode === 'system');
 return true;
 } catch{
-showHeaderStatus(t('settings.saveFailed'),2500);
+showHeaderStatus(t('settings.saveFailed'),2500,'error');
 return false;
 } finally{
 isSaving = false;
@@ -57230,50 +57956,54 @@ if(draftMode === 'manual'){
 applySmartSplitIfComplete(hostInput.value);
 const built = composeManualUrl();
 if(built.errorKey || !built.url){
-setFeedback(t(built.errorKey || 'settings.oth.proxyErrInvalidHost'),{tone: 'error'});
+showHeaderStatus(t(built.errorKey || 'settings.oth.proxyErrInvalidHost'),0,'error');
 return;
 }
 reqPayload.proxyUrl = built.url;
 }
 isTesting = true;
-setFeedback('');
+showHeaderStatus('');
 syncView();
 try{
 const res = await testNetworkProxyConnectivity(reqPayload);
 if(destroyed)return;
 if(res?.ok){
-setFeedback(
+showHeaderStatus(
 t('settings.oth.proxyTestOk',{
 tcpMs: Number(res.tcpLatencyMs ?? 0),
 tunnelMs: Number(res.tunnelLatencyMs ?? 0),
 }),
-{tone: 'ok'}
+0,
+'ok'
 );
 } else if(res?.errorCode === 'system_proxy_unavailable'){
-setFeedback(t('settings.oth.proxySystemMissing'),{tone: 'warn'});
+showHeaderStatus(t('settings.oth.proxySystemMissing'),0,'warn');
 } else if(res?.errorCode === 'auth_required_407'){
-setFeedback(t('settings.oth.proxyTestAuth407'),{tone: 'error'});
+showHeaderStatus(t('settings.oth.proxyTestAuth407'),0,'error');
 } else if(res?.tcpOk && !res?.tunnelOk){
-setFeedback(
+showHeaderStatus(
 t('settings.oth.proxyTestTunnelFail',{
 tcpMs: Number(res.tcpLatencyMs ?? 0),
 detail: res.error || res.errorCode || 'tunnel failed',
 }),
-{tone: 'error'}
+0,
+'error'
 );
 } else{
-setFeedback(
+showHeaderStatus(
 t('settings.oth.proxyTestPortFail',{
 detail: res?.error || res?.errorCode || 'unreachable',
 }),
-{tone: 'error'}
+0,
+'error'
 );
 }
 } catch(err){
 if(!destroyed){
-setFeedback(
+showHeaderStatus(
 t('settings.oth.proxyTestPortFail',{detail: err?.message || 'error'}),
-{tone: 'error'}
+0,
+'error'
 );
 }
 } finally{
@@ -57281,73 +58011,8 @@ isTesting = false;
 if(!destroyed)syncView();
 }
 }
-async function handleRelaunch({
-force = false,
-saveFirst = false,
-skipTurnCheck = false,
-restoreDirect = false,
-} ={}){
-if(isRelaunching || destroyed)return;
-if(!restoreDirect && saveFirst && isDraftDirty()){
-const ok = await handleSaveDraft();
-if(!ok)return;
-}
-if(!force && !skipTurnCheck && hasActiveRunningTurn()){
-setFeedback(t('settings.oth.proxyWarnRunningTurn'),{
-tone: 'warn',
-confirm: 'running_turn',
-restoreDirect,
-});
-return;
-}
-isRelaunching = true;
-setFeedback('');
-syncView();
-try{
-const currentProduct = isWindowOverlayMode()
-? detectCurrentAntigravityHostProduct()
-: 'auto';
-const res = await relaunchHostWithNetworkProxy({
-action: restoreDirect ? 'restore_direct' : 'relaunch',
-force: Boolean(force),
-...(currentProduct === 'desktop' || currentProduct === 'ide'
-?{product: currentProduct}
-:{}),
-});
-if(destroyed)return;
-if(res?.systemProxyUnavailable){
-setFeedback(t('settings.oth.proxySystemMissing'),{tone: 'warn'});
-} else if(res?.portUnreachable){
-setFeedback(
-t('settings.oth.proxyWarnPortDown',{
-host: res.host || '127.0.0.1',
-port: res.port || '',
-}),
-{tone: 'warn',confirm: 'port_unreachable'}
-);
-} else if(res?.errorCode === 'relaunch_cooldown' || res?.error === 'relaunch_cooldown'){
-setFeedback(t('settings.oth.proxyErrCooldown'),{tone: 'warn',autoClearMs: 3000});
-} else if(res?.ok && res?.relaunching){
-setFeedback(t('settings.oth.proxyRelaunchSent'),{tone: 'ok'});
-} else{
-setFeedback(res?.error || t('settings.oth.proxyRelaunchFailed'),{tone: 'error'});
-}
-} catch(err){
-if(!destroyed){
-const msg =
-err?.data?.errorCode === 'relaunch_cooldown' || err?.message === 'relaunch_cooldown'
-? t('settings.oth.proxyErrCooldown')
-: err?.message || t('settings.oth.proxyRelaunchFailed');
-setFeedback(msg,{tone: 'error'});
-}
-} finally{
-isRelaunching = false;
-if(!destroyed)syncView();
-}
-}
 function syncView(){
 const st = latestStatus ||{};
-const isRemote = st.state === 'unsupported_remote' || st.supported === false;
 patchAttr(panelEl,'hidden',false);
 const dirty = isDraftDirty();
 const built = composeManualUrl();
@@ -57377,22 +58042,20 @@ options:[...PROXY_PROTOCOL_OPTIONS],
 if(hostInput.value !== draftHost)hostInput.value = draftHost;
 if(portInput.value !== draftPort)portInput.value = draftPort;
 if(bypassInput.value !== draftBypass)bypassInput.value = draftBypass;
-autoRelaunchToggle.setProps({modelValue: draftAutoRelaunch ? 'on' : 'off'});
-forceHttp1Toggle.setProps({modelValue: draftForceHttp1 ? 'on' : 'off'});
 const previewUrl = built.url ? maskNetworkProxyUrl(built.url): '';
 patchText(serverPreviewEl,previewUrl);
 patchAttr(clearAuthBtn,'hidden',!draftAuth);
 patchAttr(bypassHintEl,'hidden',!bypassInvalid);
 patchText(bypassHintEl,bypassInvalid ? t('settings.oth.proxyErrInvalidBypass'): '');
 
-patchAttr(runtimePillsEl,'hidden',isRemote);
-if(!isRemote){
 const pluginUrl = String(
 st.pluginUrl ||
 (st.pluginActive === undefined
 ? activeMode === 'manual'
 ? st.configuredUrl || ''
-: st.systemProxyDetected || ''
+: activeMode === 'system'
+? st.systemProxyDetected || ''
+: ''
 : '')
 ).trim();
 const pluginActive =
@@ -57412,114 +58075,30 @@ patchClasses(pluginPillEl,{
 });
 patchText(pluginPillTextEl,pluginLabel);
 patchAttr(pluginPillEl,'title',pluginLabel);
-const hostState =
-st.hostState ||
-(st.state === 'active'
-? 'active'
-: st.state === 'not_applied'
-? 'pending_relaunch'
-: st.state === 'config_changed'
-? 'config_changed'
-: st.state === 'needs_restore'
-? 'needs_restore'
-: 'direct');
-const hostUrl = String(st.hostUrl || st.activeUrl || st.configuredUrl || '').trim();
-const h1Suffix = st.activeForceHttp1 ? ' · HTTP/1.1' : '';
-let hostTone = 'idle';
-let hostLabel = t('settings.oth.proxyHostDirect');
-if(hostState === 'active' && hostUrl){
-hostTone = 'active';
-hostLabel = t('settings.oth.proxyHostActive',{url: `${hostUrl}${h1Suffix}`});
-} else if(hostState === 'pending_relaunch'){
-hostTone = 'warn';
-hostLabel = t('settings.oth.proxyHostPending');
-} else if(hostState === 'config_changed'){
-hostTone = 'warn';
-hostLabel = t('settings.oth.proxyHostChanged');
-} else if(hostState === 'needs_restore'){
-hostTone = 'warn';
-hostLabel = t('settings.oth.proxyHostNeedsRestore');
-}
-patchClasses(hostPillEl,{
-'is-active': hostTone === 'active',
-'is-warn': hostTone === 'warn',
-});
-patchText(hostPillTextEl,hostLabel);
-patchAttr(hostPillEl,'title',hostLabel);
-}
 
-let bannerMsg = '';
-let bannerState = 'idle';
-let showRestore = false;
-if(isRemote){
-bannerMsg = t('settings.oth.proxyStatusRemote');
-bannerState = 'muted';
-} else if(st.state === 'needs_restore'){
-bannerMsg =
-activeMode === 'system'
-? t('settings.oth.proxyStatusSystemLost')
-: t('settings.oth.proxyStatusNeedsRestore');
-bannerState = 'warn';
-showRestore = st.canRelaunch !== false;
-}
-patchAttr(statusBannerEl,'hidden',!bannerMsg);
-patchClasses(statusBannerEl,{
-'is-active': bannerState === 'active',
-'is-warn': bannerState === 'warn',
-});
-patchText(statusBannerTextEl,bannerMsg);
-patchAttr(restoreDirectBtn,'hidden',!showRestore);
-patchAttr(restoreDirectBtn,'disabled',isRelaunching);
-patchText(
-restoreDirectBtnText,
-isRelaunching ? t('settings.oth.proxyRelaunchingBtn'): t('settings.oth.proxyRestoreBtn')
-);
-
-const showManual = !isRemote && activeMode === 'manual';
-const showSharedConfig = !isRemote && activeMode !== 'off';
-patchAttr(modeRowEl,'hidden',isRemote);
+const showManual = activeMode === 'manual';
+const showSharedConfig = activeMode !== 'off';
 patchAttr(manualGroupEl,'hidden',!showManual);
 patchAttr(bypassGroupEl,'hidden',!showSharedConfig);
-patchAttr(autoRelaunchRowEl,'hidden',!showSharedConfig);
-patchAttr(forceHttp1RowEl,'hidden',!showSharedConfig);
-patchAttr(actionsRowEl,'hidden',!showSharedConfig);
+patchAttr(testBtn,'hidden',!showSharedConfig);
+patchAttr(saveBtn,'hidden',!showSharedConfig || !dirty);
 if(showSharedConfig){
 const canTest =
-!isTesting &&
-!isRelaunching &&
-(activeMode === 'system' || Boolean(built.url && !built.errorKey));
+!isTesting &&(activeMode === 'system' || Boolean(built.url && !built.errorKey));
 patchAttr(testBtn,'disabled',!canTest);
 patchText(
 testBtnText,
 isTesting ? t('settings.oth.proxyTestingBtn'): t('settings.oth.proxyTestBtn')
 );
-patchAttr(saveBtn,'hidden',!dirty);
 patchAttr(
 saveBtn,
 'disabled',
-isSaving || isRelaunching || bypassInvalid ||(activeMode === 'manual' && Boolean(built.errorKey))
-);
-const hostAlreadySynced = st.state === 'active' && !st.mismatch;
-const showApplyBtn = isRelaunching || dirty || !hostAlreadySynced;
-patchAttr(applyBtn,'hidden',!showApplyBtn);
-const canApply =
-!isSaving &&
-!isRelaunching &&
-!bypassInvalid &&
-st.canRelaunch !== false &&
-(activeMode === 'system' || Boolean(built.url && !built.errorKey));
-patchAttr(applyBtn,'disabled',!canApply);
-patchText(
-applyBtnText,
-isRelaunching
-? t('settings.oth.proxyRelaunchingBtn')
-: dirty
-? t('settings.oth.proxyApplyBtn')
-: t('settings.oth.proxyRelaunchBtn')
+isSaving ||
+bypassInvalid ||
+(activeMode === 'manual' &&(!built.url || Boolean(built.errorKey)))
 );
 }
-renderFeedback({notifyLayout: false});
-const nextLayoutSig = `${isRemote ? 1 : 0}|${activeMode}|${bannerMsg ? 1 : 0}|${showRestore ? 1 : 0}|${showManual ? 1 : 0}|${showSharedConfig ? 1 : 0}|${bypassInvalid ? 1 : 0}|${feedbackText ? 1 : 0}|${confirmMode}`;
+const nextLayoutSig = `${activeMode}|${showManual ? 1 : 0}|${showSharedConfig ? 1 : 0}|${bypassInvalid ? 1 : 0}|${dirty ? 1 : 0}`;
 if(nextLayoutSig !== lastLayoutSig){
 lastLayoutSig = nextLayoutSig;
 getProps().onLayoutChange?.();
@@ -57533,18 +58112,12 @@ titleEl,
 ]),
 headerStatusEl,
 ]),
-runtimePillsEl,
-statusBannerEl,
 modeRowEl,
 manualGroupEl,
 bypassGroupEl,
-autoRelaunchRowEl,
-forceHttp1RowEl,
 actionsRowEl,
-feedbackBoxEl,
 ]);
-function update({settings,networkProxy,hostPlatform} ={}){
-if(hostPlatform)latestHostPlatform = hostPlatform;
+function update({settings,networkProxy} ={}){
 if(networkProxy !== undefined && networkProxy !== null){
 const recentExplicit =
 lastExplicitStatusAtMs > 0 && Date.now()- lastExplicitStatusAtMs < 2500;
@@ -57563,8 +58136,6 @@ if(!isSaving){
 if(!hasEditedMode){
 draftMode = normalizeNetworkProxyMode(settings.networkProxyMode);
 }
-draftAutoRelaunch = Boolean(settings.networkProxyAutoRelaunch);
-draftForceHttp1 = Boolean(settings.networkProxyForceHttp1);
 if(!hasEditedManual){
 const parts = parseProxyDraftParts(settings.networkProxyUrl);
 draftProtocol = parts.protocol;
@@ -57595,21 +58166,14 @@ patchAttr(portInput,'placeholder',t('settings.oth.proxyPortPlaceholder'));
 patchAttr(portInput,'aria-label',t('settings.oth.proxyPortPlaceholder'));
 patchText(bypassLabelEl,t('settings.oth.proxyBypassLabel'));
 patchAttr(bypassInput,'aria-label',t('settings.oth.proxyBypassLabel'));
-patchText(autoRelaunchLabelEl,t('settings.oth.proxyAutoRelaunchLabel'));
-patchText(autoRelaunchDescEl,t('settings.oth.proxyAutoRelaunchDesc'));
-patchText(forceHttp1LabelEl,t('settings.oth.proxyForceHttp1Label'));
-patchText(forceHttp1DescEl,t('settings.oth.proxyForceHttp1Desc'));
 patchText(saveBtnText,t('settings.oth.proxySaveBtn'));
 syncView();
 }
 onCleanup(()=>{
 destroyed = true;
-clearFeedbackTimer();
 clearHeaderStatusTimer();
 modeSwitch.destroy();
 protocolSelect.destroy();
-autoRelaunchToggle.destroy();
-forceHttp1Toggle.destroy();
 });
 return{
 el: panelEl,
@@ -57620,18 +58184,11 @@ hostInput,
 portInput,
 bypassInput,
 clearAuthBtn,
-autoRelaunchToggle,
-forceHttp1Toggle,
 testBtn,
 saveBtn,
-applyBtn,
-restoreDirectBtn,
 headerStatusEl,
-runtimePillsEl,
+actionsRowEl,
 pluginPillEl,
-hostPillEl,
-statusBannerEl,
-feedbackBoxEl,
 update,
 refreshLabels,
 },
@@ -57639,6 +58196,497 @@ refreshLabels,
 },
 });
 return { NetworkProxyCard };
+})();
+
+// --- src/components/settings/PromptCacheAlertConfig.js ---
+const { PromptCacheAlertConfig } = (() => {
+function inferModelGroupFamily(model){
+const combined = `${model?.id || ''} ${model?.label || ''}`.toLowerCase();
+if(/claude|anthropic|opus|sonnet|haiku|fable/.test(combined))return 'Claude';
+if(/gpt|openai|\bo[134](?:[-_\s]|$)/.test(combined))return 'GPT';
+if(/gemini|carbon|argon|neon|hydrogen|helix|flash|orchestrator/.test(combined))return 'Gemini';
+return normalizePromptCacheFamilyName(model?.family);
+}
+function formatTtlDurationLabel(sec){
+const n = Number(sec || 0);
+if(n <= 0)return t('settings.oth.promptCacheTtlOff');
+if(n % 60 === 0){
+return t('settings.oth.promptCacheTtlMinutes',{count: Math.round(n / 60)});
+}
+return t('settings.oth.promptCacheTtlSeconds',{count: Math.round(n)});
+}
+function getFamilyDisplayLabel(family){
+if(family === 'Other')return t('settings.oth.promptCacheFamilyOther');
+return t('settings.oth.promptCacheFamilyDefault',{family});
+}
+const PromptCacheAlertConfig = defineComponent({
+name: 'PromptCacheAlertConfig',
+setup({getProps,onCleanup}){
+let disposed = false;
+let latestSettings = null;
+let availableModels =[];
+let draftEnabled = false;
+let draftMinContextPct = DEFAULT_PROMPT_CACHE_MIN_CONTEXT_PCT;
+let draftWarnBeforeSec = 60;
+let draftOverlayAlert = true;
+let draftDesktopNotify = false;
+let draftFamilyTtlSec ={...DEFAULT_PROMPT_CACHE_FAMILY_TTL_SEC};
+let draftModelTtlSec ={};
+let selectedTargetKey = 'family:Claude';
+let isExpanded = false;
+const savePatch = async(patch)=>{
+const fn = getProps?.()?.onSavePatch;
+if(typeof fn === 'function'){
+await fn(patch);
+}
+};
+const toggleLabelEl = h('span',{
+className: 'settings-action-title',
+text: t('settings.oth.promptCacheAlertLabel'),
+});
+const toggleDescEl = h('span',{
+className: 'settings-action-desc',
+text: t('settings.oth.promptCacheAlertDesc'),
+});
+const expandBtnTextEl = h('span',{text: t('settings.oth.promptCacheExpandBtn')});
+const expandChevronEl = createSvgIcon('chevron-down',{size: 11});
+const expandBtn = h(
+'button',
+{
+type: 'button',
+className: 'btn-secondary prompt-cache-expand-btn',
+'aria-expanded': 'false',
+hidden: true,
+onClick:(e)=>{
+e?.stopPropagation?.();
+if(!draftEnabled)return;
+isExpanded = !isExpanded;
+renderControls();
+getProps?.()?.onLayoutChange?.();
+},
+},
+[expandBtnTextEl,expandChevronEl]
+);
+const enableToggle = ToggleSwitch({
+modelValue: 'off',
+ariaLabelKey: 'settings.oth.promptCacheAlertLabel',
+preset: 'enable',
+onUpdateModelValue: async(val)=>{
+const nextEnabled = val === 'on';
+draftEnabled = nextEnabled;
+if(!nextEnabled){
+isExpanded = false;
+}
+renderControls();
+getProps?.()?.onLayoutChange?.();
+await savePatch({promptCacheAlertEnabled: nextEnabled});
+},
+});
+const masterActionsEl = h('div',{className: 'prompt-cache-master-actions'},[
+expandBtn,
+enableToggle.el,
+]);
+const masterRowEl = h('div',{className: 'settings-action-block'},[
+h('div',{className: 'settings-action-info'},[toggleLabelEl,toggleDescEl]),
+masterActionsEl,
+]);
+const minCtxLabelEl = h('span',{
+className: 'form-label',
+text: t('settings.oth.promptCacheMinCtxLabel'),
+});
+const minCtxSelect = CustomSelect({
+ariaLabel: t('settings.oth.promptCacheMinCtxLabel'),
+modelValue: String(DEFAULT_PROMPT_CACHE_MIN_CONTEXT_PCT),
+options:[],
+onUpdateModelValue: async(val)=>{
+const nextVal = normalizePromptCacheMinContextPct(Number(val));
+draftMinContextPct = nextVal;
+renderControls();
+await savePatch({promptCacheMinContextPct: nextVal});
+},
+});
+const minCtxRowEl = SettingRow({
+label: minCtxLabelEl,
+control: minCtxSelect.el,
+inline: true,
+}).el;
+const warnBeforeLabelEl = h('span',{
+className: 'form-label',
+text: t('settings.oth.promptCacheWarnBeforeLabel'),
+});
+const warnBeforeSelect = CustomSelect({
+ariaLabel: t('settings.oth.promptCacheWarnBeforeLabel'),
+modelValue: '60',
+options:[],
+onUpdateModelValue: async(val)=>{
+const nextVal = normalizePromptCacheWarnBeforeSec(Number(val));
+draftWarnBeforeSec = nextVal;
+renderControls();
+await savePatch({promptCacheWarnBeforeSec: nextVal});
+},
+});
+const warnBeforeRowEl = SettingRow({
+label: warnBeforeLabelEl,
+control: warnBeforeSelect.el,
+inline: true,
+}).el;
+const overlayAlertLabelEl = h('span',{
+className: 'form-label',
+text: t('settings.oth.promptCacheOverlayAlertLabel'),
+});
+const overlayAlertDescEl = h('span',{
+className: 'settings-action-desc',
+text: t('settings.oth.promptCacheOverlayAlertDesc'),
+});
+const overlayAlertToggle = ToggleSwitch({
+modelValue: 'on',
+ariaLabelKey: 'settings.oth.promptCacheOverlayAlertLabel',
+preset: 'enable',
+onUpdateModelValue: async(val)=>{
+const nextVal = val === 'on';
+draftOverlayAlert = nextVal;
+renderControls();
+await savePatch({promptCacheOverlayAlert: nextVal});
+},
+});
+const overlayAlertRowEl = h('div',{className: 'settings-action-block prompt-cache-subrow'},[
+h('div',{className: 'settings-action-info'},[overlayAlertLabelEl,overlayAlertDescEl]),
+overlayAlertToggle.el,
+]);
+const desktopNotifyLabelEl = h('span',{
+className: 'form-label',
+text: t('settings.oth.promptCacheDesktopNotifyLabel'),
+});
+const desktopNotifyDescEl = h('span',{
+className: 'settings-action-desc',
+text: t('settings.oth.promptCacheDesktopNotifyDesc'),
+});
+const desktopNotifyToggle = ToggleSwitch({
+modelValue: 'off',
+ariaLabelKey: 'settings.oth.promptCacheDesktopNotifyLabel',
+preset: 'enable',
+onUpdateModelValue: async(val)=>{
+const nextVal = val === 'on';
+draftDesktopNotify = nextVal;
+renderControls();
+await savePatch({promptCacheDesktopNotify: nextVal});
+},
+});
+const desktopNotifyRowEl = h('div',{className: 'settings-action-block prompt-cache-subrow'},[
+h('div',{className: 'settings-action-info'},[desktopNotifyLabelEl,desktopNotifyDescEl]),
+desktopNotifyToggle.el,
+]);
+const targetLabelEl = h('span',{
+className: 'form-label',
+text: t('settings.oth.promptCacheModelTargetLabel'),
+});
+const targetSelect = CustomSelect({
+className: 'prompt-cache-target-select',
+ariaLabel: t('settings.oth.promptCacheModelTargetLabel'),
+searchable: true,
+searchThreshold: 6,
+modelValue: selectedTargetKey,
+options:[],
+onUpdateModelValue:(val)=>{
+if(!val)return;
+selectedTargetKey = String(val);
+renderControls();
+},
+});
+const targetRowEl = SettingRow({
+label: targetLabelEl,
+control: targetSelect.el,
+inline: true,
+}).el;
+const ttlLabelEl = h('span',{
+className: 'form-label',
+text: t('settings.oth.promptCacheTtlLabel'),
+});
+const ttlSelect = CustomSelect({
+ariaLabel: t('settings.oth.promptCacheTtlLabel'),
+modelValue: '300',
+options:[],
+onUpdateModelValue: async(val)=>{
+const raw = String(val || '');
+if(selectedTargetKey.startsWith('family:')){
+const family = selectedTargetKey.slice('family:'.length);
+const nextFamily ={
+...draftFamilyTtlSec,
+[family]: Number(raw)=== 0 ? 0 : Math.max(60,Math.round(Number(raw)|| 300)),
+};
+draftFamilyTtlSec = normalizePromptCacheFamilyTtlSec(nextFamily);
+renderControls();
+await savePatch({promptCacheFamilyTtlSec: draftFamilyTtlSec});
+return;
+}
+const modelId = selectedTargetKey;
+const nextModels ={...draftModelTtlSec};
+if(raw === 'inherit'){
+delete nextModels[modelId];
+} else{
+nextModels[modelId]= Number(raw)=== 0 ? 0 : Math.max(60,Math.round(Number(raw)|| 300));
+}
+draftModelTtlSec = normalizePromptCacheModelTtlSec(nextModels);
+renderControls();
+await savePatch({promptCacheModelTtlSec: draftModelTtlSec});
+},
+});
+const ttlRowEl = SettingRow({
+label: ttlLabelEl,
+control: ttlSelect.el,
+inline: true,
+}).el;
+const estimateHintEl = h('span',{
+className: 'settings-hint-text prompt-cache-estimate-hint',
+text: t('settings.oth.promptCacheEstimateHint'),
+});
+const configBoxEl = h('div',{className: 'prompt-cache-config-box',hidden: true},[
+minCtxRowEl,
+warnBeforeRowEl,
+overlayAlertRowEl,
+desktopNotifyRowEl,
+targetRowEl,
+ttlRowEl,
+estimateHintEl,
+]);
+const rootEl = h('div',{className: 'prompt-cache-settings-group'},[
+masterRowEl,
+configBoxEl,
+]);
+function collectTargetEntries(){
+const entries = PROMPT_CACHE_FAMILIES.map((family)=>({
+key: `family:${family}`,
+kind: 'family',
+family,
+label: getFamilyDisplayLabel(family),
+}));
+const seenModelIds = new Set();
+for(const m of Array.isArray(availableModels)? availableModels :[]){
+const id = String(m?.id || '').trim();
+if(!id || seenModelIds.has(id))continue;
+seenModelIds.add(id);
+entries.push({
+key: id,
+kind: 'model',
+family: inferModelGroupFamily(m),
+label: String(m.label || id.replace(/^model:/,'')),
+});
+}
+for(const savedId of Object.keys(draftModelTtlSec ||{})){
+if(seenModelIds.has(savedId))continue;
+seenModelIds.add(savedId);
+entries.push({
+key: savedId,
+kind: 'model',
+family: inferModelGroupFamily({id: savedId}),
+label: savedId.replace(/^model:/,''),
+});
+}
+return entries;
+}
+function buildCompactSummaryText(){
+const pctText =
+draftMinContextPct <= 0
+? t('settings.oth.promptCacheMinCtxAny')
+: t('settings.oth.promptCacheMinCtxPct',{pct: draftMinContextPct});
+const warnText = t('settings.oth.promptCacheTtlSeconds',{count: draftWarnBeforeSec});
+return t('settings.oth.promptCacheCollapsedSummary',{
+pct: pctText,
+warn: warnText,
+});
+}
+function renderControls(){
+if(disposed)return;
+enableToggle.setProps({modelValue: draftEnabled ? 'on' : 'off'});
+if(!draftEnabled){
+isExpanded = false;
+}
+const showBox = draftEnabled && isExpanded;
+patchAttr(expandBtn,'hidden',!draftEnabled);
+patchAttr(expandBtn,'aria-expanded',showBox ? 'true' : 'false');
+patchText(
+expandBtnTextEl,
+showBox
+? t('settings.oth.promptCacheCollapseBtn')
+: t('settings.oth.promptCacheExpandBtn')
+);
+patchSvgIcon(expandChevronEl,showBox ? 'chevron-up' : 'chevron-down');
+patchText(
+toggleDescEl,
+draftEnabled && !showBox
+? buildCompactSummaryText()
+: t('settings.oth.promptCacheAlertDesc')
+);
+const wasHidden = configBoxEl.hasAttribute('hidden');
+patchAttr(configBoxEl,'hidden',!showBox);
+if(!showBox){
+minCtxSelect.close();
+warnBeforeSelect.close();
+targetSelect.close();
+ttlSelect.close();
+if(!wasHidden)getProps?.()?.onLayoutChange?.();
+return;
+}
+const minCtxValues = PROMPT_CACHE_MIN_CONTEXT_PCT_PRESETS.includes(draftMinContextPct)
+?[...PROMPT_CACHE_MIN_CONTEXT_PCT_PRESETS]
+:[...PROMPT_CACHE_MIN_CONTEXT_PCT_PRESETS,draftMinContextPct].sort((a,b)=> a - b);
+minCtxSelect.setProps({
+ariaLabel: t('settings.oth.promptCacheMinCtxLabel'),
+modelValue: String(draftMinContextPct),
+options: minCtxValues.map((val)=>({
+value: String(val),
+label:
+val <= 0
+? t('settings.oth.promptCacheMinCtxAny')
+: t('settings.oth.promptCacheMinCtxPct',{pct: val}),
+})),
+});
+const warnValues = PROMPT_CACHE_WARN_BEFORE_PRESETS.includes(draftWarnBeforeSec)
+?[...PROMPT_CACHE_WARN_BEFORE_PRESETS]
+:[...PROMPT_CACHE_WARN_BEFORE_PRESETS,draftWarnBeforeSec].sort((a,b)=> a - b);
+warnBeforeSelect.setProps({
+ariaLabel: t('settings.oth.promptCacheWarnBeforeLabel'),
+modelValue: String(draftWarnBeforeSec),
+options: warnValues.map((sec)=>({
+value: String(sec),
+label: t('settings.oth.promptCacheTtlSeconds',{count: sec}),
+})),
+});
+overlayAlertToggle.setProps({modelValue: draftOverlayAlert ? 'on' : 'off'});
+desktopNotifyToggle.setProps({modelValue: draftDesktopNotify ? 'on' : 'off'});
+const targets = collectTargetEntries();
+if(!targets.some((item)=> item.key === selectedTargetKey)){
+selectedTargetKey = 'family:Claude';
+}
+const activeTarget = targets.find((item)=> item.key === selectedTargetKey)|| targets[0];
+targetSelect.setProps({
+ariaLabel: t('settings.oth.promptCacheModelTargetLabel'),
+modelValue: activeTarget.key,
+options: targets.map((item)=>{
+if(item.kind === 'family'){
+const sec = Number(draftFamilyTtlSec[item.family]?? 0);
+return{
+value: item.key,
+label: item.label,
+meta: formatTtlDurationLabel(sec),
+};
+}
+const hasOverride = Object.prototype.hasOwnProperty.call(draftModelTtlSec,item.key);
+const famSec = Number(draftFamilyTtlSec[item.family]?? 0);
+const meta = hasOverride
+? Number(draftModelTtlSec[item.key])<= 0
+? t('settings.oth.promptCacheTtlOff')
+: t('settings.oth.promptCacheTtlCustomMeta',{
+duration: formatTtlDurationLabel(draftModelTtlSec[item.key]),
+})
+: t('settings.oth.promptCacheTtlInheritMeta',{
+duration: formatTtlDurationLabel(famSec),
+});
+return{
+value: item.key,
+label: item.label,
+meta,
+};
+}),
+});
+const isFamily = activeTarget.kind === 'family';
+const famSec = Number(draftFamilyTtlSec[activeTarget.family]?? 0);
+const hasOverride = !isFamily && Object.prototype.hasOwnProperty.call(draftModelTtlSec,activeTarget.key);
+const activeTtlVal = isFamily
+? String(famSec)
+: hasOverride
+? String(draftModelTtlSec[activeTarget.key])
+: 'inherit';
+const numericVal = activeTtlVal !== 'inherit' ? Number(activeTtlVal): null;
+const presetSeconds =
+numericVal !== null &&
+Number.isFinite(numericVal)&&
+!PROMPT_CACHE_TTL_PRESET_SECONDS.includes(numericVal)
+?[...PROMPT_CACHE_TTL_PRESET_SECONDS,numericVal].sort((a,b)=> a - b)
+:[...PROMPT_CACHE_TTL_PRESET_SECONDS];
+const ttlOptions =[];
+if(!isFamily){
+ttlOptions.push({
+value: 'inherit',
+label: t('settings.oth.promptCacheTtlInheritOption',{
+duration: formatTtlDurationLabel(famSec),
+}),
+});
+}
+for(const sec of presetSeconds){
+ttlOptions.push({
+value: String(sec),
+label: formatTtlDurationLabel(sec),
+});
+}
+ttlSelect.setProps({
+ariaLabel: t('settings.oth.promptCacheTtlLabel'),
+modelValue: activeTtlVal,
+options: ttlOptions,
+});
+if(wasHidden)getProps?.()?.onLayoutChange?.();
+}
+function update({settings,models} ={}){
+if(Array.isArray(models)){
+availableModels = models;
+}
+if(settings && typeof settings === 'object'){
+latestSettings = settings;
+draftEnabled = normalizePromptCacheAlertEnabled(settings.promptCacheAlertEnabled);
+draftMinContextPct = normalizePromptCacheMinContextPct(
+settings.promptCacheMinContextPct
+);
+draftWarnBeforeSec = normalizePromptCacheWarnBeforeSec(settings.promptCacheWarnBeforeSec);
+draftOverlayAlert = normalizePromptCacheOverlayAlert(settings.promptCacheOverlayAlert);
+draftDesktopNotify = normalizePromptCacheDesktopNotify(settings.promptCacheDesktopNotify);
+draftFamilyTtlSec = normalizePromptCacheFamilyTtlSec(settings.promptCacheFamilyTtlSec);
+draftModelTtlSec = normalizePromptCacheModelTtlSec(settings.promptCacheModelTtlSec);
+}
+renderControls();
+}
+function refreshLabels(){
+patchText(toggleLabelEl,t('settings.oth.promptCacheAlertLabel'));
+patchText(toggleDescEl,t('settings.oth.promptCacheAlertDesc'));
+patchText(minCtxLabelEl,t('settings.oth.promptCacheMinCtxLabel'));
+patchText(warnBeforeLabelEl,t('settings.oth.promptCacheWarnBeforeLabel'));
+patchText(overlayAlertLabelEl,t('settings.oth.promptCacheOverlayAlertLabel'));
+patchText(overlayAlertDescEl,t('settings.oth.promptCacheOverlayAlertDesc'));
+patchText(desktopNotifyLabelEl,t('settings.oth.promptCacheDesktopNotifyLabel'));
+patchText(desktopNotifyDescEl,t('settings.oth.promptCacheDesktopNotifyDesc'));
+patchText(targetLabelEl,t('settings.oth.promptCacheModelTargetLabel'));
+patchText(ttlLabelEl,t('settings.oth.promptCacheTtlLabel'));
+patchText(estimateHintEl,t('settings.oth.promptCacheEstimateHint'));
+if(latestSettings)renderControls();
+}
+onCleanup(()=>{
+disposed = true;
+enableToggle.destroy();
+minCtxSelect.destroy();
+warnBeforeSelect.destroy();
+overlayAlertToggle.destroy();
+desktopNotifyToggle.destroy();
+targetSelect.destroy();
+ttlSelect.destroy();
+});
+return{
+el: rootEl,
+refs:{
+enableToggle,
+expandBtn,
+configBoxEl,
+minCtxSelect,
+warnBeforeSelect,
+overlayAlertToggle,
+desktopNotifyToggle,
+targetSelect,
+ttlSelect,
+update,
+refreshLabels,
+},
+};
+},
+});
+return { PromptCacheAlertConfig };
 })();
 
 // --- src/features/sessions/sessionManagerController.js ---
@@ -60626,6 +61674,8 @@ let latestFxStatus = null;
 let fxAutoSyncInFlight = false;
 let fxAutoSyncAttemptedAt = 0;
 let appearanceSaveSeq = 0;
+let activeCloudErrorSig = '';
+let dismissedCloudErrorSig = '';
 const appearanceStatusText = h('span',{
 className: 'text-muted settings-feedback-text',
 text: '',
@@ -60995,6 +62045,7 @@ return;
 }
 }
 patchText(updatePluginBtnText,t('capsule.updating'));
+clearPluginUpdateNotice();
 showCloudFeedback(t('settings.gen.downloadingMsg'),0);
 const res = await triggerPluginUpdate();
 if(disposed)return;
@@ -61002,14 +62053,21 @@ if(res?.cloudStatus){
 latestCloudStatus = res.cloudStatus;
 }
 if(res?.ok){
+dismissedCloudErrorSig = activeCloudErrorSig;
 showCloudFeedback(res.message || t('settings.gen.updatedRestartMsg'),5000);
 } else{
-showCloudFeedback(res?.message || t('settings.gen.updateSkippedMsg'),5500);
+cloudFeedback.clear();
+setPluginUpdateNotice(res?.message || t('settings.gen.updateSkippedMsg'),{
+tone: res?.skipped ? 'warn' : 'error',
+});
 }
 } catch(err){
 console.error('General setting operation failed',err);
 if(disposed)return;
-showCloudFeedback(err?.message || t('settings.gen.updateFailedMsg'),5000);
+cloudFeedback.clear();
+setPluginUpdateNotice(err?.message || t('settings.gen.updateFailedMsg'),{
+tone: 'error',
+});
 } finally{
 if(!disposed){
 patchAttr(updatePluginBtn,'disabled',false);
@@ -61019,6 +62077,31 @@ renderCloudStatus(latestCloudStatus);
 },
 },
 [createSvgIcon('arrow-down',{size: 12}),updatePluginBtnText]
+);
+const updateAlertText = h('span',{className: 'cloud-update-alert-text',text: ''});
+const updateAlertCloseBtn = h(
+'button',
+{
+type: 'button',
+className: 'cloud-update-alert-close',
+'aria-label': t('export.closeToast'),
+title: t('export.closeToast'),
+onClick:()=>{
+dismissedCloudErrorSig = activeCloudErrorSig;
+clearPluginUpdateNotice();
+renderUpdateAlert();
+},
+},
+[createSvgIcon('close',{size: 11})]
+);
+const updateAlertBox = h(
+'div',
+{
+className: 'cloud-update-alert',
+role: 'alert',
+hidden: true,
+},
+[createSvgIcon('warning',{size: 13}),updateAlertText,updateAlertCloseBtn]
 );
 const cloudPanel = Panel({
 title:[createSvgIcon('bolt',{size: 13}),updateTitleEl],
@@ -61033,6 +62116,7 @@ pricingSyncSub,
 ]),
 h('div',{className: 'matrix-cell'},[versionCellLabelEl,versionVal,versionSub]),
 ]),
+updateAlertBox,
 h('div',{className: 'cloud-actions-row'},[syncPricingBtn,updatePluginBtn]),
 ]}).el;
 const hostI18nCard = HostI18nCard({
@@ -61088,6 +62172,44 @@ if(!fx)return;
 latestFxStatus = fx;
 syncCurrencyControls();
 maybeAutoRefreshFx();
+}
+function resolveBackendUpdateFailure(cs){
+if(!cs)return null;
+const msg =
+cs.lastUpdateError ||
+(cs.lastUpdateResult?.ok === false && cs.lastUpdateResult?.message
+? cs.lastUpdateResult.message
+: '');
+if(!msg)return null;
+return{
+message: String(msg),
+tone: cs.lastUpdateResult?.skipped ? 'warn' : 'error',
+sig: `${Number(cs.lastUpdateResult?.updatedAtMs || 0)}|${msg}`,
+};
+}
+function renderUpdateAlert(){
+const uiNotice = uiStore.getState().pluginUpdateNotice;
+const backendFail = resolveBackendUpdateFailure(latestCloudStatus);
+activeCloudErrorSig = backendFail?.sig || '';
+const active =
+uiNotice?.message
+?{message: uiNotice.message,tone: uiNotice.tone || 'error'}
+: backendFail && backendFail.sig !== dismissedCloudErrorSig
+?{message: backendFail.message,tone: backendFail.tone}
+: null;
+const wasHidden = updateAlertBox.hasAttribute('hidden');
+if(!active){
+patchText(updateAlertText,'');
+patchAttr(updateAlertBox,'hidden',true);
+patchClasses(updateAlertBox,{'is-warn': false});
+} else{
+patchText(updateAlertText,active.message);
+patchClasses(updateAlertBox,{'is-warn': active.tone === 'warn'});
+patchAttr(updateAlertBox,'hidden',false);
+}
+if(wasHidden !== updateAlertBox.hasAttribute('hidden')){
+props.onLayoutChange?.();
+}
 }
 function renderCloudStatus(cs){
 if(!cs)return;
@@ -61145,12 +62267,7 @@ patchClasses(versionSub,{'accent-ok': false});
 patchText(updatePluginBtnText,t('settings.gen.checkUpdateBtn'));
 patchClasses(updatePluginBtn,{'btn-primary': false,'btn-secondary': true});
 }
-if(
-!cloudFeedback.isPending()&&
-(cs.lastUpdateError ||(cs.lastUpdateResult?.ok === false && cs.lastUpdateResult?.message))
-){
-showCloudFeedback(cs.lastUpdateError || cs.lastUpdateResult.message,5500);
-}
+renderUpdateAlert();
 }
 function refreshLabels(){
 patchText(appearanceTitleEl,t('settings.gen.appearanceTitle'));
@@ -61168,6 +62285,8 @@ patchText(updateTitleEl,t('settings.gen.updateTitle'));
 patchText(updateModeLabelEl,t('settings.gen.updateMode'));
 patchText(pricingCellLabelEl,t('settings.gen.pricingLabel'));
 patchText(versionCellLabelEl,t('settings.gen.versionLabel'));
+patchAttr(updateAlertCloseBtn,'aria-label',t('export.closeToast'));
+patchAttr(updateAlertCloseBtn,'title',t('export.closeToast'));
 if(!syncPricingBtn.hasAttribute('disabled')){
 patchText(syncPricingBtnText,t('settings.gen.syncBtn'));
 }
@@ -61193,9 +62312,14 @@ patchText(pricingSyncSub,t('quota.loading'));
 }
 hostI18nCard.refs.refreshLabels();
 }
+const unsubPluginUpdateNotice = uiStore.subscribe(
+(st)=> st.pluginUpdateNotice,
+()=> renderUpdateAlert()
+);
 onCleanup(()=>{
 disposed = true;
 appearanceSaveSeq += 1;
+unsubPluginUpdateNotice();
 languageSwitch.destroy();
 currencySelect.destroy();
 themeColorPicker.destroy();
@@ -61215,6 +62339,8 @@ presetBar,
 autoUpdateSelect,
 syncPricingBtn,
 updatePluginBtn,
+cloudPanel,
+updateAlertBox,
 hostI18nCard,
 beginHostI18nVisit:()=> hostI18nCard.refs.beginVisit(),
 loadHostI18n:(force = false)=> hostI18nCard.refs.load(force),
@@ -64049,6 +65175,15 @@ text: isCompact ? String(pct): t('fmt.cliCache',{pct}),
 pillPct: showBar ? pct : null,
 };
 }
+case 'cache_ttl':{
+return{
+prefix: isCompact ? '' : t('fmt.capsuleCacheTtlPrefix'),
+text: '3m40s',
+tone: 'good',
+customHex: '',
+pillPct: null,
+};
+}
 case 'session_tokens':{
 const tokStr = Number.isFinite(Number(safeCtx.sessionTokens))
 ? formatTokens(Number(safeCtx.sessionTokens))
@@ -64791,6 +65926,7 @@ refreshCliPreview,
 sharedStyleBus = null,
 }){
 let visible = false;
+let latestSettings = null;
 let latestWindowBridge = null;
 let latestHostPlatform = 'win32';
 let latestQuotas = null;
@@ -64866,6 +66002,8 @@ function openTopbarSlotMenu(slotIdx,slotKey,anchorEl){
 const options = getCapsuleMetricOptions({
 quotas: latestQuotas,
 selectedSlots: draftTopbarSlots,
+settings: latestSettings,
+includeCacheTtl: true,
 });
 const disposers =[];
 const afterContent =[];
@@ -64923,6 +66061,36 @@ graphicSeg.el,
 ])
 );
 }
+if(slotKey === 'context'){
+const hoverLegendSeg = SegmentedControl({
+ariaLabel: t('settings.str.slotContextLegendLabel'),
+modelValue: slotCfg.hoverLegendMode,
+options:[
+{value: 'detailed_list',label: t('settings.str.ctxLegendDetailedList')},
+{value: 'detailed',label: t('settings.str.ctxLegendDetailed')},
+{value: 'hidden',label: t('settings.str.hide')},
+],
+onUpdateModelValue:(val)=>{
+hoverOptionPreview = null;
+commitCapsuleSlotConfig(slotKey,{hoverLegendMode: val});
+},
+});
+disposers.push(
+bindSegmentHoverPreview(hoverLegendSeg.el,(val)=>
+applyHoverOptionPreview(val ?{configPartial:{hoverLegendMode: val}} : null)
+),
+()=> hoverLegendSeg.destroy()
+);
+styleRows.push(
+h('div',{className: 'canvas-menu-section-row'},[
+h('span',{
+className: 'canvas-menu-section-label',
+text: t('settings.str.slotContextLegendLabel'),
+}),
+hoverLegendSeg.el,
+])
+);
+}
 afterContent.push(h('div',{className: 'canvas-menu-section'},styleRows));
 const stageFamily = resolveMetricStageFamilyForKey(slotKey);
 if(stageFamily && sharedStyleBus){
@@ -64946,11 +66114,13 @@ onResize:()=> canvasMenu.refreshLayout?.(),
 disposers.push(()=> stageEd.destroy());
 afterContent.push(stageEd.el);
 }
+const hasSidePreview = draftCapsuleHoverMode !== 'off';
 const opened = canvasMenu.open({
 anchorEl,
 mode: 'replace',
 wide: true,
-align: draftCapsuleHoverMode !== 'off' ? 'host-left' : 'left',
+besidePreview: hasSidePreview,
+align: hasSidePreview ? 'host-left' : 'left',
 ignoreOutsideEls:[liveHoverHostEl],
 title: t('settings.str.canvasSwitchMetricTitle'),
 currentValue: slotKey,
@@ -65058,6 +66228,10 @@ for(const fn of disposers)fn();
 
 const liveHoverTitleEl = h('span',{text: ''});
 const liveHoverBodyEl = h('div',{className: 'wm-hover-widgets'});
+const liveHoverScrollbar = CustomScrollbar({
+contentEl: liveHoverBodyEl,
+className: 'mount-live-hover-scroll-host is-compact-scroll',
+});
 const liveHoverCardEl = h(
 'div',
 {
@@ -65065,7 +66239,7 @@ className: 'mount-live-hover-card',
 onMouseenter:()=> cancelMountHoverHide(),
 onMouseleave:()=> scheduleMountHoverHide(),
 },
-[h('div',{className: 'mount-live-hover-head'},[liveHoverTitleEl]),liveHoverBodyEl]
+[h('div',{className: 'mount-live-hover-head'},[liveHoverTitleEl]),liveHoverScrollbar.el]
 );
 const liveHoverHostEl = h('div',{className: 'mount-live-hover-host',hidden: true},[
 liveHoverCardEl,
@@ -65093,6 +66267,9 @@ liveHoverHostEl.style.right = '';
 liveHoverHostEl.style.top = '';
 liveHoverHostEl.style.width = '';
 liveHoverHostEl.style.maxWidth = '';
+if(liveHoverCardEl?.style){
+liveHoverCardEl.style.maxHeight = '';
+}
 patchClasses(liveHoverHostEl,{'is-beside-menu': false});
 }
 function positionMountLiveHover(){
@@ -65100,6 +66277,8 @@ if(!liveHoverHostEl || liveHoverHostEl.hasAttribute('hidden'))return;
 const isMenuOpen = Boolean(editingSlotKey && canvasMenu.isOpen?.());
 if(!isMenuOpen){
 resetMountLiveHoverPosition();
+liveHoverScrollbar.refresh({sync: true});
+liveHoverScrollbar.refresh();
 return;
 }
 const stageRect = mountPreviewStageEl?.getBoundingClientRect?.();
@@ -65111,34 +66290,67 @@ if(
 !(menuRect.width > 0 && menuRect.height > 0)
 ){
 patchClasses(liveHoverHostEl,{'is-beside-menu': true});
+liveHoverScrollbar.refresh({sync: true});
+liveHoverScrollbar.refresh();
 return;
 }
-const gap = 8;
-const availRight = Math.floor(stageRect.right - menuRect.right - gap);
-const availLeft = Math.floor(menuRect.left - stageRect.left - gap);
-const topOffset = Math.max(0,Math.round(menuRect.top - stageRect.top));
+const bound = resolvePopupBoundaryRect(mountPreviewStageEl)|| stageRect;
+const margin = bound === stageRect ? 0 : 6;
+const gap = 6;
+const safeLeft = bound.left + margin;
+const safeRight = bound.right - margin;
+const safeTop = bound.top + margin;
+const safeBottom = bound.bottom - margin;
+const availRight = Math.floor(safeRight - menuRect.right - gap);
+const availLeft = Math.floor(menuRect.left - safeLeft - gap);
+const clampedTop = Math.max(safeTop,menuRect.top);
+const topOffset = Math.round(clampedTop - stageRect.top);
+const sideMaxH = Math.max(140,Math.min(440,Math.floor(safeBottom - clampedTop)));
+const minSideW = 196;
 patchClasses(liveHoverHostEl,{'is-beside-menu': true});
-if(availRight >= 210){
+if(availRight >= minSideW){
 const leftOffset = Math.round(menuRect.right - stageRect.left + gap);
 liveHoverHostEl.style.top = `${topOffset}px`;
 liveHoverHostEl.style.left = `${leftOffset}px`;
 liveHoverHostEl.style.right = 'auto';
 liveHoverHostEl.style.width = `${availRight}px`;
 liveHoverHostEl.style.maxWidth = `${availRight}px`;
-} else if(availLeft >= 210){
+if(liveHoverCardEl?.style){
+liveHoverCardEl.style.maxHeight = `${sideMaxH}px`;
+}
+} else if(availLeft >= minSideW){
+const leftOffset = Math.round(safeLeft - stageRect.left);
 liveHoverHostEl.style.top = `${topOffset}px`;
-liveHoverHostEl.style.left = '0px';
+liveHoverHostEl.style.left = `${leftOffset}px`;
 liveHoverHostEl.style.right = 'auto';
 liveHoverHostEl.style.width = `${availLeft}px`;
 liveHoverHostEl.style.maxWidth = `${availLeft}px`;
-} else{
-const belowTop = Math.round(menuRect.bottom - stageRect.top + gap);
-liveHoverHostEl.style.top = `${belowTop}px`;
-liveHoverHostEl.style.left = '0px';
-liveHoverHostEl.style.right = '0px';
-liveHoverHostEl.style.width = '100%';
-liveHoverHostEl.style.maxWidth = '100%';
+if(liveHoverCardEl?.style){
+liveHoverCardEl.style.maxHeight = `${sideMaxH}px`;
 }
+} else{
+const fullW = Math.max(160,Math.floor(safeRight - safeLeft));
+const spaceBelowMenu = Math.max(0,Math.floor(safeBottom - menuRect.bottom - gap));
+const spaceAboveMenu = Math.max(0,Math.floor(menuRect.top - safeTop - gap));
+const placeAbove = spaceBelowMenu < 160 && spaceAboveMenu > spaceBelowMenu;
+const fallbackTop = placeAbove
+? Math.round(safeTop - stageRect.top)
+: Math.round(menuRect.bottom - stageRect.top + gap);
+const fallbackMaxH = Math.max(
+120,
+Math.min(440,placeAbove ? spaceAboveMenu : spaceBelowMenu)
+);
+liveHoverHostEl.style.top = `${fallbackTop}px`;
+liveHoverHostEl.style.left = `${Math.round(safeLeft - stageRect.left)}px`;
+liveHoverHostEl.style.right = 'auto';
+liveHoverHostEl.style.width = `${fullW}px`;
+liveHoverHostEl.style.maxWidth = `${fullW}px`;
+if(liveHoverCardEl?.style){
+liveHoverCardEl.style.maxHeight = `${fallbackMaxH}px`;
+}
+}
+liveHoverScrollbar.refresh({sync: true});
+liveHoverScrollbar.refresh();
 }
 function hideMountLiveHover(){
 cancelMountHoverHide();
@@ -65196,7 +66408,7 @@ positionMountLiveHover();
 return;
 }
 
-const isCtx = slotKey === 'context';
+const isCtx = slotKey === 'context' || slotKey === 'cache_ttl';
 const isQuota =
 slotKey === 'quota_auto' ||
 slotKey === 'gemini_5h' ||
@@ -65211,6 +66423,7 @@ liveHoverWidgetKind = targetKind;
 if(targetKind === 'slot_ctx'){
 liveHoverWidgetInst = ContextWindowWidget({
 mode: 'hover',
+singleSlot: true,
 interactiveInspector: false,
 hoverInteractive: true,
 preview: true,
@@ -65282,6 +66495,8 @@ if(draftTopbarSlots.length >= 5)return;
 const options = getCapsuleMetricOptions({
 quotas: latestQuotas,
 selectedSlots: draftTopbarSlots,
+settings: latestSettings,
+includeCacheTtl: true,
 });
 canvasMenu.open({
 anchorEl: btnEl,
@@ -65582,6 +66797,8 @@ ariaLabel: t('settings.str.capsuleClickActionLabel'),
 const capsuleOptions = getCapsuleMetricOptions({
 quotas: latestQuotas,
 selectedSlots: draftTopbarSlots,
+settings: latestSettings,
+includeCacheTtl: true,
 });
 mountAddSlot.setState({
 visible:
@@ -65626,6 +66843,7 @@ capsuleSlotConfigs: draftCapsuleSlotConfigs,
 };
 }
 function renderSettings(settings,{windowBridge,hostPlatform,quotas}){
+latestSettings = settings;
 latestWindowBridge = windowBridge;
 latestHostPlatform = hostPlatform;
 latestQuotas = quotas;
@@ -65672,6 +66890,7 @@ patchAttr(mountSection.el,'hidden',!next);
 function destroy(){
 cancelMountHoverHide();
 destroyLiveHoverWidget();
+liveHoverScrollbar.destroy();
 mountBridgeNotice.destroy();
 capsulePreviewWidget.destroy();
 capsuleHoverModeToggle.destroy();
@@ -68363,6 +69582,10 @@ detectExternalQuotaToggle.setProps({modelValue: nextEnabled ? 'on' : 'off'});
 await savePreferencePatch({detectExternalQuotaUsage: nextEnabled},showHostFeedback);
 },
 });
+const promptCacheConfig = PromptCacheAlertConfig({
+onLayoutChange:()=> getProps().onLayoutChange?.(),
+onSavePatch:(patch)=> savePreferencePatch(patch,showHostFeedback),
+});
 const cliUsageHookLabelEl = h('span',{
 className: 'settings-action-title',
 text: t('settings.str.cliUsageHookToggle'),
@@ -68497,6 +69720,7 @@ detectExternalQuotaDescEl,
 ]),
 detectExternalQuotaToggle.el,
 ]),
+promptCacheConfig.el,
 cliUsageHookRow,
 macWrapperCleanRow,
 ],
@@ -69436,6 +70660,7 @@ modelValue: draftDetectExternalQuotaUsage ? 'on' : 'off',
 cliUsageHookToggle.setProps({
 modelValue: draftEnableCliUsageHook ? 'on' : 'off',
 });
+promptCacheConfig.refs.update({settings,models: contextWindowModels});
 syncHostIntegrationRows();
 quotaReserveToggle.setProps({
 modelValue: draftExperimentalQuotaReservation ? 'on' : 'off',
@@ -69445,7 +70670,6 @@ renderContextWindows();
 networkProxyCard.refs.update({
 settings,
 networkProxy: latestNetworkProxy,
-hostPlatform: latestHostPlatform,
 });
 }
 function refreshLabels(){
@@ -69473,6 +70697,7 @@ modelValue: draftDetectExternalQuotaUsage ? 'on' : 'off',
 cliUsageHookToggle.setProps({
 modelValue: draftEnableCliUsageHook ? 'on' : 'off',
 });
+promptCacheConfig.refs.refreshLabels();
 syncHostIntegrationRows();
 patchText(expTitleEl,t('settings.oth.expTitle'));
 patchText(quotaReserveLabelEl,t('settings.oth.quotaReserveLabel'));
@@ -69521,6 +70746,7 @@ stepModelSelect.destroy();
 autoLaunchToggle.destroy();
 remoteSshToggle.destroy();
 detectExternalQuotaToggle.destroy();
+promptCacheConfig.destroy();
 cliUsageHookToggle.destroy();
 quotaReserveToggle.destroy();
 developerModeToggle.destroy();
@@ -69539,6 +70765,7 @@ stepModelSelect,
 autoLaunchToggle,
 remoteSshToggle,
 detectExternalQuotaToggle,
+promptCacheConfig,
 cliUsageHookRow,
 cliUsageHookToggle,
 cliUsageHookDescEl,
@@ -69669,11 +70896,17 @@ try{
 const res = await triggerPluginUpdate();
 if(disposed)return;
 if(!res?.ok){
-uiStore.setState({activeView: 'settings'});
+navigateToPluginUpdateFailure(res?.message || t('settings.gen.updateSkippedMsg'),{
+tone: res?.skipped ? 'warn' : 'error',
+});
 }
 } catch(error){
 console.error('Header plugin update failed',error);
-if(!disposed)uiStore.setState({activeView: 'settings'});
+if(!disposed){
+navigateToPluginUpdateFailure(error?.message || t('settings.gen.updateFailedMsg'),{
+tone: 'error',
+});
+}
 } finally{
 isHeaderUpdating = false;
 if(!disposed){
@@ -73926,14 +75159,80 @@ networkProxy: st.telemetry?.networkProxy,
 }),
 syncActiveTab
 );
+let disposed = false;
+let lastHandledFocusId = 0;
+const focusRafIds = new Set();
+function cancelFocusFrames(){
+const cancelRaf =
+typeof cancelAnimationFrame === 'function'
+? cancelAnimationFrame
+: typeof window !== 'undefined' && typeof window.cancelAnimationFrame === 'function'
+? window.cancelAnimationFrame.bind(window)
+: null;
+if(cancelRaf){
+for(const id of focusRafIds)cancelRaf(id);
+}
+focusRafIds.clear();
+}
+function scrollTargetIntoSettingsViewport(targetEl){
+if(disposed || !targetEl || getVisibleMonitorView(uiStore.getState())!== 'settings')return;
+const scroller = viewScrollbar?.refs?.contentEl;
+const scrollerRect = scroller?.getBoundingClientRect?.();
+const targetRect = targetEl.getBoundingClientRect?.();
+if(
+scroller &&
+scrollerRect &&
+targetRect &&
+scrollerRect.height > 0 &&
+targetRect.height > 0 &&
+scroller.scrollHeight > scroller.clientHeight
+){
+const nextTop = Math.max(0,scroller.scrollTop +(targetRect.top - scrollerRect.top)- 8);
+if(typeof scroller.scrollTo === 'function'){
+scroller.scrollTo({top: nextTop,behavior: 'smooth'});
+} else{
+scroller.scrollTop = nextTop;
+}
+} else if(typeof targetEl.scrollIntoView === 'function'){
+targetEl.scrollIntoView({behavior: 'smooth',block: 'nearest'});
+}
+viewScrollbar?.refresh();
+}
+function focusRequestedSettingsSection(){
+const ui = uiStore.getState();
+const target = ui.settingsFocusTarget;
+if(!target || getVisibleMonitorView(ui)!== 'settings')return;
+if(target.tab && target.tab !==(ui.settingsSubTab || 'general'))return;
+if(target.id && target.id === lastHandledFocusId)return;
+lastHandledFocusId = target.id || lastHandledFocusId;
+consumeSettingsFocusTarget(target.id);
+const targetEl = target.section === 'plugin-update' ? generalTab.refs.cloudPanel : null;
+if(!targetEl)return;
+scrollTargetIntoSettingsViewport(targetEl);
+const requestRaf =
+typeof requestAnimationFrame === 'function'
+? requestAnimationFrame
+: typeof window !== 'undefined' && typeof window.requestAnimationFrame === 'function'
+? window.requestAnimationFrame.bind(window)
+: null;
+if(requestRaf){
+const rafId = requestRaf(()=>{
+focusRafIds.delete(rafId);
+scrollTargetIntoSettingsViewport(targetEl);
+});
+focusRafIds.add(rafId);
+}
+}
 const unsubUi = uiStore.subscribe(
 (st)=>({
 activeView: getVisibleMonitorView(st),
 settingsSubTab: st.settingsSubTab,
+settingsFocusTarget: st.settingsFocusTarget,
 }),
 (slice)=>{
 applyActiveSubTab(slice.settingsSubTab,slice.activeView);
 syncActiveTab();
+focusRequestedSettingsSection();
 }
 );
 const unsubI18n = i18nStore.subscribe(
@@ -73951,6 +75250,8 @@ refreshScroll();
 }
 );
 onCleanup(()=>{
+disposed = true;
+cancelFocusFrames();
 unsubTelemetry();
 unsubUi();
 unsubI18n();
@@ -74161,11 +75462,83 @@ uiStore.setState({ctxInspectorAgentId: nextMode});
 }
 }
 syncContextAgentModeFromSettings(telemetryStore.getState().telemetry?.settings);
+
+let standaloneCacheTickTimer = null;
+const notifiedStandaloneCacheCycles = new Set();
+function stopStandaloneCacheTicker(){
+if(standaloneCacheTickTimer){
+clearInterval(standaloneCacheTickTimer);
+standaloneCacheTickTimer = null;
+}
+}
+function checkStandalonePromptCacheAlert(){
+if(isWindowOverlayMode()){
+stopStandaloneCacheTicker();
+return;
+}
+const telemetry = telemetryStore.getState().telemetry;
+const settings = telemetry?.settings;
+const promptCache = telemetry?.activeConversation?.promptCache || null;
+const ev = evaluatePromptCacheStatus(promptCache,settings);
+const overlayAlertEnabled = normalizePromptCacheOverlayAlert(settings?.promptCacheOverlayAlert);
+if(!ev.enabled || !overlayAlertEnabled || !ev.cycleKey){
+stopStandaloneCacheTicker();
+return;
+}
+if(ev.shouldAlert && !notifiedStandaloneCacheCycles.has(ev.cycleKey)){
+notifiedStandaloneCacheCycles.add(ev.cycleKey);
+while(notifiedStandaloneCacheCycles.size > 32){
+const oldest = notifiedStandaloneCacheCycles.values().next().value;
+if(!oldest)break;
+notifiedStandaloneCacheCycles.delete(oldest);
+}
+showUiToast({
+message: t('promptCache.alertExpiringTitle',{
+time: formatPromptCacheCountdown(ev.remainingSec),
+}),
+detail: t('promptCache.alertMeta',{
+model: ev.modelLabel || ev.modelFamily || t('fmt.unknownModel'),
+ctx: formatPromptCacheContextSummary(ev.contextPct,ev.contextTokens),
+}),
+actionLabel: t('promptCache.copyCompactBtn'),
+onAction:()=>{
+void copyPlainTextToClipboard('/compact').then((ok)=>{
+if(ok){
+showUiToast({
+message: t('promptCache.copiedCompactToast'),
+tone: 'ok',
+durationMs: 2200,
+});
+}
+});
+},
+tone: 'warn',
+durationMs: 12000,
+});
+}
+const shouldTick =
+(ev.state === 'warm' || ev.state === 'expiring')&&
+!notifiedStandaloneCacheCycles.has(ev.cycleKey);
+if(shouldTick && !standaloneCacheTickTimer){
+standaloneCacheTickTimer = setInterval(()=>{
+checkStandalonePromptCacheAlert();
+},1000);
+} else if(!shouldTick){
+stopStandaloneCacheTicker();
+}
+}
 const unsubStepCount = telemetryStore.subscribe(
 (st)=>({
 stepCount: st.telemetry?.activeConversation?.stepCount ?? 0,
 totalStepsAllAgents: st.telemetry?.activeConversation?.totalStepsAllAgents ?? 0,
 subagentCount: st.telemetry?.activeConversation?.subagentCount ?? 0,
+promptCache: st.telemetry?.activeConversation?.promptCache ?? null,
+promptCacheAlertEnabled: st.telemetry?.settings?.promptCacheAlertEnabled,
+promptCacheOverlayAlert: st.telemetry?.settings?.promptCacheOverlayAlert,
+promptCacheMinContextPct: st.telemetry?.settings?.promptCacheMinContextPct,
+promptCacheWarnBeforeSec: st.telemetry?.settings?.promptCacheWarnBeforeSec,
+promptCacheFamilyTtlSec: st.telemetry?.settings?.promptCacheFamilyTtlSec,
+promptCacheModelTtlSec: st.telemetry?.settings?.promptCacheModelTtlSec,
 windowMountMode: st.telemetry?.settings?.windowMountMode,
 enableWindowOverlay: st.telemetry?.settings?.enableWindowOverlay,
 contextAgentMode: st.telemetry?.settings?.contextAgentMode,
@@ -74181,8 +75554,10 @@ hostPlatform: st.telemetry?.hostPlatform,
 syncContextAgentModeFromSettings(telemetryStore.getState().telemetry?.settings);
 syncStepsBadge();
 syncGlobalBridgeBanner();
+checkStandalonePromptCacheAlert();
 }
 );
+checkStandalonePromptCacheAlert();
 const unsubScopeBadge = uiStore.subscribe(
 (st)=> st.selectedAgentScope,
 ()=> syncStepsBadge()
@@ -74201,6 +75576,7 @@ patchAttr(bannerSlotEl,'hidden',globalBridgeNotice.el.hasAttribute('hidden'));
 }
 );
 onCleanup(()=>{
+stopStandaloneCacheTicker();
 toastComponent.destroy();
 unsubUi();
 unsubStepCount();
@@ -74235,7 +75611,7 @@ return { App };
 })();
 
 // --- src/components/layout/overlayHostAnchors.js ---
-const { CAPSULE_HOST_ID, PORTAL_HOST_ID, computeCapsuleLayoutMode, isImmediatelyBeforeNode, isIdeExtensionChatFrame, resolveActiveDockTarget, findNativeTopRightAnchor, getLeftSidebarRightEdge, getRightSidebarLayoutElements, getRightSidebarLeftEdge, attachShadowStyles } = (() => {
+const { CAPSULE_HOST_ID, PORTAL_HOST_ID, computeCapsuleLayoutMode, isImmediatelyBeforeNode, isIdeExtensionChatFrame, resolveActiveDockTarget, findNativeTopRightAnchor, getLeftSidebarRightEdge, getRightSidebarLayoutElements, getRightSidebarLeftEdge, resolveHostChatAlertGeometry, attachShadowStyles } = (() => {
 const CAPSULE_HOST_ID = 'ag-usage-monitor-capsule';
 const PORTAL_HOST_ID = 'ag-usage-monitor-portal';
 
@@ -75066,6 +76442,112 @@ return Math.floor(tr.right);
 return 0;
 }
 
+function resolveHostChatAlertGeometry(capsuleNode = null,portalNode = null){
+const vw = Number(typeof window !== 'undefined' ? window.innerWidth || 1280 : 1280);
+const vh = Number(typeof window !== 'undefined' ? window.innerHeight || 800 : 800);
+let paneLeft = 0;
+let paneRight = vw;
+let paneTop = 0;
+const paneBottom = vh;
+if(!isIdeExtensionChatFrame()){
+const leftEdge = getLeftSidebarRightEdge(vw);
+const rightEdge = getRightSidebarLeftEdge(vw);
+if(leftEdge > 0 && leftEdge < vw - 220){
+paneLeft = leftEdge;
+}
+if(rightEdge > paneLeft + 220){
+paneRight = Math.min(vw,rightEdge);
+}
+const tbEl = findHostTitlebar();
+if(tbEl && !isNodeOrAncestorHidden(tbEl)&& tbEl.getBoundingClientRect){
+const tr = tbEl.getBoundingClientRect();
+if(tr.bottom > 0 && tr.bottom <= 72 && tr.width >= 200){
+paneTop = Math.round(tr.bottom);
+}
+}
+}
+const paneRect ={
+left: Math.max(0,Math.round(paneLeft)),
+top: Math.max(0,Math.round(paneTop)),
+right: Math.min(vw,Math.round(paneRight)),
+bottom: Math.round(paneBottom),
+width: Math.max(200,Math.round(paneRight - paneLeft)),
+height: Math.max(160,Math.round(paneBottom - paneTop)),
+};
+let composerRect = null;
+if(typeof document !== 'undefined' && typeof document.querySelectorAll === 'function'){
+const capEl = capsuleNode || document.getElementById?.(CAPSULE_HOST_ID)|| null;
+const porEl = portalNode || document.getElementById?.(PORTAL_HOST_ID)|| null;
+const desc = findHostComposerAutoTarget(capEl,porEl);
+const cardRect = desc?.titlebar?.getBoundingClientRect?.();
+if(
+cardRect &&
+cardRect.width >= 180 &&
+cardRect.height >= 36 &&
+cardRect.height <= Math.min(440,paneRect.height * 0.72)&&
+cardRect.top >= paneRect.top + 32 &&
+cardRect.bottom <= vh + 8
+){
+composerRect ={
+left: Math.round(cardRect.left),
+top: Math.round(cardRect.top),
+right: Math.round(cardRect.right),
+bottom: Math.round(cardRect.bottom),
+width: Math.round(cardRect.width),
+height: Math.round(cardRect.height),
+};
+} else{
+const rawEditors = querySimpleSelectorList(document,[
+'textarea',
+'[contenteditable="true"]',
+'[role="textbox"]',
+'[data-lexical-editor]',
+'.ProseMirror',
+]);
+let best = null;
+let bestScore = -Infinity;
+for(const ed of rawEditors){
+if(!ed || capEl?.contains?.(ed)|| porEl?.contains?.(ed))continue;
+if(isNodeHiddenByStyle(ed)|| hasExcludedComposerAncestor(ed))continue;
+const er = resolveComposerEditorRect(ed);
+if(!er || er.width < 160 || er.height < 16 || er.height > 360)continue;
+if(er.top < paneRect.top + 40 || er.bottom > vh + 8)continue;
+const score = er.bottom + er.width * 0.25;
+if(score > bestScore){
+bestScore = score;
+let boxRect = er;
+let p = ed.parentElement || ed.parentNode;
+for(let d = 0;d < 4 && p && p !== document.body;d += 1){
+const pr = p.getBoundingClientRect?.();
+if(
+pr &&
+pr.width >= er.width &&
+pr.width <= paneRect.width - 8 &&
+pr.height >= er.height &&
+pr.height <= Math.min(340,paneRect.height * 0.65)
+){
+boxRect = pr;
+}
+p = p.parentElement || p.parentNode;
+}
+best = boxRect;
+}
+}
+if(best){
+composerRect ={
+left: Math.round(best.left),
+top: Math.round(best.top),
+right: Math.round(best.right),
+bottom: Math.round(best.bottom),
+width: Math.round(best.width),
+height: Math.round(best.height),
+};
+}
+}
+}
+return{paneRect,composerRect};
+}
+
 const CAPSULE_EXCLUDED_CSS_SECTIONS = new Set([
 'src/styles/views-overview.css',
 'src/styles/views-consumption.css',
@@ -75119,7 +76601,7 @@ const styleEl = document.createElement('style');
 styleEl.textContent = slimCapsule ? buildSlimCapsuleCss(fullCss): fullCss;
 shadowRoot.appendChild(styleEl);
 }
-return { CAPSULE_HOST_ID, PORTAL_HOST_ID, computeCapsuleLayoutMode, isImmediatelyBeforeNode, isIdeExtensionChatFrame, resolveActiveDockTarget, findNativeTopRightAnchor, getLeftSidebarRightEdge, getRightSidebarLayoutElements, getRightSidebarLeftEdge, attachShadowStyles };
+return { CAPSULE_HOST_ID, PORTAL_HOST_ID, computeCapsuleLayoutMode, isImmediatelyBeforeNode, isIdeExtensionChatFrame, resolveActiveDockTarget, findNativeTopRightAnchor, getLeftSidebarRightEdge, getRightSidebarLayoutElements, getRightSidebarLeftEdge, resolveHostChatAlertGeometry, attachShadowStyles };
 })();
 
 // --- src/components/layout/overlay/overlayPlacement.js ---
@@ -76360,7 +77842,7 @@ return normalizeHoverInteractive(telemetryStore.getState().telemetry?.settings?.
 }
 function resolveSlotHoverKind(slotKey){
 if(!slotKey)return '';
-if(slotKey === 'context')return 'ctx';
+if(slotKey === 'context' || slotKey === 'cache_ttl')return 'ctx';
 if(
 slotKey === 'quota_auto' ||
 slotKey === 'gemini_5h' ||
@@ -76609,6 +78091,14 @@ multiPinBadge,
 ]),
 multiRunningMetaEl,
 ]);
+const multiBodyEl = h('div',{className: 'wm-multi-body'},[
+multiEmptyEl,
+multiRunningWidget.el,
+]);
+const multiScrollbar = CustomScrollbar({
+contentEl: multiBodyEl,
+className: 'wm-multi-scroll-host is-compact-scroll',
+});
 const multiPanelEl = h(
 'div',
 {
@@ -76630,7 +78120,7 @@ scheduleMultiHoverClose();
 }
 },
 },
-[multiHeaderEl,multiEmptyEl,multiRunningWidget.el]
+[multiHeaderEl,multiScrollbar.el]
 );
 const hoverMotionCoordinator = createHoverMotionCoordinator();
 const hoverMotion = createHoverSurfaceMotion({
@@ -76657,7 +78147,7 @@ return getEffectiveCapsuleHoverMode()=== 'slot' && activeHoverSlotKey
 :[hoverWidgetsContainer];
 }
 function getMultiContentEls(){
-return[multiHeaderEl,multiEmptyEl,multiRunningWidget.el];
+return[multiHeaderEl,multiScrollbar.el];
 }
 function getCurrentHoverAnchorX(){
 if(getEffectiveCapsuleHoverMode()=== 'slot' && activeHoverSlotEl){
@@ -76793,6 +78283,7 @@ frameId = requestAnimationFrame(()=>{
 layoutFrames.delete(frameId);
 if(isDisposed()||(refreshScrollbars && !popoverOpen))return;
 positionFloatingElements();
+if(multiOpen)multiScrollbar.refresh();
 if(refreshScrollbars)refreshActiveViewScrollbars();
 });
 layoutFrames.add(frameId);
@@ -76840,6 +78331,7 @@ if(wasMultiOpen){
 renderCapsuleTelemetry();
 multiRunningWidget.refs.resumeTicker();
 positionFloatingElements();
+multiScrollbar.refresh({sync: true});
 return;
 }
 if(!handoff && !pinned){
@@ -76859,6 +78351,7 @@ onMeasureAndPosition:()=>{
 renderCapsuleTelemetry();
 multiRunningWidget.refs.resumeTicker();
 positionFloatingElements();
+multiScrollbar.refresh({sync: true});
 },
 });
 if(!multiMotion.isMorphing()){
@@ -76869,6 +78362,7 @@ multiMotion.prepareFreshOpen({instant});
 renderCapsuleTelemetry();
 multiRunningWidget.refs.resumeTicker();
 positionFloatingElements();
+multiScrollbar.refresh({sync: true});
 queueLayoutSync();
 }
 } else{
@@ -77037,6 +78531,7 @@ multiRunningWidget.refs.update({
 items: rawRunningList,
 hostRouteConversationId,
 });
+multiScrollbar.refresh();
 if(wasEmpty !== isEmpty){
 morphMultiLayoutChange();
 }
@@ -77061,6 +78556,7 @@ singleSlotKind = targetKind;
 if(targetKind === 'ctx'){
 singleSlotWidget = ContextWindowWidget({
 mode: 'hover',
+singleSlot: true,
 interactiveInspector: false,
 hoverInteractive: true,
 isVisibleFn:()=> Boolean(tooltipOpen && !isDisposed()),
@@ -77210,6 +78706,7 @@ scope.add(()=> hoverMotion.destroy());
 scope.add(()=> multiMotion.destroy());
 scope.add(()=> hoverMotionCoordinator.clear());
 scope.add(()=> multiRunningWidget.destroy());
+scope.add(()=> multiScrollbar.destroy());
 scope.add(()=> hoverWidgetHost.destroy());
 scope.add(()=> destroySingleSlotWidget());
 scope.add(()=> appInstance?.destroy());
@@ -77835,13 +79332,17 @@ try{
 const res = await triggerPluginUpdate();
 if(disposed)return;
 if(!res?.ok){
-uiStore.setState({activeView: 'settings'});
+navigateToPluginUpdateFailure(res?.message || t('settings.gen.updateSkippedMsg'),{
+tone: res?.skipped ? 'warn' : 'error',
+});
 setPopoverOpen(true);
 }
 } catch(error){
 console.error('Overlay plugin update failed',error);
 if(!disposed){
-uiStore.setState({activeView: 'settings'});
+navigateToPluginUpdateFailure(error?.message || t('settings.gen.updateFailedMsg'),{
+tone: 'error',
+});
 setPopoverOpen(true);
 }
 } finally{
@@ -78085,12 +79586,206 @@ renderCapsuleTelemetry,inspectSessionInMonitor,
 scope.add(panels.destroy);
 const{popoverEl,hoverTipEl,multiPanelEl} = panels.elements;
 const{setPopoverOpen,setTooltipOpen,setMultiOpen,recordPointerCoords,scheduleMultiHoverClose,isPointerInMultiZone,isPointerStillInCapsule,refreshActiveViewScrollbars,schedulePopoverLayoutSync,renderMultiRunningPanel,renderHoverWidgets} = panels;
-const theme = createOverlayTheme({capsuleHost,portalHost,panelElements:[popoverEl,hoverTipEl,multiPanelEl],isDisposed:()=> disposed,getSettings:()=> telemetryStore.getState().telemetry?.settings});
+
+const cacheAlertTitleEl = h('div',{className: 'wm-cache-alert-title',text: ''});
+const cacheAlertMetaEl = h('div',{className: 'wm-cache-alert-meta text-mono',text: ''});
+const cacheAlertCopyTextEl = h('span',{text: t('promptCache.copyCompactBtn')});
+let activeCacheAlertCycleKey = '';
+let cacheAlertCopyTimer = null;
+let cacheTickTimer = null;
+const dismissedCacheAlertCycles = new Set();
+function rememberDismissedCacheCycle(cycleKey){
+if(!cycleKey)return;
+if(dismissedCacheAlertCycles.has(cycleKey))dismissedCacheAlertCycles.delete(cycleKey);
+dismissedCacheAlertCycles.add(cycleKey);
+while(dismissedCacheAlertCycles.size > 32){
+const oldest = dismissedCacheAlertCycles.values().next().value;
+if(!oldest)break;
+dismissedCacheAlertCycles.delete(oldest);
+}
+}
+function stopCacheTickTimer(){
+if(cacheTickTimer){
+clearInterval(cacheTickTimer);
+cacheTickTimer = null;
+}
+}
+function hideCacheAlertToast({markDismissed = false} ={}){
+if(markDismissed && activeCacheAlertCycleKey){
+rememberDismissedCacheCycle(activeCacheAlertCycleKey);
+}
+activeCacheAlertCycleKey = '';
+if(cacheAlertCopyTimer){
+clearTimeout(cacheAlertCopyTimer);
+cacheAlertCopyTimer = null;
+}
+patchText(cacheAlertCopyTextEl,t('promptCache.copyCompactBtn'));
+patchAttr(cacheAlertGlowEl,'hidden',true);
+patchAttr(cacheAlertToastEl,'hidden',true);
+}
+const cacheAlertCopyBtn = h(
+'button',
+{
+type: 'button',
+className: 'wm-cache-alert-copy-btn',
+onClick: async(e)=>{
+e?.stopPropagation?.();
+const ok = await copyPlainTextToClipboard('/compact');
+if(disposed)return;
+if(ok){
+patchText(cacheAlertCopyTextEl,t('promptCache.copiedCompactBtn'));
+if(cacheAlertCopyTimer)clearTimeout(cacheAlertCopyTimer);
+cacheAlertCopyTimer = setTimeout(()=>{
+cacheAlertCopyTimer = null;
+if(!disposed)patchText(cacheAlertCopyTextEl,t('promptCache.copyCompactBtn'));
+},1800);
+}
+},
+},
+[createSvgIcon('copy',{size: 11}),cacheAlertCopyTextEl]
+);
+const cacheAlertCloseBtn = h(
+'button',
+{
+type: 'button',
+className: 'wm-cache-alert-close-btn',
+'aria-label': t('promptCache.dismissAlert'),
+title: t('promptCache.dismissAlert'),
+onClick:(e)=>{
+e?.stopPropagation?.();
+hideCacheAlertToast({markDismissed: true});
+},
+},
+[createSvgIcon('close',{size: 11})]
+);
+const cacheAlertGlowEl = h('div',{
+className: 'wm-cache-alert-glow',
+'aria-hidden': 'true',
+hidden: true,
+});
+const cacheAlertToastEl = h(
+'div',
+{
+className: 'wm-cache-alert-toast',
+role: 'status',
+'aria-live': 'polite',
+hidden: true,
+},
+[
+createSvgIcon('warning',{size: 14,className: 'wm-cache-alert-icon'}),
+h('div',{className: 'wm-cache-alert-body'},[cacheAlertTitleEl,cacheAlertMetaEl]),
+h('div',{className: 'wm-cache-alert-actions'},[cacheAlertCopyBtn,cacheAlertCloseBtn]),
+]
+);
+scope.add(()=>{
+stopCacheTickTimer();
+if(cacheAlertCopyTimer){
+clearTimeout(cacheAlertCopyTimer);
+cacheAlertCopyTimer = null;
+}
+});
+function positionCacheAlertElements(){
+if(disposed || cacheAlertToastEl.hasAttribute('hidden'))return;
+const vh = Number(typeof window !== 'undefined' ? window.innerHeight || 800 : 800);
+const{paneRect,composerRect} = resolveHostChatAlertGeometry(capsuleHost,portalHost);
+if(cacheAlertGlowEl.style){
+cacheAlertGlowEl.style.left = `${paneRect.left}px`;
+cacheAlertGlowEl.style.top = `${paneRect.top}px`;
+cacheAlertGlowEl.style.width = `${paneRect.width}px`;
+cacheAlertGlowEl.style.height = `${paneRect.height}px`;
+}
+if(cacheAlertToastEl.style){
+const availW = Math.max(240,paneRect.width - 24);
+const maxBarW = composerRect
+? Math.max(260,Math.min(composerRect.width,availW,520))
+: Math.min(availW,460);
+const rawCenterX = composerRect
+? composerRect.left + composerRect.width / 2
+: paneRect.left + paneRect.width / 2;
+const halfMin = Math.min(maxBarW / 2,availW / 2);
+const clampedCenterX = Math.max(
+paneRect.left + 12 + halfMin,
+Math.min(paneRect.right - 12 - halfMin,rawCenterX)
+);
+const bottomPx = composerRect
+? Math.max(18,Math.min(vh - paneRect.top - 72,Math.round(vh - composerRect.top + 10)))
+: 24;
+cacheAlertToastEl.style.left = `${Math.round(clampedCenterX)}px`;
+cacheAlertToastEl.style.bottom = `${bottomPx}px`;
+cacheAlertToastEl.style.maxWidth = `${Math.round(maxBarW)}px`;
+}
+}
+function syncOverlayPromptCacheAlert(telemetry){
+const promptCache = telemetry?.activeConversation?.promptCache || null;
+const settings = telemetry?.settings || null;
+const ev = evaluatePromptCacheStatus(promptCache,settings);
+const overlayAlertEnabled = normalizePromptCacheOverlayAlert(settings?.promptCacheOverlayAlert);
+const needLiveTick =
+ev.enabled &&
+!document.hidden &&
+(ev.state === 'warm' || ev.state === 'expiring');
+if(needLiveTick && !cacheTickTimer){
+cacheTickTimer = setInterval(()=>{
+if(disposed || document.hidden){
+stopCacheTickTimer();
+return;
+}
+renderCapsuleTelemetry();
+},1000);
+} else if(!needLiveTick){
+stopCacheTickTimer();
+}
+if(!ev.enabled || !overlayAlertEnabled || !ev.cycleKey){
+hideCacheAlertToast();
+return;
+}
+const canKeepVisibleExpired =
+ev.state === 'expired' &&
+activeCacheAlertCycleKey === ev.cycleKey &&
+!dismissedCacheAlertCycles.has(ev.cycleKey);
+const shouldShowExpiring =
+ev.shouldAlert && !dismissedCacheAlertCycles.has(ev.cycleKey);
+if(!shouldShowExpiring && !canKeepVisibleExpired){
+hideCacheAlertToast();
+return;
+}
+activeCacheAlertCycleKey = ev.cycleKey;
+const titleText =
+ev.state === 'expired'
+? t('promptCache.alertExpiredTitle')
+: t('promptCache.alertExpiringTitle',{
+time: formatPromptCacheCountdown(ev.remainingSec),
+});
+const metaText = t('promptCache.alertMeta',{
+model: ev.modelLabel || ev.modelFamily || t('fmt.unknownModel'),
+ctx: formatPromptCacheContextSummary(ev.contextPct,ev.contextTokens),
+});
+patchText(cacheAlertTitleEl,titleText);
+patchText(cacheAlertMetaEl,metaText);
+patchClasses(cacheAlertGlowEl,{
+'is-expired': ev.state === 'expired',
+});
+patchClasses(cacheAlertToastEl,{
+'is-expired': ev.state === 'expired',
+});
+patchAttr(cacheAlertGlowEl,'hidden',false);
+patchAttr(cacheAlertToastEl,'hidden',false);
+positionCacheAlertElements();
+}
+const theme = createOverlayTheme({
+capsuleHost,
+portalHost,
+panelElements:[popoverEl,hoverTipEl,multiPanelEl,cacheAlertGlowEl,cacheAlertToastEl],
+isDisposed:()=> disposed,
+getSettings:()=> telemetryStore.getState().telemetry?.settings,
+});
 scope.add(theme.dispose);
 const{syncPortalAppearance,ensureWorkbenchThemeObserved} = theme;
+portalShadow.appendChild(cacheAlertGlowEl);
 portalShadow.appendChild(multiPanelEl);
 portalShadow.appendChild(hoverTipEl);
 portalShadow.appendChild(popoverEl);
+portalShadow.appendChild(cacheAlertToastEl);
 syncPortalAppearance(initialSettings);
 (document.body || document.documentElement).appendChild(portalHost);
 
@@ -78127,6 +79822,7 @@ patchClasses(multiBtn,{'is-running': false,'is-waiting': false});
 patchCapsuleOdometerText(multiLabel,t('capsule.multiZero'),{resetKey: 'multi'});
 panels.renderLoadingMulti();
 applyCapsuleSlots(slotKeys,{hasTelemetry: false});
+syncOverlayPromptCacheAlert(null);
 return;
 }
 const overlayCtxAgentId = resolveOverlayCtxInspectorAgentId(
@@ -78209,6 +79905,7 @@ patchClasses(capsuleBtn,{
 'is-slot-hover-mode': isSlotHoverMode,
 });
 applyCapsuleSlots(slotKeys,slotCtx);
+syncOverlayPromptCacheAlert(telemetry);
 const updateMode = normalizeClientUpdateMode(
 telemetry.settings?.pluginUpdateMode,
 telemetry.settings?.autoUpdatePlugin
@@ -78313,6 +80010,11 @@ patchAttr(multiBtn,'aria-label',t('capsule.ariaMulti'));
 patchAttr(capsuleBtn,'aria-label',t('capsule.ariaMonitor'));
 patchAttr(topbarUpdateBtn,'aria-label',t('capsule.ariaUpdateTitle'));
 patchAttr(topbarUpdateBtn,'title',t('capsule.ariaUpdateTitle'));
+patchAttr(cacheAlertCloseBtn,'aria-label',t('promptCache.dismissAlert'));
+patchAttr(cacheAlertCloseBtn,'title',t('promptCache.dismissAlert'));
+if(!cacheAlertCopyTimer){
+patchText(cacheAlertCopyTextEl,t('promptCache.copyCompactBtn'));
+}
 panels.refreshLocale();
 renderCapsuleTelemetry();
 }
@@ -78376,12 +80078,16 @@ if(panels.multiOpen && !panels.multiPinned){
 setMultiOpen(false);
 }
 };
-const onWindowResize =()=> updateResponsiveLayout();
+const onWindowResize =()=>{
+updateResponsiveLayout();
+positionCacheAlertElements();
+};
 const onPopState =()=> syncHostRouteIfChanged();
 const onDocFocusIn =()=> syncHostRouteIfChanged();
 const onVisibilityChange =()=>{
 if(document.hidden){
 uiStore.setState({monitorVisible: false});
+stopCacheTickTimer();
 panels.pauseMultiTicker();
 panels.clearPointer();
 if(panels.tooltipOpen){
@@ -78394,7 +80100,7 @@ return;
 }
 if(!document.hidden && !disposed){
 uiStore.setState({monitorVisible: panels.popoverOpen});
-if(panels.multiOpen)renderCapsuleTelemetry();
+renderCapsuleTelemetry();
 syncHostRouteIfChanged();
 }
 };
@@ -78424,6 +80130,7 @@ scheduleDockSync();
 } else{
 placement.syncHostLayout();
 }
+positionCacheAlertElements();
 }
 function scheduleHostDomMutationCheck(){
 if(disposed)return;

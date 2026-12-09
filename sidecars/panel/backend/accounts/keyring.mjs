@@ -6,7 +6,9 @@ import {
   decodeDarwinKeychainStdout,
   unwrapGoKeyringBase64,
 } from './credentials.mjs';
-import { existsSync, readFileSync } from 'node:fs';
+import { isWslEnvironment } from '../core/environment.mjs';
+
+export { isWslEnvironment };
 
 export const HOST_CREDENTIAL_SERVICE = 'gemini';
 export const HOST_CREDENTIAL_ACCOUNT = 'antigravity';
@@ -16,7 +18,6 @@ export const MONITOR_MASTER_KEY_ACCOUNT = 'vault-master-key';
 const UNSUPPORTED_PROBE_TTL_MS = 15_000;
 export const MAX_CACHED_POSIX_ENTRIES = 16;
 
-let cachedHostProcVersion = null;
 const cachedPlatformProbes = new Map();
 function setCachedPlatformProbe(cacheKey, info) {
   if (!cacheKey) return;
@@ -35,33 +36,6 @@ function isSecretServiceMissingStderr(stderr) {
 
 export function isAccountPlatformSupported(platform = process.platform) {
   return platform === 'win32' || platform === 'darwin' || platform === 'linux';
-}
-
-export function isWslEnvironment({
-  platform = process.platform,
-  env = process.env,
-  readProcVersion = null,
-} = {}) {
-  if (platform !== 'linux') return false;
-  if (env?.WSL_DISTRO_NAME || env?.WSL_INTEROP) return true;
-  if (typeof readProcVersion === 'function') {
-    try {
-      return /microsoft|wsl/i.test(String(readProcVersion() || ''));
-    } catch {
-      return false;
-    }
-  }
-  if (process.platform !== 'linux' || env !== process.env) return false;
-  if (cachedHostProcVersion === null) {
-    try {
-      cachedHostProcVersion = existsSync('/proc/version')
-        ? String(readFileSync('/proc/version', 'utf8') || '')
-        : '';
-    } catch {
-      cachedHostProcVersion = '';
-    }
-  }
-  return /microsoft|wsl/i.test(cachedHostProcVersion);
 }
 
 export function appendWslBridgeEnv(baseEnv = {}, keys = []) {

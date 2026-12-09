@@ -1,6 +1,6 @@
 /** @fileoverview 偏好、上下文、启动配置、CLI、多语言动作和独立端口监听器。 */
 
-import { SETTINGS_FILE } from '../core/environment.mjs';
+import { SETTINGS_FILE, detectRemoteHostEnvironment } from '../core/environment.mjs';
 import {
   buildEndpointErrorResponse,
   resolveActionEndpoint,
@@ -9,6 +9,7 @@ import {
   trackEndpointRequestStart,
 } from '../upstream/endpoints.mjs';
 import { callLsRpc, getContextModelCatalog } from '../upstream/rpc.mjs';
+import { clearPromptCacheDesktopAlerts } from './telemetry.mjs';
 import { clearTelemetryBuilderMemo, inFlightRequests } from '../telemetry/service.mjs';
 import {
   collectHostI18nUntranslatedFromActiveTargets,
@@ -42,6 +43,7 @@ import {
 } from '../launcher/posix.mjs';
 import { ensureCliStatusLineConfigured, getCliStatusLineRuntimeStatus } from '../cli/install.mjs';
 import { ensureCliUsageHookConfigured } from '../cli/usage-hook-config.mjs';
+import { detectCurrentHostProduct } from '../launcher/common.mjs';
 import { ensureDesktopLaunchEntriesConfigured, triggerDesktopHostRelaunch } from '../launcher/configure.mjs';
 import { ensureIdeRemoteDebuggingArgv } from '../launcher/ide-argv.mjs';
 import { handleHostI18nGetRequest, handleHostI18nPostAction } from '../host-i18n/service.mjs';
@@ -187,9 +189,7 @@ export function executeSettingsAction(data) {
   const networkProxyChanged =
     String(updated.networkProxyMode || 'system') !== String(current.networkProxyMode || 'system') ||
     String(updated.networkProxyUrl || '') !== String(current.networkProxyUrl || '') ||
-    String(updated.networkProxyBypass || '') !== String(current.networkProxyBypass || '') ||
-    Boolean(updated.networkProxyForceHttp1) !== Boolean(current.networkProxyForceHttp1) ||
-    Boolean(updated.networkProxyAutoRelaunch) !== Boolean(current.networkProxyAutoRelaunch);
+    String(updated.networkProxyBypass || '') !== String(current.networkProxyBypass || '');
   const affectsBackendTelemetry =
     updated.weeklyLimitMode !== current.weeklyLimitMode ||
     updated.weeklyTokenBudget !== current.weeklyTokenBudget ||
@@ -205,6 +205,12 @@ export function executeSettingsAction(data) {
   }
   if (affectsBackendTelemetry) {
     clearTelemetryBuilderMemo();
+  }
+  if (
+    updated.promptCacheAlertEnabled !== true ||
+    updated.promptCacheDesktopNotify !== true
+  ) {
+    clearPromptCacheDesktopAlerts();
   }
   void notifyOverlaySettingsChanged(updated);
   if (
@@ -388,15 +394,59 @@ export function executeResetSettingsAction() {
   };
 }
 
-export async function executeBridgeRelaunchAction(data = {}) {
+export async function executeBridgeRelaunchAction(data = {}, opts = {}) {
   const payload = isPlainObject(data) ? data : {};
   const action = String(payload.action || 'relaunch').trim().toLowerCase();
   const rawProduct = String(payload.product || 'auto').trim().toLowerCase();
+  const env = opts?.env || process.env;
+  const platform = opts?.platform || process.platform;
   const bridgeSnap = getDefaultWindowBridgeStatus();
+  const remoteHost = detectRemoteHostEnvironment({
+    env,
+    platform,
+    ...(opts?.procVersion !== undefined ? { procVersion: opts.procVersion } : {}),
+    ...(typeof opts?.readProcVersion === 'function' ? { readProcVersion: opts.readProcVersion } : {}),
+    ...(opts?.execPath !== undefined ? { execPath: opts.execPath } : {}),
+  });
+  const hasExplicitEnvOverride =
+    opts?.env !== undefined ||
+    opts?.platform !== undefined ||
+    opts?.procVersion !== undefined ||
+    typeof opts?.readProcVersion === 'function' ||
+    opts?.execPath !== undefined;
+  const isRemoteHost = hasExplicitEnvOverride
+    ? Boolean(remoteHost.isRemoteHost)
+    : Boolean(bridgeSnap?.isRemoteHost || remoteHost.isRemoteHost);
+  const isWslRemote = hasExplicitEnvOverride
+    ? Boolean(remoteHost.isWslRemote)
+    : Boolean(bridgeSnap?.isWslRemote || remoteHost.isWslRemote);
+  const remoteKind = isWslRemote
+    ? 'wsl'
+    : remoteHost.remoteKind || String(bridgeSnap?.remoteKind || '') || (isRemoteHost ? 'ssh' : '');
+  if (isRemoteHost) {
+    return {
+      status: 400,
+      contentType: 'application/json',
+      headers: { 'Cache-Control': 'no-store' },
+      body: JSON.stringify({
+        ok: false,
+        errorCode: 'unsupported_remote_host',
+        isRemoteHost: true,
+        isWslRemote,
+        remoteKind,
+        error: isWslRemote
+          ? 'Host relaunch is unavailable inside WSL; manage window mount from the local host'
+          : 'Host relaunch is unavailable in a remote SSH environment; manage window mount from the local host',
+      }),
+    };
+  }
+  const snapProduct = String(bridgeSnap?.targetProduct || '').trim().toLowerCase();
   const preferredProduct =
     rawProduct === 'ide' || rawProduct === 'desktop'
       ? rawProduct
-      : String(bridgeSnap?.targetProduct || 'auto').trim().toLowerCase() || 'auto';
+      : snapProduct === 'ide' || snapProduct === 'desktop'
+        ? snapProduct
+        : detectCurrentHostProduct() || 'auto';
 
   if (action === 'create_macos_wrapper') {
     const targetProd = preferredProduct === 'ide' ? 'ide' : 'desktop';

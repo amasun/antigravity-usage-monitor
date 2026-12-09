@@ -47,6 +47,7 @@ import {
 import { PLUGIN_ROOT } from '../core/paths.mjs';
 import { basename, dirname, join } from 'node:path';
 import {
+  chmodSync,
   cpSync,
   existsSync,
   mkdirSync,
@@ -56,15 +57,18 @@ import {
   statSync,
   writeFileSync,
 } from 'node:fs';
+import { inflateRawSync } from 'node:zlib';
 import { loadJson, saveJson } from '../storage/cache/json-files.mjs';
+import {
+  normalizeNetworkProxyMode,
+  normalizeNetworkProxyUrl,
+} from '../../shared/settings-normalization.mjs';
 import { loadSettings } from '../settings/store.mjs';
 import {
-  MANAGED_PROXY_ENV_KEYS,
-  NETWORK_PROXY_MANAGED_ENV_KEY,
+  PLUGIN_PROXY_ENV_KEYS,
   resolveEffectivePluginProxyUrl,
 } from '../proxy/system-proxy.mjs';
 import { fetchHttpsViaExplicitProxy } from '../proxy/tunnel.mjs';
-import { applyOrClearManagedProxyEnv } from '../proxy/host-profile.mjs';
 import {
   DEFERRED_UPDATE_TRIGGER_FILES,
   STALE_UPDATE_STAGING_MAX_AGE_MS,
@@ -72,6 +76,7 @@ import {
   formatCorruptedCoreFilesError,
   inspectRequiredPluginFiles,
   normalizeUpdatePathKey,
+  recoverStagedGitFastForwardUpdate,
   runUpdaterExecFile,
   verifyPluginJsSyntax,
 } from './staged-apply.mjs';
@@ -96,7 +101,8 @@ async function fetchPluginRemoteViaProxy(url, { headers = {}, timeoutMs = 15000,
   if (activeAddr !== 'test.invalid' && String(url || '').startsWith('https://')) {
     const settings = loadSettings();
     const isExplicitManualProxy =
-      settings?.developerModeEnabled === true && settings?.networkProxyMode === 'manual';
+      normalizeNetworkProxyMode(settings?.networkProxyMode) === 'manual' &&
+      Boolean(normalizeNetworkProxyUrl(settings?.networkProxyUrl));
     let proxyUrl = '';
     try {
       const host = new URL(url).hostname;
@@ -132,22 +138,24 @@ async function resolveGitNetworkExecOpts(remoteUrl = '') {
   if (activeAddr === 'test.invalid') return {};
   try {
     const settings = loadSettings();
+    const mode = normalizeNetworkProxyMode(settings?.networkProxyMode);
     const remoteHost = extractGitRemoteHostname(remoteUrl);
     const proxyUrl = await resolveEffectivePluginProxyUrl(remoteHost, { settings }).catch(() => '');
-    const hadManagedInEnv = Boolean(String(process.env?.[NETWORK_PROXY_MANAGED_ENV_KEY] || '').trim());
     if (!proxyUrl) {
-      if (!hadManagedInEnv) return {};
+      if (mode !== 'off') return {};
       const cleanedEnv = { ...process.env };
-      applyOrClearManagedProxyEnv(
-        cleanedEnv,
-        { active: false, clearManaged: true },
-        { hadManagedInEnv: true }
-      );
-      return { env: cleanedEnv };
+      let stripped = false;
+      for (const key of PLUGIN_PROXY_ENV_KEYS) {
+        if (cleanedEnv[key] !== undefined) {
+          delete cleanedEnv[key];
+          stripped = true;
+        }
+      }
+      return stripped ? { env: cleanedEnv } : {};
     }
     const envCopy = { ...process.env };
     const bypass = settings?.networkProxyBypass || 'localhost,127.0.0.1,::1';
-    for (const key of MANAGED_PROXY_ENV_KEYS) {
+    for (const key of PLUGIN_PROXY_ENV_KEYS) {
       envCopy[key] = key.toLowerCase() === 'no_proxy' ? bypass : proxyUrl;
     }
     return { env: envCopy };
@@ -447,64 +455,213 @@ export function resolveMigratedGitRemoteUrl(rawUrl) {
 const MAX_UPDATE_ARCHIVE_UNCOMPRESSED_BYTES = 100 * 1024 * 1024;
 const MAX_UPDATE_ARCHIVE_ENTRIES = 2000;
 
-/**
- * 在解压前零子进程扫描 ZIP Central Directory，拒绝路径穿越 (`..` / 绝对路径 / 驱动器前缀)、符号链接条目及超大解压炸弹。
- *
- * @param {Buffer} buf
- */
-function validateZipEntriesSafe(buf) {
+let zipCrc32Table = null;
+function computeZipCrc32(buf) {
+  if (!zipCrc32Table) {
+    zipCrc32Table = new Uint32Array(256);
+    for (let i = 0; i < 256; i += 1) {
+      let c = i;
+      for (let k = 0; k < 8; k += 1) c = (c & 1) !== 0 ? 0xedb88320 ^ (c >>> 1) : c >>> 1;
+      zipCrc32Table[i] = c >>> 0;
+    }
+  }
+  let crc = 0xffffffff;
+  for (let i = 0; i < buf.length; i += 1) crc = zipCrc32Table[(crc ^ buf[i]) & 0xff] ^ (crc >>> 8);
+  return (crc ^ 0xffffffff) >>> 0;
+}
+
+function makeZipIntegrityError(message) {
+  const err = new Error(message);
+  err.zipSecurityOrIntegrity = true;
+  return err;
+}
+
+/** 零子进程解析并校验 ZIP Central Directory，拒绝路径穿越、NUL、加密条目、符号链接及解压炸弹。 */
+function parseAndValidateZipEntries(buf, { maxEntries = MAX_UPDATE_ARCHIVE_ENTRIES, maxUncompressedBytes = MAX_UPDATE_ARCHIVE_UNCOMPRESSED_BYTES } = {}) {
+  if (!Buffer.isBuffer(buf) || buf.length < 22) throw makeZipIntegrityError('下载的更新包目录结构无效');
   let eocdOffset = -1;
-  const minOffset = Math.max(0, buf.length - 65557);
-  for (let i = buf.length - 22; i >= minOffset; i -= 1) {
-    if (buf.readUInt32LE(i) === 0x06054b50) {
+  for (let i = buf.length - 22, min = Math.max(0, buf.length - 65557); i >= min; i -= 1) {
+    if (buf.readUInt32LE(i) === 0x06054b50 && buf.readUInt16LE(i + 20) === buf.length - (i + 22)) {
       eocdOffset = i;
       break;
     }
   }
-  if (eocdOffset < 0) {
-    throw new Error('下载的更新包目录结构无效');
-  }
+  if (eocdOffset < 0) throw makeZipIntegrityError('下载的更新包目录结构无效');
+  const diskNum = buf.readUInt16LE(eocdOffset + 4);
+  const cdStartDisk = buf.readUInt16LE(eocdOffset + 6);
   const entryCount = buf.readUInt16LE(eocdOffset + 10);
   const cdSize = buf.readUInt32LE(eocdOffset + 12);
-  let offset = buf.readUInt32LE(eocdOffset + 16);
-  if (entryCount > MAX_UPDATE_ARCHIVE_ENTRIES || offset + cdSize > buf.length) {
-    throw new Error('下载的更新包超出安全限制');
+  const cdOffset = buf.readUInt32LE(eocdOffset + 16);
+  if (diskNum !== 0 || cdStartDisk !== 0 || entryCount === 0xffff || cdSize === 0xffffffff || cdOffset === 0xffffffff || entryCount > maxEntries || cdOffset + cdSize > buf.length) {
+    throw makeZipIntegrityError('下载的更新包超出安全限制');
   }
-  let totalUncompressed = 0;
-  for (let idx = 0; idx < entryCount && offset + 46 <= buf.length; idx += 1) {
-    if (buf.readUInt32LE(offset) !== 0x02014b50) {
-      throw new Error('下载的更新包目录校验失败');
-    }
+  const cdEnd = cdOffset + cdSize;
+  const entries = [];
+  for (let idx = 0, offset = cdOffset, totalUncompressed = 0; idx < entryCount; idx += 1) {
+    if (offset + 46 > cdEnd) throw makeZipIntegrityError('下载的更新包条目截断');
+    if (buf.readUInt32LE(offset) !== 0x02014b50) throw makeZipIntegrityError('下载的更新包目录校验失败');
     const versionMadeBy = buf.readUInt16LE(offset + 4);
+    const flags = buf.readUInt16LE(offset + 8);
+    const compressionMethod = buf.readUInt16LE(offset + 10);
+    const crc32 = buf.readUInt32LE(offset + 16);
+    const compressedSize = buf.readUInt32LE(offset + 20);
     const uncompressedSize = buf.readUInt32LE(offset + 24);
     const nameLen = buf.readUInt16LE(offset + 28);
     const extraLen = buf.readUInt16LE(offset + 30);
     const commentLen = buf.readUInt16LE(offset + 32);
     const extAttrs = buf.readUInt32LE(offset + 38);
+    const localHeaderOffset = buf.readUInt32LE(offset + 42);
     const nextOffset = offset + 46 + nameLen + extraLen + commentLen;
-    if (nextOffset > buf.length) {
-      throw new Error('下载的更新包条目截断');
-    }
+    if (nextOffset > cdEnd) throw makeZipIntegrityError('下载的更新包条目截断');
+    if ((flags & 0x0001) !== 0) throw makeZipIntegrityError('更新包包含加密条目，无法解压');
     const entryName = buf.subarray(offset + 46, offset + 46 + nameLen).toString('utf8');
     const normalized = entryName.replace(/\\/g, '/');
-    const segments = normalized.split('/');
-    if (
-      normalized.startsWith('/') ||
-      /^[a-zA-Z]:/.test(normalized) ||
-      entryName.includes('\0') ||
-      segments.some((seg) => seg === '..')
-    ) {
-      throw new Error(`更新包包含不安全路径: ${entryName}`);
+    if (!normalized || normalized.startsWith('/') || /^[a-zA-Z]:/.test(normalized) || entryName.includes('\0') || normalized.split('/').some((seg) => seg === '..')) {
+      throw makeZipIntegrityError(`更新包包含不安全路径: ${entryName}`);
     }
-    // Unix external attributes high 16 bits: S_IFLNK (0o120000)
-    if ((versionMadeBy >> 8) === 3 && (((extAttrs >>> 16) & 0o170000) === 0o120000)) {
-      throw new Error(`更新包包含不允许的符号链接: ${entryName}`);
+    // Unix / macOS external attributes high 16 bits: S_IFLNK (0o120000) / S_IFDIR (0o040000)
+    const hostOs = versionMadeBy >> 8;
+    const unixType = (extAttrs >>> 16) & 0o170000;
+    if ((hostOs === 3 || hostOs === 19) && unixType === 0o120000) {
+      throw makeZipIntegrityError(`更新包包含不允许的符号链接: ${entryName}`);
     }
+    const isDir = normalized.endsWith('/') || ((hostOs === 3 || hostOs === 19) && unixType === 0o040000);
     totalUncompressed += uncompressedSize;
-    if (totalUncompressed > MAX_UPDATE_ARCHIVE_UNCOMPRESSED_BYTES) {
-      throw new Error('下载的更新包解压体积超出限制');
-    }
+    if (totalUncompressed > maxUncompressedBytes) throw makeZipIntegrityError('下载的更新包解压体积超出限制');
+    entries.push({ entryName, normalizedName: normalized, hostOs, compressionMethod, crc32, compressedSize, uncompressedSize, extAttrs, localHeaderOffset, isDir });
     offset = nextOffset;
+  }
+  return { cdOffset, entries };
+}
+
+function validateZipEntriesSafe(buf) {
+  parseAndValidateZipEntries(buf);
+}
+
+/** 纯 Node 内置 ZIP 解压器（支持 STORE(0) / DEFLATE(8)，校验 LFH、体积上限、CRC32 与 POSIX 可执行位）。 */
+export function extractZipWithNodeBuiltin(
+  zipFile,
+  extractDir,
+  { zipBuffer = null, platform = process.platform, maxEntries = MAX_UPDATE_ARCHIVE_ENTRIES, maxUncompressedBytes = MAX_UPDATE_ARCHIVE_UNCOMPRESSED_BYTES, chmodFn = chmodSync } = {}
+) {
+  const buf = Buffer.isBuffer(zipBuffer) ? zipBuffer : readFileSync(zipFile);
+  const { cdOffset, entries } = parseAndValidateZipEntries(buf, { maxEntries, maxUncompressedBytes });
+  mkdirSync(extractDir, { recursive: true });
+  const extractDirKey = normalizeUpdatePathKey(extractDir);
+  let actualTotalBytes = 0;
+  let extractedFiles = 0;
+  let extractedDirs = 0;
+
+  for (const entry of entries) {
+    const relSegments = entry.normalizedName.split('/').filter((seg) => seg && seg !== '.');
+    if (relSegments.length === 0) continue;
+    const targetPath = join(extractDir, ...relSegments);
+    if (!normalizeUpdatePathKey(targetPath).startsWith(`${extractDirKey}/`)) {
+      throw makeZipIntegrityError(`更新包包含不安全路径: ${entry.entryName}`);
+    }
+    if (entry.isDir) {
+      mkdirSync(targetPath, { recursive: true });
+      extractedDirs += 1;
+      continue;
+    }
+    const lfh = entry.localHeaderOffset;
+    if (lfh + 30 > cdOffset || buf.readUInt32LE(lfh) !== 0x04034b50) {
+      throw makeZipIntegrityError(`更新包本地文件头校验失败: ${entry.entryName}`);
+    }
+    const dataStart = lfh + 30 + buf.readUInt16LE(lfh + 26) + buf.readUInt16LE(lfh + 28);
+    const dataEnd = dataStart + entry.compressedSize;
+    if (dataStart > cdOffset || dataEnd > cdOffset) throw makeZipIntegrityError(`更新包条目数据截断: ${entry.entryName}`);
+    const compressed = buf.subarray(dataStart, dataEnd);
+    const remainingBudget = maxUncompressedBytes - actualTotalBytes;
+    let content;
+    if (entry.compressionMethod === 0) {
+      if (entry.compressedSize !== entry.uncompressedSize) throw makeZipIntegrityError(`更新包 STORE 条目长度不一致: ${entry.entryName}`);
+      content = compressed;
+    } else if (entry.compressionMethod === 8) {
+      if (entry.uncompressedSize > remainingBudget) throw makeZipIntegrityError('下载的更新包解压体积超出限制');
+      try {
+        content = inflateRawSync(compressed, { maxOutputLength: Math.max(1, remainingBudget) });
+      } catch (inflateErr) {
+        if (inflateErr?.code === 'ERR_BUFFER_TOO_LARGE') throw makeZipIntegrityError('下载的更新包解压体积超出限制');
+        throw makeZipIntegrityError(`更新包解压数据损坏 (${entry.entryName}): ${inflateErr?.message || 'inflate failed'}`);
+      }
+    } else {
+      const unsupportedErr = new Error(`内置解压器不支持 ZIP 压缩方式 (${entry.compressionMethod}): ${entry.entryName}`);
+      unsupportedErr.code = 'ZIP_UNSUPPORTED_METHOD';
+      throw unsupportedErr;
+    }
+    if (content.length !== entry.uncompressedSize) throw makeZipIntegrityError(`更新包解压长度校验失败: ${entry.entryName}`);
+    actualTotalBytes += content.length;
+    if (actualTotalBytes > maxUncompressedBytes) throw makeZipIntegrityError('下载的更新包解压体积超出限制');
+    if (computeZipCrc32(content) !== entry.crc32) throw makeZipIntegrityError(`更新包 CRC32 校验失败: ${entry.entryName}`);
+    mkdirSync(dirname(targetPath), { recursive: true });
+    writeFileSync(targetPath, content);
+    if (platform !== 'win32' && (entry.hostOs === 3 || entry.hostOs === 19)) {
+      const unixMode = (entry.extAttrs >>> 16) & 0o777;
+      if (unixMode && (unixMode & 0o111) !== 0) {
+        try { chmodFn(targetPath, unixMode | 0o600); } catch { /* 忽略不支持 chmod 的挂载文件系统 */ }
+      }
+    }
+    extractedFiles += 1;
+  }
+  return { extractedFiles, extractedDirs, totalBytes: actualTotalBytes };
+}
+
+function isMissingBinaryError(err) {
+  if (!err) return false;
+  const code = String(err.code || err.cause?.code || '').toUpperCase();
+  return code === 'ENOENT' || /\bENOENT\b/i.test(String(err.message || err));
+}
+
+function resetExtractDir(extractDir) {
+  try { rmSync(extractDir, { recursive: true, force: true }); } catch { /* 忽略清理异常 */ }
+  mkdirSync(extractDir, { recursive: true });
+}
+
+/** 跨平台 ZIP 解压入口：优先系统解压工具，失败或缺少 `unzip` 时自动回退至纯 Node 内置解压，特殊算法再尝试 `python3` / `bsdtar`。 */
+export async function extractZipArchive(
+  zipFile,
+  extractDir,
+  { platform = process.platform, execFileFn = runUpdaterExecFile, zipBuffer = null } = {}
+) {
+  let primaryErr = null;
+  try {
+    if (platform === 'win32') {
+      await execFileFn('powershell.exe', [
+        '-NoProfile', '-NonInteractive', '-Command',
+        `Add-Type -AssemblyName System.IO.Compression.FileSystem; [System.IO.Compression.ZipFile]::ExtractToDirectory('${zipFile.replace(/'/g, "''")}', '${extractDir.replace(/'/g, "''")}')`,
+      ]);
+      return { method: 'powershell' };
+    }
+    await execFileFn('unzip', ['-oq', zipFile, '-d', extractDir]);
+    return { method: 'unzip' };
+  } catch (err) {
+    primaryErr = err;
+  }
+
+  resetExtractDir(extractDir);
+  try {
+    extractZipWithNodeBuiltin(zipFile, extractDir, { zipBuffer, platform });
+    return { method: 'node-builtin' };
+  } catch (builtinErr) {
+    if (builtinErr?.zipSecurityOrIntegrity) throw builtinErr;
+    if (platform !== 'win32' && builtinErr?.code === 'ZIP_UNSUPPORTED_METHOD') {
+      for (const fb of [
+        { method: 'python3', cmd: 'python3', args: ['-m', 'zipfile', '-e', zipFile, extractDir] },
+        { method: 'bsdtar', cmd: 'bsdtar', args: ['-xf', zipFile, '-C', extractDir] },
+      ]) {
+        resetExtractDir(extractDir);
+        try {
+          await execFileFn(fb.cmd, fb.args);
+          return { method: fb.method };
+        } catch { /* 继续尝试下一兜底命令 */ }
+      }
+    }
+    const detail = builtinErr?.message || primaryErr?.message || '未知错误';
+    if (platform !== 'win32' && isMissingBinaryError(primaryErr)) {
+      throw new Error(`更新包解压失败（系统未安装 unzip，且内置解压兜底失败：${detail}）。请安装 unzip 后重试，或改用 Git 方式安装插件`);
+    }
+    throw new Error(`更新包解压失败：${detail}`);
   }
 }
 
@@ -573,6 +730,24 @@ export async function performPluginUpdate({ isAuto = false } = {}) {
             updatedAtMs: Date.now(),
           };
           pluginUpdateState.lastResult = result;
+          return result;
+        }
+
+        if (await recoverStagedGitFastForwardUpdate()) {
+          rebuildActiveCatalog();
+          const currentVersion = readInstalledPluginVersion();
+          const result = {
+            ok: true,
+            mode: 'git',
+            recovered: true,
+            previousVersion,
+            currentVersion,
+            restarting: true,
+            message: `已完成 Git 插件更新恢复 (v${currentVersion})，正在重启面板…`,
+            updatedAtMs: Date.now(),
+          };
+          pluginUpdateState.lastResult = result;
+          scheduleSidecarRestart();
           return result;
         }
 
@@ -753,7 +928,6 @@ export async function performPluginUpdate({ isAuto = false } = {}) {
           oldHeadSha,
           targetSha,
           gitDir,
-          dataDir: DATA_DIR,
           previousVersion,
         });
         rebuildActiveCatalog();
@@ -820,16 +994,7 @@ export async function performPluginUpdate({ isAuto = false } = {}) {
           validateZipEntriesSafe(buf);
           writeFileSync(zipFile, buf);
 
-          if (process.platform === 'win32') {
-            await runUpdaterExecFile('powershell.exe', [
-              '-NoProfile',
-              '-NonInteractive',
-              '-Command',
-              `Add-Type -AssemblyName System.IO.Compression.FileSystem; [System.IO.Compression.ZipFile]::ExtractToDirectory('${zipFile.replace(/'/g, "''")}', '${extractDir.replace(/'/g, "''")}')`,
-            ]);
-          } else {
-            await runUpdaterExecFile('unzip', ['-oq', zipFile, '-d', extractDir]);
-          }
+          await extractZipArchive(zipFile, extractDir, { zipBuffer: buf });
 
           const extractedRoot = locateExtractedPluginRoot(extractDir);
           const extractedHealth = extractedRoot

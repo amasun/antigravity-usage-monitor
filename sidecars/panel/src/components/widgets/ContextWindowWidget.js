@@ -19,6 +19,7 @@ import {
   formatTokens,
   resolveMetricStageStyle,
 } from '../../core/formatters.js';
+import { CustomScrollbar } from '../ui/CustomScrollbar.js';
 import { createHoverPopover } from '../ui/HoverPopover.js';
 import { resolveModelDisplayInfo } from '../../domain/modelPresentation.js';
 import { createSvgIcon } from '../../icons/SvgIcon.js';
@@ -26,7 +27,14 @@ import { getEffectiveLocale, t } from '../../i18n/index.js';
 import { formatAgentBadgeText, formatAgentLabel, getAgentBadgeClass } from '../../domain/agentPresentation.js';
 import { resolveScopedConversation } from '../../domain/telemetrySelectors.js';
 import { triggerCompactCommandAction } from '../../store/telemetryActions.js';
-import { resolveEffectiveModuleConfigs } from '../../../shared/settings-normalization.mjs';
+import {
+  resolveCapsuleSlotConfig,
+  resolveEffectiveModuleConfigs,
+} from '../../../shared/settings-normalization.mjs';
+import {
+  evaluatePromptCacheStatus,
+  formatPromptCacheCountdown,
+} from '../../../shared/telemetry-display-rules.mjs';
 import { ContextSegmentMeter } from './ContextSegmentMeter.js';
 
 const CTX_PILL_BASE_PAD_PX = 14;
@@ -289,14 +297,20 @@ function buildCtxLegendHoverContent({ ch, val, pct, details }) {
     return h('div', { className: 'ctx-detail-row' }, rowChildren);
   });
 
-  nodes.push(h('div', { className: 'ctx-detail-list' }, listRows));
-  return nodes;
+  const listEl = h('div', { className: 'ctx-detail-list' }, listRows);
+  const listScrollbar = CustomScrollbar({
+    contentEl: listEl,
+    className: 'ctx-detail-scroll-host is-compact-scroll',
+  });
+  nodes.push(listScrollbar.el);
+  return { nodes, scrollbar: listScrollbar };
 }
 
 export const ContextWindowWidget = defineComponent({
   name: 'ContextWindowWidget',
   setup({ props, onCleanup }) {
     const widgetMode = props.mode === 'hover' ? 'hover' : 'overview';
+    const singleSlot = Boolean(props.singleSlot);
     const preview = Boolean(props.preview);
     const previewEditable = Boolean(props.previewEditable);
     const hoverInteractive = Boolean(props.hoverInteractive);
@@ -345,6 +359,13 @@ export const ContextWindowWidget = defineComponent({
       text: t('fmt.mainAgent'),
     });
     bindSubEditable(ctxAgentBadge, 'agentBadge');
+
+    const ctxCachePillTextEl = h('span', { className: 'ctx-cache-ttl-text', text: '' });
+    const ctxCachePillEl = h(
+      'span',
+      { className: 'ctx-cache-ttl-pill text-mono', hidden: true },
+      [createSvgIcon('clock', { size: 10 }), ctxCachePillTextEl]
+    );
 
     const ctxCapSpan = h('span', { className: 'ctx-header-cap', text: '0 / 256.0k' });
     const ctxSummarySep = h('span', { className: 'ctx-header-sep', text: ' ' });
@@ -428,6 +449,7 @@ export const ContextWindowWidget = defineComponent({
       titleIconEl,
       titleTextEl,
       ctxAgentBadge,
+      ctxCachePillEl,
     ]);
     const panelMetaEl = h('span', { className: 'panel-meta' }, [
       ctxSummaryText,
@@ -441,8 +463,16 @@ export const ContextWindowWidget = defineComponent({
     let activePopoverKind = null;
     let activePopoverKey = '';
     let activePopoverSig = '';
+    let activeDetailScrollbar = null;
     let legendOpenTimer = null;
     let ctxPanel = null;
+
+    const destroyActiveDetailScrollbar = () => {
+      if (activeDetailScrollbar) {
+        activeDetailScrollbar.destroy();
+        activeDetailScrollbar = null;
+      }
+    };
 
     const cancelLegendOpenIntent = () => {
       if (legendOpenTimer) {
@@ -453,6 +483,7 @@ export const ContextWindowWidget = defineComponent({
 
     const clearActiveLegendHighlight = () => {
       cancelLegendOpenIntent();
+      destroyActiveDetailScrollbar();
       if (activeLegendEntry) {
         patchClasses(activeLegendEntry.labelEl, { 'is-detail-hover': false });
         activeLegendEntry = null;
@@ -495,6 +526,7 @@ export const ContextWindowWidget = defineComponent({
       activePopoverKind = 'segment';
       activePopoverKey = ch.key;
       activePopoverSig = nextSig;
+      destroyActiveDetailScrollbar();
       hoverPopover.show({
         anchorEl: slotEl,
         contentNodes: buildCtxSegmentHoverContent({
@@ -541,14 +573,17 @@ export const ContextWindowWidget = defineComponent({
       activePopoverKind = 'legend';
       activePopoverKey = entry.ch.key;
       activePopoverSig = nextSig;
+      destroyActiveDetailScrollbar();
+      const built = buildCtxLegendHoverContent({
+        ch: entry.ch,
+        val,
+        pct,
+        details,
+      });
+      activeDetailScrollbar = built.scrollbar;
       hoverPopover.show({
         anchorEl: entry.labelEl,
-        contentNodes: buildCtxLegendHoverContent({
-          ch: entry.ch,
-          val,
-          pct,
-          details,
-        }),
+        contentNodes: built.nodes,
         interactive: true,
         preferAbove: true,
         align: 'left',
@@ -556,6 +591,8 @@ export const ContextWindowWidget = defineComponent({
         maxHeight: 240,
         extraClasses: { 'is-rich-detail': true },
       });
+      activeDetailScrollbar.refresh({ sync: true });
+      activeDetailScrollbar.refresh();
     };
 
     const scheduleLegendHover = (entry) => {
@@ -685,8 +722,71 @@ export const ContextWindowWidget = defineComponent({
     let ctxPillsExpanded = false;
     let isCollapsingCtxPills = false;
     let ctxCollapseTimer = null;
+    let cacheTickTimer = null;
     let lastCascadeId = '';
     let cachedBarWidth = 0;
+
+    function stopCacheTicker() {
+      if (cacheTickTimer) {
+        clearInterval(cacheTickTimer);
+        cacheTickTimer = null;
+      }
+    }
+
+    function syncPromptCachePill(data, { showHeader, isMainScope } = {}) {
+      const promptCache = data?.activeConversation?.promptCache || null;
+      const ev = evaluatePromptCacheStatus(promptCache, data?.settings);
+      const visible =
+        Boolean(showHeader) &&
+        Boolean(isMainScope) &&
+        ev.enabled &&
+        (ev.state === 'warm' || ev.state === 'expiring' || ev.state === 'expired');
+      patchAttr(ctxCachePillEl, 'hidden', !visible);
+      if (!visible) {
+        stopCacheTicker();
+        return false;
+      }
+      const remText = formatPromptCacheCountdown(ev.remainingSec);
+      const pillLabel =
+        ev.state === 'expired'
+          ? t('ctx.cacheExpired')
+          : ev.state === 'expiring'
+            ? t('ctx.cacheExpiring', { time: remText })
+            : t('ctx.cacheWarm', { time: remText });
+      const ttlLabel = formatPromptCacheCountdown(ev.ttlSec);
+      const elapsedLabel = formatPromptCacheCountdown(ev.elapsedSec);
+      const tipText = t('ctx.cacheTooltip', {
+        model: ev.modelLabel || ev.modelFamily || t('fmt.unknownModel'),
+        ttl: ttlLabel,
+        elapsed: elapsedLabel,
+      });
+      patchText(ctxCachePillTextEl, pillLabel);
+      patchAttr(ctxCachePillEl, 'title', tipText);
+      patchClasses(ctxCachePillEl, {
+        'is-warm': ev.state === 'warm',
+        'is-expiring': ev.state === 'expiring',
+        'is-expired': ev.state === 'expired',
+      });
+      const shouldTick = !preview && (ev.state === 'warm' || ev.state === 'expiring');
+      if (shouldTick && !cacheTickTimer) {
+        cacheTickTimer = setInterval(() => {
+          if (!latestData) {
+            stopCacheTicker();
+            return;
+          }
+          const curScope = resolveScopedConversation(latestData, 'all', getCtxAgentId());
+          const curMain = !curScope.ctxAgent || Boolean(curScope.ctxAgent.isMain);
+          const curCfg = resolveEffectiveModuleConfigs(widgetMode, latestData.settings).context;
+          syncPromptCachePill(latestData, {
+            showHeader: curCfg.showHeader !== false,
+            isMainScope: curMain,
+          });
+        }, 1000);
+      } else if (!shouldTick) {
+        stopCacheTicker();
+      }
+      return true;
+    }
 
     function clearCtxExpandAnim() {
       if (ctxCollapseTimer) {
@@ -713,6 +813,8 @@ export const ContextWindowWidget = defineComponent({
       patchText(titleTextEl, t('module.context'));
 
       if (!data) {
+        stopCacheTicker();
+        patchAttr(ctxCachePillEl, 'hidden', true);
         hoverPopover?.hide();
         if (curLocale !== lastLocale) {
           lastLocale = curLocale;
@@ -763,7 +865,9 @@ export const ContextWindowWidget = defineComponent({
       const showPct = cfg.showPct !== false;
       const showBar = cfg.showBar !== false;
       const showAgentPills = (interactiveInspector || hoverInteractive || preview) && cfg.showAgentPills !== false;
-      const legendMode = cfg.legendMode || 'detailed';
+      const legendMode = singleSlot
+        ? resolveCapsuleSlotConfig('context', data.settings).hoverLegendMode
+        : cfg.legendMode || 'detailed';
       const hiddenChannelSet = new Set(Array.isArray(cfg.hiddenChannels) ? cfg.hiddenChannels : []);
 
       patchAttr(titleIconEl, 'hidden', !showTitle);
@@ -783,10 +887,17 @@ export const ContextWindowWidget = defineComponent({
         }
       }
 
+      const isMainScope = !ctxAgent || Boolean(ctxAgent.isMain);
+      const showCachePill = syncPromptCachePill(data, { showHeader, isMainScope });
+
       const showInlineMeta = showHeader && (showCapacity || showPct);
       patchAttr(panelMetaEl, 'hidden', !showInlineMeta);
-      patchAttr(panelTitleEl, 'hidden', !showTitle && !showAgentBadge);
-      patchAttr(panelHeaderEl, 'hidden', !showHeader || (!showTitle && !showAgentBadge && !showInlineMeta));
+      patchAttr(panelTitleEl, 'hidden', !showTitle && !showAgentBadge && !showCachePill);
+      patchAttr(
+        panelHeaderEl,
+        'hidden',
+        !showHeader || (!showTitle && !showAgentBadge && !showCachePill && !showInlineMeta)
+      );
       patchClasses(ctxPanel, {
         'is-headerless': !showHeader,
       });
@@ -1236,7 +1347,9 @@ export const ContextWindowWidget = defineComponent({
     }
 
     onCleanup(() => {
+      stopCacheTicker();
       cancelLegendOpenIntent();
+      destroyActiveDetailScrollbar();
       clearCtxExpandAnim();
       if (compactFeedbackTimer) {
         clearTimeout(compactFeedbackTimer);
@@ -1251,6 +1364,7 @@ export const ContextWindowWidget = defineComponent({
       refs: {
         update,
         ctxSegmentBar,
+        ctxCachePillEl,
         ...(hoverPopover ? { hoverPopoverEl: hoverPopover.el } : {}),
       },
     };

@@ -55,6 +55,24 @@ export function decodeWorkspaceFileUriToPath(rawUri) {
   return decoded.replace(/\\/g, '/').replace(/\/+$/, '');
 }
 
+/**
+ * 将 `file://` URI 或本地文件系统路径归一化为稳定的工作区聚合键、项目短名及可读路径。
+ *
+ * @param {string} rawUri
+ * @returns {{ workspaceKey: string, label: string, workspacePath: string }|null}
+ */
+export function normalizeWorkspaceBucket(rawUri) {
+  const decoded = decodeWorkspaceFileUriToPath(rawUri);
+  if (!decoded) return null;
+  const parts = decoded.split('/').filter(Boolean);
+  const label = parts.length > 0 ? parts[parts.length - 1] : decoded;
+  return {
+    workspaceKey: decoded.toLowerCase(),
+    label,
+    workspacePath: decoded,
+  };
+}
+
 const NON_LOCAL_WORKSPACE_SCHEME_RE =
   /^(?:vscode-remote:\/\/|vscode-vfs:\/\/|https?:\/\/|ssh-remote\+|wsl\+|dev-container\+|codespaces\+|tunnel\+)/i;
 const WORKSPACE_FILE_EXT_RE = /\.code-workspace$/i;
