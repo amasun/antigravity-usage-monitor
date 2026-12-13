@@ -48,6 +48,8 @@ import {
 import { buildBridgeStopDisposeExpression, buildOverlayApplySettingsExpression } from './page-scripts.mjs';
 import { createHostI18nDisposeExpression } from '../host-i18n/runtime-translator.mjs';
 import { DATA_DIR, SETTINGS_FILE, SHARED_BRIDGE_LEASE_FILE, detectRemoteHostEnvironment, lsRuntimeEndpoint } from '../core/environment.mjs';
+import { createTriggerCompactExpression, triggerCompactOnCdpTargets } from './compact-action.mjs';
+export { createTriggerCompactExpression };
 
 /**
  * 创建双栖模式桥接与 CDP 热挂载控制器实例。
@@ -1097,6 +1099,9 @@ export function createWindowBridgeController(options) {
     return syncAllWindows({ forceReinject: false }).catch(() => ({ ok: false }));
   }
 
+  const triggerCompactOnActiveTarget = ({ cascadeId = '' } = {}) =>
+    triggerCompactOnCdpTargets({ cascadeId, findActiveDevToolsPorts, collectAllMainWindowTargets, evaluateOnTarget });
+
   return {
     ensureBridgeServer,
     syncAllWindows,
@@ -1106,6 +1111,7 @@ export function createWindowBridgeController(options) {
     notifyContextWindowsChanged,
     notifyHostI18nChanged,
     collectHostI18nUntranslatedFromTargets,
+    triggerCompactOnActiveTarget,
     probeHostDomTopologyFromTargets,
     start,
     stop,
@@ -1174,3 +1180,6 @@ export function probeHostDomTopologyFromActiveTargets() {
     ? defaultBridgeController.probeHostDomTopologyFromTargets()
     : Promise.resolve({ targets: 0, hasTopbar: false, hasComposer: false, hasOverlay: false, dockKinds: [], mountedZones: [], hostVersion: '' });
 }
+
+export const triggerCompactOnActiveTarget = (options = {}) =>
+  defaultBridgeController ? defaultBridgeController.triggerCompactOnActiveTarget(options) : Promise.resolve({ ok: false, reason: 'no_cdp_target' });

@@ -3480,6 +3480,7 @@ method: 'POST',
 action: 'sessions_redact_ledger',
 }),
 Object.freeze({path: '/api/sessions/reveal',method: 'POST',action: 'sessions_reveal'}),
+Object.freeze({path: '/api/compact',method: 'POST',action: 'trigger_compact'}),
 ]);
 const BRIDGE_API_PATHS = Object.freeze(BRIDGE_API_ROUTE_DEFS.map((r)=> r.path));
 function readInjectedWindowBridge(){
@@ -3938,6 +3939,10 @@ database:[
 {tag: 'ellipse',attrs:{cx: '8',cy: '4',rx: '5',ry: '1.8'}},
 {tag: 'path',attrs:{d: 'M3 4v8c0 1 2.24 1.8 5 1.8s5-.8 5-1.8V4'}},
 {tag: 'path',attrs:{d: 'M3 8c0 1 2.24 1.8 5 1.8s5-.8 5-1.8'}},
+],
+compress:[
+{tag: 'path',attrs:{d: 'M14 2L9.5 6.5M9.5 6.5H13M9.5 6.5V3'}},
+{tag: 'path',attrs:{d: 'M2 14l4.5-4.5M6.5 9.5H3M6.5 9.5V13'}},
 ],
 palette:[
 {
@@ -5695,6 +5700,14 @@ const I18N_MESSAGES_ZH_CN = Object.freeze({
 'report.mdHeaderTopSteps': '| 步骤 | 时间 | 模型 | 速率 | 首字延迟 | 上下文 | 费用 |',
 'report.mdHeaderProjects': '| 项目 | 会话数 | 调用次数 | 总 Token | 缓存命中率 | 预估费用 |',
 'report.mdHeaderSessions': '| 会话 | 调用次数 | 总 Token | 缓存命中率 | 预估费用 |',
+"ctx.compactBtn": "压缩",
+"ctx.compactTitle": "一键发送 /compact 压缩当前会话上下文",
+"ctx.compactRunningHint": "会话运行中，请等待当前回复完成后再压缩",
+"ctx.compactSending": "发送中...",
+"ctx.compactSent": "已发送 /compact",
+"ctx.compactDraftCopied": "输入框有草稿，已复制 /compact",
+"ctx.compactCopied": "已复制 /compact",
+"ctx.compactFailed": "请手动输入 /compact",
 'ctx.ch.free': '剩余可用',
 'quota.pctUsedShort': '已用 {pct}%',
 'quota.pctRemainingShort': '剩余 {pct}%',
@@ -7589,6 +7602,14 @@ const I18N_MESSAGES_ZH_TW = Object.freeze({
 "report.mdHeaderTopSteps": "| 步驟 | 時間 | 模型 | 速率 | 首字延遲 | 上下文 | 費用 |",
 "report.mdHeaderProjects": "| 專案 | 工作階段數 | 呼叫次數 | 總 Token | 快取命中率 | 預估費用 |",
 "report.mdHeaderSessions": "| 工作階段 | 呼叫次數 | 總 Token | 快取命中率 | 預估費用 |",
+"ctx.compactBtn": "壓縮",
+"ctx.compactTitle": "一鍵發送 /compact 壓縮目前會話上下文",
+"ctx.compactRunningHint": "會話執行中，請等待目前回覆完成後再壓縮",
+"ctx.compactSending": "發送中...",
+"ctx.compactSent": "已發送 /compact",
+"ctx.compactDraftCopied": "輸入框有草稿，已複製 /compact",
+"ctx.compactCopied": "已複製 /compact",
+"ctx.compactFailed": "請手動輸入 /compact",
 'ctx.ch.free': '剩餘可用',
 'quota.pctUsedShort': '已用 {pct}%',
 'quota.pctRemainingShort': '剩餘 {pct}%',
@@ -9507,6 +9528,14 @@ const I18N_MESSAGES_EN_US = Object.freeze({
 'report.mdHeaderTopSteps': '| Step | Time | Model | Speed | TTFT | Context | Cost |',
 'report.mdHeaderProjects': '| Project | Sessions | Calls | Tokens | Cache Hit | Est. Cost |',
 'report.mdHeaderSessions': '| Session | Calls | Tokens | Cache Hit | Est. Cost |',
+"ctx.compactBtn": "Compact",
+"ctx.compactTitle": "One-click send /compact to compress context",
+"ctx.compactRunningHint": "Conversation is running; wait until idle to compact",
+"ctx.compactSending": "Sending...",
+"ctx.compactSent": "Sent /compact",
+"ctx.compactDraftCopied": "Draft detected; copied /compact",
+"ctx.compactCopied": "Copied /compact",
+"ctx.compactFailed": "Enter /compact manually",
 'ctx.ch.free': 'Free',
 'quota.pctUsedShort': 'Used {pct}%',
 'quota.pctRemainingShort': '{pct}% left',
@@ -11400,6 +11429,14 @@ const I18N_MESSAGES_JA_JP = Object.freeze({
 "report.mdHeaderTopSteps": "| ステップ | 時刻 | モデル | 速度 | TTFT | コンテキスト | コスト |",
 "report.mdHeaderProjects": "| プロジェクト | セッション数 | 呼び出し回数 | トークン数 | キャッシュヒット率 | 推定コスト |",
 "report.mdHeaderSessions": "| セッション | 呼び出し回数 | トークン数 | キャッシュヒット率 | 推定コスト |",
+"ctx.compactBtn": "圧縮",
+"ctx.compactTitle": "ワンクリックで /compact を送信してコンテキストを圧縮",
+"ctx.compactRunningHint": "実行中のため、応答完了後に圧縮してください",
+"ctx.compactSending": "送信中...",
+"ctx.compactSent": "/compact 送信済み",
+"ctx.compactDraftCopied": "下書きあり・/compact をコピーしました",
+"ctx.compactCopied": "/compact をコピーしました",
+"ctx.compactFailed": "手動で /compact を入力してください",
 'ctx.ch.free': '空き容量',
 'quota.pctUsedShort': '使用 {pct}%',
 'quota.pctRemainingShort': '残り {pct}%',
@@ -13293,6 +13330,14 @@ const I18N_MESSAGES_KO_KR = Object.freeze({
 "report.mdHeaderTopSteps": "| 스텝 | 시간 | 모델 | 속도 | TTFT | 컨텍스트 | 비용 |",
 "report.mdHeaderProjects": "| 프로젝트 | 세션 수 | 호출 수 | 토큰 | 캐시 적중 | 예상 비용 |",
 "report.mdHeaderSessions": "| 세션 | 호출 수 | 토큰 | 캐시 적중 | 예상 비용 |",
+"ctx.compactBtn": "압축",
+"ctx.compactTitle": "원클릭으로 /compact 를 전송하여 컨텍스트 압축",
+"ctx.compactRunningHint": "대화 실행 중입니다. 응답 완료 후 압축하세요",
+"ctx.compactSending": "전송 중...",
+"ctx.compactSent": "/compact 전송됨",
+"ctx.compactDraftCopied": "초안 있음, /compact 복사됨",
+"ctx.compactCopied": "/compact 복사됨",
+"ctx.compactFailed": "직접 /compact 를 입력하세요",
 'ctx.ch.free': '남은 여유',
 'quota.pctUsedShort': '사용 {pct}%',
 'quota.pctRemainingShort': '남음 {pct}%',
@@ -15186,6 +15231,14 @@ const I18N_MESSAGES_DE_DE = Object.freeze({
 "report.mdHeaderTopSteps": "| Schritt | Zeit | Modell | Tempo | TTFT | Kontext | Kosten |",
 "report.mdHeaderProjects": "| Projekt | Sitzungen | Aufrufe | Tokens | Cache-Treffer | Gesch. Kosten |",
 "report.mdHeaderSessions": "| Sitzung | Aufrufe | Tokens | Cache-Treffer | Gesch. Kosten |",
+"ctx.compactBtn": "Komprimieren",
+"ctx.compactTitle": "/compact per Klick senden, um Kontext zu komprimieren",
+"ctx.compactRunningHint": "Sitzung läuft; bitte nach Abschluss komprimieren",
+"ctx.compactSending": "Wird gesendet...",
+"ctx.compactSent": "/compact gesendet",
+"ctx.compactDraftCopied": "Entwurf erkannt; /compact kopiert",
+"ctx.compactCopied": "/compact kopiert",
+"ctx.compactFailed": "/compact manuell eingeben",
 'ctx.ch.free': 'Frei',
 'quota.pctUsedShort': '{pct}% verbraucht',
 'quota.pctRemainingShort': '{pct}% frei',
@@ -17079,6 +17132,14 @@ const I18N_MESSAGES_FR_FR = Object.freeze({
 "report.mdHeaderTopSteps": "| Étape | Heure | Modèle | Vitesse | TTFT | Contexte | Coût |",
 "report.mdHeaderProjects": "| Projet | Sessions | Appels | Tokens | Taux cache | Coût est. |",
 "report.mdHeaderSessions": "| Session | Appels | Tokens | Taux cache | Coût est. |",
+"ctx.compactBtn": "Compacter",
+"ctx.compactTitle": "Envoyer /compact en un clic pour compacter le contexte",
+"ctx.compactRunningHint": "Session en cours ; attendez la fin pour compacter",
+"ctx.compactSending": "Envoi...",
+"ctx.compactSent": "/compact envoyé",
+"ctx.compactDraftCopied": "Brouillon détecté ; /compact copié",
+"ctx.compactCopied": "/compact copié",
+"ctx.compactFailed": "Saisissez /compact manuellement",
 'ctx.ch.free': 'Disponible',
 'quota.pctUsedShort': '{pct}% utilisés',
 'quota.pctRemainingShort': '{pct}% restants',
@@ -18997,6 +19058,14 @@ const I18N_MESSAGES_VI_VN = Object.freeze({
 'report.mdHeaderTopSteps': '| Bước | Thời gian | Model | Tốc độ | TTFT | Context | Chi phí |',
 'report.mdHeaderProjects': '| Dự án | Số phiên | Lượt gọi | Token | Cache Hit | Chi phí ước tính |',
 'report.mdHeaderSessions': '| Phiên | Lượt gọi | Token | Cache Hit | Chi phí ước tính |',
+"ctx.compactBtn": "Nén",
+"ctx.compactTitle": "Gửi nhanh /compact để nén ngữ cảnh hội thoại",
+"ctx.compactRunningHint": "Hội thoại đang chạy; hãy đợi hoàn tất trước khi nén",
+"ctx.compactSending": "Đang gửi...",
+"ctx.compactSent": "Đã gửi /compact",
+"ctx.compactDraftCopied": "Ô nhập có bản nháp; đã sao chép /compact",
+"ctx.compactCopied": "Đã sao chép /compact",
+"ctx.compactFailed": "Hãy nhập /compact thủ công",
 'ctx.ch.free': 'Còn trống',
 'quota.pctUsedShort': 'Đã dùng {pct}%',
 'quota.pctRemainingShort': 'Còn {pct}%',
@@ -20915,6 +20984,14 @@ const I18N_MESSAGES_RU_RU = Object.freeze({
 'report.mdHeaderTopSteps': '| Шаг | Время | Модель | Скорость | TTFT | Контекст | Цена |',
 'report.mdHeaderProjects': '| Проект | Сессии | Вызовы | Токены | Кэш-хит | Оценка |',
 'report.mdHeaderSessions': '| Сессия | Вызовы | Токены | Кэш-хит | Оценка |',
+"ctx.compactBtn": "Сжать",
+"ctx.compactTitle": "Отправить /compact в один клик для сжатия контекста",
+"ctx.compactRunningHint": "Сессия активна; дождитесь завершения ответа",
+"ctx.compactSending": "Отправка...",
+"ctx.compactSent": "/compact отправлен",
+"ctx.compactDraftCopied": "Есть черновик; /compact скопирован",
+"ctx.compactCopied": "/compact скопирован",
+"ctx.compactFailed": "Введите /compact вручную",
 'ctx.ch.free': 'Свободно',
 'quota.pctUsedShort': 'Исп. {pct}%',
 'quota.pctRemainingShort': 'Ост. {pct}%',
@@ -22833,6 +22910,14 @@ const I18N_MESSAGES_IT_IT = Object.freeze({
 'report.mdHeaderTopSteps': '| Passo | Ora | Modello | Velocità | TTFT | Contesto | Costo |',
 'report.mdHeaderProjects': '| Progetto | Sessioni | Chiamate | Token | Hit cache | Costo stim. |',
 'report.mdHeaderSessions': '| Sessione | Chiamate | Token | Hit cache | Costo stim. |',
+'ctx.compactBtn': 'Comprimi',
+'ctx.compactTitle': 'Invia /compact con un clic per comprimere il contesto',
+'ctx.compactRunningHint': 'Conversazione in corso; attendi che sia inattiva per comprimere',
+'ctx.compactSending': 'Invio...',
+'ctx.compactSent': 'Inviato',
+'ctx.compactDraftCopied': 'Bozza presente, /compact copiato negli appunti',
+'ctx.compactCopied': '/compact copiato negli appunti',
+'ctx.compactFailed': 'Invio non riuscito',
 'ctx.ch.free': 'Libero',
 'quota.pctUsedShort': 'Usato {pct}%',
 'quota.pctRemainingShort': '{pct}% rim.',
@@ -31134,7 +31219,7 @@ return { SIDEBAR_HOT_RELOAD_RUNTIME_KEY, SIDEBAR_HOT_RELOAD_ATTR, resetSidebarHo
 })();
 
 // --- src/api/telemetryApi.js ---
-const { queryTelemetry } = (() => {
+const { queryTelemetry, requestTriggerCompact } = (() => {
 function queryTelemetry(params,abortKey,context,{cdpTimeoutMs} ={}){
 return callSidecarApi('/api/telemetry?' + params,{
 method: 'GET',
@@ -31143,7 +31228,31 @@ context,
 ...(cdpTimeoutMs !== undefined ?{cdpTimeoutMs} :{}),
 });
 }
-return { queryTelemetry };
+async function requestTriggerCompact(payload){
+try{
+return await callSidecarApi('/api/compact',{
+method: 'POST',
+body: payload,
+});
+} catch(err){
+if(Number(err?.status)!== 404){
+return err?.data && typeof err.data === 'object'
+? err.data
+:{ok: false,reason: 'request_failed',error: String(err?.message || err)};
+}
+try{
+return await callSidecarApi('/api/settings',{
+method: 'POST',
+body:{__compactAction: 'trigger',payload},
+});
+} catch(fallbackErr){
+return fallbackErr?.data && typeof fallbackErr.data === 'object'
+? fallbackErr.data
+:{ok: false,reason: 'request_failed',error: String(fallbackErr?.message || fallbackErr)};
+}
+}
+}
+return { queryTelemetry, requestTriggerCompact };
 })();
 
 // --- src/api/settingsApi.js ---
@@ -33812,7 +33921,7 @@ return { createTelemetryPolling };
 })();
 
 // --- src/store/telemetryActions.js ---
-const { seedActiveBundleVersion, setOverlayStepsDemand, captureEndpointContext, resetTelemetryForEndpointSwitch, fetchTelemetry, selectConversation, selectConsumptionTimeRange, selectConsumptionCyclePool, prefetchConsumptionPresets, invalidateTelemetryPoll, clearConsumptionRangeCache, clearConversationViewCache, startAsyncTelemetryLoop, stopAsyncTelemetryLoop } = (() => {
+const { seedActiveBundleVersion, setOverlayStepsDemand, captureEndpointContext, resetTelemetryForEndpointSwitch, fetchTelemetry, selectConversation, selectConsumptionTimeRange, selectConsumptionCyclePool, prefetchConsumptionPresets, invalidateTelemetryPoll, clearConsumptionRangeCache, clearConversationViewCache, startAsyncTelemetryLoop, stopAsyncTelemetryLoop, triggerCompactCommandAction } = (() => {
 let feedbackTimer = null;
 let deferredConvSyncTimer = null;
 let activeBundleVersion = 0;
@@ -34594,7 +34703,30 @@ deferredConvSyncTimer = null;
 });
 function startAsyncTelemetryLoop(intervalMs = 2000){return polling.start(intervalMs);}
 function stopAsyncTelemetryLoop(){polling.stop();}
-return { seedActiveBundleVersion, setOverlayStepsDemand, captureEndpointContext, resetTelemetryForEndpointSwitch, fetchTelemetry, selectConversation, selectConsumptionTimeRange, selectConsumptionCyclePool, prefetchConsumptionPresets, invalidateTelemetryPoll, clearConsumptionRangeCache, clearConversationViewCache, startAsyncTelemetryLoop, stopAsyncTelemetryLoop };
+async function triggerCompactCommandAction({cascadeId = ''} ={}){
+const payload ={cascadeId: String(cascadeId || '').trim()};
+const res = await requestTriggerCompact(payload);
+const out = res && typeof res === 'object' ?{...res} :{ok: false,reason: 'unknown'};
+if(out.ok){
+setTimeout(()=>{
+void fetchTelemetry({force: true}).catch(()=>{});
+},1500);
+return out;
+}
+let copiedToClipboard = false;
+try{
+const clip = globalThis.navigator?.clipboard;
+if(clip && typeof clip.writeText === 'function'){
+await clip.writeText(String(out.fallbackCommand || '/compact'));
+copiedToClipboard = true;
+}
+} catch{
+copiedToClipboard = false;
+}
+out.copiedToClipboard = copiedToClipboard;
+return out;
+}
+return { seedActiveBundleVersion, setOverlayStepsDemand, captureEndpointContext, resetTelemetryForEndpointSwitch, fetchTelemetry, selectConversation, selectConsumptionTimeRange, selectConsumptionCyclePool, prefetchConsumptionPresets, invalidateTelemetryPoll, clearConsumptionRangeCache, clearConversationViewCache, startAsyncTelemetryLoop, stopAsyncTelemetryLoop, triggerCompactCommandAction };
 })();
 
 // --- src/store/settingsActions.js ---
@@ -47968,13 +48100,83 @@ ctxCapSpan,
 ctxSummarySep,
 ctxPctSpan,
 ]);
+const ctxCompactLabelEl = interactiveInspector
+? h('span',{className: 'ctx-compact-label',text: t('ctx.compactBtn')})
+: null;
+let isCompactSending = false;
+let compactFeedbackTimer = null;
+let compactFeedbackKey = '';
+const ctxCompactBtn = interactiveInspector
+? h(
+'button',
+{
+type: 'button',
+className: 'ctx-compact-btn',
+title: t('ctx.compactTitle'),
+'aria-label': t('ctx.compactTitle'),
+onClick: async(e)=>{
+e.stopPropagation();
+if(isCompactSending)return;
+isCompactSending = true;
+compactFeedbackKey = '';
+if(compactFeedbackTimer){
+clearTimeout(compactFeedbackTimer);
+compactFeedbackTimer = null;
+}
+patchAttr(ctxCompactBtn,'disabled',true);
+patchText(ctxCompactLabelEl,t('ctx.compactSending'));
+try{
+const cascadeId = String(latestData?.activeConversation?.cascadeId || '').trim();
+const res = await triggerCompactCommandAction({cascadeId});
+if(res?.ok){
+compactFeedbackKey = 'ctx.compactSent';
+} else if(res?.reason === 'composer_not_empty'){
+compactFeedbackKey = res.copiedToClipboard
+? 'ctx.compactDraftCopied'
+: 'ctx.compactFailed';
+} else{
+compactFeedbackKey = res?.copiedToClipboard
+? 'ctx.compactCopied'
+: 'ctx.compactFailed';
+}
+patchClasses(ctxCompactBtn,{
+'is-sent': Boolean(res?.ok),
+'is-copied': !res?.ok && Boolean(res?.copiedToClipboard),
+});
+patchText(ctxCompactLabelEl,t(compactFeedbackKey));
+} finally{
+isCompactSending = false;
+if(latestData){
+const activeRun = Boolean(
+latestData.activeConversation?.isRunning ||
+latestData.activeConversation?.status === 'running'
+);
+patchAttr(ctxCompactBtn,'disabled',activeRun);
+} else{
+patchAttr(ctxCompactBtn,'disabled',false);
+}
+compactFeedbackTimer = setTimeout(()=>{
+compactFeedbackTimer = null;
+compactFeedbackKey = '';
+patchClasses(ctxCompactBtn,{'is-sent': false,'is-copied': false});
+patchText(ctxCompactLabelEl,t('ctx.compactBtn'));
+},2600);
+}
+},
+},
+[createSvgIcon('compress',{size: 11}),ctxCompactLabelEl]
+)
+: null;
 const panelTitleEl = h('span',{className: 'panel-title'},[
 titleIconEl,
 titleTextEl,
 ctxAgentBadge,
 ctxCachePillEl,
 ]);
-const panelMetaEl = h('span',{className: 'panel-meta'},[ctxSummaryText]);
+const panelMetaEl = h('span',{className: 'panel-meta'},[
+ctxSummaryText,
+...(ctxCompactBtn ?[ctxCompactBtn]:[]),
+]);
 const panelHeaderEl = h('div',{className: 'panel-header'},[panelTitleEl,panelMetaEl]);
 const channelDefByKey = new Map(CTX_CHANNEL_DEFS.map((ch)=>[ch.key,ch]));
 let latestCtxSnapshot ={};
@@ -48633,6 +48835,26 @@ latestCtxSnapshot = ctx;
 latestLimitTokens = limitTokens;
 const ctxStage = resolveMetricStageStyle('context',usedPct,data.settings);
 const ctxToneCls = ctxStage.toneClass || '';
+if(ctxCompactBtn && ctxCompactLabelEl){
+const isConvRunning = Boolean(
+data.activeConversation?.isRunning || data.activeConversation?.status === 'running'
+);
+patchClasses(ctxCompactBtn,{
+'is-warn': usedPct >= 75 && usedPct < 88,
+'is-danger': usedPct >= 88,
+});
+if(!isCompactSending){
+patchAttr(ctxCompactBtn,'disabled',isConvRunning);
+const hintKey = isConvRunning ? 'ctx.compactRunningHint' : 'ctx.compactTitle';
+patchAttr(ctxCompactBtn,'title',t(hintKey));
+patchAttr(ctxCompactBtn,'aria-label',t(hintKey));
+if(!compactFeedbackKey){
+patchText(ctxCompactLabelEl,t('ctx.compactBtn'));
+} else{
+patchText(ctxCompactLabelEl,t(compactFeedbackKey));
+}
+}
+}
 patchAttr(ctxSummaryText,'class',ctxToneCls ? `text-mono ${ctxToneCls}` : 'text-mono');
 applyStageColorVars(ctxSummaryText,ctxStage.customHex);
 patchAttr(ctxCapSpan,'hidden',!showCapacity);
@@ -48817,6 +49039,10 @@ stopCacheTicker();
 cancelLegendOpenIntent();
 destroyActiveDetailScrollbar();
 clearCtxExpandAnim();
+if(compactFeedbackTimer){
+clearTimeout(compactFeedbackTimer);
+compactFeedbackTimer = null;
+}
 if(ro)ro.disconnect();
 ctxSegmentBar.destroy();
 });
@@ -95134,8 +95360,7 @@ capsuleHost.addEventListener?.('mousedown',(e)=> e.stopPropagation?.());
 capsuleHost.addEventListener?.('click',(e)=> e.stopPropagation?.());
 capsuleHost.addEventListener?.('keydown',(e)=>{
 if(e?.key !== 'Escape'){
-e.stopPropagation?.();
-}
+e.stopPropagation?.();}
 });
 const capsuleShadow = capsuleHost.attachShadow({mode: 'open'});
 attachShadowStyles(capsuleShadow,stylesCss,{slimCapsule: true});
@@ -95434,6 +95659,72 @@ scope.add(()=> slotNode.el.removeEventListener?.('mouseenter',onSlotEnter));
 capsuleShadow.appendChild(multiBtn);
 capsuleShadow.appendChild(capsuleBtn);
 capsuleShadow.appendChild(topbarUpdateBtn);
+let isTopbarCompacting = false;
+let topbarCompactFeedbackTimer = null;
+let topbarCompactFeedbackKey = '';
+scope.add(()=>{
+if(topbarCompactFeedbackTimer){
+clearTimeout(topbarCompactFeedbackTimer);
+topbarCompactFeedbackTimer = null;
+}
+});
+const topbarCompactLabel = h('span',{
+className: 'wm-compact-label',
+text: t('ctx.compactBtn'),
+});
+const topbarCompactBtn = h(
+'button',
+{
+type: 'button',
+className: 'wm-compact-btn',
+hidden: true,
+title: t('ctx.compactTitle'),
+'aria-label': t('ctx.compactTitle'),
+onClick: async(e)=>{
+e.stopPropagation();
+e.preventDefault();
+if(isTopbarCompacting)return;
+isTopbarCompacting = true;
+topbarCompactFeedbackKey = '';
+if(topbarCompactFeedbackTimer){
+clearTimeout(topbarCompactFeedbackTimer);
+topbarCompactFeedbackTimer = null;
+}
+patchAttr(topbarCompactBtn,'disabled',true);
+patchText(topbarCompactLabel,t('ctx.compactSending'));
+try{
+const cid = String(
+telemetryStore.getState().telemetry?.activeConversation?.cascadeId || ''
+).trim();
+const res = await triggerCompactCommandAction({cascadeId: cid});
+if(res?.ok){
+topbarCompactFeedbackKey = 'ctx.compactSent';
+} else if(res?.reason === 'composer_not_empty'){
+topbarCompactFeedbackKey = res.copiedToClipboard
+? 'ctx.compactDraftCopied'
+: 'ctx.compactFailed';
+} else{
+topbarCompactFeedbackKey = res?.copiedToClipboard
+? 'ctx.compactCopied'
+: 'ctx.compactFailed';
+}
+patchClasses(topbarCompactBtn,{'is-sent': Boolean(res?.ok)});
+patchText(topbarCompactLabel,t(topbarCompactFeedbackKey));
+} finally{
+isTopbarCompacting = false;
+patchAttr(topbarCompactBtn,'disabled',false);
+topbarCompactFeedbackTimer = setTimeout(()=>{
+topbarCompactFeedbackTimer = null;
+topbarCompactFeedbackKey = '';
+patchClasses(topbarCompactBtn,{'is-sent': false});
+patchText(topbarCompactLabel,t('ctx.compactBtn'));
+},2600);
+}
+},
+},
+[createSvgIcon('compress',{size: 10}),topbarCompactLabel]
+);
+capsuleShadow.appendChild(topbarCompactBtn);
 let needsDockAfterTopology = false;
 const zoneManager = createOverlayZoneManager({
 capsuleHost,
@@ -95875,6 +96166,22 @@ patchAttr(topbarUpdateBtn,'title',t('capsule.ariaUpdateTitle'));
 if(showUpdatePrompt !== lastShowUpdate){
 lastShowUpdate = showUpdatePrompt;
 updateResponsiveLayout();
+}
+const showQuickCompact =
+(slotCtx.usedPct >= 75 && !slotCtx.isRunning)||
+isTopbarCompacting ||
+Boolean(topbarCompactFeedbackKey);
+patchAttr(topbarCompactBtn,'hidden',!showQuickCompact);
+if(showQuickCompact){
+patchClasses(topbarCompactBtn,{'is-danger': slotCtx.usedPct >= 88});
+patchAttr(topbarCompactBtn,'title',t('ctx.compactTitle'));
+patchAttr(topbarCompactBtn,'aria-label',t('ctx.compactTitle'));
+if(!isTopbarCompacting){
+patchText(
+topbarCompactLabel,
+t(topbarCompactFeedbackKey || 'ctx.compactBtn')
+);
+}
 }
 
 const hoverModuleKeys = normalizeClientHoverModules(telemetry.settings?.hoverModules);

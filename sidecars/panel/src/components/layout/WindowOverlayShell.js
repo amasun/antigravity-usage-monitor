@@ -28,7 +28,6 @@ import {
   resolveMultiSessionCapsuleState,
   syncCapsuleSlotNodes,
 } from '../widgets/CapsuleBarWidget.js';
-
 import {
   isTopbarMultiSessionVisible as isClientTopbarMultiSessionVisible,
   normalizeCapsuleClickAction,
@@ -46,7 +45,7 @@ import {
   formatPromptCacheCountdown,
 } from '../../../shared/telemetry-display-rules.mjs';
 
-import { fetchTelemetry, selectConversation, setOverlayStepsDemand, startAsyncTelemetryLoop } from '../../store/telemetryActions.js';
+import { fetchTelemetry, selectConversation, setOverlayStepsDemand, startAsyncTelemetryLoop, triggerCompactCommandAction } from '../../store/telemetryActions.js';
 import { getDefaultCtxInspectorAgentId, resolveOverlayCtxInspectorAgentId, resolveScopedConversation } from '../../domain/telemetrySelectors.js';
 import { telemetryStore } from '../../store/telemetryState.js';
 import { triggerPluginUpdate } from '../../store/maintenanceActions.js';
@@ -153,8 +152,7 @@ export function mountWindowOverlay() {
     capsuleHost.addEventListener?.('click', (e) => e.stopPropagation?.());
     capsuleHost.addEventListener?.('keydown', (e) => {
       if (e?.key !== 'Escape') {
-        e.stopPropagation?.();
-      }
+        e.stopPropagation?.();      }
     });
     const capsuleShadow = capsuleHost.attachShadow({ mode: 'open' });
     attachShadowStyles(capsuleShadow, stylesCss, { slimCapsule: true });
@@ -465,6 +463,73 @@ export function mountWindowOverlay() {
     capsuleShadow.appendChild(multiBtn);
     capsuleShadow.appendChild(capsuleBtn);
     capsuleShadow.appendChild(topbarUpdateBtn);
+
+    let isTopbarCompacting = false;
+    let topbarCompactFeedbackTimer = null;
+    let topbarCompactFeedbackKey = '';
+    scope.add(() => {
+      if (topbarCompactFeedbackTimer) {
+        clearTimeout(topbarCompactFeedbackTimer);
+        topbarCompactFeedbackTimer = null;
+      }
+    });
+    const topbarCompactLabel = h('span', {
+      className: 'wm-compact-label',
+      text: t('ctx.compactBtn'),
+    });
+    const topbarCompactBtn = h(
+      'button',
+      {
+        type: 'button',
+        className: 'wm-compact-btn',
+        hidden: true,
+        title: t('ctx.compactTitle'),
+        'aria-label': t('ctx.compactTitle'),
+        onClick: async (e) => {
+          e.stopPropagation();
+          e.preventDefault();
+          if (isTopbarCompacting) return;
+          isTopbarCompacting = true;
+          topbarCompactFeedbackKey = '';
+          if (topbarCompactFeedbackTimer) {
+            clearTimeout(topbarCompactFeedbackTimer);
+            topbarCompactFeedbackTimer = null;
+          }
+          patchAttr(topbarCompactBtn, 'disabled', true);
+          patchText(topbarCompactLabel, t('ctx.compactSending'));
+          try {
+            const cid = String(
+              telemetryStore.getState().telemetry?.activeConversation?.cascadeId || ''
+            ).trim();
+            const res = await triggerCompactCommandAction({ cascadeId: cid });
+            if (res?.ok) {
+              topbarCompactFeedbackKey = 'ctx.compactSent';
+            } else if (res?.reason === 'composer_not_empty') {
+              topbarCompactFeedbackKey = res.copiedToClipboard
+                ? 'ctx.compactDraftCopied'
+                : 'ctx.compactFailed';
+            } else {
+              topbarCompactFeedbackKey = res?.copiedToClipboard
+                ? 'ctx.compactCopied'
+                : 'ctx.compactFailed';
+            }
+            patchClasses(topbarCompactBtn, { 'is-sent': Boolean(res?.ok) });
+            patchText(topbarCompactLabel, t(topbarCompactFeedbackKey));
+          } finally {
+            isTopbarCompacting = false;
+            patchAttr(topbarCompactBtn, 'disabled', false);
+            topbarCompactFeedbackTimer = setTimeout(() => {
+              topbarCompactFeedbackTimer = null;
+              topbarCompactFeedbackKey = '';
+              patchClasses(topbarCompactBtn, { 'is-sent': false });
+              patchText(topbarCompactLabel, t('ctx.compactBtn'));
+            }, 2600);
+          }
+        },
+      },
+      [createSvgIcon('compress', { size: 10 }), topbarCompactLabel]
+    );
+    capsuleShadow.appendChild(topbarCompactBtn);
 
     let needsDockAfterTopology = false;
     const zoneManager = createOverlayZoneManager({
@@ -941,6 +1006,23 @@ export function mountWindowOverlay() {
       if (showUpdatePrompt !== lastShowUpdate) {
         lastShowUpdate = showUpdatePrompt;
         updateResponsiveLayout();
+      }
+
+      const showQuickCompact =
+        (slotCtx.usedPct >= 75 && !slotCtx.isRunning) ||
+        isTopbarCompacting ||
+        Boolean(topbarCompactFeedbackKey);
+      patchAttr(topbarCompactBtn, 'hidden', !showQuickCompact);
+      if (showQuickCompact) {
+        patchClasses(topbarCompactBtn, { 'is-danger': slotCtx.usedPct >= 88 });
+        patchAttr(topbarCompactBtn, 'title', t('ctx.compactTitle'));
+        patchAttr(topbarCompactBtn, 'aria-label', t('ctx.compactTitle'));
+        if (!isTopbarCompacting) {
+          patchText(
+            topbarCompactLabel,
+            t(topbarCompactFeedbackKey || 'ctx.compactBtn')
+          );
+        }
       }
 
       // --- 同步动态悬停组件宿主（0 项且无更新提示时自动关闭悬停窗，点击完整浮窗不受影响） ---

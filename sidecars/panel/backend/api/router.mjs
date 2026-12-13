@@ -63,7 +63,7 @@ import {
   recoverStagedGitFastForwardUpdate,
 } from '../updater/staged-apply.mjs';
 import { revealLocalExportFile, writeLocalExportFile } from './local-files.mjs';
-import { startDefaultWindowBridge } from '../bridge/controller.mjs';
+import { startDefaultWindowBridge, triggerCompactOnActiveTarget } from '../bridge/controller.mjs';
 import { syncFxRates } from '../pricing/fx-rates.mjs';
 import { warmAccountPublicListCache } from '../accounts/actions.mjs';
 
@@ -124,6 +124,29 @@ export function executeRevealFileAction(data, opts = {}) {
     contentType: 'application/json',
     headers: { 'Cache-Control': 'no-store' },
     body: JSON.stringify(result),
+  };
+}
+
+export async function executeTriggerCompactAction(data, opts = undefined) {
+  const cascadeId = String(data?.cascadeId || '').trim();
+  let result;
+  if (typeof opts?.triggerCompactOverride === 'function') {
+    result = await opts.triggerCompactOverride({ cascadeId });
+  } else {
+    result = await triggerCompactOnActiveTarget({ cascadeId });
+  }
+  const safeRes =
+    result && typeof result === 'object'
+      ? result
+      : { ok: false, reason: 'composer_not_found' };
+  return {
+    status: 200,
+    contentType: 'application/json',
+    headers: { 'Cache-Control': 'no-store' },
+    body: JSON.stringify({
+      ...safeRes,
+      fallbackCommand: '/compact',
+    }),
   };
 }
 
@@ -209,6 +232,9 @@ export async function dispatchBridgeApiRequest(pathname, method, data, opts = un
       if (isPlainObject(data) && data.__fxAction === 'sync') {
         return executeFxSyncAction(opts);
       }
+      if (isPlainObject(data) && data.__compactAction === 'trigger') {
+        return executeTriggerCompactAction(data.payload || data, opts);
+      }
       if (isPlainObject(data) && data.__hostThemeAction === 'cache') {
         const saved = recordPreloadHostTheme(data.payload);
         return {
@@ -276,6 +302,8 @@ export async function dispatchBridgeApiRequest(pathname, method, data, opts = un
       return executeSessionsRedactLedgerAction(data, opts);
     case 'sessions_reveal':
       return executeSessionsRevealAction(data, opts);
+    case 'trigger_compact':
+      return executeTriggerCompactAction(data, opts);
     default:
       return {
         status: 404,

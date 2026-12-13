@@ -1168,7 +1168,8 @@ test('P1 audit fixes: shared third-party pool & route single-source, pure frozen
 
   assert.equal(normalizeI18nLanguage('system'), 'auto');
   assert.equal(typeof isEquivalentTelemetry, 'function');
-  assert.equal(BRIDGE_API_ROUTE_DEFS.length, 29);
+  assert.equal(BRIDGE_API_ROUTE_DEFS.length, 30);
+  assert.ok(BRIDGE_API_ROUTE_DEFS.some((r) => r.path === '/api/compact' && r.method === 'POST'));
   assert.ok(BRIDGE_API_ROUTE_DEFS.some((r) => r.path === '/api/sessions/list' && r.method === 'POST'));
   assert.ok(BRIDGE_API_ROUTE_DEFS.some((r) => r.path === '/api/sessions/search' && r.method === 'GET'));
   assert.ok(BRIDGE_API_ROUTE_DEFS.some((r) => r.path === '/api/fx-sync' && r.method === 'POST'));

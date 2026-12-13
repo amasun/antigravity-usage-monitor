@@ -9,7 +9,7 @@ import {
 } from '../core/httpClient.js';
 import { triggerSidecarBundleReload } from '../core/sidebarHotReload.js';
 import { LOCAL_ENDPOINT_ID, WINDOW_BRIDGE_ENDPOINT_KEY } from '../../shared/window-bridge-protocol.mjs';
-import { queryTelemetry } from '../api/telemetryApi.js';
+import { queryTelemetry, requestTriggerCompact } from '../api/telemetryApi.js';
 import { telemetryStore } from './telemetryState.js';
 import { extractHostRouteCascadeId } from '../core/hostRoute.js';
 import { getSettingsRevision, reconcileIncomingTelemetrySettings } from './settingsTransactions.js';
@@ -876,3 +876,29 @@ const polling = createTelemetryPolling({
 });
 export function startAsyncTelemetryLoop(intervalMs = 2000) { return polling.start(intervalMs); }
 export function stopAsyncTelemetryLoop() { polling.stop(); }
+
+export async function triggerCompactCommandAction({ cascadeId = '' } = {}) {
+  const payload = { cascadeId: String(cascadeId || '').trim() };
+  const res = await requestTriggerCompact(payload);
+
+  const out = res && typeof res === 'object' ? { ...res } : { ok: false, reason: 'unknown' };
+  if (out.ok) {
+    setTimeout(() => {
+      void fetchTelemetry({ force: true }).catch(() => {});
+    }, 1500);
+    return out;
+  }
+
+  let copiedToClipboard = false;
+  try {
+    const clip = globalThis.navigator?.clipboard;
+    if (clip && typeof clip.writeText === 'function') {
+      await clip.writeText(String(out.fallbackCommand || '/compact'));
+      copiedToClipboard = true;
+    }
+  } catch {
+    copiedToClipboard = false;
+  }
+  out.copiedToClipboard = copiedToClipboard;
+  return out;
+}

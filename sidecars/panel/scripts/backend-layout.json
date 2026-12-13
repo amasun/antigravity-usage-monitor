@@ -580,6 +580,10 @@
     "backend/sidecar-worker.mjs": {
       "wave": 0,
       "loader": "native"
+    },
+    "backend/bridge/compact-action.mjs": {
+      "wave": 13,
+      "loader": "vm"
     }
   },
   "domainDependencies": {
@@ -886,6 +890,7 @@
     "backend/bridge/window-rpc.mjs",
     "backend/bridge/overlay-sync.mjs",
     "backend/bridge/window-sync.mjs",
+    "backend/bridge/compact-action.mjs",
     "backend/bridge/controller.mjs",
     "backend/bridge/hot-update-diff.mjs",
     "backend/bridge/hot-update-radar.mjs",

@@ -193,6 +193,7 @@ export const BACKEND_MODULE_FILES = [
   '../backend/bridge/window-rpc.mjs',
   '../backend/bridge/overlay-sync.mjs',
   '../backend/bridge/window-sync.mjs',
+  '../backend/bridge/compact-action.mjs',
   '../backend/bridge/controller.mjs',
   '../backend/bridge/hot-update-diff.mjs',
   '../backend/bridge/hot-update-radar.mjs',

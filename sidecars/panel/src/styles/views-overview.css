@@ -2758,3 +2758,53 @@
 .ctx-cache-ttl-pill > .svg-icon {
   flex-shrink: 0;
 }
+
+.ctx-compact-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 3px;
+  height: 20px;
+  padding: 0 7px;
+  border-radius: var(--radius-xs);
+  border: 1px solid var(--border-hairline);
+  background: var(--surface-panel);
+  color: var(--text-secondary);
+  font-family: inherit;
+  font-size: var(--fs-xs);
+  font-weight: 500;
+  line-height: 1;
+  cursor: pointer;
+  transition:
+    background-color var(--dur-instant) var(--ease-fast),
+    border-color var(--dur-instant) var(--ease-fast),
+    color var(--dur-instant) var(--ease-fast);
+}
+
+.ctx-compact-btn:hover:not(:disabled) {
+  background: color-mix(in srgb, var(--accent-primary) 12%, var(--surface-panel));
+  border-color: color-mix(in srgb, var(--accent-primary) 38%, transparent);
+  color: var(--text-primary);
+}
+
+.ctx-compact-btn.is-warn:not(:disabled) {
+  background: color-mix(in srgb, var(--metric-warn) 14%, transparent);
+  border-color: color-mix(in srgb, var(--metric-warn) 42%, transparent);
+  color: var(--metric-warn);
+}
+
+.ctx-compact-btn.is-danger:not(:disabled) {
+  background: color-mix(in srgb, var(--metric-danger) 15%, transparent);
+  border-color: color-mix(in srgb, var(--metric-danger) 46%, transparent);
+  color: var(--metric-danger);
+}
+
+.ctx-compact-btn.is-sent {
+  background: color-mix(in srgb, var(--metric-ok) 15%, transparent);
+  border-color: color-mix(in srgb, var(--metric-ok) 42%, transparent);
+  color: var(--metric-ok);
+}
+
+.ctx-compact-btn:disabled {
+  opacity: 0.48;
+  cursor: not-allowed;
+}
