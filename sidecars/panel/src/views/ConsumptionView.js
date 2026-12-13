@@ -57,6 +57,7 @@ import { SegmentedControl } from '../components/ui/SegmentedControl.js';
 import { partitionModelSegments } from '../components/widgets/ConsumptionBreakdownRows.js';
 import { ModelCongestionCard } from '../components/widgets/ModelCongestionCard.js';
 import { SafetyMonitorCard } from '../components/widgets/SafetyMonitorCard.js';
+import { CoverageForecastCalendar } from '../components/widgets/CoverageForecastCalendar.js';
 
 /** 消耗统计顶栏支持的时间范围预设项 */
 function getConsumptionTimeRangeOptions() {
@@ -472,6 +473,7 @@ export const ConsumptionView = defineComponent({
     const rankingPanel = ranking.el;
     const consumptionViewModel = createConsumptionViewModel();
 
+    const coverageForecastCard = CoverageForecastCalendar();
     const safetyMonitorCard = SafetyMonitorCard();
     const modelCongestionCard = ModelCongestionCard({
       onLayoutChange: () => {
@@ -487,6 +489,7 @@ export const ConsumptionView = defineComponent({
       [
         overviewPanel,
         trendPanel,
+        coverageForecastCard.el,
         rankingPanel,
         modelCongestionCard.el,
         sourcesPanel,
@@ -588,6 +591,7 @@ export const ConsumptionView = defineComponent({
           dateSpan,
         });
       }
+      coverageForecastCard.refs.update({ forecast: slice.coverageForecast || null });
 
       const preset =
         slice.range !== 'custom' &&
@@ -814,6 +818,7 @@ export const ConsumptionView = defineComponent({
         customStartMs: st.customStartMs,
         customEndMs: st.customEndMs,
         quotaPools: st.telemetry?.quotas?.pools,
+        coverageForecast: st.telemetry?.quotas?.coverageForecast || null,
         weeklyLimitMode: st.telemetry?.settings?.weeklyLimitMode,
         consumption: st.telemetry?.consumption,
         modelBreakdown: st.telemetry?.modelBreakdown,
@@ -909,6 +914,7 @@ export const ConsumptionView = defineComponent({
       modelCongestionCard.refs.refreshLabels();
       breakdown.refreshLocale();
       safetyMonitorCard.refs.refreshLabels();
+      coverageForecastCard.refs.refreshLabels();
     }
 
     const unsubI18n = i18nStore.subscribe(
@@ -948,6 +954,7 @@ export const ConsumptionView = defineComponent({
       viewScrollbar.el.removeEventListener?.('scroll', onViewScroll);
       modelCongestionCard.destroy();
       safetyMonitorCard.destroy();
+      coverageForecastCard.destroy();
       viewScrollbar.destroy();
     });
 
@@ -966,6 +973,7 @@ export const ConsumptionView = defineComponent({
         shareRecapModal,
         modelCongestionCard,
         safetyMonitorCard,
+        coverageForecastCard,
       },
     };
   },

@@ -226,6 +226,8 @@ export const BACKEND_MODULE_FILES = [
   '../backend/telemetry/agents.mjs',
   '../backend/telemetry/views.mjs',
   '../backend/telemetry/fast-scopes.mjs',
+  '../backend/telemetry/coverage-forecast.mjs',
+  '../backend/telemetry/account-snapshots.mjs',
   '../backend/telemetry/service.mjs',
   '../backend/updater/staged-apply.mjs',
   '../backend/updater/plugin-updater.mjs',

@@ -116,6 +116,7 @@ export const FX_RATES_CACHE_FILE = join(DATA_DIR, 'fx_rates_cache.json');
 export const CLI_STATUS_SNAPSHOT_FILE = join(DATA_DIR, 'cli-status-snapshot.json');
 export const CLI_QUOTA_FALLBACK_CACHE_FILE = join(DATA_DIR, 'cli_quota_fallback_cache.json');
 export const QUOTA_RESERVATION_STATE_FILE = join(DATA_DIR, 'quota_reservation_state.json');
+export const ACCOUNT_QUOTAS_CACHE_FILE = join(DATA_DIR, 'account_quotas_cache.json');
 export const SAFETY_MONITOR_STATE_FILE = join(DATA_DIR, 'safety_monitor_state.json');
 export const ACCOUNT_QUOTA_HISTORY_FILE = join(DATA_DIR, 'account_quota_history.json');
 export const EXTERNAL_CHANNEL_BINDINGS_FILE = join(DATA_DIR, 'external_channel_bindings.json');

@@ -2758,3 +2758,130 @@
 .ctx-cache-ttl-pill > .svg-icon {
   flex-shrink: 0;
 }
+
+.quota-other-accounts-section {
+  margin-top: 8px;
+  padding-top: 8px;
+  border-top: 1px solid var(--border-hairline);
+}
+
+.quota-other-accounts-title {
+  font-size: var(--fs-sm);
+  font-weight: 600;
+  color: var(--text-muted);
+  margin-bottom: 6px;
+}
+
+.quota-other-accounts-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 6px;
+}
+
+.quota-other-account-card {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  min-width: 0;
+  padding: 6px 8px;
+  border-radius: var(--radius-xs);
+  border: 1px solid var(--border-hairline);
+  background: var(--surface-panel);
+}
+
+.quota-other-card-head {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 4px;
+  min-width: 0;
+}
+
+.quota-other-email {
+  font-size: var(--fs-sm);
+  font-weight: 600;
+  color: var(--text-primary);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  min-width: 0;
+}
+
+.quota-other-age {
+  font-size: var(--fs-2xs);
+  color: var(--text-muted);
+  flex-shrink: 0;
+  white-space: nowrap;
+}
+
+.quota-other-pools {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+
+.quota-other-pool-item {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+
+.quota-other-pool-name {
+  font-size: var(--fs-2xs);
+  font-weight: 600;
+  color: var(--text-secondary);
+  line-height: 1.2;
+}
+
+.quota-other-metric {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+
+.quota-other-metric-row {
+  display: flex;
+  align-items: baseline;
+  gap: 4px;
+  font-size: var(--fs-2xs);
+  font-variant-numeric: tabular-nums;
+  line-height: 1.2;
+}
+
+.quota-other-metric-label {
+  color: var(--text-muted);
+}
+
+.quota-other-metric-val {
+  font-weight: 600;
+  color: var(--text-primary);
+}
+
+.quota-other-reset {
+  margin-left: auto;
+  font-size: var(--fs-2xs);
+  color: var(--text-muted);
+  white-space: nowrap;
+}
+
+.quota-other-bar {
+  height: 3px;
+  width: 100%;
+  border-radius: 999px;
+  background: var(--border-hairline);
+  overflow: hidden;
+}
+
+.quota-other-bar-fill {
+  height: 100%;
+  border-radius: 999px;
+  background: var(--accent-primary);
+}
+
+.quota-other-bar-fill.is-warn {
+  background: var(--metric-warn);
+}
+
+.quota-other-bar-fill.is-danger {
+  background: var(--metric-danger);
+}

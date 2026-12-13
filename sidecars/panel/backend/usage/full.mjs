@@ -279,6 +279,18 @@ export function aggregateMultiWindowUsage({
     }
   }
 
+  const recentDailyTodayStart = new Date(nowMs);
+  recentDailyTodayStart.setHours(0, 0, 0, 0);
+  const recent14dStartMs = recentDailyTodayStart.getTime() - 13 * 86400_000;
+  const recentDailyBuckets = Array.from({ length: 14 }, (_, idx) => {
+    const dayStartMs = recent14dStartMs + idx * 86400_000;
+    const d = new Date(dayStartMs);
+    const date = `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
+    const bucket = { date, dayStartMs, dayOfWeek: d.getDay(), tokens: 0 };
+    if (idx === 13) bucket.hourlyTokens = new Array(24).fill(0);
+    return bucket;
+  });
+
   accumulateMultiWindowEntries();
 
   const finalizedMonthlySeries = monthlySeries.map(
@@ -473,6 +485,7 @@ export function aggregateMultiWindowUsage({
     sourcesBreakdown,
     currentYear,
     monthlySeries: finalizedMonthlySeries,
+    recentDailyTokens: recentDailyBuckets,
     todayBucket,
     weekBucket,
     quotaWeekBucket: finalizedQuotaWeekBucket,
@@ -554,6 +567,17 @@ export function aggregateMultiWindowUsage({
         const { inTok, cacheTok, outTok, thinkTok, respTok, stepTotalTokens, stepCost, resolvedCost, unpriced } = stepUsage;
         const tMs = Number(st.createdAtMs) > 0 ? Number(st.createdAtMs) : 0;
         const qMs = resolveStepQuotaBillingMs(st, nextSt, nowMs);
+
+        if (tMs >= recent14dStartMs && tMs <= nowMs) {
+          const dayIdx = Math.floor((tMs - recent14dStartMs) / 86400_000);
+          if (dayIdx >= 0 && dayIdx < 14) {
+            recentDailyBuckets[dayIdx].tokens += stepTotalTokens;
+            if (dayIdx === 13 && Array.isArray(recentDailyBuckets[13].hourlyTokens)) {
+              const hr = Math.floor((tMs - recentDailyTodayStart.getTime()) / 3600_000);
+              if (hr >= 0 && hr < 24) recentDailyBuckets[13].hourlyTokens[hr] += stepTotalTokens;
+            }
+          }
+        }
 
         if (tMs >= yearStartMs && tMs < nextYearStartMs) {
           let monthIdx = 11;

@@ -29,11 +29,9 @@ import { CustomScrollbar } from '../ui/CustomScrollbar.js';
 import { createHoverPopover } from '../ui/HoverPopover.js';
 import { createSvgIcon, SVG_NS } from '../../icons/SvgIcon.js';
 import { getEffectiveLocale, t } from '../../i18n/index.js';
+import { normalizeQuotaDisplayMode, normalizeQuotaPaceMarker, resolveEffectiveModuleConfigs } from '../../../shared/settings-normalization.mjs';
 import { normalizeDisplayCurrency } from '../../../shared/currency-catalog.mjs';
-import {
-  normalizeQuotaPaceMarker,
-  resolveEffectiveModuleConfigs,
-} from '../../../shared/settings-normalization.mjs';
+import { createOtherAccountsGrid } from './OtherAccountsGrid.js';
 
 const QUOTA_RING_R = 6;
 const QUOTA_RING_CIRC = +(2 * Math.PI * QUOTA_RING_R).toFixed(2);
@@ -153,7 +151,7 @@ export function computeQuotaPaceInfo({
  *
  * @param {object|null|undefined} quotas
  * @param {number} minuteTick
- * @param {{ isPending?: boolean }} [options]
+ * @param {{ isPending?: boolean, showReserved?: boolean, quotaDisplayMode?: string }} [options]
  * @returns {Array<object>}
  */
 export function buildQuotaPoolItems(
@@ -1598,6 +1596,7 @@ export const QuotaPoolsWidget = defineComponent({
     const previewEditable = Boolean(props.previewEditable);
     const hoverInteractive = Boolean(props.hoverInteractive);
     const enableRichHover = !compactHover || preview || hoverInteractive;
+    const showOtherAccounts = !compactHover && !preview;
     let filterPoolFamily = String(props.filterPoolFamily || '').toLowerCase();
     let lastUpdateArgs = null;
     const onClickSubElement =
@@ -1722,6 +1721,10 @@ export const QuotaPoolsWidget = defineComponent({
 
     ratePopoverEl.addEventListener?.('mouseenter', openRatePop);
     ratePopoverEl.addEventListener?.('mouseleave', scheduleRatePopClose);
+    const otherAccountsGrid = showOtherAccounts ? createOtherAccountsGrid() : null;
+    const otherAccountsSectionEl = otherAccountsGrid ? otherAccountsGrid.sectionEl : null;
+    const otherAccountsGridEl = otherAccountsGrid ? otherAccountsGrid.gridEl : null;
+
     onCleanup?.(() => {
       cancelRatePopClose();
       ratePopScrollbar.destroy();
@@ -2014,6 +2017,7 @@ export const QuotaPoolsWidget = defineComponent({
       poolsListEl,
       extChannelsListEl,
       reserveLegendEl,
+      ...(otherAccountsSectionEl ? [otherAccountsSectionEl] : []),
       ratePopoverEl,
     ];
     if (restoreBarEl) {
@@ -2038,7 +2042,7 @@ export const QuotaPoolsWidget = defineComponent({
     function update({ data, minuteTick } = {}) {
       lastUpdateArgs = { data, minuteTick };
       const quotaCfg = resolveEffectiveModuleConfigs(widgetMode, data?.settings).quotas;
-      const quotaDisplayMode = data?.settings?.quotaDisplayMode === 'remaining' ? 'remaining' : 'used';
+      const quotaDisplayMode = normalizeQuotaDisplayMode(data?.settings?.quotaDisplayMode);
       const quotaResetTimeFormat =
         data?.settings?.quotaResetTimeFormat === 'exact' ? 'exact' : 'relative';
       const quotaPaceMarker = normalizeQuotaPaceMarker(data?.settings?.quotaPaceMarker);
@@ -2072,6 +2076,7 @@ export const QuotaPoolsWidget = defineComponent({
       patchText(legendReservedTextEl, t('quota.legendReserved'));
       syncRatePopoverContent(data);
       if (!data) {
+        otherAccountsGrid?.hide();
         hoverPopover?.hide();
         extChannelsListEl.hidden = true;
         patchAttr(extChannelsListEl, 'hidden', true);
@@ -2176,6 +2181,18 @@ export const QuotaPoolsWidget = defineComponent({
         createRow: createRowBound,
         updateRow: syncPoolQuotaRow,
       });
+      if (otherAccountsGrid) {
+        const activeEmailLower =
+          data.account?.status === 'signedIn'
+            ? String(data.account?.email || data.account?.name || '').trim().toLowerCase()
+            : '';
+        otherAccountsGrid.update({
+          accountSnapshots: quotas.accountSnapshots,
+          activeEmailLower,
+          quotaDisplayMode,
+          minuteTick: effTick,
+        });
+      }
       const extChannelItems = filterPoolFamily
         ? []
         : buildExternalChannelItems(quotas, {
@@ -2300,6 +2317,8 @@ export const QuotaPoolsWidget = defineComponent({
         extChannelsListEl,
         rateHelpBtn,
         ratePopoverEl,
+        otherAccountsSectionEl,
+        otherAccountsGridEl,
         ...(hoverPopover ? { hoverPopoverEl: hoverPopover.el } : {}),
       },
     };

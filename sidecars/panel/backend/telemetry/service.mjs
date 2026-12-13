@@ -10,25 +10,12 @@
  */
 
 import { CLI_STATUS_SNAPSHOT_FILE, lsRuntimeEndpoint } from '../core/environment.mjs';
-import {
-  isAccountSwitchFeatureActive,
-  normalizeAccountAutoSwitchThreshold,
-  normalizeNetworkProxyMode,
-} from '../../shared/settings-normalization.mjs';
+import { isAccountSwitchFeatureActive, normalizeAccountAutoSwitchThreshold, normalizeNetworkProxyMode } from '../../shared/settings-normalization.mjs';
 import { LOCAL_ENDPOINT_ID } from '../../shared/window-bridge-protocol.mjs';
 import { handleAccountCredentialAction, normalizeAccountEmail } from '../accounts/actions.mjs';
-import {
-  mergeAccountQuotaSnapshots,
-  resolveAutoSwitchTargetPool,
-  resolvePoolUsedPct,
-  selectAutoSwitchCandidate,
-} from '../accounts/credentials.mjs';
+import { mergeAccountQuotaSnapshots, resolveAutoSwitchTargetPool, resolvePoolUsedPct, selectAutoSwitchCandidate } from '../accounts/credentials.mjs';
 import { isAccountPlatformSupported } from '../accounts/keyring.mjs';
-import {
-  SM_DAY_MS,
-  SM_RETENTION_MS,
-  summarizeSafetyMonitorForRange,
-} from '../safety/log-format.mjs';
+import { SM_DAY_MS, SM_RETENTION_MS, summarizeSafetyMonitorForRange } from '../safety/log-format.mjs';
 import { aggregateMultiWindowUsage } from '../usage/full.mjs';
 import {
   appendSafetyModelsToBreakdown,
@@ -44,13 +31,10 @@ import {
   enrichTopWorkspaces,
   resolveActivePoolKeyFromStep,
 } from './views.mjs';
-import {
-  buildActiveConversationAssembly,
-  clearConversationAssemblyMemo,
-  deleteConversationAssembliesByPrefix,
-} from './agents.mjs';
+import { buildActiveConversationAssembly, clearConversationAssemblyMemo, deleteConversationAssembliesByPrefix } from './agents.mjs';
 import { buildKnownUpstreamModelMap, findTrajectoryCacheEntry } from './steps.mjs';
 import { buildOfficialQuotaPools, selectVisibleQuotaPools } from '../quota/pools.mjs';
+import { buildMultiAccountQuotaAdditions, clearAccountQuotaSnapshotsMemo } from './account-snapshots.mjs';
 import {
   callLsRpc,
   getCliFallbackQuotaSummary,
@@ -323,6 +307,7 @@ export function clearTelemetryBuilderMemo(endpointId = null) {
     }
     deleteConversationAssembliesByPrefix(prefix);
     clearUsageAggregatorMemo(epKey);
+    clearAccountQuotaSnapshotsMemo(epKey);
     return;
   }
   inFlightRequests.clear();
@@ -330,6 +315,7 @@ export function clearTelemetryBuilderMemo(endpointId = null) {
   clearConversationAssemblyMemo();
   clearCompletedTelemetrySnapshots();
   clearUsageAggregatorMemo();
+  clearAccountQuotaSnapshotsMemo();
 }
 
 setLocalBackgroundRebuildHook(({ finished } = {}) => {
@@ -603,7 +589,7 @@ export async function buildTelemetryPayloadInternal(
   const {
     usageRevision, selectedWindow, trendStartMs, trendEndMs, finalizedSelectedSession,
     finalizedSelectedAccount, finalizedPresets, trendSeries, sourcesBreakdown, currentYear,
-    monthlySeries, weekBucket, quotaWeekBucket, modelBreakdown, topConversations,
+    monthlySeries, recentDailyTokens, weekBucket, quotaWeekBucket, modelBreakdown, topConversations,
     topWorkspaces, modelCongestion, poolCycleStats, poolsWeeklySummary, externalChannelStats,
   } = aggregateMultiWindowUsage({
     filterOpts,
@@ -829,6 +815,10 @@ export async function buildTelemetryPayloadInternal(
     isCustomWeeklyMode,
     hasOfficialData: Boolean(officialQuotaInfo?.data),
   });
+  const { accountSnapshots, coverageForecast } = buildMultiAccountQuotaAdditions({
+    endpointId, isRemote, sortedQuotaPools, weeklyQuota, officialQuotaInfo, recentDailyTokens, nowMs,
+    accountObj: { status: accountStatus, email: currentAccountName, name: userStatus?.name || '', tierId: userStatus?.userTier?.id || '', tierName: userStatus?.userTier?.name || '', planName: userStatus?.planStatus?.planInfo?.planName || '' },
+  });
   const externalChannels = buildExternalChannelsView({
     externalChannelStats,
     detectedExternalCatalog,
@@ -967,6 +957,7 @@ export async function buildTelemetryPayloadInternal(
       pools: sortedQuotaPools,
       weekly: weeklyQuota,
       weeklyCapacityEstimate,
+      coverageForecast, accountSnapshots,
       ...(externalChannels.length > 0 ? { externalChannels } : {}),
     },
     ...(!isRemote ? { cacheRebuild: getLocalCacheRebuildStatus() } : {}),
@@ -999,6 +990,7 @@ export async function buildTelemetryPayloadInternal(
         account: finalPayload.account,
         quotas: {
           weeklyCapacityEstimate: finalPayload.quotas?.weeklyCapacityEstimate || null,
+          coverageForecast: finalPayload.quotas?.coverageForecast || null,
           externalChannels: finalPayload.quotas?.externalChannels || [],
         },
       },

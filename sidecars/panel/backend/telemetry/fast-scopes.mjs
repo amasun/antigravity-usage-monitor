@@ -207,6 +207,7 @@ export function tryBuildFastConversationPayload(requestedConvId, filterOpts = {}
       activePool: activePoolQuota,
       weekly: weeklyQuota,
       weeklyCapacityEstimate: snap.basePayload.quotas?.weeklyCapacityEstimate || null,
+      coverageForecast: snap.basePayload.quotas?.coverageForecast || null,
       ...(snap.basePayload.quotas?.externalChannels?.length > 0
         ? { externalChannels: snap.basePayload.quotas.externalChannels }
         : {}),
