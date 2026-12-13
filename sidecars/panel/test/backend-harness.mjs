@@ -212,6 +212,7 @@ export const BACKEND_MODULE_FILES = [
   '../backend/scanner/conversation-family.mjs',
   '../backend/scanner/scan-conversations.mjs',
   '../backend/usage/calculation.mjs',
+  '../backend/usage/account-filter.mjs',
   '../backend/usage/snapshots.mjs',
   '../backend/usage/selected.mjs',
   '../backend/usage/full.mjs',

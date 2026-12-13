@@ -29,6 +29,11 @@ import {
   resolveTimeWindow,
 } from './calculation.mjs';
 import {
+  collectAvailableAccounts,
+  matchesConsumptionAccountFilter,
+  normalizeConsumptionAccountFilter,
+} from './account-filter.mjs';
+import {
   MAX_USAGE_SNAPSHOT_ENDPOINTS,
   USAGE_SOURCE_LABELS,
   accumulateFailedAttemptIntoCongestionIfInWindow,
@@ -133,12 +138,17 @@ export function aggregateMultiWindowUsage({
   const quotaWeekBucket = createUsageBucket();
   const normalizedQuotaAccount =
     currentAccountName === null ? null : normalizeUsageOwnerAccount(currentAccountName);
+  const accountFilter = normalizeConsumptionAccountFilter(filterOpts?.accountFilter);
+  const rangeCacheKey =
+    accountFilter === 'all'
+      ? selectedRangeCacheKey
+      : `${selectedRangeCacheKey}::acct:${accountFilter}`;
   const selectedAccountBucket =
-    !isScopedCyclePool && accountBuckets[selectedWindow.key]
+    !isScopedCyclePool && accountFilter === 'all' && accountBuckets[selectedWindow.key]
       ? accountBuckets[selectedWindow.key]
       : createUsageBucket();
   const selectedSessionBucket =
-    !isScopedCyclePool && sessionBuckets[selectedWindow.key]
+    !isScopedCyclePool && accountFilter === 'all' && sessionBuckets[selectedWindow.key]
       ? sessionBuckets[selectedWindow.key]
       : createUsageBucket();
   const perModelStats = new Map();
@@ -197,7 +207,7 @@ export function aggregateMultiWindowUsage({
       Boolean(snapshot.modelInputs.hasOfficialSubscriptionBuckets !== false) &&
     sameStableDynamicModelMap(modelInputs.dynamicModelMap, snapshot.modelInputs.dynamicModelMap) &&
     sameUsageEntries(snapshot.entries, allEntriesToAggregate);
-  const previous = sameSnapshot ? snapshot.ranges.get(selectedRangeCacheKey) : null;
+  const previous = sameSnapshot ? snapshot.ranges.get(rangeCacheKey) : null;
   if (previous) {
     // 时钟继续前进，只有实际有步骤跨过窗口边界时才重新聚合。
     const probeEffectiveWin =
@@ -233,8 +243,8 @@ export function aggregateMultiWindowUsage({
         (snapshot.quotaDates ??= sortedQuotaBillingTimestamps(allEntriesToAggregate, nowMs))
       )
     ) {
-      snapshot.ranges.delete(selectedRangeCacheKey);
-      snapshot.ranges.set(selectedRangeCacheKey, previous);
+      snapshot.ranges.delete(rangeCacheKey);
+      snapshot.ranges.set(rangeCacheKey, previous);
       if (previous.familySig === familySig) {
         return {
           ...previous.result,
@@ -461,8 +471,16 @@ export function aggregateMultiWindowUsage({
     resolvedUsageRevision = nextUsageSnapshotRevision();
   }
 
+  const { availableAccounts, hasUnattributedAccounts } = collectAvailableAccounts(
+    allEntriesToAggregate,
+    currentAccountName
+  );
+
   const result = {
     usageRevision: resolvedUsageRevision,
+    accountFilter,
+    availableAccounts,
+    hasUnattributedAccounts,
     selectedWindow: effectiveSelectedWindow,
     trendStartMs,
     trendEndMs,
@@ -486,8 +504,8 @@ export function aggregateMultiWindowUsage({
   };
   if (modelInputs && activeSnap) {
     const { ranges } = activeSnap;
-    ranges.delete(selectedRangeCacheKey);
-    ranges.set(selectedRangeCacheKey, {
+    ranges.delete(rangeCacheKey);
+    ranges.set(rangeCacheKey, {
       familySig,
       windows,
       selectedWindow,
@@ -549,13 +567,18 @@ export function aggregateMultiWindowUsage({
             : normalizedQuotaAccount === '' || stepOwner === ''
               ? true
               : stepOwner === normalizedQuotaAccount;
+        const matchesAccountFilter = matchesConsumptionAccountFilter(
+          stepOwner,
+          accountFilter,
+          normalizedQuotaAccount
+        );
         const mInfo = resolveStepModel(st);
         const stepUsage = computeStepUsage(st, mInfo.pricing);
         const { inTok, cacheTok, outTok, thinkTok, respTok, stepTotalTokens, stepCost, resolvedCost, unpriced } = stepUsage;
         const tMs = Number(st.createdAtMs) > 0 ? Number(st.createdAtMs) : 0;
         const qMs = resolveStepQuotaBillingMs(st, nextSt, nowMs);
 
-        if (tMs >= yearStartMs && tMs < nextYearStartMs) {
+        if (matchesAccountFilter && tMs >= yearStartMs && tMs < nextYearStartMs) {
           let monthIdx = 11;
           for (let m = 0; m < 12; m++) {
             if (tMs < monthBoundsMs[m + 1]) {
@@ -682,17 +705,21 @@ export function aggregateMultiWindowUsage({
           }
         }
 
+        let inCycleTimeWindow = false;
         let inCurrentCycle = false;
         if (qMs > 0 && qMs <= nowMs) {
           if (isCustomWeeklyMode) {
-            inCurrentCycle = tMs >= presetWindows.week.startMs;
+            inCycleTimeWindow = tMs >= presetWindows.week.startMs;
+            inCurrentCycle = inCycleTimeWindow;
           } else if (poolCycleBuckets.size > 0) {
             const effCycleStartMs = poolBucketEntry
               ? poolBucketEntry.startWkMs
               : presetWindows.cycle.startMs;
-            inCurrentCycle = includeInQuotaPools && qMs >= effCycleStartMs;
+            inCycleTimeWindow = qMs >= effCycleStartMs;
+            inCurrentCycle = includeInQuotaPools && inCycleTimeWindow;
           } else {
-            inCurrentCycle = includeInQuotaPools && qMs >= presetWindows.cycle.startMs;
+            inCycleTimeWindow = qMs >= presetWindows.cycle.startMs;
+            inCurrentCycle = includeInQuotaPools && inCycleTimeWindow;
           }
         }
 
@@ -718,14 +745,17 @@ export function aggregateMultiWindowUsage({
 
         const selCmpMs =
           selectedWindow.key === '5h' || selectedWindow.key === 'week' ? qMs : tMs;
+        const matchesSelectedCycle =
+          accountFilter === 'all' ? inCurrentCycle : inCycleTimeWindow;
         const inSelectedWindow =
           selectedWindow.key === 'all'
             ? true
             : selectedWindow.key === 'cycle'
-              ? inCurrentCycle && (effectiveCyclePool === 'all' || stepPool.poolKey === effectiveCyclePool)
+              ? matchesSelectedCycle &&
+                (effectiveCyclePool === 'all' || stepPool.poolKey === effectiveCyclePool)
               : selCmpMs > 0 && selCmpMs >= selectedWindow.startMs && selCmpMs <= selectedWindow.endMs;
 
-        if (inSelectedWindow) {
+        if (inSelectedWindow && matchesAccountFilter) {
           if (
             selectedWindow.key === 'cycle' &&
             !isCustomWeeklyMode &&
@@ -734,7 +764,7 @@ export function aggregateMultiWindowUsage({
           ) {
             earliestActiveCyclePoolStartMs = poolBucketEntry.startWkMs;
           }
-          if (selectedWindow.key === 'custom' || isScopedCyclePool) {
+          if (selectedWindow.key === 'custom' || isScopedCyclePool || accountFilter !== 'all') {
             accumulateStepIntoBucket(selectedAccountBucket, stepUsage, cascadeId);
             if (isCurrentConv) {
               accumulateStepIntoBucket(selectedSessionBucket, stepUsage, cascadeId);

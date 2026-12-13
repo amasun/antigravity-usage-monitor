@@ -2033,3 +2033,23 @@
     transition: none !important;
   }
 }
+
+.cons-account-row {
+  display: flex;
+  align-items: center;
+  width: 100%;
+  min-width: 0;
+}
+
+.cons-account-row .cons-account-select {
+  width: 100%;
+  min-width: 0;
+}
+
+.cons-account-select .select-trigger {
+  width: 100%;
+  height: 26px;
+  min-height: 26px;
+  padding: 0 9px;
+  font-size: var(--fs-md);
+}

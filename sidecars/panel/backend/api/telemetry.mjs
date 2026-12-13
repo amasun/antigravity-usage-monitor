@@ -731,12 +731,14 @@ export async function executeTelemetryAction(data, opts = {}) {
     rawScope === 'conversation'
       ? rawScope
       : '';
+  const rawAccountFilter = String(data?.accountFilter || '').trim().slice(0, 160);
   const rawPool = typeof data?.pool === 'string' ? data.pool.trim().slice(0, 48) : '';
   const filterOpts = {
     range: data?.range || 'all',
     ...(rawPool ? { pool: rawPool } : {}),
     startMs: sanitizePositiveFiniteMs(data?.startMs),
     endMs: sanitizePositiveFiniteMs(data?.endMs),
+    ...(rawAccountFilter ? { accountFilter: rawAccountFilter } : {}),
     ...(scope ? { scope } : {}),
     ...(!isRemote &&
     (scope === '' || scope === 'conversation' || isLocalBackgroundRebuildActive())

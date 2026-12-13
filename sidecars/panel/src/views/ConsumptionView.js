@@ -36,8 +36,10 @@ import { createSvgIcon } from '../icons/SvgIcon.js';
 import { ActionMenu } from '../components/ui/ActionMenu.js';
 import { ShareRecapModal } from '../components/modals/ShareRecapModal.js';
 import { getDefaultCtxInspectorAgentId } from '../domain/telemetrySelectors.js';
+import { normalizeClientConsumptionAccountFilter } from '../store/telemetryCache.js';
 import {
   prefetchConsumptionPresets,
+  selectConsumptionAccount,
   selectConsumptionCyclePool,
   selectConsumptionTimeRange,
   selectConversation,
@@ -70,6 +72,48 @@ function getConsumptionTimeRangeOptions() {
     { value: 'all', label: t('cons.rangeAll') },
     { value: 'custom', label: t('cons.rangeCustom') },
   ];
+}
+
+export function buildAccountFilterOptions({
+  availableAccounts = [],
+  hasUnattributedAccounts = false,
+  currentAccountEmail = '',
+  selectedAccountFilter = 'all',
+} = {}) {
+  const options = [{ value: 'all', label: t('cons.accountAll') }];
+  const curRaw = String(currentAccountEmail || '').trim();
+  const curLower = curRaw.toLowerCase();
+  const seen = new Set(['all', 'current', '__unattributed__']);
+  if (curRaw) {
+    seen.add(curLower);
+    options.push({
+      value: 'current',
+      label: `${curRaw} (${t('cons.accountCurrentMeta')})`,
+    });
+  }
+  if (Array.isArray(availableAccounts)) {
+    for (const email of availableAccounts) {
+      const clean = String(email || '').trim();
+      const lower = clean.toLowerCase();
+      if (!lower || seen.has(lower)) continue;
+      seen.add(lower);
+      options.push({
+        value: lower,
+        label: clean,
+      });
+    }
+  }
+  if (hasUnattributedAccounts) {
+    options.push({
+      value: '__unattributed__',
+      label: t('cons.accountUnattributed'),
+    });
+  }
+  const sel = normalizeClientConsumptionAccountFilter(selectedAccountFilter);
+  if (sel && !seen.has(sel)) {
+    options.push({ value: sel, label: sel });
+  }
+  return options;
 }
 
 /** 热力图顶栏支持的四档聚合视图选项 */
@@ -202,6 +246,16 @@ export const ConsumptionView = defineComponent({
 
     // --- Section 1: 用量概览矩阵 (上层 3 列核心总量 + 下层 3 列新输入/缓存读取/输出拆分 + 底部 4 段比例条) ---
     const dateSpanBadge = h('span', { className: 'cons-badge text-mono', text: '-- ~ --' });
+    const accountFilterSelect = CustomSelect({
+      icon: 'user',
+      className: 'cons-account-select',
+      ariaLabel: t('cons.accountAria'),
+      modelValue: telemetryStore.getState().selectedConsumptionAccount || 'all',
+      options: buildAccountFilterOptions(),
+      onUpdateModelValue: (val) => {
+        void selectConsumptionAccount(val);
+      },
+    });
     const cyclePoolSelect = CustomSelect({
       className: 'cons-cycle-pool-select',
       modelValue: telemetryStore.getState().selectedCyclePool || 'all',
@@ -381,6 +435,7 @@ export const ConsumptionView = defineComponent({
           consExportMenu.el,
         ]),
       ]),
+      h('div', { className: 'cons-account-row' }, [accountFilterSelect.el]),
       customRangeBar,
       unifiedMatrixEl,
       overviewSegBar.el,
@@ -540,8 +595,22 @@ export const ConsumptionView = defineComponent({
         });
       }
 
-      // 始终在 0ms 同步顶部时间段滑块、周期池选择器及自定义日期条显隐，给予即刻交互反馈
+      // 始终在 0ms 同步顶部时间段滑块、账号筛选器、周期池选择器及自定义日期条显隐，给予即刻交互反馈
       timeFilterSwitch.setValue(slice.range);
+      const curLower = String(slice.currentAccountEmail || '').trim().toLowerCase();
+      const normalizedAccountFilter = normalizeClientConsumptionAccountFilter(slice.accountFilter);
+      const effectiveAccountValue =
+        curLower && normalizedAccountFilter === curLower ? 'current' : normalizedAccountFilter;
+      accountFilterSelect.setProps({
+        ariaLabel: t('cons.accountAria'),
+        modelValue: effectiveAccountValue || 'all',
+        options: buildAccountFilterOptions({
+          availableAccounts: cons.availableAccounts,
+          hasUnattributedAccounts: Boolean(cons.hasUnattributedAccounts),
+          currentAccountEmail: slice.currentAccountEmail,
+          selectedAccountFilter: effectiveAccountValue,
+        }),
+      });
       patchAttr(customRangeBar, 'hidden', slice.range !== 'custom');
       if (!hasUncommittedCustomDraft) {
         draftStartMs = slice.customStartMs;
@@ -568,11 +637,19 @@ export const ConsumptionView = defineComponent({
         patchAttr(cyclePoolSelect.el, 'hidden', false);
       }
 
-      // 极少数缓存未命中时（如自定义新区间或进页瞬间抢点），跳过用旧趋势/模型跑无效半更新重绘，待几毫秒后单帧原子绘制
+      // 极少数缓存未命中时（如自定义新区间、切换账号或进页瞬间抢点），跳过用旧趋势/模型跑无效半更新重绘，待几毫秒后单帧原子绘制
       const payloadPool = rangeInfo.key === 'cycle' ? rangeInfo.pool || 'all' : 'all';
       if (
         (rangeInfo.key && slice.range && rangeInfo.key !== slice.range) ||
         (slice.range === 'cycle' && rangeInfo.pool && payloadPool !== activePoolFilter)
+      ) {
+        return;
+      }
+      if (
+        cons.accountFilter &&
+        slice.accountFilter &&
+        normalizeClientConsumptionAccountFilter(cons.accountFilter) !==
+          normalizeClientConsumptionAccountFilter(slice.accountFilter)
       ) {
         return;
       }
@@ -611,6 +688,7 @@ export const ConsumptionView = defineComponent({
       const selection = ranking.getSelection();
       const renderTuple = [
         locale,
+        slice.accountFilter,
         displayCurrency,
         fxStatusSig,
         slice.range,
@@ -810,6 +888,8 @@ export const ConsumptionView = defineComponent({
     const unsub = telemetryStore.subscribe(
       (st) => ({
         range: st.selectedTimeRange,
+        accountFilter: normalizeClientConsumptionAccountFilter(st.selectedConsumptionAccount),
+        currentAccountEmail: st.telemetry?.account?.email || st.telemetry?.account?.name || '',
         cyclePool: st.selectedCyclePool || 'all',
         customStartMs: st.customStartMs,
         customEndMs: st.customEndMs,
@@ -942,6 +1022,7 @@ export const ConsumptionView = defineComponent({
       heatmapModeSwitch.destroy();
       trendChart.destroy?.();
       timeFilterSwitch.destroy();
+      accountFilterSelect.destroy();
       startPicker.destroy();
       endPicker.destroy();
       scrollInner.removeEventListener?.('scroll', onViewScroll);
@@ -955,6 +1036,7 @@ export const ConsumptionView = defineComponent({
       el: rootEl,
       refs: {
         timeFilterSwitch,
+        accountFilterSelect,
         cyclePoolSelect,
         heatmapModeSwitch,
         trendChart,

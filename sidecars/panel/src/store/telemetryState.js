@@ -13,6 +13,7 @@ export const telemetryStore = createReactiveStore({
   hostRouteConversationId: extractHostRouteCascadeId(),
   selectedTimeRange: 'today',
   selectedCyclePool: 'all',
+  selectedConsumptionAccount: 'all',
   customStartMs: Date.now() - 24 * 3600 * 1000,
   customEndMs: Date.now(),
   syncState: 'idle', // 'idle' | 'syncing' | 'synced' | 'error'

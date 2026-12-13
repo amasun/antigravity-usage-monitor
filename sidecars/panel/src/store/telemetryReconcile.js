@@ -345,6 +345,12 @@ export function isEquivalentTelemetry(prev, next) {
   if (Boolean(pSet?.detectExternalQuotaUsage) !== Boolean(nSet?.detectExternalQuotaUsage)) {
     return false;
   }
+  if (
+    String(prev.consumption?.accountFilter ?? 'all').trim().toLowerCase() !==
+    String(next.consumption?.accountFilter ?? 'all').trim().toLowerCase()
+  ) {
+    return false;
+  }
   if (!sameArr(pSet?.topbarCapsuleSlots, nSet?.topbarCapsuleSlots)) return false;
   if (!sameArr(pSet?.hoverModules, nSet?.hoverModules)) return false;
   if (
@@ -1307,6 +1313,7 @@ export function applyCachedConsumptionSlice(baseTelemetry, cachedEntry, targetRe
     consumption: {
       ...prevCons,
       ...(targetRevision > 0 ? { revision: targetRevision } : {}),
+      accountFilter: cachedEntry.accountFilter ?? prevCons.accountFilter ?? 'all',
       selectedRange: cachedEntry.selectedRange,
       session: session ?? prevCons.session,
       account: cachedEntry.account ?? prevCons.account,

@@ -4417,6 +4417,11 @@ const I18N_MESSAGES_ZH_CN = Object.freeze({
 'quota.ratePopTitle': '实测倍率预估',
 'quota.ratePopAccountScope': '{account}',
 'quota.ratePopAccountCurrent': '当前账号',
+'cons.accountAria': '按 OAuth 账号筛选',
+'cons.accountAll': '全部账号',
+'cons.accountCurrent': '当前账号',
+'cons.accountCurrentMeta': '当前',
+'cons.accountUnattributed': '未归属历史',
 'quota.ratePopPoolFallback': '池综合均值',
 'quota.ratePopEq5hLabel': '5h',
 'quota.ratePopEqWkLabel': '周限',
@@ -6326,6 +6331,11 @@ const I18N_MESSAGES_ZH_TW = Object.freeze({
 "quota.ratePopTitle": "實測倍率預估",
 "quota.ratePopAccountScope": "{account}",
 "quota.ratePopAccountCurrent": "目前帳號",
+'cons.accountAria': '依 OAuth 帳號篩選',
+'cons.accountAll': '全部帳號',
+'cons.accountCurrent': '目前帳號',
+'cons.accountCurrentMeta': '目前',
+'cons.accountUnattributed': '未歸屬歷史',
 "quota.ratePopPoolFallback": "配額池綜合均值",
 "quota.ratePopEq5hLabel": "5h",
 "quota.ratePopEqWkLabel": "週限",
@@ -8229,6 +8239,11 @@ const I18N_MESSAGES_EN_US = Object.freeze({
 'quota.ratePopTitle': 'Estimated Burn Rates',
 'quota.ratePopAccountScope': '{account}',
 'quota.ratePopAccountCurrent': 'Current account',
+'cons.accountAria': 'Filter by OAuth Account',
+'cons.accountAll': 'All Accounts',
+'cons.accountCurrent': 'Current Account',
+'cons.accountCurrentMeta': 'Current',
+'cons.accountUnattributed': 'Unattributed History',
 'quota.ratePopPoolFallback': 'Pool average',
 'quota.ratePopEq5hLabel': '5h',
 'quota.ratePopEqWkLabel': 'Weekly',
@@ -10137,6 +10152,11 @@ const I18N_MESSAGES_JA_JP = Object.freeze({
 "quota.ratePopTitle": "実測消費レート推定",
 "quota.ratePopAccountScope": "{account}",
 "quota.ratePopAccountCurrent": "現在のアカウント",
+'cons.accountAria': 'Filter by OAuth Account',
+'cons.accountAll': 'All Accounts',
+'cons.accountCurrent': 'Current Account',
+'cons.accountCurrentMeta': 'Current',
+'cons.accountUnattributed': 'Unattributed History',
 "quota.ratePopPoolFallback": "プール総合平均",
 "quota.ratePopEq5hLabel": "5h",
 "quota.ratePopEqWkLabel": "週間",
@@ -12030,6 +12050,11 @@ const I18N_MESSAGES_KO_KR = Object.freeze({
 "quota.ratePopTitle": "실측 소모율 추정",
 "quota.ratePopAccountScope": "{account}",
 "quota.ratePopAccountCurrent": "현재 계정",
+'cons.accountAria': 'Filter by OAuth Account',
+'cons.accountAll': 'All Accounts',
+'cons.accountCurrent': 'Current Account',
+'cons.accountCurrentMeta': 'Current',
+'cons.accountUnattributed': 'Unattributed History',
 "quota.ratePopPoolFallback": "풀 평균",
 "quota.ratePopEq5hLabel": "5시간",
 "quota.ratePopEqWkLabel": "주간",
@@ -13923,6 +13948,11 @@ const I18N_MESSAGES_DE_DE = Object.freeze({
 "quota.ratePopTitle": "Geschätzte Verbrauchsraten",
 "quota.ratePopAccountScope": "{account}",
 "quota.ratePopAccountCurrent": "Aktuelles Konto",
+'cons.accountAria': 'Filter by OAuth Account',
+'cons.accountAll': 'All Accounts',
+'cons.accountCurrent': 'Current Account',
+'cons.accountCurrentMeta': 'Current',
+'cons.accountUnattributed': 'Unattributed History',
 "quota.ratePopPoolFallback": "Pool-Durchschnitt",
 "quota.ratePopEq5hLabel": "5h",
 "quota.ratePopEqWkLabel": "Woche",
@@ -15816,6 +15846,11 @@ const I18N_MESSAGES_FR_FR = Object.freeze({
 "quota.ratePopTitle": "Taux de consommation estimés",
 "quota.ratePopAccountScope": "{account}",
 "quota.ratePopAccountCurrent": "Compte actuel",
+'cons.accountAria': 'Filter by OAuth Account',
+'cons.accountAll': 'All Accounts',
+'cons.accountCurrent': 'Current Account',
+'cons.accountCurrentMeta': 'Current',
+'cons.accountUnattributed': 'Unattributed History',
 "quota.ratePopPoolFallback": "Moyenne du pool",
 "quota.ratePopEq5hLabel": "5h",
 "quota.ratePopEqWkLabel": "Hebdo",
@@ -17719,6 +17754,11 @@ const I18N_MESSAGES_VI_VN = Object.freeze({
 'quota.ratePopTitle': 'Ước tính tốc độ tiêu hao',
 'quota.ratePopAccountScope': '{account}',
 'quota.ratePopAccountCurrent': 'Tài khoản hiện tại',
+'cons.accountAria': 'Filter by OAuth Account',
+'cons.accountAll': 'All Accounts',
+'cons.accountCurrent': 'Current Account',
+'cons.accountCurrentMeta': 'Current',
+'cons.accountUnattributed': 'Unattributed History',
 'quota.ratePopPoolFallback': 'Trung bình Pool',
 'quota.ratePopEq5hLabel': '5g',
 'quota.ratePopEqWkLabel': 'Tuần',
@@ -19637,6 +19677,11 @@ const I18N_MESSAGES_RU_RU = Object.freeze({
 'quota.ratePopTitle': 'Оценка скорости расхода',
 'quota.ratePopAccountScope': '{account}',
 'quota.ratePopAccountCurrent': 'Текущий аккаунт',
+'cons.accountAria': 'Filter by OAuth Account',
+'cons.accountAll': 'All Accounts',
+'cons.accountCurrent': 'Current Account',
+'cons.accountCurrentMeta': 'Current',
+'cons.accountUnattributed': 'Unattributed History',
 'quota.ratePopPoolFallback': 'Среднее по пулу',
 'quota.ratePopEq5hLabel': '5ч',
 'quota.ratePopEqWkLabel': 'Неделя',
@@ -21555,6 +21600,11 @@ const I18N_MESSAGES_IT_IT = Object.freeze({
 'quota.ratePopTitle': 'Tassi di consumo stimati',
 'quota.ratePopAccountScope': '{account}',
 'quota.ratePopAccountCurrent': 'Account attuale',
+'cons.accountAria': 'Filtro account statistiche utilizzo',
+'cons.accountAll': 'Tutti gli account',
+'cons.accountCurrent': 'Account corrente',
+'cons.accountCurrentMeta': 'Corrente',
+'cons.accountUnattributed': 'Senza attribuzione',
 'quota.ratePopPoolFallback': 'Media pool',
 'quota.ratePopEq5hLabel': '5h',
 'quota.ratePopEqWkLabel': 'Sett.',
@@ -31945,6 +31995,7 @@ selectedConversationId: initialConversationId,
 hostRouteConversationId: extractHostRouteCascadeId(),
 selectedTimeRange: 'today',
 selectedCyclePool: 'all',
+selectedConsumptionAccount: 'all',
 customStartMs: Date.now()- 24 * 3600 * 1000,
 customEndMs: Date.now(),
 syncState: 'idle',
@@ -32070,27 +32121,38 @@ return { getSettingsRevision, advanceSettingsRevision, beginSettingsMutation, ro
 })();
 
 // --- src/store/telemetryCache.js ---
-const { makeConsumptionRangeCacheKey, getConsumptionCacheEpoch, advanceConsumptionCacheEpoch, invalidateConsumptionCache, invalidateConversationCache, recordConversationViewToCache, resolveCachedConversationRootId, recordConsumptionSliceToCache, hasAllPresetRangesCached, trackConsumptionCacheScope, resetConsumptionCacheScope, getConsumptionRangeCacheEntry, getConversationViewCacheEntry } = (() => {
+const { normalizeClientConsumptionAccountFilter, makeConsumptionRangeCacheKey, getConsumptionCacheEpoch, advanceConsumptionCacheEpoch, invalidateConsumptionCache, invalidateConversationCache, recordConversationViewToCache, resolveCachedConversationRootId, recordConsumptionSliceToCache, hasAllPresetRangesCached, trackConsumptionCacheScope, resetConsumptionCacheScope, getConsumptionRangeCacheEntry, getConversationViewCacheEntry } = (() => {
 const MAX_CONSUMPTION_RANGE_CACHE = 24;
 const MAX_CONVERSATION_VIEW_CACHE = 12;
 const MAX_CONVERSATION_VIEW_CACHE_STEPS = 10000;
 const CONSUMPTION_PRESET_KEYS =['cycle','today','24h','7d','14d','30d','all'];
 const consumptionRangeCache = new Map();
 const conversationViewCache = new Map();
+function normalizeClientConsumptionAccountFilter(raw){
+const trimmed = String(raw ?? '').trim();
+if(!trimmed)return 'all';
+const lower = trimmed.toLowerCase();
+if(lower === 'all')return 'all';
+if(lower === 'current')return 'current';
+if(lower === '__unattributed__')return '__unattributed__';
+return lower || 'all';
+}
 function makeConsumptionRangeCacheKey(
 range,
 customStartMs = 0,
 customEndMs = 0,
-cyclePool = 'all'
+cyclePool = 'all',
+accountFilter = 'all'
 ){
 const key = String(range || 'all');
-if(key === 'custom'){
-return `custom:${Number(customStartMs || 0)}:${Number(customEndMs || 0)}`;
-}
-if(key === 'cycle' && cyclePool && cyclePool !== 'all'){
-return `cycle:${String(cyclePool)}`;
-}
-return key;
+const acct = normalizeClientConsumptionAccountFilter(accountFilter);
+const baseKey =
+key === 'custom'
+? `custom:${Number(customStartMs || 0)}:${Number(customEndMs || 0)}`
+: key === 'cycle' && cyclePool && cyclePool !== 'all'
+? `cycle:${String(cyclePool)}`
+: key;
+return acct === 'all' ? baseKey : `${baseKey}::acct:${acct}`;
 }
 let consumptionCacheEpoch = 0;
 function getConsumptionCacheEpoch(){
@@ -32186,7 +32248,14 @@ consumptionRangeCache.delete(consumptionRangeCache.keys().next().value);
 function recordConsumptionSliceToCache(
 cons,
 modelBreakdown,
-{customStartMs = 0,customEndMs = 0,cyclePool = 'all',usageRevision = 0,conversationId = ''} ={}
+{
+customStartMs = 0,
+customEndMs = 0,
+cyclePool = 'all',
+accountFilter = undefined,
+usageRevision = 0,
+conversationId = '',
+} ={}
 ){
 const rangeKey = String(cons?.selectedRange?.key || '');
 if(!rangeKey)return;
@@ -32194,14 +32263,19 @@ const resolvedPool =
 rangeKey === 'cycle'
 ? String(cons?.selectedRange?.pool || cyclePool || 'all')
 : 'all';
+const effAcct = normalizeClientConsumptionAccountFilter(
+accountFilter ?? cons?.accountFilter ?? 'all'
+);
 const cacheKey = makeConsumptionRangeCacheKey(
 rangeKey,
 rangeKey === 'custom' ? customStartMs || cons.selectedRange?.startMs || 0 : 0,
 rangeKey === 'custom' ? customEndMs || cons.selectedRange?.endMs || 0 : 0,
-resolvedPool
+resolvedPool,
+effAcct
 );
 putConsumptionRangeCacheEntry(cacheKey,{
 revision: Number(cons.revision ?? usageRevision ?? 0),
+accountFilter: effAcct,
 selectedRange: cons.selectedRange,
 session: cons.session,
 conversationId,
@@ -32215,9 +32289,11 @@ safetyRange: cons.safetyRange ?? null,
 modelBreakdown: Array.isArray(modelBreakdown)? modelBreakdown :[],
 });
 }
-function hasAllPresetRangesCached(expectedRevision){
+function hasAllPresetRangesCached(expectedRevision,accountFilter = 'all'){
+const effAcct = normalizeClientConsumptionAccountFilter(accountFilter);
 for(const key of CONSUMPTION_PRESET_KEYS){
-const entry = consumptionRangeCache.get(key);
+const cacheKey = makeConsumptionRangeCacheKey(key,0,0,'all',effAcct);
+const entry = consumptionRangeCache.get(cacheKey);
 if(!entry)return false;
 if(expectedRevision > 0 && entry.revision !== expectedRevision)return false;
 }
@@ -32234,7 +32310,7 @@ return changed;
 function resetConsumptionCacheScope(){consumptionCacheScopeSig = '';}
 function getConsumptionRangeCacheEntry(key){return consumptionRangeCache.get(key);}
 function getConversationViewCacheEntry(key){return conversationViewCache.get(key);}
-return { makeConsumptionRangeCacheKey, getConsumptionCacheEpoch, advanceConsumptionCacheEpoch, invalidateConsumptionCache, invalidateConversationCache, recordConversationViewToCache, resolveCachedConversationRootId, recordConsumptionSliceToCache, hasAllPresetRangesCached, trackConsumptionCacheScope, resetConsumptionCacheScope, getConsumptionRangeCacheEntry, getConversationViewCacheEntry };
+return { normalizeClientConsumptionAccountFilter, makeConsumptionRangeCacheKey, getConsumptionCacheEpoch, advanceConsumptionCacheEpoch, invalidateConsumptionCache, invalidateConversationCache, recordConversationViewToCache, resolveCachedConversationRootId, recordConsumptionSliceToCache, hasAllPresetRangesCached, trackConsumptionCacheScope, resetConsumptionCacheScope, getConsumptionRangeCacheEntry, getConversationViewCacheEntry };
 })();
 
 // --- src/store/telemetryReconcile.js ---
@@ -32541,6 +32617,12 @@ normalizeEnableRemoteSshTelemetry(nSet?.enableRemoteSshTelemetry)
 return false;
 }
 if(Boolean(pSet?.detectExternalQuotaUsage)!== Boolean(nSet?.detectExternalQuotaUsage)){
+return false;
+}
+if(
+String(prev.consumption?.accountFilter ?? 'all').trim().toLowerCase()!==
+String(next.consumption?.accountFilter ?? 'all').trim().toLowerCase()
+){
 return false;
 }
 if(!sameArr(pSet?.topbarCapsuleSlots,nSet?.topbarCapsuleSlots))return false;
@@ -33478,6 +33560,7 @@ return{
 consumption:{
 ...prevCons,
 ...(targetRevision > 0 ?{revision: targetRevision} :{}),
+accountFilter: cachedEntry.accountFilter ?? prevCons.accountFilter ?? 'all',
 selectedRange: cachedEntry.selectedRange,
 session: session ?? prevCons.session,
 account: cachedEntry.account ?? prevCons.account,
@@ -33812,7 +33895,7 @@ return { createTelemetryPolling };
 })();
 
 // --- src/store/telemetryActions.js ---
-const { seedActiveBundleVersion, setOverlayStepsDemand, captureEndpointContext, resetTelemetryForEndpointSwitch, fetchTelemetry, selectConversation, selectConsumptionTimeRange, selectConsumptionCyclePool, prefetchConsumptionPresets, invalidateTelemetryPoll, clearConsumptionRangeCache, clearConversationViewCache, startAsyncTelemetryLoop, stopAsyncTelemetryLoop } = (() => {
+const { seedActiveBundleVersion, setOverlayStepsDemand, captureEndpointContext, resetTelemetryForEndpointSwitch, fetchTelemetry, selectConversation, selectConsumptionTimeRange, selectConsumptionCyclePool, selectQuotaAccount, selectConsumptionAccount, prefetchConsumptionPresets, invalidateTelemetryPoll, clearConsumptionRangeCache, clearConversationViewCache, startAsyncTelemetryLoop, stopAsyncTelemetryLoop } = (() => {
 let feedbackTimer = null;
 let deferredConvSyncTimer = null;
 let activeBundleVersion = 0;
@@ -33918,6 +34001,8 @@ const effectiveConvId = current.selectedConversationId || current.hostRouteConve
 const params = new URLSearchParams();
 if(effectiveConvId)params.set('conversationId',effectiveConvId);
 if(current.selectedTimeRange)params.set('range',current.selectedTimeRange);
+const selectedAcct = normalizeClientConsumptionAccountFilter(current.selectedConsumptionAccount);
+if(selectedAcct !== 'all')params.set('accountFilter',selectedAcct);
 if(
 current.selectedTimeRange === 'cycle' &&
 current.selectedCyclePool &&
@@ -34197,6 +34282,7 @@ range,
 customStartMs = 0,
 customEndMs = 0,
 cyclePool = 'all',
+accountFilter = undefined,
 } ={}){
 const reqEpoch = endpointSwitchEpoch;
 const cacheEpoch = getConsumptionCacheEpoch();
@@ -34206,6 +34292,9 @@ const reqSeq = ++latestConsumptionReqSeq;
 const targetRange = String(range || 'today');
 const targetPool = targetRange === 'cycle' ? String(cyclePool || 'all'): 'all';
 const current = telemetryStore.getState();
+const targetAccount = normalizeClientConsumptionAccountFilter(
+accountFilter !== undefined ? accountFilter : current.selectedConsumptionAccount
+);
 const effectiveConvId = current.selectedConversationId || current.hostRouteConversationId || '';
 const params = new URLSearchParams();
 if(effectiveConvId)params.set('conversationId',effectiveConvId);
@@ -34213,6 +34302,7 @@ params.set('range',targetRange);
 if(targetRange === 'cycle' && targetPool !== 'all'){
 params.set('pool',targetPool);
 }
+if(targetAccount !== 'all')params.set('accountFilter',targetAccount);
 if(targetRange === 'custom'){
 if(customStartMs > 0)params.set('startMs',String(customStartMs));
 if(customEndMs > 0)params.set('endMs',String(customEndMs));
@@ -34228,6 +34318,7 @@ recordConsumptionSliceToCache(payload.consumption,payload.modelBreakdown,{
 customStartMs,
 customEndMs,
 cyclePool: targetPool,
+accountFilter: targetAccount,
 usageRevision: usageRev,
 conversationId: current.telemetry?.activeConversation?.cascadeId || '',
 });
@@ -34235,6 +34326,7 @@ if(reqSeq !== latestConsumptionReqSeq)return payload;
 const latestSt = telemetryStore.getState();
 const stillMatches =
 latestSt.selectedTimeRange === targetRange &&
+normalizeClientConsumptionAccountFilter(latestSt.selectedConsumptionAccount)=== targetAccount &&
 (targetRange !== 'cycle' ||(latestSt.selectedCyclePool || 'all')=== targetPool)&&
 (targetRange !== 'custom' ||
 (Number(latestSt.customStartMs || 0)=== Number(customStartMs || 0)&&
@@ -34331,6 +34423,8 @@ const current = telemetryStore.getState();
 const params = new URLSearchParams();
 if(effectiveConvId)params.set('conversationId',effectiveConvId);
 if(current.selectedTimeRange)params.set('range',current.selectedTimeRange);
+const selectedAcct = normalizeClientConsumptionAccountFilter(current.selectedConsumptionAccount);
+if(selectedAcct !== 'all')params.set('accountFilter',selectedAcct);
 if(
 current.selectedTimeRange === 'cycle' &&
 current.selectedCyclePool &&
@@ -34471,11 +34565,13 @@ if(targetRange === 'custom'){
 statePatch.customStartMs = nextStartMs;
 statePatch.customEndMs = nextEndMs;
 }
+const targetAccount = normalizeClientConsumptionAccountFilter(prevSt.selectedConsumptionAccount);
 const cacheKey = makeConsumptionRangeCacheKey(
 targetRange,
 nextStartMs,
 nextEndMs,
-targetRange === 'cycle' ? nextCyclePool : 'all'
+targetRange === 'cycle' ? nextCyclePool : 'all',
+targetAccount
 );
 const cached = getConsumptionRangeCacheEntry(cacheKey);
 const prevTelemetry = prevSt.telemetry;
@@ -34495,6 +34591,7 @@ range: targetRange,
 customStartMs: nextStartMs,
 customEndMs: nextEndMs,
 cyclePool: nextCyclePool,
+accountFilter: targetAccount,
 });
 }
 telemetryStore.setState(statePatch);
@@ -34503,26 +34600,90 @@ range: targetRange,
 customStartMs: nextStartMs,
 customEndMs: nextEndMs,
 cyclePool: nextCyclePool,
+accountFilter: targetAccount,
 });
 }
 function selectConsumptionCyclePool(nextPool = 'all'){
 return selectConsumptionTimeRange('cycle',{cyclePool: String(nextPool || 'all')});
 }
+function selectQuotaAccount(nextAccount){
+const clean = String(nextAccount || 'active').trim()|| 'active';
+telemetryStore.setState({selectedQuotaAccount: clean === 'active' ? 'active' : clean.toLowerCase()});
+}
+function selectConsumptionAccount(nextAccountFilter){
+const targetAccount = normalizeClientConsumptionAccountFilter(nextAccountFilter);
+const prevSt = telemetryStore.getState();
+const targetRange = String(prevSt.selectedTimeRange || 'today');
+const targetCyclePool = targetRange === 'cycle' ? String(prevSt.selectedCyclePool || 'all'): 'all';
+const nextStartMs = Number(prevSt.customStartMs || 0);
+const nextEndMs = Number(prevSt.customEndMs || 0);
+const statePatch ={selectedConsumptionAccount: targetAccount};
+const cacheKey = makeConsumptionRangeCacheKey(
+targetRange,
+nextStartMs,
+nextEndMs,
+targetCyclePool,
+targetAccount
+);
+const cached = getConsumptionRangeCacheEntry(cacheKey);
+const prevTelemetry = prevSt.telemetry;
+if(cached && prevTelemetry){
+const currentRev = Number(prevTelemetry.consumption?.revision || 0);
+const nextTelemetry = applyCachedConsumptionSlice(
+prevTelemetry,
+cached,
+currentRev > 0 ? currentRev : cached.revision
+);
+telemetryStore.setState({...statePatch,telemetry: nextTelemetry});
+if(currentRev > 0 && cached.revision === currentRev){
+void prefetchConsumptionPresets();
+return Promise.resolve(nextTelemetry);
+}
+const p = fetchConsumptionRangeSlice({
+range: targetRange,
+customStartMs: nextStartMs,
+customEndMs: nextEndMs,
+cyclePool: targetCyclePool,
+accountFilter: targetAccount,
+});
+void prefetchConsumptionPresets();
+return p;
+}
+telemetryStore.setState(statePatch);
+const p = fetchConsumptionRangeSlice({
+range: targetRange,
+customStartMs: nextStartMs,
+customEndMs: nextEndMs,
+cyclePool: targetCyclePool,
+accountFilter: targetAccount,
+});
+void prefetchConsumptionPresets();
+return p;
+}
+let lastPrefetchedAccountFilter = 'all';
 
 function prefetchConsumptionPresets(){
-const prevTelemetry = telemetryStore.getState().telemetry;
+const current = telemetryStore.getState();
+const targetAccount = normalizeClientConsumptionAccountFilter(current.selectedConsumptionAccount);
+const prevTelemetry = current.telemetry;
 const currentRev = Number(prevTelemetry?.consumption?.revision || 0);
-if(currentRev > 0 && lastPrefetchedUsageRevision === currentRev && hasAllPresetRangesCached(currentRev)){
+if(
+currentRev > 0 &&
+lastPrefetchedUsageRevision === currentRev &&
+lastPrefetchedAccountFilter === targetAccount &&
+hasAllPresetRangesCached(currentRev,targetAccount)
+){
 return Promise.resolve(true);
 }
-if(inFlightPresetsPrefetch){
+if(inFlightPresetsPrefetch && lastPrefetchedAccountFilter === targetAccount){
 return inFlightPresetsPrefetch;
 }
-const current = telemetryStore.getState();
 const effectiveConvId = current.selectedConversationId || current.hostRouteConversationId || '';
 const params = new URLSearchParams();
 if(effectiveConvId)params.set('conversationId',effectiveConvId);
+if(targetAccount !== 'all')params.set('accountFilter',targetAccount);
 params.set('scope','consumption-presets');
+lastPrefetchedAccountFilter = targetAccount;
 const reqEpoch = endpointSwitchEpoch;
 const cacheEpoch = getConsumptionCacheEpoch();
 const task = queryTelemetry(params,'consumption-presets',captureEndpointContext(()=> cacheEpoch === getConsumptionCacheEpoch()))
@@ -34530,12 +34691,17 @@ const task = queryTelemetry(params,'consumption-presets',captureEndpointContext(
 if(reqEpoch !== endpointSwitchEpoch || cacheEpoch !== getConsumptionCacheEpoch())return false;
 if(payload?.scope === 'consumption-presets' && payload.ranges && typeof payload.ranges === 'object'){
 const rev = Number(payload.usageRevision || currentRev || 0);
+const effAcct = normalizeClientConsumptionAccountFilter(payload.accountFilter ?? targetAccount);
 for(const[rangeKey,entry]of Object.entries(payload.ranges)){
 if(!entry || typeof entry !== 'object')continue;
 recordConsumptionSliceToCache(
 {...entry,revision: rev},
 entry.modelBreakdown,
-{usageRevision: rev,conversationId: current.telemetry?.activeConversation?.cascadeId || ''}
+{
+usageRevision: rev,
+accountFilter: effAcct,
+conversationId: current.telemetry?.activeConversation?.cascadeId || '',
+}
 );
 }
 if(rev > 0){
@@ -34594,7 +34760,7 @@ deferredConvSyncTimer = null;
 });
 function startAsyncTelemetryLoop(intervalMs = 2000){return polling.start(intervalMs);}
 function stopAsyncTelemetryLoop(){polling.stop();}
-return { seedActiveBundleVersion, setOverlayStepsDemand, captureEndpointContext, resetTelemetryForEndpointSwitch, fetchTelemetry, selectConversation, selectConsumptionTimeRange, selectConsumptionCyclePool, prefetchConsumptionPresets, invalidateTelemetryPoll, clearConsumptionRangeCache, clearConversationViewCache, startAsyncTelemetryLoop, stopAsyncTelemetryLoop };
+return { seedActiveBundleVersion, setOverlayStepsDemand, captureEndpointContext, resetTelemetryForEndpointSwitch, fetchTelemetry, selectConversation, selectConsumptionTimeRange, selectConsumptionCyclePool, selectQuotaAccount, selectConsumptionAccount, prefetchConsumptionPresets, invalidateTelemetryPoll, clearConsumptionRangeCache, clearConversationViewCache, startAsyncTelemetryLoop, stopAsyncTelemetryLoop };
 })();
 
 // --- src/store/settingsActions.js ---
@@ -84517,7 +84683,7 @@ return { createConsumptionBreakdownPanel };
 })();
 
 // --- src/views/ConsumptionView.js ---
-const { ConsumptionView } = (() => {
+const { buildAccountFilterOptions, ConsumptionView } = (() => {
 function getConsumptionTimeRangeOptions(){
 return[
 {value: 'cycle',label: t('cons.rangeCycle')},
@@ -84529,6 +84695,47 @@ return[
 {value: 'all',label: t('cons.rangeAll')},
 {value: 'custom',label: t('cons.rangeCustom')},
 ];
+}
+function buildAccountFilterOptions({
+availableAccounts =[],
+hasUnattributedAccounts = false,
+currentAccountEmail = '',
+selectedAccountFilter = 'all',
+} ={}){
+const options =[{value: 'all',label: t('cons.accountAll')}];
+const curRaw = String(currentAccountEmail || '').trim();
+const curLower = curRaw.toLowerCase();
+const seen = new Set(['all','current','__unattributed__']);
+if(curRaw){
+seen.add(curLower);
+options.push({
+value: 'current',
+label: `${curRaw} (${t('cons.accountCurrentMeta')})`,
+});
+}
+if(Array.isArray(availableAccounts)){
+for(const email of availableAccounts){
+const clean = String(email || '').trim();
+const lower = clean.toLowerCase();
+if(!lower || seen.has(lower))continue;
+seen.add(lower);
+options.push({
+value: lower,
+label: clean,
+});
+}
+}
+if(hasUnattributedAccounts){
+options.push({
+value: '__unattributed__',
+label: t('cons.accountUnattributed'),
+});
+}
+const sel = normalizeClientConsumptionAccountFilter(selectedAccountFilter);
+if(sel && !seen.has(sel)){
+options.push({value: sel,label: sel});
+}
+return options;
 }
 
 function getHeatmapModeOptions(){
@@ -84652,6 +84859,16 @@ applyCustomBtn,
 );
 
 const dateSpanBadge = h('span',{className: 'cons-badge text-mono',text: '-- ~ --'});
+const accountFilterSelect = CustomSelect({
+icon: 'user',
+className: 'cons-account-select',
+ariaLabel: t('cons.accountAria'),
+modelValue: telemetryStore.getState().selectedConsumptionAccount || 'all',
+options: buildAccountFilterOptions(),
+onUpdateModelValue:(val)=>{
+void selectConsumptionAccount(val);
+},
+});
 const cyclePoolSelect = CustomSelect({
 className: 'cons-cycle-pool-select',
 modelValue: telemetryStore.getState().selectedCyclePool || 'all',
@@ -84824,6 +85041,7 @@ timeFilterSwitch.el,
 consExportMenu.el,
 ]),
 ]),
+h('div',{className: 'cons-account-row'},[accountFilterSelect.el]),
 customRangeBar,
 unifiedMatrixEl,
 overviewSegBar.el,
@@ -84970,6 +85188,20 @@ safetyRange: null,
 }
 
 timeFilterSwitch.setValue(slice.range);
+const curLower = String(slice.currentAccountEmail || '').trim().toLowerCase();
+const normalizedAccountFilter = normalizeClientConsumptionAccountFilter(slice.accountFilter);
+const effectiveAccountValue =
+curLower && normalizedAccountFilter === curLower ? 'current' : normalizedAccountFilter;
+accountFilterSelect.setProps({
+ariaLabel: t('cons.accountAria'),
+modelValue: effectiveAccountValue || 'all',
+options: buildAccountFilterOptions({
+availableAccounts: cons.availableAccounts,
+hasUnattributedAccounts: Boolean(cons.hasUnattributedAccounts),
+currentAccountEmail: slice.currentAccountEmail,
+selectedAccountFilter: effectiveAccountValue,
+}),
+});
 patchAttr(customRangeBar,'hidden',slice.range !== 'custom');
 if(!hasUncommittedCustomDraft){
 draftStartMs = slice.customStartMs;
@@ -84999,6 +85231,14 @@ const payloadPool = rangeInfo.key === 'cycle' ? rangeInfo.pool || 'all' : 'all';
 if(
 (rangeInfo.key && slice.range && rangeInfo.key !== slice.range)||
 (slice.range === 'cycle' && rangeInfo.pool && payloadPool !== activePoolFilter)
+){
+return;
+}
+if(
+cons.accountFilter &&
+slice.accountFilter &&
+normalizeClientConsumptionAccountFilter(cons.accountFilter)!==
+normalizeClientConsumptionAccountFilter(slice.accountFilter)
 ){
 return;
 }
@@ -85035,6 +85275,7 @@ const fxStatusSig = fxStatus
 const selection = ranking.getSelection();
 const renderTuple =[
 locale,
+slice.accountFilter,
 displayCurrency,
 fxStatusSig,
 slice.range,
@@ -85219,6 +85460,8 @@ viewScrollbar.refresh();
 const unsub = telemetryStore.subscribe(
 (st)=>({
 range: st.selectedTimeRange,
+accountFilter: normalizeClientConsumptionAccountFilter(st.selectedConsumptionAccount),
+currentAccountEmail: st.telemetry?.account?.email || st.telemetry?.account?.name || '',
 cyclePool: st.selectedCyclePool || 'all',
 customStartMs: st.customStartMs,
 customEndMs: st.customEndMs,
@@ -85347,6 +85590,7 @@ cyclePoolSelect.destroy();
 heatmapModeSwitch.destroy();
 trendChart.destroy?.();
 timeFilterSwitch.destroy();
+accountFilterSelect.destroy();
 startPicker.destroy();
 endPicker.destroy();
 scrollInner.removeEventListener?.('scroll',onViewScroll);
@@ -85359,6 +85603,7 @@ return{
 el: rootEl,
 refs:{
 timeFilterSwitch,
+accountFilterSelect,
 cyclePoolSelect,
 heatmapModeSwitch,
 trendChart,
@@ -85374,7 +85619,7 @@ safetyMonitorCard,
 };
 },
 });
-return { ConsumptionView };
+return { buildAccountFilterOptions, ConsumptionView };
 })();
 
 // --- src/features/steps/stepsViewModel.js ---

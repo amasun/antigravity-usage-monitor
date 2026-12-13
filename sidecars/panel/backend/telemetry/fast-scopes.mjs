@@ -244,6 +244,9 @@ export function tryBuildFastConsumptionPayload(filterOpts = {}) {
     usageRevision: agg.usageRevision,
     consumption: {
       revision: agg.usageRevision,
+      accountFilter: agg.accountFilter,
+      availableAccounts: agg.availableAccounts,
+      hasUnattributedAccounts: agg.hasUnattributedAccounts,
       selectedRange: {
         key: agg.selectedWindow.key,
         ...(agg.selectedWindow.pool ? { pool: agg.selectedWindow.pool } : {}),
@@ -264,6 +267,8 @@ export function tryBuildFastConsumptionPayload(filterOpts = {}) {
       topWorkspaces: enrichTopWorkspaces(agg.topWorkspaces, snap.sessions?.conversations),
       modelCongestion: agg.modelCongestion || [],
       ...(safetyRange ? { safetyRange } : {}),
+      monthlyYear: agg.currentYear,
+      monthlySeries: agg.monthlySeries,
     },
     modelBreakdown: appendSafetyModelsToBreakdown(
       agg.modelBreakdown,
@@ -281,6 +286,7 @@ export function tryBuildConsumptionPresetsPayload(filterOpts = {}) {
   const bundle = aggregateConsumptionPresetBundle({
     ...snap.aggContext,
     endpoint,
+    filterOpts,
   });
   const enrichedRanges = {};
   for (const [rangeKey, entry] of Object.entries(bundle.ranges || {})) {
@@ -317,6 +323,11 @@ export function tryBuildConsumptionPresetsPayload(filterOpts = {}) {
     endpoint: snap.basePayload.endpoint,
     uiBundleVersion: snap.basePayload.uiBundleVersion || computeRuntimeCodeVersion(),
     usageRevision: bundle.usageRevision,
+    accountFilter: bundle.accountFilter,
+    availableAccounts: bundle.availableAccounts,
+    hasUnattributedAccounts: bundle.hasUnattributedAccounts,
+    monthlyYear: bundle.monthlyYear,
+    monthlySeries: bundle.monthlySeries,
     ranges: enrichedRanges,
   };
 }

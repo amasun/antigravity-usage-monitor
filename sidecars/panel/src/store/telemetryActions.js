@@ -22,6 +22,7 @@ import {
 } from './telemetryReconcile.js';
 import {
   makeConsumptionRangeCacheKey,
+  normalizeClientConsumptionAccountFilter,
   getConsumptionCacheEpoch,
   advanceConsumptionCacheEpoch,
   invalidateConsumptionCache,
@@ -148,6 +149,8 @@ export async function fetchTelemetry({ force = false } = {}) {
   const params = new URLSearchParams();
   if (effectiveConvId) params.set('conversationId', effectiveConvId);
   if (current.selectedTimeRange) params.set('range', current.selectedTimeRange);
+  const selectedAcct = normalizeClientConsumptionAccountFilter(current.selectedConsumptionAccount);
+  if (selectedAcct !== 'all') params.set('accountFilter', selectedAcct);
   if (
     current.selectedTimeRange === 'cycle' &&
     current.selectedCyclePool &&
@@ -441,6 +444,7 @@ async function fetchConsumptionRangeSlice({
   customStartMs = 0,
   customEndMs = 0,
   cyclePool = 'all',
+  accountFilter = undefined,
 } = {}) {
   const reqEpoch = endpointSwitchEpoch;
   const cacheEpoch = getConsumptionCacheEpoch();
@@ -450,6 +454,9 @@ async function fetchConsumptionRangeSlice({
   const targetRange = String(range || 'today');
   const targetPool = targetRange === 'cycle' ? String(cyclePool || 'all') : 'all';
   const current = telemetryStore.getState();
+  const targetAccount = normalizeClientConsumptionAccountFilter(
+    accountFilter !== undefined ? accountFilter : current.selectedConsumptionAccount
+  );
   const effectiveConvId = current.selectedConversationId || current.hostRouteConversationId || '';
   const params = new URLSearchParams();
   if (effectiveConvId) params.set('conversationId', effectiveConvId);
@@ -457,6 +464,7 @@ async function fetchConsumptionRangeSlice({
   if (targetRange === 'cycle' && targetPool !== 'all') {
     params.set('pool', targetPool);
   }
+  if (targetAccount !== 'all') params.set('accountFilter', targetAccount);
   if (targetRange === 'custom') {
     if (customStartMs > 0) params.set('startMs', String(customStartMs));
     if (customEndMs > 0) params.set('endMs', String(customEndMs));
@@ -474,6 +482,7 @@ async function fetchConsumptionRangeSlice({
         customStartMs,
         customEndMs,
         cyclePool: targetPool,
+        accountFilter: targetAccount,
         usageRevision: usageRev,
         conversationId: current.telemetry?.activeConversation?.cascadeId || '',
       });
@@ -482,6 +491,7 @@ async function fetchConsumptionRangeSlice({
       const latestSt = telemetryStore.getState();
       const stillMatches =
         latestSt.selectedTimeRange === targetRange &&
+        normalizeClientConsumptionAccountFilter(latestSt.selectedConsumptionAccount) === targetAccount &&
         (targetRange !== 'cycle' || (latestSt.selectedCyclePool || 'all') === targetPool) &&
         (targetRange !== 'custom' ||
           (Number(latestSt.customStartMs || 0) === Number(customStartMs || 0) &&
@@ -590,6 +600,8 @@ export async function selectConversation(
   const params = new URLSearchParams();
   if (effectiveConvId) params.set('conversationId', effectiveConvId);
   if (current.selectedTimeRange) params.set('range', current.selectedTimeRange);
+  const selectedAcct = normalizeClientConsumptionAccountFilter(current.selectedConsumptionAccount);
+  if (selectedAcct !== 'all') params.set('accountFilter', selectedAcct);
   if (
     current.selectedTimeRange === 'cycle' &&
     current.selectedCyclePool &&
@@ -743,11 +755,13 @@ export function selectConsumptionTimeRange(
     statePatch.customEndMs = nextEndMs;
   }
 
+  const targetAccount = normalizeClientConsumptionAccountFilter(prevSt.selectedConsumptionAccount);
   const cacheKey = makeConsumptionRangeCacheKey(
     targetRange,
     nextStartMs,
     nextEndMs,
-    targetRange === 'cycle' ? nextCyclePool : 'all'
+    targetRange === 'cycle' ? nextCyclePool : 'all',
+    targetAccount
   );
   const cached = getConsumptionRangeCacheEntry(cacheKey);
   const prevTelemetry = prevSt.telemetry;
@@ -768,6 +782,7 @@ export function selectConsumptionTimeRange(
       customStartMs: nextStartMs,
       customEndMs: nextEndMs,
       cyclePool: nextCyclePool,
+      accountFilter: targetAccount,
     });
   }
 
@@ -777,6 +792,7 @@ export function selectConsumptionTimeRange(
     customStartMs: nextStartMs,
     customEndMs: nextEndMs,
     cyclePool: nextCyclePool,
+    accountFilter: targetAccount,
   });
 }
 
@@ -784,25 +800,93 @@ export function selectConsumptionCyclePool(nextPool = 'all') {
   return selectConsumptionTimeRange('cycle', { cyclePool: String(nextPool || 'all') });
 }
 
+export function selectQuotaAccount(nextAccount) {
+  const clean = String(nextAccount || 'active').trim() || 'active';
+  telemetryStore.setState({ selectedQuotaAccount: clean === 'active' ? 'active' : clean.toLowerCase() });
+}
+
+export function selectConsumptionAccount(nextAccountFilter) {
+  const targetAccount = normalizeClientConsumptionAccountFilter(nextAccountFilter);
+  const prevSt = telemetryStore.getState();
+  const targetRange = String(prevSt.selectedTimeRange || 'today');
+  const targetCyclePool = targetRange === 'cycle' ? String(prevSt.selectedCyclePool || 'all') : 'all';
+  const nextStartMs = Number(prevSt.customStartMs || 0);
+  const nextEndMs = Number(prevSt.customEndMs || 0);
+  const statePatch = { selectedConsumptionAccount: targetAccount };
+  const cacheKey = makeConsumptionRangeCacheKey(
+    targetRange,
+    nextStartMs,
+    nextEndMs,
+    targetCyclePool,
+    targetAccount
+  );
+  const cached = getConsumptionRangeCacheEntry(cacheKey);
+  const prevTelemetry = prevSt.telemetry;
+
+  if (cached && prevTelemetry) {
+    const currentRev = Number(prevTelemetry.consumption?.revision || 0);
+    const nextTelemetry = applyCachedConsumptionSlice(
+      prevTelemetry,
+      cached,
+      currentRev > 0 ? currentRev : cached.revision
+    );
+    telemetryStore.setState({ ...statePatch, telemetry: nextTelemetry });
+    if (currentRev > 0 && cached.revision === currentRev) {
+      void prefetchConsumptionPresets();
+      return Promise.resolve(nextTelemetry);
+    }
+    const p = fetchConsumptionRangeSlice({
+      range: targetRange,
+      customStartMs: nextStartMs,
+      customEndMs: nextEndMs,
+      cyclePool: targetCyclePool,
+      accountFilter: targetAccount,
+    });
+    void prefetchConsumptionPresets();
+    return p;
+  }
+
+  telemetryStore.setState(statePatch);
+  const p = fetchConsumptionRangeSlice({
+    range: targetRange,
+    customStartMs: nextStartMs,
+    customEndMs: nextEndMs,
+    cyclePool: targetCyclePool,
+    accountFilter: targetAccount,
+  });
+  void prefetchConsumptionPresets();
+  return p;
+}
+
+let lastPrefetchedAccountFilter = 'all';
+
 /**
  * 仅在进入「用量统计」视图时触发一次静默后台预取，拉齐全部 7 个预设区间到前端缓存以实现 0ms 瞬切。
  */
 export function prefetchConsumptionPresets() {
-  const prevTelemetry = telemetryStore.getState().telemetry;
+  const current = telemetryStore.getState();
+  const targetAccount = normalizeClientConsumptionAccountFilter(current.selectedConsumptionAccount);
+  const prevTelemetry = current.telemetry;
   const currentRev = Number(prevTelemetry?.consumption?.revision || 0);
-  if (currentRev > 0 && lastPrefetchedUsageRevision === currentRev && hasAllPresetRangesCached(currentRev)) {
+  if (
+    currentRev > 0 &&
+    lastPrefetchedUsageRevision === currentRev &&
+    lastPrefetchedAccountFilter === targetAccount &&
+    hasAllPresetRangesCached(currentRev, targetAccount)
+  ) {
     return Promise.resolve(true);
   }
-  if (inFlightPresetsPrefetch) {
+  if (inFlightPresetsPrefetch && lastPrefetchedAccountFilter === targetAccount) {
     return inFlightPresetsPrefetch;
   }
 
-  const current = telemetryStore.getState();
   const effectiveConvId = current.selectedConversationId || current.hostRouteConversationId || '';
   const params = new URLSearchParams();
   if (effectiveConvId) params.set('conversationId', effectiveConvId);
+  if (targetAccount !== 'all') params.set('accountFilter', targetAccount);
   params.set('scope', 'consumption-presets');
 
+  lastPrefetchedAccountFilter = targetAccount;
   const reqEpoch = endpointSwitchEpoch;
   const cacheEpoch = getConsumptionCacheEpoch();
   const task = queryTelemetry(params, 'consumption-presets', captureEndpointContext(() => cacheEpoch === getConsumptionCacheEpoch()))
@@ -810,12 +894,17 @@ export function prefetchConsumptionPresets() {
       if (reqEpoch !== endpointSwitchEpoch || cacheEpoch !== getConsumptionCacheEpoch()) return false;
       if (payload?.scope === 'consumption-presets' && payload.ranges && typeof payload.ranges === 'object') {
         const rev = Number(payload.usageRevision || currentRev || 0);
+        const effAcct = normalizeClientConsumptionAccountFilter(payload.accountFilter ?? targetAccount);
         for (const [rangeKey, entry] of Object.entries(payload.ranges)) {
           if (!entry || typeof entry !== 'object') continue;
           recordConsumptionSliceToCache(
             { ...entry, revision: rev },
             entry.modelBreakdown,
-            { usageRevision: rev, conversationId: current.telemetry?.activeConversation?.cascadeId || '' }
+            {
+              usageRevision: rev,
+              accountFilter: effAcct,
+              conversationId: current.telemetry?.activeConversation?.cascadeId || '',
+            }
           );
         }
         if (rev > 0) {

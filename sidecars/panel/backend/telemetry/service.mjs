@@ -601,7 +601,7 @@ export async function buildTelemetryPayloadInternal(
 
   // 5. 多时间窗口聚合（预设窗口 + 当前选定窗口 + 趋势 + 月序列 + 来源与模型拆解 + 各配额池独立周期统计）
   const {
-    usageRevision, selectedWindow, trendStartMs, trendEndMs, finalizedSelectedSession,
+    usageRevision, accountFilter, availableAccounts, hasUnattributedAccounts, selectedWindow, trendStartMs, trendEndMs, finalizedSelectedSession,
     finalizedSelectedAccount, finalizedPresets, trendSeries, sourcesBreakdown, currentYear,
     monthlySeries, weekBucket, quotaWeekBucket, modelBreakdown, topConversations,
     topWorkspaces, modelCongestion, poolCycleStats, poolsWeeklySummary, externalChannelStats,
@@ -933,6 +933,7 @@ export async function buildTelemetryPayloadInternal(
     activeConversation: activeConversationWithSafety,
     consumption: {
       revision: usageRevision,
+      accountFilter, availableAccounts, hasUnattributedAccounts,
       selectedRange: {
         key: selectedWindow.key,
         ...(selectedWindow.pool ? { pool: selectedWindow.pool } : {}),
@@ -1155,13 +1156,11 @@ export function buildTelemetryPayload(
       if (presetsPayload) {
         return Promise.resolve(presetsPayload);
       }
-      const key = `${endpointKey}::${requestedConvId || '__auto__'}::presets-cold`;
+      const key = `${endpointKey}::${requestedConvId || '__auto__'}::presets-cold::${filterOpts?.accountFilter || 'all'}`;
       if (inFlightRequests.has(key)) {
         return inFlightRequests.get(key);
       }
-      const coldFilterOpts = filterOpts?.endpoint
-        ? { range: 'today', endpoint: filterOpts.endpoint }
-        : { range: 'today' };
+      const coldFilterOpts = { range: 'today', ...(filterOpts?.accountFilter ? { accountFilter: filterOpts.accountFilter } : {}), ...(filterOpts?.endpoint ? { endpoint: filterOpts.endpoint } : {}) };
       const p = buildTelemetryPayloadInternal(requestedConvId, false, coldFilterOpts)
         .then(() => tryBuildConsumptionPresetsPayload(filterOpts))
         .finally(() => {
@@ -1177,7 +1176,7 @@ export function buildTelemetryPayload(
       }
     }
   }
-  const rangeSig = `${filterOpts.range || 'all'}:${filterOpts.pool || 'all'}:${filterOpts.startMs || 0}:${filterOpts.endMs || 0}`;
+  const rangeSig = `${filterOpts.range || 'all'}:${filterOpts.pool || 'all'}:${filterOpts.startMs || 0}:${filterOpts.endMs || 0}:${filterOpts.accountFilter || 'all'}`;
   const key = `${endpointKey}::${requestedConvId || '__auto__'}::${forceQuotaRefresh ? 'force' : 'normal'}::${rangeSig}`;
   if (inFlightRequests.has(key)) {
     return inFlightRequests.get(key);
