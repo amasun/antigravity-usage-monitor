@@ -9,6 +9,7 @@ import {
   roundMetric,
 } from '../metrics/measurement.mjs';
 import {
+  classifyModelBillingChannel,
   computeStepCost,
   formatUpstreamModelId,
   isArgonModelIdentifier,
@@ -586,15 +587,45 @@ export function resolveStepPoolAssignment(
   poolCycleBuckets,
   poolByModel,
   hasDedicatedCarbonPool,
-  hasDedicatedArgonPool
+  hasDedicatedArgonPool,
+  billingContext = null
 ) {
+  const stepChannelHint =
+    st?.billingChannel ||
+    (billingContext?.entryAppSource === 'cli' && billingContext?.cliBillingMode
+      ? billingContext.cliBillingMode
+      : '');
   let cachedPool = poolByModel.get(mInfo);
   if (
     !cachedPool ||
     cachedPool.key !== st.modelKey ||
     cachedPool.response !== st.responseModel ||
-    cachedPool.displayName !== st.modelDisplayName
+    cachedPool.displayName !== st.modelDisplayName ||
+    cachedPool.stepChannelHint !== stepChannelHint
   ) {
+    let billingChannel = mInfo?.billingChannel || 'official';
+    let externalSource = mInfo?.externalSource || '';
+    if (
+      billingChannel === 'official' &&
+      (stepChannelHint ||
+        billingContext?.runtimeBillingMode ||
+        billingContext?.dynamicModelMap)
+    ) {
+      const classified = classifyModelBillingChannel({
+        rawModelKey: st.modelKey,
+        modelId: mInfo?.modelId || '',
+        responseModel: st.responseModel,
+        displayLabel: st.modelDisplayName || mInfo?.label || '',
+        apiProvider: st.apiProvider || '',
+        stepBillingChannel: stepChannelHint,
+        dynEntry: billingContext?.dynamicModelMap?.get?.(st.modelKey) || null,
+        runtimeBillingMode: billingContext?.runtimeBillingMode || '',
+        hasOfficialSubscriptionBuckets: billingContext?.hasOfficialSubscriptionBuckets !== false,
+      });
+      billingChannel = classified.billingChannel;
+      externalSource = classified.sourceTag;
+    }
+
     const ids = [
       st.modelKey,
       st.responseModel,
@@ -603,14 +634,19 @@ export function resolveStepPoolAssignment(
       st.modelDisplayName,
     ];
     let poolKey = null;
-    if (hasDedicatedCarbonPool && isCarbonModelIdentifier(...ids)) poolKey = 'Carbon';
-    else if (hasDedicatedArgonPool && isArgonModelIdentifier(...ids)) poolKey = 'Argon';
-    else if (mInfo.family === 'Gemini') poolKey = 'Gemini';
-    else if (['Claude', 'GPT', 'Other'].includes(mInfo.family)) poolKey = 'Claude & GPT';
+    if (billingChannel === 'official') {
+      if (hasDedicatedCarbonPool && isCarbonModelIdentifier(...ids)) poolKey = 'Carbon';
+      else if (hasDedicatedArgonPool && isArgonModelIdentifier(...ids)) poolKey = 'Argon';
+      else if (mInfo.family === 'Gemini') poolKey = 'Gemini';
+      else if (['Claude', 'GPT', 'Other'].includes(mInfo.family)) poolKey = 'Claude & GPT';
+    }
     cachedPool = {
       key: st.modelKey,
       response: st.responseModel,
       displayName: st.modelDisplayName,
+      stepChannelHint,
+      billingChannel,
+      externalSource,
       poolKey,
       bucket: poolKey && poolCycleBuckets.size > 0 ? poolCycleBuckets.get(poolKey) || null : null,
     };
@@ -986,6 +1022,7 @@ export function computeFamilySessionBuckets({
   nowMs = Date.now(),
   resolveStepModel,
   weekStartMs = 0,
+  modelInputs = null,
 }) {
   const sessionBuckets = {};
   for (const k of presetKeys) {
@@ -1015,10 +1052,22 @@ export function computeFamilySessionBuckets({
     presetWindows.cycle?.startMs ??
     (selectedWindow?.key === 'cycle' ? selectedWindow.startMs : 0);
 
+  const billingCtxBase = modelInputs
+    ? {
+        dynamicModelMap: modelInputs.dynamicModelMap || null,
+        runtimeBillingMode: modelInputs.runtimeBillingMode || '',
+        cliBillingMode: modelInputs.cliBillingMode || '',
+        hasOfficialSubscriptionBuckets: modelInputs.hasOfficialSubscriptionBuckets !== false,
+      }
+    : null;
+
   for (const entry of entries || []) {
     const cidLower = String(entry?.cascadeId || '').toLowerCase();
     if (!cidLower || !familySet.has(cidLower)) continue;
     const entryOwner = normalizeUsageOwnerAccount(entry.accountName);
+    const entryBillingCtx = billingCtxBase
+      ? { ...billingCtxBase, entryAppSource: entry?.appSource || '' }
+      : { entryAppSource: entry?.appSource || '' };
     const entrySteps = entry.steps || [];
     for (let sIdx = 0; sIdx < entrySteps.length; sIdx++) {
       const st = entrySteps[sIdx];
@@ -1043,7 +1092,8 @@ export function computeFamilySessionBuckets({
         poolCycleBuckets,
         poolByModel,
         hasDedicatedCarbonPool,
-        hasDedicatedArgonPool
+        hasDedicatedArgonPool,
+        entryBillingCtx
       );
       const poolBucketEntry = stepPool.bucket;
 

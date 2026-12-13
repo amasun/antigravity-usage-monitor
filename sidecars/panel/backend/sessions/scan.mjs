@@ -763,6 +763,7 @@ function scanSingleClientSessions(
     const rec = rawRecords.get(migItem.cascadeId);
     if (rec) {
       migItem.sizeBytes = Number(rec.sizeBytes || 0);
+      if (rec.sizePending) migItem.sizePending = true;
       if (rec.sizeTruncated) migItem.sizeTruncated = true;
     }
   }
@@ -1002,20 +1003,25 @@ const SESSION_PAGE_SIZE = 96;
  */
 export async function* streamSessionPages(options = {}) {
   const ctx = await prepareAsyncSessionScan(options);
+  const sqliteSupported = hasBuiltinNodeSqlite();
   const clients = [];
   const migration = [];
   const pending = [];
 
   function* clientPages(def, out, preview) {
     const rows = out.sessions;
-    const moves = preview ? [] : out.migrationInfo.sessions;
-    const projects = preview ? [] : out.migrationInfo.desktopProjects || [];
+    const moves = out.migrationInfo.sessions;
+    const projects = out.migrationInfo.desktopProjects || [];
+    const migClient = out.migrationInfo.clientInfo;
     const count = Math.max(1, rows.length, moves.length, projects.length);
     for (let offset = 0; offset < count; offset += SESSION_PAGE_SIZE) {
       const end = offset + SESSION_PAGE_SIZE;
       yield {
         clientId: def.id,
         preview,
+        ...(offset === 0 && migClient
+          ? { migClient, migSqliteSupported: sqliteSupported }
+          : {}),
         sessions: rows.slice(offset, end),
         moves: moves.slice(offset, end),
         projects: projects.slice(offset, end),

@@ -39,7 +39,14 @@ import {
 } from '../../../shared/settings-normalization.mjs';
 import { saveSettingsPatch } from '../../store/settingsActions.js';
 import { triggerCloudSync, triggerFxSync, triggerPluginUpdate } from '../../store/maintenanceActions.js';
-import { clearPluginUpdateNotice, setPluginUpdateNotice, uiStore } from '../../store/uiStore.js';
+import { telemetryStore } from '../../store/telemetryState.js';
+import {
+  DEEP_DEVELOPER_UNLOCK_TAPS,
+  clearPluginUpdateNotice,
+  setPluginUpdateNotice,
+  uiStore,
+  unlockDeepDeveloperMode,
+} from '../../store/uiStore.js';
 import { ThemeColorPicker } from '../../components/settings/ThemeColorPicker.js';
 import {
   StructurePresetBar,
@@ -50,6 +57,7 @@ import { CustomSelect } from '../../components/ui/CustomSelect.js';
 import { SegmentedControl } from '../../components/ui/SegmentedControl.js';
 
 const FX_AUTO_REFRESH_TTL_MS = 24 * 60 * 60 * 1000;
+const DEEP_DEV_TAP_RESET_MS = 1800;
 
 function getLanguageOptions() {
   return [
@@ -192,6 +200,9 @@ export const SettingsGeneralTab = defineComponent({
     let appearanceSaveSeq = 0;
     let activeCloudErrorSig = '';
     let dismissedCloudErrorSig = '';
+    let versionTapCount = 0;
+    let lastVersionTapAtMs = 0;
+    let versionTapResetTimer = null;
 
     const appearanceStatusText = h('span', {
       className: 'text-muted settings-feedback-text',
@@ -640,6 +651,74 @@ export const SettingsGeneralTab = defineComponent({
       [createSvgIcon('warning', { size: 13 }), updateAlertText, updateAlertCloseBtn]
     );
 
+    function clearVersionTapSequence() {
+      versionTapCount = 0;
+      lastVersionTapAtMs = 0;
+      if (versionTapResetTimer) {
+        clearTimeout(versionTapResetTimer);
+        versionTapResetTimer = null;
+      }
+    }
+
+    function handleVersionCellTap() {
+      const devModeOn = Boolean(
+        latestSettings?.developerModeEnabled === true ||
+          telemetryStore.getState().telemetry?.settings?.developerModeEnabled === true
+      );
+      if (!devModeOn) {
+        clearVersionTapSequence();
+        return;
+      }
+      const now = Date.now();
+      if (!lastVersionTapAtMs || now - lastVersionTapAtMs > DEEP_DEV_TAP_RESET_MS) {
+        versionTapCount = 0;
+      }
+      lastVersionTapAtMs = now;
+      versionTapCount += 1;
+      if (versionTapResetTimer) {
+        clearTimeout(versionTapResetTimer);
+      }
+      versionTapResetTimer = setTimeout(() => {
+        versionTapResetTimer = null;
+        versionTapCount = 0;
+        lastVersionTapAtMs = 0;
+      }, DEEP_DEV_TAP_RESET_MS);
+
+      if (uiStore.getState().deepDeveloperUnlocked === true) {
+        if (versionTapCount >= DEEP_DEVELOPER_UNLOCK_TAPS) {
+          clearVersionTapSequence();
+          unlockDeepDeveloperMode({ navigate: true });
+        } else if (versionTapCount >= 4) {
+          showCloudFeedback(t('settings.gen.deepDevAlreadyOpen'), 1600);
+        }
+        return;
+      }
+
+      if (versionTapCount < 4) return;
+      if (versionTapCount < DEEP_DEVELOPER_UNLOCK_TAPS) {
+        const remaining = DEEP_DEVELOPER_UNLOCK_TAPS - versionTapCount;
+        showCloudFeedback(t('settings.gen.deepDevTapHint', { count: remaining }), 1600);
+        return;
+      }
+      clearVersionTapSequence();
+      showCloudFeedback(t('settings.gen.deepDevUnlocked'), 2200);
+      unlockDeepDeveloperMode({ navigate: true });
+    }
+
+    const versionCellEl = h(
+      'div',
+      {
+        className: 'matrix-cell',
+        onMouseDown: (e) => {
+          if (Number(e?.detail || 0) > 1 && typeof e?.preventDefault === 'function') {
+            e.preventDefault();
+          }
+        },
+        onClick: handleVersionCellTap,
+      },
+      [versionCellLabelEl, versionVal, versionSub]
+    );
+
     const cloudPanel = Panel({
       title: [createSvgIcon('bolt', { size: 13 }), updateTitleEl],
       actions: cloudStatusMsg,
@@ -651,7 +730,7 @@ export const SettingsGeneralTab = defineComponent({
           pricingCountVal,
           pricingSyncSub,
         ]),
-        h('div', { className: 'matrix-cell' }, [versionCellLabelEl, versionVal, versionSub]),
+        versionCellEl,
       ]),
       updateAlertBox,
       h('div', { className: 'cloud-actions-row' }, [syncPricingBtn, updatePluginBtn]),
@@ -869,6 +948,7 @@ export const SettingsGeneralTab = defineComponent({
     onCleanup(() => {
       disposed = true;
       appearanceSaveSeq += 1;
+      clearVersionTapSequence();
       unsubPluginUpdateNotice();
       languageSwitch.destroy();
       currencySelect.destroy();
@@ -890,6 +970,7 @@ export const SettingsGeneralTab = defineComponent({
         autoUpdateSelect,
         syncPricingBtn,
         updatePluginBtn,
+        versionCellEl,
         cloudPanel,
         updateAlertBox,
         hostI18nCard,

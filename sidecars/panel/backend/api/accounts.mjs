@@ -60,8 +60,10 @@ export async function executeAccountCredentialAction(data, opts = {}) {
   }
   const cleanData = stripEndpointField(data);
   const action = cleanData?.action || 'list';
+  const loadSettingsImpl =
+    typeof opts?.loadSettingsFn === 'function' ? opts.loadSettingsFn : loadSettings;
   const riskAccepted =
-    opts?.bypassRiskCheck === true || isAccountSwitchFeatureActive(loadSettings());
+    opts?.bypassRiskCheck === true || isAccountSwitchFeatureActive(loadSettingsImpl());
   if (!riskAccepted) {
     if (action !== 'list') {
       return {

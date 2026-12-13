@@ -11,7 +11,11 @@
  */
 
 
+import { statSync } from 'node:fs';
+import { homedir } from 'node:os';
+import { join } from 'node:path';
 import { CLI_QUOTA_FALLBACK_CACHE_FILE, lsRuntimeEndpoint } from '../core/environment.mjs';
+import { resolveSharedGeminiBaseDir } from '../core/paths.mjs';
 import { loadJson, saveJson } from '../storage/cache/json-files.mjs';
 import {
   getEndpointQuotaCache,
@@ -396,6 +400,61 @@ export async function callLsRpc(method, body = {}, timeoutMs = 5000, endpoint = 
  * @param {object|null} [endpoint=null] 可选远端端点对象
  * @returns {Promise<{data: object|null, fetchedAtMs: number, isStale: boolean, refreshFailed: boolean, error: string|null, fromCache: boolean}>}
  */
+const RPC_CLI_BILLING_CACHE = {
+  checkedAtMs: 0,
+  filePath: '',
+  mtimeMs: -1,
+  providerMode: '',
+};
+
+/**
+ * 读取 Antigravity CLI (`~/.gemini/antigravity-cli/settings.json`) 显式声明的计费提供商模式：
+ * 仅认配置文件中的显式 `modelProvider`（绝不读取全局环境变量 `GEMINI_API_KEY` / `GOOGLE_GENAI_USE_VERTEXAI`，
+ * 避免系统给其他工具配置的环境变量误触发桌面端外部通道提示）。
+ * 返回 `'vertex_ai'` | `'gemini_api'` | `''`（带 5s mtime 轻量缓存，零阻塞轮询）。
+ */
+export function readCliBillingProviderMode(env = process.env) {
+  const nowMs = Date.now();
+  const baseDir = resolveSharedGeminiBaseDir(env, homedir());
+  const cliSettingsPath = join(baseDir, 'antigravity-cli', 'settings.json');
+  if (
+    RPC_CLI_BILLING_CACHE.filePath === cliSettingsPath &&
+    nowMs - RPC_CLI_BILLING_CACHE.checkedAtMs < 5000
+  ) {
+    return RPC_CLI_BILLING_CACHE.providerMode || '';
+  }
+
+  RPC_CLI_BILLING_CACHE.checkedAtMs = nowMs;
+  RPC_CLI_BILLING_CACHE.filePath = cliSettingsPath;
+  let mtimeMs = 0;
+  try {
+    mtimeMs = Number(statSync(cliSettingsPath).mtimeMs || 0);
+  } catch {
+    mtimeMs = 0;
+  }
+  if (mtimeMs <= 0) {
+    RPC_CLI_BILLING_CACHE.mtimeMs = 0;
+    RPC_CLI_BILLING_CACHE.providerMode = '';
+    return '';
+  }
+  if (mtimeMs !== RPC_CLI_BILLING_CACHE.mtimeMs) {
+    RPC_CLI_BILLING_CACHE.mtimeMs = mtimeMs;
+    const raw = loadJson(cliSettingsPath, null);
+    const mp = String(
+      raw?.modelProvider || raw?.security?.auth?.selectedType || raw?.auth?.type || ''
+    )
+      .trim()
+      .toLowerCase();
+    RPC_CLI_BILLING_CACHE.providerMode =
+      mp === 'vertex' || mp === 'vertex-ai' || mp === 'vertexai'
+        ? 'vertex_ai'
+        : mp === 'gemini' || mp === 'gemini-api-key' || mp === 'api-key'
+          ? 'gemini_api'
+          : '';
+  }
+  return RPC_CLI_BILLING_CACHE.providerMode || '';
+}
+
 export async function getOfficialQuotaSummary(forceRefresh = false, accountName = '', endpoint = null) {
   const qCache = getEndpointQuotaCache(endpoint);
   if (qCache.accountName !== accountName) {
@@ -405,6 +464,8 @@ export async function getOfficialQuotaSummary(forceRefresh = false, accountName 
       ts: 0,
       lastAttemptTs: 0,
       data: null,
+      geminiApiKeyStatus: null,
+      vertexAdcActive: false,
       error: null,
       inFlight: null,
     });
@@ -414,6 +475,8 @@ export async function getOfficialQuotaSummary(forceRefresh = false, accountName 
   if (!forceRefresh && qCache.data && now - qCache.ts < QUOTA_CACHE_TTL_MS) {
     return {
       data: qCache.data,
+      geminiApiKeyStatus: qCache.geminiApiKeyStatus || null,
+      vertexAdcActive: Boolean(qCache.vertexAdcActive),
       fetchedAtMs: qCache.ts,
       isStale: false,
       refreshFailed: false,
@@ -429,6 +492,8 @@ export async function getOfficialQuotaSummary(forceRefresh = false, accountName 
   ) {
     return {
       data: qCache.data,
+      geminiApiKeyStatus: qCache.geminiApiKeyStatus || null,
+      vertexAdcActive: Boolean(qCache.vertexAdcActive),
       fetchedAtMs: qCache.ts || 0,
       isStale: Boolean(qCache.data),
       refreshFailed: true,
@@ -441,13 +506,30 @@ export async function getOfficialQuotaSummary(forceRefresh = false, accountName 
   }
 
   qCache.lastAttemptTs = now;
+  const isRemoteEp = Boolean(endpoint && endpoint.isRemote);
   const flight = { generation, promise: null };
   flight.promise = (async () => {
     try {
-      const res = await callLsRpc('RetrieveUserQuotaSummary', { forceRefresh: true }, 6000, endpoint);
-      const { userStatus } = await callLsRpc('GetUserStatus', {}, 2500, endpoint);
+      const [res, statusWrap, keyRes] = await Promise.all([
+        callLsRpc('RetrieveUserQuotaSummary', { forceRefresh: true }, 6000, endpoint),
+        callLsRpc('GetUserStatus', {}, 2500, endpoint),
+        isRemoteEp
+          ? Promise.resolve(null)
+          : callLsRpc('GetGeminiApiKeyStatus', {}, 1500, endpoint).catch(() => null),
+      ]);
+      const userStatus = statusWrap?.userStatus;
       if ((userStatus?.email || userStatus?.name || '') !== accountName) return {};
       if (generation !== qCache.accountGeneration) return {};
+      const keyPayload = keyRes?.response !== undefined ? keyRes.response : keyRes;
+      const geminiApiKeyStatus = {
+        active: Boolean(keyPayload?.active || userStatus?.isUsingLocalGeminiApiKey),
+        hasSavedKey: Boolean(keyPayload?.hasSavedKey || userStatus?.isUsingLocalGeminiApiKey),
+        savedKeySuffix: String(keyPayload?.savedKeySuffix || '').trim(),
+        savedKeyLength: Math.max(0, Number(keyPayload?.savedKeyLength || 0)),
+      };
+      const vertexAdcActive = Boolean(userStatus?.isAdc);
+      qCache.geminiApiKeyStatus = geminiApiKeyStatus;
+      qCache.vertexAdcActive = vertexAdcActive;
       const payload = res?.response !== undefined ? res.response : res;
       if (payload && typeof payload === 'object' && !Array.isArray(payload)) {
         const normalized =
@@ -459,6 +541,8 @@ export async function getOfficialQuotaSummary(forceRefresh = false, accountName 
         qCache.error = null;
         return {
           data: normalized,
+          geminiApiKeyStatus,
+          vertexAdcActive,
           fetchedAtMs: now,
           isStale: false,
           refreshFailed: false,
@@ -474,6 +558,8 @@ export async function getOfficialQuotaSummary(forceRefresh = false, accountName 
     }
     return {
       data: qCache.data,
+      geminiApiKeyStatus: qCache.geminiApiKeyStatus || null,
+      vertexAdcActive: Boolean(qCache.vertexAdcActive),
       fetchedAtMs: qCache.ts || 0,
       isStale: Boolean(qCache.data),
       refreshFailed: true,

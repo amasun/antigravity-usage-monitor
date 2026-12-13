@@ -55,6 +55,7 @@ const ALLOWED_ACTIONS = new Set([
   'setPassword', 'unlockVault', 'lockVault', 'changePassword', 'disablePassword', 'resetVault',
 ]);
 
+const ALLOWED_ACCOUNT_CREDENTIAL_TYPES = new Set(['authorized_user', 'oauth2', 'antigravity']);
 const MAX_TRANSIENT_TOKENS = 32;
 const transientAccessTokens = new Map();
 const vaultSecurityByPath = new Map();
@@ -115,7 +116,7 @@ export function normalizeAccountCredential(input, { allowedClientIds = null } = 
   if (!source || typeof source !== 'object' || Array.isArray(source)) return null;
   if (
     source.type !== undefined &&
-    !['authorized_user', 'oauth2'].includes(String(source.type).trim().toLowerCase())
+    !ALLOWED_ACCOUNT_CREDENTIAL_TYPES.has(String(source.type).trim().toLowerCase())
   ) {
     return null;
   }
@@ -143,9 +144,10 @@ export function normalizeAccountCredential(input, { allowedClientIds = null } = 
   ) {
     return null;
   }
+  const explicitExpiry = token.expiry || source.expiry || token.expired || source.expired;
   const timestamp = token.expiry_date ?? Number(token.expiry_timestamp) * 1000;
   const expiry =
-    token.expiry ||
+    explicitExpiry ||
     (Number.isSafeInteger(timestamp) && timestamp > 0 && timestamp <= 253402300799999
       ? new Date(timestamp).toISOString()
       : '1970-01-01T00:00:00Z');

@@ -36,10 +36,23 @@
 
 :host(.wm-capsule-host[data-dock="composer"]) {
   position: relative;
-  height: 26px;
-  gap: 4px;
-  margin-right: 4px;
+  height: 28px;
+  gap: 2px;
+  margin-right: 2px;
   align-self: center;
+  font-weight: 400;
+  line-height: 16px;
+  letter-spacing: 0.01em;
+}
+
+:host(.wm-capsule-host[data-dock="composer"][data-composer-group="left"]) {
+  margin-left: 2px;
+  margin-right: 2px;
+}
+
+:host(.wm-capsule-host[data-dock="composer"][data-composer-group="right"]) {
+  margin-left: 0;
+  margin-right: 2px;
 }
 
 :host(.wm-capsule-host[data-dock="composer"][data-composer-push="1"]) {
@@ -48,16 +61,91 @@
 
 :host(.wm-capsule-host[data-dock="composer"]) .wm-multi-btn,
 :host(.wm-capsule-host[data-dock="composer"]) .wm-capsule-btn {
-  height: 26px;
+  height: 28px;
+  line-height: 16px;
+  font-weight: 400;
+  letter-spacing: 0.01em;
   border-radius: var(--radius-pill);
+  background: transparent;
+  color: var(--text-secondary);
+}
+
+:host(.wm-capsule-host[data-dock="composer"]) .wm-multi-btn:hover,
+:host(.wm-capsule-host[data-dock="composer"]) .wm-capsule-btn:hover,
+:host(.wm-capsule-host[data-dock="composer"]) .wm-capsule-btn[data-hover-active="1"]:not(.is-open) {
+  background: var(--surface-secondary-fill);
+  color: var(--text-primary);
+}
+
+:host(.wm-capsule-host[data-dock="composer"]) .wm-multi-btn.is-open,
+:host(.wm-capsule-host[data-dock="composer"]) .wm-capsule-btn.is-open {
+  background: color-mix(in srgb, var(--text-primary) 11%, transparent);
+  color: var(--text-primary);
 }
 
 :host(.wm-capsule-host[data-dock="composer"]) .wm-multi-btn {
-  padding: 0 7px;
+  padding: 0 8px;
+  gap: 5px;
+}
+
+:host(.wm-capsule-host[data-dock="composer"]) .wm-multi-btn.is-dot-only {
+  width: 28px;
+  min-width: 28px;
+  padding: 0;
+  justify-content: center;
+  gap: 0;
 }
 
 :host(.wm-capsule-host[data-dock="composer"]) .wm-capsule-btn {
   padding: 0 8px;
+  gap: 6px;
+}
+
+:host(.wm-capsule-host[data-dock="composer"]) .wm-capsule-btn.is-slot-hover-mode {
+  padding: 0;
+  gap: 2px;
+}
+
+:host(.wm-capsule-host[data-dock="composer"]) .wm-capsule-btn.is-slot-hover-mode:hover:not(.is-open) {
+  background: transparent;
+  color: var(--text-secondary);
+}
+
+:host(.wm-capsule-host[data-dock="composer"]) .wm-capsule-btn[data-single-graphic="1"] {
+  width: 28px;
+  min-width: 28px;
+  padding: 0;
+  justify-content: center;
+  gap: 0;
+}
+
+:host(.wm-capsule-host[data-dock="composer"]) .wm-cap-slot {
+  height: 16px;
+  line-height: 16px;
+  width: auto;
+  min-width: 0;
+}
+
+:host(.wm-capsule-host[data-dock="composer"]) .wm-slot-text {
+  line-height: 16px;
+}
+
+:host(.wm-capsule-host[data-dock="composer"]) .wm-ctx-seg {
+  width: auto;
+  gap: 4px;
+}
+
+:host(.wm-capsule-host[data-dock="composer"]) .wm-multi-label {
+  min-width: auto;
+  line-height: 16px;
+}
+
+:host(.wm-capsule-host[data-dock="composer"]) .wm-sep {
+  height: 10px;
+}
+
+:host(.wm-capsule-host[hidden]) {
+  display: none !important;
 }
 
 :host(.wm-capsule-host[data-dock="ide-titlebar"]) {
@@ -215,7 +303,8 @@
     color var(--dur-instant) var(--ease-fast);
 }
 
-.wm-capsule-btn:hover {
+.wm-capsule-btn:hover,
+.wm-capsule-btn[data-hover-active="1"]:not(.is-open) {
   background: var(--surface-secondary-fill);
   color: var(--text-primary);
 }
@@ -460,8 +549,16 @@
 }
 
 :host(.wm-capsule-host[data-dock="composer"]) .wm-capsule-btn.is-slot-hover-mode .wm-cap-slot {
-  height: 22px;
+  height: 28px;
+  padding: 0 8px;
   border-radius: var(--radius-pill);
+}
+
+:host(.wm-capsule-host[data-dock="composer"]) .wm-capsule-btn.is-slot-hover-mode .wm-cap-slot.is-graphic-only {
+  width: 28px;
+  min-width: 28px;
+  padding: 0;
+  justify-content: center;
 }
 
 .wm-capsule-btn.is-slot-hover-mode:not(.is-open) .wm-cap-slot:hover,
@@ -1047,12 +1144,28 @@
   align-items: center;
   min-height: calc(16px * var(--ui-font-scale, 1));
   padding: 1px 5px;
+  font-family: inherit;
   font-size: var(--fs-xs);
   font-weight: 600;
+  line-height: 1.2;
   color: var(--accent-primary);
   background: var(--accent-primary-soft);
+  border: none;
   border-radius: var(--radius-xs);
+  cursor: pointer;
+  outline: none;
   flex-shrink: 0;
+  transition:
+    background-color 140ms var(--ease-modern),
+    color 140ms var(--ease-modern);
+}
+
+.wm-pin-badge:hover {
+  background: color-mix(in srgb, var(--accent-primary) 22%, transparent);
+}
+
+.wm-pin-badge[hidden] {
+  display: none !important;
 }
 
 .wm-session-tag {

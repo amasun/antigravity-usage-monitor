@@ -121,6 +121,15 @@ export function aggregateMultiWindowUsage({
   const hasDedicatedCarbonPool = poolCycleBuckets.has('Carbon');
   const hasDedicatedArgonPool = poolCycleBuckets.has('Argon');
   const poolByModel = new Map();
+  const externalChannelBuckets = new Map();
+  const billingCtxBase = modelInputs
+    ? {
+        dynamicModelMap: modelInputs.dynamicModelMap || null,
+        runtimeBillingMode: modelInputs.runtimeBillingMode || '',
+        cliBillingMode: modelInputs.cliBillingMode || '',
+        hasOfficialSubscriptionBuckets: modelInputs.hasOfficialSubscriptionBuckets !== false,
+      }
+    : null;
   const quotaWeekBucket = createUsageBucket();
   const normalizedQuotaAccount =
     currentAccountName === null ? null : normalizeUsageOwnerAccount(currentAccountName);
@@ -183,6 +192,12 @@ export function aggregateMultiWindowUsage({
     Boolean(isCustomWeeklyMode) === Boolean(snapshot.isCustomWeeklyMode) &&
     normalizedQuotaAccount === snapshot.normalizedQuotaAccount &&
     modelInputs.catalogRevision === snapshot.modelInputs.catalogRevision &&
+    (modelInputs.runtimeBillingMode || '') === (snapshot.modelInputs.runtimeBillingMode || '') &&
+    (modelInputs.cliBillingMode || '') === (snapshot.modelInputs.cliBillingMode || '') &&
+    (modelInputs.externalChannelBindingsSig || '') ===
+      (snapshot.modelInputs.externalChannelBindingsSig || '') &&
+    Boolean(modelInputs.hasOfficialSubscriptionBuckets !== false) ===
+      Boolean(snapshot.modelInputs.hasOfficialSubscriptionBuckets !== false) &&
     isDeepStrictEqual(modelInputs.dynamicModelMap, snapshot.modelInputs.dynamicModelMap) &&
     sameUsageEntries(snapshot.entries, allEntriesToAggregate);
   const previous = sameSnapshot ? snapshot.ranges.get(rangeCacheKey) : null;
@@ -245,6 +260,7 @@ export function aggregateMultiWindowUsage({
           normalizedQuotaAccount,
           nowMs,
           resolveStepModel,
+          modelInputs,
         });
       const prevPresets = previous.result.finalizedPresets || {};
       const nextFinalizedPresets = {};
@@ -414,6 +430,16 @@ export function aggregateMultiWindowUsage({
         }
       : null;
 
+  const externalChannelStats = new Map();
+  for (const [chKey, chEntry] of externalChannelBuckets.entries()) {
+    externalChannelStats.set(chKey, {
+      channelKey: chKey,
+      total: formatCycleSummary(chEntry.bTotal),
+      models: chEntry.models,
+      sources: chEntry.sources,
+    });
+  }
+
   let resolvedUsageRevision = usageSnapshotRevisionSeq;
   let activeSnap = snapshot;
   if (modelInputs) {
@@ -480,6 +506,7 @@ export function aggregateMultiWindowUsage({
     topWorkspaces,
     poolCycleStats,
     poolsWeeklySummary,
+    externalChannelStats,
   };
   if (modelInputs && activeSnap) {
     const { ranges } = activeSnap;
@@ -501,12 +528,17 @@ export function aggregateMultiWindowUsage({
   return result;
 
   function accumulateMultiWindowEntries() {
+    const extChannelBindings = modelInputs?.externalChannelBindings || null;
+
     for (const entry of allEntriesToAggregate) {
       const { cascadeId, isCurrentConv } = entry;
       const entryOwner = normalizeUsageOwnerAccount(entry.accountName);
       const srcKey = entry.appSource || 'standalone';
       const srcName = USAGE_SOURCE_LABELS[srcKey] || `Antigravity (${srcKey})`;
       const workspace = normalizeWorkspaceBucket(entry.workspaceUri);
+      const entryBillingCtx = billingCtxBase
+        ? { ...billingCtxBase, entryAppSource: srcKey }
+        : { entryAppSource: srcKey };
 
       const entrySteps = entry.steps || [];
       for (let sIdx = 0; sIdx < entrySteps.length; sIdx++) {
@@ -572,9 +604,50 @@ export function aggregateMultiWindowUsage({
           poolCycleBuckets,
           poolByModel,
           hasDedicatedCarbonPool,
-          hasDedicatedArgonPool
+          hasDedicatedArgonPool,
+          entryBillingCtx
         );
         const poolBucketEntry = stepPool.bucket;
+
+        if (
+          stepPool.billingChannel &&
+          stepPool.billingChannel !== 'official' &&
+          (normalizedQuotaAccount === null || includeInQuotaPools) &&
+          qMs > 0 &&
+          qMs <= nowMs
+        ) {
+          const chBind = extChannelBindings ? extChannelBindings[stepPool.billingChannel] : null;
+          const chSinceMs = Math.max(0, Number(chBind?.sinceMs || 0));
+          const activeSrcs = Array.isArray(chBind?.activeSources) ? chBind.activeSources : [];
+          const mismatchedOldSource = Boolean(
+            activeSrcs.length > 0 &&
+              stepPool.externalSource &&
+              !activeSrcs.includes(stepPool.externalSource)
+          );
+          if (qMs >= chSinceMs && !mismatchedOldSource) {
+            let chBucket = externalChannelBuckets.get(stepPool.billingChannel);
+            if (!chBucket) {
+              chBucket = {
+                bTotal: createUsageBucket(),
+                models: [],
+                sources: [],
+              };
+              externalChannelBuckets.set(stepPool.billingChannel, chBucket);
+            }
+            accumulateStepIntoBucket(chBucket.bTotal, stepUsage, cascadeId);
+            const cleanModel = mInfo.baseLabel || mInfo.label || '';
+            if (cleanModel && !chBucket.models.includes(cleanModel) && chBucket.models.length < 6) {
+              chBucket.models.push(cleanModel);
+            }
+            if (
+              stepPool.externalSource &&
+              !chBucket.sources.includes(stepPool.externalSource) &&
+              chBucket.sources.length < 4
+            ) {
+              chBucket.sources.push(stepPool.externalSource);
+            }
+          }
+        }
 
         if (includeInQuotaPools && poolBucketEntry && qMs > 0 && qMs <= nowMs) {
           if (qMs > poolBucketEntry.lastActivityMs) {

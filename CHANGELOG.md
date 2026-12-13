@@ -2,6 +2,28 @@
 
 All notable changes to **Antigravity Usage & Speed Monitor** are documented in this file.
 
+## [1.6.3] - 2026-12
+
+### Added
+- **Cross-Zone Drag-and-Drop Capsule Mount & Unified Preview (#145)**: Supported dragging capsule metrics freely between the Top Bar and Composer Bar in **Control Center → Structure → Mount Settings**, enabling single-zone or dual-zone mounting with live same-zone reorder animation inside a unified host preview.
+- **External Billing Channel Usage Display (#153 / @GGlin98)**: Detected external self-connected models, Gemini API, and Vertex AI traffic and displayed per-credential cumulative usage separately from built-in quota pools.
+- **CLIProxyAPI Antigravity OAuth Credential Import (#144)**: Added direct import of CLIProxyAPI-exported Antigravity OAuth JSON credentials in Account Management with verified OAuth email lookup and metadata sanitization.
+- **Host Runtime Environment Inspection & Local Proxy Extensions (#151)**: Added host runtime environment inspection tools and companion local proxy extension controls in Control Center.
+
+### Changed & Optimized
+- **Shared Session Scan & Short-TTL Snapshot Cache (#146)**: Coalesced concurrent scans between Session Management and Cross-Device Migration and cached recent scan previews for faster tab opening.
+- **Subagent & Swarm Context Rings (#152)**: Added compact context-percentage rings next to subagent and swarm worker rows in the multi-session floating panel and Live Activity list.
+- **Runtime Settings Row Spacing Alignment (#158)**: Unified vertical spacing before and after the Prompt Cache Expiry Alert group in **Control Center → Other → Runtime Settings**.
+
+### Fixed
+- **Antigravity 2.40.0 Plain HTTP Desktop Window Mount (#155, #157 / @hoonysis)**: Adapted desktop target classification, runtime probe verification, and loopback `Origin` checks for Antigravity 2.40.0's plain `http://127.0.0.1` desktop windows.
+- **Prior-Free Dual-Window Quota Reservation State Machine (#156)**: Reworked 5-hour and weekly quota reservation tracking without fixed-tier assumptions, accurately separating heavy single-step consumption, local reservation leases, and shared-pool / multi-device non-self usage.
+- **External Subscription Models Counted Into Built-In Gemini Quota Pool (#149, #153 / @GGlin98)**: Isolated proxied external subscription calls from Gemini pool token aggregation and full-pool estimation.
+- **Context Breakdown Rescaling on Large Tool Outputs & Images (#148, #154 / @hoonysis)**: Fixed over-aggressive scaling thresholds that skipped aligning valid context breakdowns with true prompt token counts when large tool results or images were present.
+- **Windows Stale `DevToolsActivePort` Process-Port Recovery (#142, #159 / @LooongJH2004)**: Recovered live Electron/Chromium CDP ports from running host processes when `DevToolsActivePort` is transiently overwritten, with stale-only triggering, per-product exponential backoff (`15s → 60s → 300s`), process-image product attribution priority, and localized Windows `netstat` parsing.
+- **Standby Disconnect Permanent Negative Cache & Local HTTPS Fallback Deadlock (#143)**: Prevented transient sleep/standby socket resets from permanently caching live DevTools ports and restored local HTTP fallback recovery.
+- **Multi-Session Pin Persistence & Duplicate Subagent Step Counts (#152)**: Fixed pinned multi-session panels closing on outside clicks and removed duplicated step count text from subagent summaries.
+
 ## [1.6.2] - 2026-12
 
 ### Added

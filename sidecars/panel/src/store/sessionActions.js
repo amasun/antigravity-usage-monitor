@@ -33,11 +33,13 @@ export async function fetchLocalSessionsList(optionsOrContext = undefined) {
     typeof optionsOrContext.onPage !== 'function' &&
     optionsOrContext.context === undefined &&
     optionsOrContext.includePreview === undefined &&
+    optionsOrContext.force === undefined &&
     optionsOrContext.isCurrent === undefined;
   const opts = isDirectContext ? { context: optionsOrContext } : (optionsOrContext || {});
   const context = opts.context || captureEndpointContext();
   const onPage = typeof opts.onPage === 'function' ? opts.onPage : null;
   const includePreview = opts.includePreview !== false;
+  const force = opts.force === true;
   const isCurrent = () =>
     (typeof opts.isCurrent === 'function' ? Boolean(opts.isCurrent()) : true) &&
     (!context || context.isValid());
@@ -49,7 +51,17 @@ export async function fetchLocalSessionsList(optionsOrContext = undefined) {
   let index = 0;
   let complete = false;
   const read = (extra) =>
-    requestLocalSessionsPage({ stream: true, scanId, index, includePreview, ...extra }, context);
+    requestLocalSessionsPage(
+      {
+        stream: true,
+        scanId,
+        index,
+        includePreview,
+        ...(force && !scanId ? { force: true } : {}),
+        ...extra,
+      },
+      context
+    );
 
   try {
     while (isCurrent()) {

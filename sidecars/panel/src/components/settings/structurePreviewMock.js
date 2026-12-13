@@ -718,6 +718,7 @@ export function buildStructurePreviewTelemetry(
             role: subRole,
             isRunning: false,
             stepCount: 8,
+            contextUsedPct: 41.2,
             lastModifiedMs: anchorMinMs - 42_000,
             liveActivity: {
               phase: 'done',

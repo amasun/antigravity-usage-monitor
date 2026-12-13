@@ -35,6 +35,7 @@ import { ToggleSwitch } from '../../components/ui/ToggleSwitch.js';
 import { BridgeStatusNotice } from '../../components/settings/BridgeStatusNotice.js';
 import { NetworkProxyCard } from '../../components/settings/NetworkProxyCard.js';
 import { PromptCacheAlertConfig } from '../../components/settings/PromptCacheAlertConfig.js';
+import { lockDeepDeveloperMode } from '../../store/uiStore.js';
 
 function formatQuotaReservationLogForClipboard(snapshot) {
   const safe = snapshot && typeof snapshot === 'object' ? snapshot : {};
@@ -524,6 +525,7 @@ export const SettingsOtherTab = defineComponent({
         savingDeveloperGate = true;
         draftDeveloperModeEnabled = nextDev;
         if (!nextDev) {
+          lockDeepDeveloperMode({ fallbackSubTab: 'other' });
           draftRiskyFeaturesEnabled = false;
           draftContextRiskAccepted = false;
           draftContextSwarmEnabled = false;
@@ -535,6 +537,7 @@ export const SettingsOtherTab = defineComponent({
             accountAutoSwitchThreshold: 0,
             contextWindowRiskAccepted: false,
             contextWindowSwarmEnabled: false,
+            developerExperimentRiskAccepted: false,
           };
         } else {
           latestSettings = { ...(latestSettings || {}), developerModeEnabled: true };
@@ -588,6 +591,7 @@ export const SettingsOtherTab = defineComponent({
             accountAutoSwitchThreshold: 0,
             contextWindowRiskAccepted: false,
             contextWindowSwarmEnabled: false,
+            developerExperimentRiskAccepted: false,
           };
         } else {
           latestSettings = { ...(latestSettings || {}), riskyFeaturesEnabled: true };

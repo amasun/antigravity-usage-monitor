@@ -181,6 +181,17 @@ export function createEmptyCycleSummary() {
 }
 
 export function resolveActivePoolKeyFromStep(latestFamilyStep, quotaPoolsMap) {
+  const stepChannel = latestFamilyStep?.billingChannel || 'official';
+  if (stepChannel && stepChannel !== 'official') {
+    return {
+      activePoolKey: 'Unknown',
+      isExternalChannel: true,
+      billingChannel: stepChannel,
+      matchedActivePool: null,
+      activeLive5h: null,
+      activeLiveWeekly: null,
+    };
+  }
   const hasResolvedStepModel = Boolean(
     latestFamilyStep && latestFamilyStep.modelKey && latestFamilyStep.modelKey !== 'unknown'
   );
@@ -229,7 +240,82 @@ export function resolveActivePoolKeyFromStep(latestFamilyStep, quotaPoolsMap) {
         resetTime: matchedActivePool.weeklyResetTime,
       }
     : null;
-  return { activePoolKey, matchedActivePool, activeLive5h, activeLiveWeekly };
+  return {
+    activePoolKey,
+    isExternalChannel: false,
+    billingChannel: 'official',
+    matchedActivePool,
+    activeLive5h,
+    activeLiveWeekly,
+  };
+}
+
+const EXTERNAL_CHANNEL_RENDER_ORDER = Object.freeze([
+  'external_custom',
+  'gemini_api',
+  'vertex_ai',
+]);
+
+export function buildExternalChannelsView({
+  externalChannelStats = null,
+  detectedExternalCatalog = null,
+  geminiApiKeyStatus = null,
+  isGeminiApiKeyActive = false,
+  isVertexAdcActive = false,
+  cliBillingMode = '',
+  hasDesktopUserStatus = false,
+  hasAuthoritativeCatalog = false,
+  externalChannelBindings = null,
+} = {}) {
+  const out = [];
+  for (const channelKey of EXTERNAL_CHANNEL_RENDER_ORDER) {
+    const stats = externalChannelStats?.get?.(channelKey) || null;
+    const catBucket = detectedExternalCatalog?.get?.(channelKey) || null;
+    const bind = externalChannelBindings?.[channelKey] || null;
+    const runtimeActive = bind
+      ? Boolean(bind.active)
+      : channelKey === 'gemini_api'
+        ? Boolean(
+            isGeminiApiKeyActive ||
+              (!hasDesktopUserStatus && cliBillingMode === 'gemini_api') ||
+              (isGeminiApiKeyActive && catBucket)
+          )
+        : channelKey === 'vertex_ai'
+          ? Boolean(
+              isVertexAdcActive ||
+                (!hasDesktopUserStatus && cliBillingMode === 'vertex_ai') ||
+                catBucket
+            )
+          : Boolean(catBucket);
+    const total = stats?.total || createEmptyCycleSummary();
+    const hasActivity = total.calls > 0;
+    const allowOfflineCustomFallback =
+      channelKey === 'external_custom' && !hasAuthoritativeCatalog && hasActivity;
+    if (!runtimeActive && !allowOfflineCustomFallback) continue;
+
+    const models = [];
+    for (const m of [...(catBucket?.models || []), ...(stats?.models || [])]) {
+      if (m && !models.includes(m) && models.length < 6) models.push(m);
+    }
+    const sources = [];
+    for (const s of [...(catBucket?.sources || []), ...(stats?.sources || [])]) {
+      if (s && !sources.includes(s) && sources.length < 4) sources.push(s);
+    }
+    out.push({
+      channelKey,
+      runtimeActive,
+      hasActivity,
+      sinceMs: Math.max(0, Number(bind?.sinceMs || 0)),
+      ...(channelKey === 'gemini_api' && geminiApiKeyStatus?.savedKeySuffix
+        ? { keySuffix: String(geminiApiKeyStatus.savedKeySuffix) }
+        : {}),
+      ...(channelKey === 'vertex_ai' && isVertexAdcActive ? { isAdc: true } : {}),
+      models,
+      sources,
+      total,
+    });
+  }
+  return out;
 }
 
 export function buildActivePoolAndWeeklyQuotas({
@@ -514,6 +600,42 @@ export function enrichTopWorkspaces(wsList, convSummaries) {
   });
 }
 
+function computeEntryQuickContextUsedPct(entry) {
+  const steps = entry?.steps;
+  if (!Array.isArray(steps) || steps.length === 0) return null;
+  const lastStep = steps[steps.length - 1];
+  if (!lastStep) return null;
+  let quickLastStep = lastStep;
+  if (entry?._coldSteps && !lastStep.maxContextBudgetTokens) {
+    let coldLimit = 0;
+    const limitsList = Array.isArray(entry._stepFlags?.modelLimits)
+      ? entry._stepFlags.modelLimits
+      : [];
+    for (let i = 0; i < limitsList.length; i += 1) {
+      const item = limitsList[i];
+      if (item && item[0] === lastStep.modelKey && Number(item[1]) > 0) {
+        coldLimit = Number(item[1]);
+        break;
+      }
+    }
+    if (coldLimit > 0) {
+      quickLastStep = {
+        ...lastStep,
+        maxContextBudgetTokens: coldLimit,
+        reportedContextLimitTokens: coldLimit,
+      };
+    }
+  }
+  const pct = extractActiveContextTelemetry(
+    steps,
+    quickLastStep,
+    0,
+    0,
+    entry?.lastKnownStaticContext || null
+  )?.context?.compactionUsedPct;
+  return Number.isFinite(Number(pct)) ? Number(pct) : null;
+}
+
 export function createTelemetryQuickStats({
   lastSnapshot,
   modelInputs,
@@ -530,6 +652,7 @@ export function createTelemetryQuickStats({
       ? lastSnapshot.quickCosts
       : new WeakMap();
   const quickStatsMemo = new Map();
+
   const getConversationQuickStats = (rootConv) => {
     const cidKey = String(rootConv?.cascadeId || '').toLowerCase();
     if (cidKey && quickStatsMemo.has(cidKey)) {
@@ -585,37 +708,7 @@ export function createTelemetryQuickStats({
       }
     }
 
-    let contextUsedPct = null;
-    if (lastRootStep) {
-      let quickLastStep = lastRootStep;
-      if (rootEntry?._coldSteps && !lastRootStep.maxContextBudgetTokens) {
-        let coldLimit = 0;
-        const limitsList = Array.isArray(rootEntry._stepFlags?.modelLimits)
-          ? rootEntry._stepFlags.modelLimits
-          : [];
-        for (let i = 0; i < limitsList.length; i += 1) {
-          const item = limitsList[i];
-          if (item && item[0] === lastRootStep.modelKey && Number(item[1]) > 0) {
-            coldLimit = Number(item[1]);
-            break;
-          }
-        }
-        if (coldLimit > 0) {
-          quickLastStep = {
-            ...lastRootStep,
-            maxContextBudgetTokens: coldLimit,
-            reportedContextLimitTokens: coldLimit,
-          };
-        }
-      }
-      contextUsedPct = extractActiveContextTelemetry(
-        rootSteps,
-        quickLastStep,
-        0,
-        0,
-        rootEntry?.lastKnownStaticContext || null
-      ).context.compactionUsedPct;
-    }
+    const contextUsedPct = computeEntryQuickContextUsedPct(rootEntry);
 
     let modelShort = '';
     let modelUpstream = '';
@@ -747,6 +840,7 @@ export function buildRunningConversationViews({
         isRunning: isSubRunning,
         status: subSum.status || 'IDLE',
         stepCount,
+        contextUsedPct: computeEntryQuickContextUsedPct(subEntry),
         lastModifiedMs: subModMs,
         liveActivity,
       };
@@ -780,6 +874,7 @@ export function buildRunningConversationViews({
           isRunning: true,
           status: 'CASCADE_RUN_STATUS_RUNNING',
           stepCount: 0,
+          contextUsedPct: null,
           lastModifiedMs: rootFallbackMs,
           liveActivity: {
             phase: 'thinking',
@@ -809,6 +904,7 @@ export function buildRunningConversationViews({
           isRunning: true,
           status: 'CASCADE_RUN_STATUS_RUNNING',
           stepCount: 0,
+          contextUsedPct: null,
           lastModifiedMs: rootFallbackMs,
           liveActivity: {
             phase: 'thinking',

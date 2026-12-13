@@ -10,31 +10,19 @@
  */
 
 import { CLI_STATUS_SNAPSHOT_FILE, lsRuntimeEndpoint } from '../core/environment.mjs';
-import {
-  isAccountSwitchFeatureActive,
-  normalizeAccountAutoSwitchThreshold,
-  normalizeNetworkProxyMode,
-} from '../../shared/settings-normalization.mjs';
+import { isAccountSwitchFeatureActive, normalizeAccountAutoSwitchThreshold, normalizeNetworkProxyMode } from '../../shared/settings-normalization.mjs';
 import { LOCAL_ENDPOINT_ID } from '../../shared/window-bridge-protocol.mjs';
 import { handleAccountCredentialAction, normalizeAccountEmail } from '../accounts/actions.mjs';
-import {
-  mergeAccountQuotaSnapshots,
-  resolveAutoSwitchTargetPool,
-  resolvePoolUsedPct,
-  selectAutoSwitchCandidate,
-} from '../accounts/credentials.mjs';
+import { mergeAccountQuotaSnapshots, resolveAutoSwitchTargetPool, resolvePoolUsedPct, selectAutoSwitchCandidate } from '../accounts/credentials.mjs';
 import { isAccountPlatformSupported } from '../accounts/keyring.mjs';
-import {
-  SM_DAY_MS,
-  SM_RETENTION_MS,
-  summarizeSafetyMonitorForRange,
-} from '../safety/log-format.mjs';
+import { SM_DAY_MS, SM_RETENTION_MS, summarizeSafetyMonitorForRange } from '../safety/log-format.mjs';
 import { aggregateMultiWindowUsage } from '../usage/full.mjs';
 import {
   appendSafetyModelsToBreakdown,
   attachSafetyReviewsToActiveConversation,
   buildActivePoolAndWeeklyQuotas,
   buildConversationListViews,
+  buildExternalChannelsView,
   buildRunningConversationViews,
   buildWeeklyCapacityEstimate,
   createEmptyCycleSummary,
@@ -43,22 +31,16 @@ import {
   enrichTopWorkspaces,
   resolveActivePoolKeyFromStep,
 } from './views.mjs';
-import {
-  buildActiveConversationAssembly,
-  clearConversationAssemblyMemo,
-  deleteConversationAssembliesByPrefix,
-} from './agents.mjs';
+import { buildActiveConversationAssembly, clearConversationAssemblyMemo, deleteConversationAssembliesByPrefix } from './agents.mjs';
 import { buildKnownUpstreamModelMap, findTrajectoryCacheEntry } from './steps.mjs';
 import { buildOfficialQuotaPools, selectVisibleQuotaPools } from '../quota/pools.mjs';
-import {
-  buildForkQuotaAdditions,
-  clearAccountQuotaSnapshotsMemo,
-} from './fork-account-snapshots.mjs';
+import { buildForkQuotaAdditions, clearAccountQuotaSnapshotsMemo } from './fork-account-snapshots.mjs';
 import {
   callLsRpc,
   getCliFallbackQuotaSummary,
   getContextModelCatalog,
   getOfficialQuotaSummary,
+  readCliBillingProviderMode,
 } from '../upstream/rpc.mjs';
 import {
   clearCompletedTelemetrySnapshots,
@@ -86,6 +68,10 @@ import { getContextWindowGroups, getContextWindowModels } from '../settings/sche
 import { getDefaultCloudCodeProxyStatus } from '../bridge/cloudcode-proxy.mjs';
 import { getDefaultWindowBridgeStatus } from '../bridge/controller.mjs';
 import {
+  getDeveloperRadarTelemetrySummary,
+  maybeScheduleBackgroundDeveloperRadarCheck,
+} from '../bridge/hot-update-radar.mjs';
+import {
   getCachedOsSystemProxyUrl,
   inspectNetworkProxyRuntime,
 } from '../proxy/system-proxy.mjs';
@@ -105,6 +91,7 @@ import {
   flushAccountQuotaHistoryNow,
   getAccountLatestQuotaSnapshots,
   recordAccountQuotaSnapshot,
+  resolveExternalBillingRuntimeContext,
 } from '../quota/account-history.mjs';
 import { refreshSafetyMonitorTelemetry } from '../safety/scanner.mjs';
 import { updatePoolQuotaReservationEstimates } from '../quota/reservation-tracker.mjs';
@@ -369,6 +356,14 @@ async function readTelemetrySources(
     getContextModelCatalog(endpoint),
   ]);
 
+  const liveBillingChannel =
+    !isRemote &&
+    (officialQuotaInfo?.geminiApiKeyStatus?.active || userStatus?.isUsingLocalGeminiApiKey)
+      ? 'gemini_api'
+      : userStatus?.isAdc || officialQuotaInfo?.vertexAdcActive
+        ? 'vertex_ai'
+        : '';
+
   const sessions = await enumerateAndSyncConversations({
     summariesObj: localSummaries.available
       ? localSummaries.summariesObj
@@ -378,6 +373,7 @@ async function readTelemetrySources(
     localSummaryIndex: localSummaries.available ? localSummaries.byId : null,
     sideQuestionParents: localSummaries.available ? localSummaries.sideQuestionParents : {},
     currentAccountName: accountScope,
+    activeBillingChannel: liveBillingChannel,
     requestedConvId,
     forceRefresh: forceQuotaRefresh,
     progressiveLocalSync,
@@ -490,11 +486,30 @@ export async function buildTelemetryPayloadInternal(
   const officialQuota = officialQuotaInfo?.data || null;
   const clientConfigs = userStatus?.cascadeModelConfigData?.clientModelConfigs || [];
 
-  // 1. 构建官方实时配额池与动态模型目录
-  const { dynamicModelMap, quotaPoolsMap } = buildOfficialQuotaPools(
-    officialQuota,
-    clientConfigs
+  const isGeminiApiKeyActive = Boolean(
+    !isRemote && (officialQuotaInfo?.geminiApiKeyStatus?.active || userStatus?.isUsingLocalGeminiApiKey)
   );
+
+  // 1. 构建官方实时配额池与动态模型目录
+  const { dynamicModelMap, quotaPoolsMap, detectedExternalCatalog } = buildOfficialQuotaPools(
+    officialQuota,
+    clientConfigs,
+    { availableModelsCatalog: contextModelCatalog, isGeminiApiKeyActive }
+  );
+
+  const cliBillingMode = isRemote ? '' : readCliBillingProviderMode();
+  const extRuntime = resolveExternalBillingRuntimeContext({
+    endpointId,
+    isRemote,
+    userStatus,
+    officialQuotaInfo,
+    clientConfigs,
+    contextModelCatalog,
+    quotaPoolsMap,
+    detectedExternalCatalog,
+    cliBillingMode,
+    accountScope: accountScope || '',
+  });
 
   const resolveStepModel = createStepModelResolver(dynamicModelMap);
 
@@ -506,6 +521,11 @@ export async function buildTelemetryPayloadInternal(
     catalogRevision: pricingCatalogRevision,
     phaseEpoch: getPricingPhaseEpoch(),
     dynamicModelMap,
+    runtimeBillingMode: extRuntime.runtimeBillingMode,
+    cliBillingMode,
+    hasOfficialSubscriptionBuckets: extRuntime.hasOfficialSubscriptionBuckets,
+    externalChannelBindings: extRuntime.externalChannelBindings,
+    externalChannelBindingsSig: extRuntime.externalChannelBindingsSig,
   };
   const {
     activeConversation: assembledActiveConversation,
@@ -524,10 +544,12 @@ export async function buildTelemetryPayloadInternal(
   });
 
   // 4. 识别当前活跃会话家族绑定的模型池（与 quota/pools.mjs 保持一致，将 Other 第三方模型归入 Claude & GPT）
-  const { activePoolKey, activeLive5h, activeLiveWeekly } = resolveActivePoolKeyFromStep(
-    latestFamilyStep,
-    quotaPoolsMap
-  );
+  const {
+    activePoolKey,
+    isExternalChannel: isActiveExternalChannel,
+    activeLive5h,
+    activeLiveWeekly,
+  } = resolveActivePoolKeyFromStep(latestFamilyStep, quotaPoolsMap);
 
   // 全局账号周期锚点采用稳定的配额池优先级（Gemini -> Argon -> Carbon -> Claude & GPT），
   // 防止切换不同会话时全局消费统计（consumption.presets.week / 5h）因重置时间偏移而突变
@@ -554,9 +576,7 @@ export async function buildTelemetryPayloadInternal(
   // 5. 多时间窗口聚合（预设窗口 + 当前选定窗口 + 趋势 + 月序列 + 来源与模型拆解 + 各配额池独立周期统计）
   const {
     usageRevision,
-    accountFilter,
-    availableAccounts,
-    hasUnattributedAccounts,
+    accountFilter, availableAccounts, hasUnattributedAccounts,
     selectedWindow,
     trendStartMs,
     trendEndMs,
@@ -575,6 +595,7 @@ export async function buildTelemetryPayloadInternal(
     topWorkspaces,
     poolCycleStats,
     poolsWeeklySummary,
+    externalChannelStats,
   } = aggregateMultiWindowUsage({
     filterOpts,
     cycleAnchors,
@@ -611,10 +632,15 @@ export async function buildTelemetryPayloadInternal(
         return;
       }
       const mInfo = resolveStepModel(lastStep);
+      const lastBillingChannel = lastStep.billingChannel || mInfo.billingChannel || 'official';
+      if (lastBillingChannel !== 'official') {
+        return;
+      }
       const { activePoolKey: pKey } = resolveActivePoolKeyFromStep(
         {
           modelKey: lastStep.modelKey || mInfo.modelId || 'unknown',
           family: mInfo.family,
+          billingChannel: lastBillingChannel,
           modelLabel: mInfo.label,
           modelShort: mInfo.shortName,
           modelUpstream: mInfo.modelId,
@@ -776,7 +802,7 @@ export async function buildTelemetryPayloadInternal(
           : {}),
       }
     );
-    if (lsRuntimeEndpoint.addr !== 'test.invalid') {
+    if (!isActiveExternalChannel && lsRuntimeEndpoint.addr !== 'test.invalid') {
       void evaluateAndTriggerAccountAutoSwitch({
         settings,
         accountStatus,
@@ -794,23 +820,16 @@ export async function buildTelemetryPayloadInternal(
     isCustomWeeklyMode,
     hasOfficialData: Boolean(officialQuotaInfo?.data),
   });
-  const accountObj = {
-    status: accountStatus,
-    email: currentAccountName,
-    name: userStatus?.name || '',
-    tierId: userStatus?.userTier?.id || '',
-    tierName: userStatus?.userTier?.name || '',
-    planName: userStatus?.planStatus?.planInfo?.planName || '',
-  };
   const { accountSnapshots, coverageForecast } = buildForkQuotaAdditions({
-    endpointId,
-    isRemote,
-    accountObj,
-    sortedQuotaPools,
-    weeklyQuota,
-    officialQuotaInfo,
-    recentDailyTokens,
-    nowMs,
+    endpointId, isRemote, sortedQuotaPools, weeklyQuota, officialQuotaInfo, recentDailyTokens, nowMs,
+    accountObj: { status: accountStatus, email: currentAccountName, name: userStatus?.name || '', tierId: userStatus?.userTier?.id || '', tierName: userStatus?.userTier?.name || '', planName: userStatus?.planStatus?.planInfo?.planName || '' },
+  });
+  const externalChannels = buildExternalChannelsView({
+    externalChannelStats,
+    detectedExternalCatalog,
+    ...extRuntime,
+    cliBillingMode,
+    hasDesktopUserStatus: Boolean(userStatus),
   });
 
   const hasSafetyMonitorData = Boolean(
@@ -843,6 +862,8 @@ export async function buildTelemetryPayloadInternal(
     }
   );
 
+  maybeScheduleBackgroundDeveloperRadarCheck(settings, isRemote ? endpoint : null);
+
   const finalPayload = {
     timestamp: new Date().toISOString(),
     hostPlatform: process.platform || 'unknown',
@@ -855,6 +876,7 @@ export async function buildTelemetryPayloadInternal(
     windowBridge: getDefaultWindowBridgeStatus(),
     hostTheme: getEffectiveHostTheme(),
     cloudCodeProxy: getDefaultCloudCodeProxyStatus(),
+    developerRadar: getDeveloperRadarTelemetrySummary(settings),
     networkProxy: inspectNetworkProxyRuntime(settings, {
       systemProxyUrl: getCachedOsSystemProxyUrl(process.platform, {
         triggerRefresh:
@@ -906,9 +928,7 @@ export async function buildTelemetryPayloadInternal(
     activeConversation: activeConversationWithSafety,
     consumption: {
       revision: usageRevision,
-      accountFilter,
-      availableAccounts,
-      hasUnattributedAccounts,
+      accountFilter, availableAccounts, hasUnattributedAccounts,
       selectedRange: {
         key: selectedWindow.key,
         ...(selectedWindow.pool ? { pool: selectedWindow.pool } : {}),
@@ -942,8 +962,8 @@ export async function buildTelemetryPayloadInternal(
       pools: sortedQuotaPools,
       weekly: weeklyQuota,
       weeklyCapacityEstimate,
-      coverageForecast,
-      accountSnapshots,
+      coverageForecast, accountSnapshots,
+      ...(externalChannels.length > 0 ? { externalChannels } : {}),
     },
     ...(!isRemote ? { cacheRebuild: getLocalCacheRebuildStatus() } : {}),
     modelBreakdown: appendSafetyModelsToBreakdown(
@@ -975,6 +995,7 @@ export async function buildTelemetryPayloadInternal(
         quotas: {
           weeklyCapacityEstimate: finalPayload.quotas?.weeklyCapacityEstimate || null,
           coverageForecast: finalPayload.quotas?.coverageForecast || null,
+          externalChannels: finalPayload.quotas?.externalChannels || [],
         },
       },
       deferredCascadeIds: deferredCascadeIds instanceof Set ? deferredCascadeIds : null,
@@ -1132,16 +1153,11 @@ export function buildTelemetryPayload(
       if (presetsPayload) {
         return Promise.resolve(presetsPayload);
       }
-      const acctSig = filterOpts?.accountFilter || 'all';
-      const key = `${endpointKey}::${requestedConvId || '__auto__'}::presets-cold::${acctSig}`;
+      const key = `${endpointKey}::${requestedConvId || '__auto__'}::presets-cold::${filterOpts?.accountFilter || 'all'}`;
       if (inFlightRequests.has(key)) {
         return inFlightRequests.get(key);
       }
-      const coldFilterOpts = {
-        range: 'today',
-        ...(filterOpts?.accountFilter ? { accountFilter: filterOpts.accountFilter } : {}),
-        ...(filterOpts?.endpoint ? { endpoint: filterOpts.endpoint } : {}),
-      };
+      const coldFilterOpts = { range: 'today', ...(filterOpts?.accountFilter ? { accountFilter: filterOpts.accountFilter } : {}), ...(filterOpts?.endpoint ? { endpoint: filterOpts.endpoint } : {}) };
       const p = buildTelemetryPayloadInternal(requestedConvId, false, coldFilterOpts)
         .then(() => tryBuildConsumptionPresetsPayload(filterOpts))
         .finally(() => {

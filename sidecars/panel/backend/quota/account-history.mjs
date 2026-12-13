@@ -12,6 +12,7 @@
 import { parseIsoMs } from '../metrics/measurement.mjs';
 import {
   ACCOUNT_QUOTA_HISTORY_FILE,
+  EXTERNAL_CHANNEL_BINDINGS_FILE,
   QUOTA_RESERVATION_STATE_FILE,
   lsRuntimeEndpoint,
 } from '../core/environment.mjs';
@@ -690,4 +691,243 @@ export function flushAccountQuotaHistoryNow(nowMs = Date.now()) {
 
 export function resetAccountQuotaHistoryState() {
   defaultAccountQuotaHistoryTracker.reset();
+}
+
+const ECB_CHANNELS = Object.freeze(['external_custom', 'gemini_api', 'vertex_ai']);
+const ecbMemoryByEndpoint = new Map();
+let ecbDiskLoaded = false;
+
+function ecbEnsureLoaded() {
+  if (ecbDiskLoaded) return;
+  ecbDiskLoaded = true;
+  if (aqhIsTestRuntime()) return;
+  const saved = loadJson(EXTERNAL_CHANNEL_BINDINGS_FILE, null);
+  if (!saved || typeof saved !== 'object' || typeof saved.endpoints !== 'object') return;
+  for (const [epKey, rawMap] of Object.entries(saved.endpoints)) {
+    if (!rawMap || typeof rawMap !== 'object') continue;
+    const epObj = {};
+    for (const ch of ECB_CHANNELS) {
+      const item = rawMap[ch];
+      if (!item || typeof item !== 'object') continue;
+      epObj[ch] = {
+        identitySig: String(item.identitySig || ''),
+        active: Boolean(item.active),
+        sinceMs: Math.max(0, Number(item.sinceMs || 0)),
+        updatedAtMs: Math.max(0, Number(item.updatedAtMs || 0)),
+      };
+    }
+    ecbMemoryByEndpoint.set(epKey, epObj);
+  }
+}
+
+function ecbPersistToDisk() {
+  if (aqhIsTestRuntime()) return;
+  const endpoints = {};
+  for (const [epKey, epObj] of ecbMemoryByEndpoint.entries()) {
+    endpoints[epKey] = epObj;
+  }
+  saveJson(EXTERNAL_CHANNEL_BINDINGS_FILE, { version: 1, endpoints });
+}
+
+/**
+ * 追踪外部计费通道的当前 API / 密钥绑定身份签名：
+ * - 首次观测到某通道启用时，`sinceMs = 0`（保留当前已配密钥/反代下的既有累计）；
+ * - 同一身份持续使用期间绝不按 5h 或 7d 清零/过期；
+ * - 仅当 API 接入源、模型列表或密钥尾号/长度发生变更（或被移除后重新启用）时，推进 `sinceMs = nowMs` 重新累计。
+ */
+export function resolveExternalChannelBindings({
+  endpointId = 'local',
+  detectedExternalCatalog = null,
+  geminiApiKeyStatus = null,
+  isGeminiApiKeyActive = false,
+  isVertexAdcActive = false,
+  cliBillingMode = '',
+  hasDesktopUserStatus = false,
+  hasAuthoritativeCatalog = false,
+  accountScope = '',
+  nowMs = Date.now(),
+} = {}) {
+  ecbEnsureLoaded();
+  const epKey = String(endpointId || 'local');
+  let epStore = ecbMemoryByEndpoint.get(epKey);
+  if (!epStore) {
+    epStore = {};
+    ecbMemoryByEndpoint.set(epKey, epStore);
+  }
+
+  let dirty = false;
+  const bindings = {};
+  const sigParts = [];
+
+  for (const channelKey of ECB_CHANNELS) {
+    const catBucket = detectedExternalCatalog?.get?.(channelKey) || null;
+    const catSources = Array.isArray(catBucket?.sources) ? [...catBucket.sources].filter(Boolean) : [];
+    const catModels = Array.isArray(catBucket?.models) ? [...catBucket.models].filter(Boolean) : [];
+    let active = false;
+    let identitySig = '';
+    let authoritativeOff = false;
+
+    if (channelKey === 'gemini_api') {
+      active = Boolean(
+        isGeminiApiKeyActive ||
+          (!hasDesktopUserStatus && cliBillingMode === 'gemini_api') ||
+          (isGeminiApiKeyActive && catBucket)
+      );
+      if (active) {
+        identitySig = isGeminiApiKeyActive
+          ? `key:${String(geminiApiKeyStatus?.savedKeySuffix || '')}:${Math.max(0, Number(geminiApiKeyStatus?.savedKeyLength || 0))}`
+          : 'cli:gemini';
+      } else {
+        authoritativeOff = Boolean(geminiApiKeyStatus !== null || !hasDesktopUserStatus);
+      }
+    } else if (channelKey === 'vertex_ai') {
+      active = Boolean(
+        isVertexAdcActive || (!hasDesktopUserStatus && cliBillingMode === 'vertex_ai') || catBucket
+      );
+      if (active) {
+        identitySig = isVertexAdcActive
+          ? `adc:${String(accountScope || 'local').trim().toLowerCase()}`
+          : catBucket
+            ? `src:${[...(catSources.length > 0 ? catSources : catModels)].sort().join('|')}`
+            : 'cli:vertex';
+      } else {
+        authoritativeOff = Boolean(hasDesktopUserStatus || !hasDesktopUserStatus);
+      }
+    } else {
+      active = Boolean(catBucket);
+      if (active) {
+        identitySig =
+          catSources.length > 0
+            ? `src:${[...catSources].sort().join('|')}`
+            : `models:${[...catModels].sort().join('|')}`;
+      } else {
+        authoritativeOff = Boolean(hasAuthoritativeCatalog);
+      }
+    }
+
+    const prev = epStore[channelKey] || null;
+    let effectiveActive = active;
+    let effectiveSig = identitySig;
+    let effectiveSinceMs = 0;
+
+    if (active) {
+      if (!prev) {
+        effectiveSinceMs = 0;
+        epStore[channelKey] = {
+          identitySig,
+          active: true,
+          sinceMs: 0,
+          updatedAtMs: nowMs,
+        };
+        dirty = true;
+      } else if (prev.active && prev.identitySig === identitySig) {
+        effectiveSinceMs = Math.max(0, Number(prev.sinceMs || 0));
+      } else {
+        effectiveSinceMs = nowMs;
+        epStore[channelKey] = {
+          identitySig,
+          active: true,
+          sinceMs: nowMs,
+          updatedAtMs: nowMs,
+        };
+        dirty = true;
+      }
+    } else if (prev) {
+      if (prev.active && authoritativeOff) {
+        epStore[channelKey] = {
+          ...prev,
+          active: false,
+          updatedAtMs: nowMs,
+        };
+        dirty = true;
+      } else if (prev.active && !authoritativeOff) {
+        // 瞬时 RPC 超时未返回完整目录时保留上一帧状态，防止外部通道闪烁或被误重置
+        effectiveActive = true;
+        effectiveSig = prev.identitySig;
+        effectiveSinceMs = Math.max(0, Number(prev.sinceMs || 0));
+      }
+    }
+
+    bindings[channelKey] = {
+      active: effectiveActive,
+      identitySig: effectiveSig,
+      sinceMs: effectiveSinceMs,
+      activeSources: catSources,
+    };
+    sigParts.push(`${channelKey}:${effectiveActive ? 1 : 0}:${effectiveSig}:${effectiveSinceMs}`);
+  }
+
+  if (dirty) {
+    if (ecbMemoryByEndpoint.size > 16) {
+      const oldestKey = ecbMemoryByEndpoint.keys().next().value;
+      if (oldestKey && oldestKey !== epKey) ecbMemoryByEndpoint.delete(oldestKey);
+    }
+    ecbPersistToDisk();
+  }
+
+  return {
+    bindings,
+    sig: sigParts.join(';'),
+  };
+}
+
+export function resetExternalChannelBindingsState() {
+  ecbMemoryByEndpoint.clear();
+  ecbDiskLoaded = false;
+}
+
+export function resolveExternalBillingRuntimeContext({
+  endpointId = 'local',
+  isRemote = false,
+  userStatus = null,
+  officialQuotaInfo = null,
+  clientConfigs = [],
+  contextModelCatalog = null,
+  quotaPoolsMap = null,
+  detectedExternalCatalog = null,
+  cliBillingMode = '',
+  accountScope = '',
+  nowMs = Date.now(),
+} = {}) {
+  const geminiApiKeyStatus = officialQuotaInfo?.geminiApiKeyStatus || null;
+  const isGeminiApiKeyActive = Boolean(
+    !isRemote && (geminiApiKeyStatus?.active || userStatus?.isUsingLocalGeminiApiKey)
+  );
+  const isVertexAdcActive = Boolean(userStatus?.isAdc || officialQuotaInfo?.vertexAdcActive);
+  const runtimeBillingMode = isGeminiApiKeyActive
+    ? 'gemini_api'
+    : isVertexAdcActive
+      ? 'vertex_ai'
+      : '';
+  const hasOfficialSubscriptionBuckets = quotaPoolsMap
+    ? Array.from(quotaPoolsMap.values()).some((p) => Boolean(p?.isAvailable))
+    : false;
+  const hasAuthoritativeCatalog = Boolean(
+    (Array.isArray(clientConfigs) && clientConfigs.length > 0) ||
+      (contextModelCatalog &&
+        typeof contextModelCatalog === 'object' &&
+        Object.keys(contextModelCatalog).length > 0)
+  );
+  const { bindings, sig } = resolveExternalChannelBindings({
+    endpointId,
+    detectedExternalCatalog,
+    geminiApiKeyStatus,
+    isGeminiApiKeyActive,
+    isVertexAdcActive,
+    cliBillingMode,
+    hasDesktopUserStatus: Boolean(userStatus),
+    hasAuthoritativeCatalog,
+    accountScope,
+    nowMs,
+  });
+  return {
+    geminiApiKeyStatus,
+    isGeminiApiKeyActive,
+    isVertexAdcActive,
+    runtimeBillingMode,
+    hasOfficialSubscriptionBuckets,
+    hasAuthoritativeCatalog,
+    externalChannelBindings: bindings,
+    externalChannelBindingsSig: sig,
+  };
 }

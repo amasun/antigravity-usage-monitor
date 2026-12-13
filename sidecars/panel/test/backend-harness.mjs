@@ -126,6 +126,7 @@ export const BACKEND_MODULE_FILES = [
   '../backend/settings/store.mjs',
   '../backend/host/devtools-port-probe.mjs',
   '../backend/host/theme-store.mjs',
+  '../backend/host/bundle-fingerprint.mjs',
   '../backend/quota/pools.mjs',
   '../backend/upstream/discovery.mjs',
   '../backend/upstream/endpoints.mjs',
@@ -152,6 +153,7 @@ export const BACKEND_MODULE_FILES = [
   '../backend/launcher/ide-argv.mjs',
   '../backend/cli/install.mjs',
   '../backend/cli/usage-hook-config.mjs',
+  '../backend/bridge/cloudcode-rewrites.mjs',
   '../backend/bridge/cloudcode-proxy.mjs',
   '../backend/bridge/page-scripts.mjs',
   '../backend/bridge/transports.mjs',
@@ -162,6 +164,8 @@ export const BACKEND_MODULE_FILES = [
   '../backend/bridge/window-sync.mjs',
   '../backend/bridge/fork-compact.mjs',
   '../backend/bridge/controller.mjs',
+  '../backend/bridge/hot-update-diff.mjs',
+  '../backend/bridge/hot-update-radar.mjs',
   '../backend/safety/log-format.mjs',
   '../backend/safety/log-reader.mjs',
   '../backend/safety/scanner.mjs',
@@ -202,6 +206,7 @@ export const BACKEND_MODULE_FILES = [
   '../backend/api/accounts.mjs',
   '../backend/api/settings.mjs',
   '../backend/api/network-proxy.mjs',
+  '../backend/api/developer-radar.mjs',
   '../backend/api/sessions.mjs',
   '../backend/api/router.mjs',
   '../main.mjs',
@@ -230,6 +235,7 @@ export function backendHarness({
   summaries={},
   userStatus={},
   availableModels={},
+  geminiApiKeyStatus=null,
   quotaSummary={groups:[]},
   localCatalog=DEFAULT_BUNDLED_CATALOG,
   remoteCatalog=null,
@@ -248,7 +254,7 @@ export function backendHarness({
   const mainUrl = pluginRootPath ? `file://${pluginRootPath}/sidecars/panel/main.mjs` : 'file:///test/sidecars/panel/main.mjs';
   const mainPath = pluginRootPath ? `${pluginRootPath}/sidecars/panel/main.mjs` : '/test/sidecars/panel/main.mjs';
   const source = stripEsmSyntax(sourceText ?? loadCombinedBackendSource(), mainUrl);
-  const state={calls:[],errors:[],saves:[],settings,trajectories,summaries,transcripts,transcriptMtimeMs:1,swarmMembers,swarmMembersMtimeMs:1,userStatus,quotaSummary,localCatalog,remoteCatalog,pluginManifest,hasGitDir,gitConfigText,deepStats,deepStatsMtimeMs:1,virtualFiles:virtualFiles instanceof Map ? virtualFiles : (virtualFiles ? new Map(Object.entries(virtualFiles)) : null)};
+  const state={calls:[],errors:[],saves:[],settings,trajectories,summaries,transcripts,transcriptMtimeMs:1,swarmMembers,swarmMembersMtimeMs:1,userStatus,geminiApiKeyStatus,quotaSummary,localCatalog,remoteCatalog,pluginManifest,hasGitDir,gitConfigText,deepStats,deepStatsMtimeMs:1,virtualFiles:virtualFiles instanceof Map ? virtualFiles : (virtualFiles ? new Map(Object.entries(virtualFiles)) : null)};
   const vfsKey = (p) => String(p || '').replace(/\\/g, '/').replace(/\/+$/, '');
   const pendingTmpWrites = new Map();
   const commitSave = (p, s) => {
@@ -481,10 +487,10 @@ export function backendHarness({
         if(qs instanceof Error) throw qs;
         return {ok:true,json:async()=>({response:qs})};
       }
-      const data={GetUserStatus:{userStatus:state.userStatus},GetAvailableModels:{response:{models:availableModels}},GetAllCascadeTrajectories:{trajectorySummaries:state.summaries}}[method];
+      const data={GetUserStatus:{userStatus:state.userStatus},GetAvailableModels:{response:{models:availableModels}},GetGeminiApiKeyStatus:state.geminiApiKeyStatus||{},GetAllCascadeTrajectories:{trajectorySummaries:state.summaries}}[method];
       return {ok:true,json:async()=>data};
     },
   };
-  vm.runInNewContext(source+'\n globalThis.api={buildTelemetryPayloadInternal,executeTelemetryAction,dispatchBridgeApiRequest,executeAccountCredentialAction,executeNetworkProxyGetAction,executeNetworkProxyPostAction,callLsRpc,getDefaultCloudCodeProxyStatus,computeStepCost,resolveModelInfo,resolvePricingAt,inferFamilyFromProviderOrKey,isNeonModelIdentifier,isArgonModelIdentifier,isCarbonModelIdentifier,getBaseModelLabel,formatUpstreamModelId,PLACEHOLDER_MAP,normalizeQuotaFraction,classifyOfficialBucketWindow,classifyQuotaPoolIdentity,buildOfficialQuotaPools,resolveTimeWindow,sanitizeCatalogPayload,rebuildActiveCatalog,getPricingPhaseEpoch,detectCustomGitForkRepo,persistTrajectoryCacheIfNeeded,flushTrajectoryCacheNow,getCachedTrajectory,listCachedTrajectoryEntries,hasPendingTrajectoryCacheSave,syncCloudCatalog,getCloudStatus,isValidSemver,compareSemver,performPluginUpdate,resolveMigratedGitRemoteUrl,loadSettings,executeSettingsAction,executeModelContextWindowAction,executeResetSettingsAction,executeRebuildCacheAction,clearRuntimeCaches,normalizeTopbarCapsuleSlots,normalizeTopbarMultiSessionMode,isTopbarMultiSessionVisible,normalizeContextAgentMode,normalizeCliStatusLineSlots,resolveEffectiveCliStatusLineSlots,normalizeHoverModules,normalizeOverviewModules,normalizeOverviewMetrics,normalizeStepTableColumns,normalizeStepTokenComboFormat,parseStepTokenComboSegments,normalizeModelDisplayMode,normalizePopoverWidthMode,normalizePopoverWidth,normalizeStandalonePort,normalizeAutoConfigureLaunch,normalizeEnableRemoteSshTelemetry,normalizeEnableCliUsageHook,parseIdeRemoteAuthority,setStandalonePortListener,parseAnnotationPbtxtTitle,readLocalSummarySnapshot,readLocalSqliteTrajectory,computeSqliteWalSig,getLocalCacheRebuildStatus,stopLocalBackgroundCacheRebuild,buildCliStatusSnapshot,buildCliStatusLineCommand,isManagedCliStatusLineCommand,extractManagedCliStatusLineFlags,getCliStatusLineRuntimeStatus,applyCliStatusLineToSettingsObject,buildCliUsageHookCommand,applyCliUsageHookToHooksObject,getCliUsageHookRuntimeStatus,cliDisplayWidth,parseCliModelAndEffort,formatCliStatusLineCapsule,registerRemoteEndpoint,getRegisteredRemoteEndpoint,resolveEndpointContext,clearRemoteEndpointCaches,clearRemoteEndpointRegistry,setRemoteWindowRpcInvoker,setLoopbackHttpsRequester,getEndpointCacheStore,pruneStaleRemoteEndpoints,trackEndpointRequestStart,trackEndpointRequestEnd,shouldRemoteEndpointPreferTier2,markRemoteEndpointPreferTier2};',ctx);
+  vm.runInNewContext(source+'\n globalThis.api={buildTelemetryPayloadInternal,executeTelemetryAction,dispatchBridgeApiRequest,executeAccountCredentialAction,executeNetworkProxyGetAction,executeNetworkProxyPostAction,executeDeveloperRadarGetAction,executeDeveloperRadarPostAction,inspectHostBundleFingerprint,diffDeveloperRadarSnapshots,callLsRpc,getDefaultCloudCodeProxyStatus,computeStepCost,resolveModelInfo,resolvePricingAt,inferFamilyFromProviderOrKey,isNeonModelIdentifier,isArgonModelIdentifier,isCarbonModelIdentifier,getBaseModelLabel,formatUpstreamModelId,PLACEHOLDER_MAP,normalizeQuotaFraction,classifyOfficialBucketWindow,classifyQuotaPoolIdentity,buildOfficialQuotaPools,resolveTimeWindow,sanitizeCatalogPayload,rebuildActiveCatalog,getPricingPhaseEpoch,detectCustomGitForkRepo,persistTrajectoryCacheIfNeeded,flushTrajectoryCacheNow,getCachedTrajectory,listCachedTrajectoryEntries,hasPendingTrajectoryCacheSave,syncCloudCatalog,getCloudStatus,isValidSemver,compareSemver,performPluginUpdate,resolveMigratedGitRemoteUrl,loadSettings,executeSettingsAction,executeModelContextWindowAction,executeResetSettingsAction,executeRebuildCacheAction,clearRuntimeCaches,normalizeTopbarCapsuleSlots,normalizeTopbarMultiSessionMode,isTopbarMultiSessionVisible,normalizeContextAgentMode,normalizeCliStatusLineSlots,resolveEffectiveCliStatusLineSlots,normalizeHoverModules,normalizeOverviewModules,normalizeOverviewMetrics,normalizeStepTableColumns,normalizeStepTokenComboFormat,parseStepTokenComboSegments,normalizeModelDisplayMode,normalizePopoverWidthMode,normalizePopoverWidth,normalizeStandalonePort,normalizeAutoConfigureLaunch,normalizeEnableRemoteSshTelemetry,normalizeEnableCliUsageHook,parseIdeRemoteAuthority,setStandalonePortListener,parseAnnotationPbtxtTitle,readLocalSummarySnapshot,readLocalSqliteTrajectory,computeSqliteWalSig,getLocalCacheRebuildStatus,stopLocalBackgroundCacheRebuild,buildCliStatusSnapshot,buildCliStatusLineCommand,isManagedCliStatusLineCommand,extractManagedCliStatusLineFlags,getCliStatusLineRuntimeStatus,applyCliStatusLineToSettingsObject,buildCliUsageHookCommand,applyCliUsageHookToHooksObject,getCliUsageHookRuntimeStatus,cliDisplayWidth,parseCliModelAndEffort,formatCliStatusLineCapsule,registerRemoteEndpoint,getRegisteredRemoteEndpoint,resolveEndpointContext,clearRemoteEndpointCaches,clearRemoteEndpointRegistry,setRemoteWindowRpcInvoker,setLoopbackHttpsRequester,getEndpointCacheStore,pruneStaleRemoteEndpoints,trackEndpointRequestStart,trackEndpointRequestEnd,shouldRemoteEndpointPreferTier2,markRemoteEndpointPreferTier2};',ctx);
   return {...ctx.api,state};
 }

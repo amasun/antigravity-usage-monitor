@@ -2184,3 +2184,42 @@ test('Issue #68: zh-CN@1.0.5 translates bleed-contain collapsible steps, adjacen
     globalThis.document = prevDocument;
   }
 });
+
+test('auditCatalogAgainstPack rejects pattern-only coverage of static exact strings and zh-CN light translates Search settings, Telemetry, and remote automation UI cleanly', () => {
+  const syntheticCatalog = {
+    exact: ['Set up in chat', 'Connect an account so the agent can run automations while you\'re offline.'],
+    templates: [],
+  };
+  const patternOnlyPack = {
+    schemaVersion: 1,
+    locale: 'zh-CN',
+    version: '1.1.2',
+    base: {
+      exact: {},
+      patterns: [
+        { source: '^Set up (.+?)$', flags: '', replace: '设置 $1', hint: 'Set up ' },
+        { source: '^Connect (.+?)$', flags: '', replace: '连接 $1', hint: 'Connect ' },
+      ],
+    },
+    modes: { light: { exact: {}, patterns: [] }, deep: { exact: {}, patterns: [] } },
+  };
+  const report = auditCatalogAgainstPack(syntheticCatalog, patternOnlyPack);
+  assert.deepEqual(report.missingExact, syntheticCatalog.exact);
+  assert.equal(report.coveredExactByPatternCount, 2);
+
+  const zhPack = JSON.parse(
+    readFileSync(join(REAL_HOST_I18N_ROOT, 'dist', 'packs', 'zh-CN.json'), 'utf8')
+  );
+  const lightPayload = compileHostI18nRuntimePayload(zhPack, 'light');
+  assert.equal(lightPayload.exact['Search settings'], '搜索设置');
+  assert.equal(lightPayload.exact['Enable Telemetry'], '启用遥测');
+  assert.equal(lightPayload.exact['Set up in chat'], '在对话中设置');
+  assert.equal(
+    lightPayload.exact['Set up or change a remote automation in chat'],
+    '在对话中设置或修改远程自动化任务'
+  );
+  assert.equal(
+    lightPayload.exact["Connect an account so the agent can run automations while you're offline."],
+    '连接账号，以便 Agent 在您离线时也能运行自动化任务。'
+  );
+});

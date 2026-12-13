@@ -9,6 +9,7 @@ import { parseIdeRemoteAuthority, parseIdeWslAuthority } from '../../shared/work
 import { normalizeEnableRemoteSshTelemetry } from '../settings/schema.mjs';
 import { resolveVsCodeDevToolsPortCandidates } from '../host/vscode-support.mjs';
 import { lsRuntimeEndpoint } from '../core/environment.mjs';
+import { fetchLocalCdpJsonList, rememberAllowedDynamicOrigin } from './transports.mjs';
 
 const CASCADE_UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 export function sanitizeRouteCascadeId(raw) {
@@ -103,28 +104,35 @@ const IDE_WORKBENCH_URL_RE =
 
 /**
  * 判断 CDP `/json/list` 返回的目标是否为 Antigravity 2.0 或 Antigravity IDE 主窗口页面，
- * 严格排除 `vscode-webview://` 子视图、`sharedProcess.html`、DevTools 面板与非本机回环地址。
+ * 严格排除 `vscode-webview://` 子视图、`sharedProcess.html`、DevTools 面板、非本机回环地址，
+ * 还有未命中本机 Hub 端口且标题无 Antigravity/SSH 标识的普通明文 HTTP 页面（如内置预览视图）。
  *
  * @param {object} target
+ * @param {{ localHubPorts?: Set<number>|null }} [options]
  * @returns {boolean}
  */
 const LOOPBACK_WS_URL_RE = /^ws:\/\/(127\.0\.0\.1|localhost|\[::1\]):\d+\//i;
+const LOOPBACK_HTTPS_APP_URL_RE = /^https:\/\/(127\.0\.0\.1|localhost|\[::1\]):\d+(?:\/|$)/i;
+const LOOPBACK_HTTP_APP_URL_RE = /^http:\/\/(127\.0\.0\.1|localhost|\[::1\]):(\d+)(?:\/|$)/i;
+const ANTIGRAVITY_HTTP_TITLE_RE = /(?:\bantigravity\b|\[SSH:\s*[^\]\r\n]+\])/i;
 const SWARM_BOARD_TARGET_URL_RE = /^plugin:\/\/swarm--swarm_board-/i;
 
-export function isAntigravityMainPageTarget(target) {
-  if (!target || typeof target !== 'object') return false;
-  if (target.type !== 'page') return false;
+export function isAntigravityMainPageTarget(target, options = undefined) {
+  if (!target || typeof target !== 'object' || target.type !== 'page') return false;
   const url = String(target.url || '').trim();
   const wsUrl = String(target.webSocketDebuggerUrl || '').trim();
-  const isLoopbackAppPage = /^https:\/\/(127\.0\.0\.1|localhost|\[::1\]):\d+(?:\/|$)/i.test(url);
-  const isIdeWorkbenchPage = IDE_WORKBENCH_URL_RE.test(url);
-  if (!isLoopbackAppPage && !isIdeWorkbenchPage) {
-    return false;
-  }
-  if (!LOOPBACK_WS_URL_RE.test(wsUrl)) {
-    return false;
-  }
-  return true;
+  if (!LOOPBACK_WS_URL_RE.test(wsUrl)) return false;
+  if (IDE_WORKBENCH_URL_RE.test(url)) return true;
+  if (String(target.parentId || '').trim() || /[?&]extension(?:View|Variant)=/i.test(url)) return false;
+  if (LOOPBACK_HTTPS_APP_URL_RE.test(url)) return true;
+  const httpMatch = LOOPBACK_HTTP_APP_URL_RE.exec(url);
+  if (!httpMatch) return false;
+  const urlPort = Number(httpMatch[2] || 0);
+  const localHubPorts = options?.localHubPorts instanceof Set ? options.localHubPorts : null;
+  return Boolean(
+    (urlPort > 0 && localHubPorts?.has(urlPort)) ||
+      ANTIGRAVITY_HTTP_TITLE_RE.test(String(target.title || '').trim())
+  );
 }
 
 /**
@@ -491,7 +499,7 @@ export function extractIdeWorkbenchUrlConfig(rawUrl) {
  * @param {{
  *   target: object,
  *   probedInfo?: { origin?: string, csrfToken?: string, observedCsrfToken?: string, appConfig?: object, title?: string, ideRemoteAuthority?: string, ideFolderUri?: string }|null,
- *   localHubInfo?: { allPorts?: Set<number>, httpsPorts?: Set<number>, csrfTokens?: Set<string> }|null,
+ *   localHubInfo?: { allPorts?: Set<number>, httpPorts?: Set<number>, httpsPorts?: Set<number>, csrfTokens?: Set<string> }|null,
  *   confirmedLocalPorts?: Set<number>|null,
  *   enableRemoteSsh?: boolean,
  * }} params
@@ -805,6 +813,7 @@ export function classifyWindowTargetEndpoint({
   }
 
   const allLocalPorts = localHubInfo?.allPorts instanceof Set ? localHubInfo.allPorts : new Set();
+  const localHttpPorts = localHubInfo?.httpPorts instanceof Set ? localHubInfo.httpPorts : new Set();
   const localHttpsPorts = localHubInfo?.httpsPorts instanceof Set ? localHubInfo.httpsPorts : new Set();
   const localCsrfTokens = localHubInfo?.csrfTokens instanceof Set ? localHubInfo.csrfTokens : new Set();
   const knownLocalPorts = confirmedLocalPorts instanceof Set ? confirmedLocalPorts : new Set();
@@ -845,8 +854,11 @@ export function classifyWindowTargetEndpoint({
     };
   }
 
-  // 3. 2.33.0+ 省略 csrfToken 时的端口不匹配兜底：仅当存在已确认的本机 HTTPS 端口或已确认本地窗口端口时启用
-  const hasConfirmedLocalDesktopPort = localHttpsPorts.size > 0 || knownLocalPorts.size > 0;
+  // 3. 2.33.0+ 省略 csrfToken 时的端口不匹配兜底：按窗口协议匹配对应的本机 Hub 端口集合（http / https）或已确认本地窗口端口
+  const isHttpOrigin = /^http:\/\//i.test(origin);
+  const hasConfirmedLocalDesktopPort =
+    (isHttpOrigin ? localHttpPorts.size > 0 : localHttpsPorts.size > 0) ||
+    knownLocalPorts.size > 0;
   if (originPort > 0 && hasConfirmedLocalDesktopPort && !matchesLocalPort) {
     return {
       isRemote: true,
@@ -876,6 +888,8 @@ export function createWindowTargetDiscovery({
   rememberedVsCodePortFiles,
   allowedDynamicOrigins,
   loadNodeDeps,
+  getExtraLivePortsFn = null,
+  getLocalHubPortsFn = null,
 }) {
   function findActiveDevToolsPorts({ includeVsCode = true } = {}) {
     const curSettings = getSettingsFn() || {};
@@ -907,6 +921,19 @@ export function createWindowTargetDiscovery({
         // 忽略不可读候选文件
       }
     }
+    if (typeof getExtraLivePortsFn === 'function') {
+      try {
+        for (const extraPort of getExtraLivePortsFn({ includeVsCode }) || []) {
+          const p = Number(extraPort);
+          if (Number.isInteger(p) && p > 0 && p <= 65535 && !seen.has(p)) {
+            seen.add(p);
+            ports.push(p);
+          }
+        }
+      } catch {
+        // 忽略恢复端口读取异常
+      }
+    }
     const rawExplicitPorts = String(env?.ANTIGRAVITY_DEVTOOLS_PORT || '').trim();
     if (rawExplicitPorts) {
       for (const token of rawExplicitPorts.split(/[\s,]+/)) {
@@ -923,43 +950,44 @@ export function createWindowTargetDiscovery({
 
   async function listMainWindowTargets(cdpPort, { isVsCodeHost = false } = {}) {
     const { http } = await loadNodeDeps();
-    const rawBody = await new Promise((resolve, reject) => {
-      const req = http.get(`http://127.0.0.1:${cdpPort}/json/list`, (res) => {
-        if (res.statusCode !== 200) {
-          res.resume();
-          reject(new Error(`CDP HTTP ${res.statusCode}`));
-          return;
-        }
-        let text = '';
-        res.setEncoding('utf8');
-        res.on('data', (chunk) => {
-          text += chunk;
-        });
-        res.on('end', () => resolve(text));
-      });
-      req.setTimeout(1500, () => req.destroy(new Error('CDP list timeout')));
-      req.on('error', reject);
-    });
+    const rawBody = await fetchLocalCdpJsonList(http, cdpPort, 1500);
     const parsed = JSON.parse(rawBody);
     if (!Array.isArray(parsed)) {
       return { mainTargets: [], hostI18nExtraWsUrls: [] };
     }
+    const localHubPorts =
+      typeof getLocalHubPortsFn === 'function' ? getLocalHubPortsFn()?.allPorts : null;
+    const mainCandidates = parsed.filter((t) =>
+      isVsCodeHost
+        ? isAntigravityMainPageTarget(t, { localHubPorts }) &&
+          IDE_WORKBENCH_URL_RE.test(String(t?.url || '').trim())
+        : isAntigravityMainPageTarget(t, { localHubPorts })
+    );
     const associated = associateIdeIframeRoutes(
       parsed,
-      parsed.filter(isAntigravityMainPageTarget),
+      mainCandidates,
       { lsAddr: lsRuntimeEndpoint.addr, cdpPort }
     );
     const hostI18nExtraWsUrls = collectSwarmBoardDebuggerUrls(parsed, cdpPort);
     for (const mainT of associated) {
       mainT.isVsCodeHost = Boolean(isVsCodeHost || isVsCodeHostUrl(mainT?.url));
       mainT.vsCodeVariant = mainT.isVsCodeHost ? detectVsCodeVariantFromUrl(mainT?.url) : '';
+      if (!mainT.isIdeWorkbench && mainT.url && localHubPorts instanceof Set) {
+        const httpMatch = LOOPBACK_HTTP_APP_URL_RE.exec(String(mainT.url).trim());
+        const mainPort = httpMatch ? Number(httpMatch[2] || 0) : 0;
+        if (mainPort > 0 && localHubPorts.has(mainPort)) {
+          try {
+            rememberAllowedDynamicOrigin(allowedDynamicOrigins, new URL(String(mainT.url)).origin);
+          } catch {
+            // 忽略非法 URL
+          }
+        }
+      }
       if (Array.isArray(mainT.ideChatTargets)) {
         for (const ct of mainT.ideChatTargets) {
           ct.isVsCodeHost = mainT.isVsCodeHost;
           ct.vsCodeVariant = mainT.vsCodeVariant;
-          if (ct.origin && /^https?:\/\/(127\.0\.0\.1|localhost|\[::1\]):\d+$/i.test(ct.origin)) {
-            allowedDynamicOrigins.add(ct.origin);
-          }
+          rememberAllowedDynamicOrigin(allowedDynamicOrigins, ct.origin);
         }
       }
     }
@@ -1112,9 +1140,6 @@ export async function probeTargetMetadata({
         }
       }),
     ]);
-
-
-
 }
 
 export function classifyDesktopPorts({
@@ -1146,7 +1171,4 @@ export function classifyDesktopPorts({
         confirmedLocalPorts.add(firstPass.originPort);
       }
     }
-
-
-
 }

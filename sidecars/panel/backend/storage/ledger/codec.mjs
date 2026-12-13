@@ -146,6 +146,7 @@ const TSL_CORE_STEP_KEYS = new Set([
   'measurementVersion',
   'accountName',
   'anomaly',
+  'billingChannel',
 ]);
 
 export function tslCreateInternPool() {
@@ -333,6 +334,7 @@ function buildStepAccountingTuple(step) {
     s.measurementVersion ?? null,
     s.accountName ?? null,
     s.anomaly ?? null,
+    s.billingChannel && s.billingChannel !== 'official' ? s.billingChannel : null,
   ];
 }
 
@@ -411,6 +413,9 @@ function tslUnpackAccountingTuple(t, internFn = (v) => v || '') {
   }
   if (t[20]) {
     slim.anomaly = t[20];
+  }
+  if (t[21] && t[21] !== 'official') {
+    slim.billingChannel = internFn(t[21]);
   }
   return slim;
 }

@@ -6,9 +6,10 @@ import { createDisposableScope } from '../../../core/disposableScope.js';
 import { PANEL_SCALE_FACTORS, normalizeClientFontScale } from '../../../core/appearance.js';
 import { getElementContentWidth, getVisualTransformScale } from '../../../core/geometry.js';
 import { patchAttr, patchClasses } from '../../../core/domPatch.js';
-import { normalizePopoverWidth as normalizeClientPopoverWidth, normalizePopoverWidthMode as normalizeClientPopoverWidthMode, normalizeTopbarCapsuleSlots as normalizeClientTopbarSlots, normalizePluginUpdateMode as normalizeClientUpdateMode } from '../../../../shared/settings-normalization.mjs';
+import { isComposerMountZone, normalizePopoverWidth as normalizeClientPopoverWidth, normalizePopoverWidthMode as normalizeClientPopoverWidthMode, normalizeTopbarCapsuleSlots as normalizeClientTopbarSlots, normalizePluginUpdateMode as normalizeClientUpdateMode } from '../../../../shared/settings-normalization.mjs';
+import { isForceTopbarOverlay, resolveClientEffectiveOverlayMountMode } from '../../../../shared/window-bridge-protocol.mjs';
 import { isMacHostPlatform } from '../../../core/hostRoute.js';
-import { computeCapsuleLayoutMode, findNativeTopRightAnchor, getLeftSidebarRightEdge, getRightSidebarLeftEdge, getRightSidebarLayoutElements, isIdeExtensionChatFrame, isImmediatelyBeforeNode, resolveActiveDockTarget } from '../overlayHostAnchors.js';
+import { computeCapsuleLayoutMode, findNativeTopRightAnchor, getLeftSidebarRightEdge, getRightSidebarLeftEdge, getRightSidebarLayoutElements, isIdeExtensionChatFrame, isImmediatelyBeforeNode, isOverlayHostNode, resolveActiveDockTarget, resolveComposerZoneTargets, resolveTopbarDockTarget } from '../overlayHostAnchors.js';
 
 const FLOATING_CARD_WIDTH = 522;
 const POPOVER_BASE_WIDTH = 540;
@@ -17,7 +18,7 @@ const MULTI_PANEL_WIDTH = 522;
 const MULTI_PANEL_EMPTY_WIDTH = 256;
 
 
-export function createOverlayPlacement({ capsuleHost, portalHost, capsuleBtn, multiBtn, topbarUpdateBtn, panels, theme, isDisposed, getTelemetry, resolveEffectiveShowMulti }) {
+export function createOverlayPlacement({ capsuleHost, portalHost, capsuleBtn, multiBtn, topbarUpdateBtn, zoneManager = null, panels, theme, isDisposed, getTelemetry, resolveEffectiveShowMulti, onComposerAvailabilityChanged = null }) {
   const { popoverEl, hoverTipEl, multiPanelEl } = panels.elements;
   const { refreshActiveViewScrollbars, setPopoverOpen, setTooltipOpen, setMultiOpen } = panels;
   const { ensureWorkbenchThemeObserved } = theme;
@@ -26,6 +27,9 @@ export function createOverlayPlacement({ capsuleHost, portalHost, capsuleBtn, mu
   let dockRafId = 0;
   let layoutRafId = 0;
   let lastHostBoundsSig = '';
+  let lastComposerAvailable = true;
+  let lastZoneTargetsById = new Map();
+  let lastResolvedZonePlan = null;
 
   let patchedActionToolbar = null;
   let patchedActionToolbarPrevMargin = '';
@@ -38,35 +42,159 @@ export function createOverlayPlacement({ capsuleHost, portalHost, capsuleBtn, mu
     patchedActionToolbarPrevMargin = '';
   }
 
-  function resolveRuntimeDockTarget() {
-    return resolveActiveDockTarget({
-      capsuleNode: capsuleHost,
-      portalNode: portalHost,
-      patchedNode: patchedActionToolbar,
-    });
+  function isHostBeforeAnchorSkippingOverlayHosts(hostEl, anchorNode) {
+    if (!hostEl || !anchorNode) return false;
+    if (isImmediatelyBeforeNode(hostEl, anchorNode)) return true;
+    let cur = hostEl.nextElementSibling !== undefined ? hostEl.nextElementSibling : hostEl.nextSibling;
+    while (cur && isOverlayHostNode(cur)) {
+      if (cur === anchorNode) return true;
+      cur = cur.nextElementSibling !== undefined ? cur.nextElementSibling : cur.nextSibling;
+    }
+    return cur === anchorNode;
   }
 
-  function isDockPlacementSynced(dock) {
-    const curDockAttr = capsuleHost.getAttribute('data-dock');
-    if (!capsuleHost.isConnected || !portalHost.isConnected) return false;
-    if (!dock) {
-      if (isIdeExtensionChatFrame()) {
-        return curDockAttr === 'pending-composer' && capsuleHost.style.display === 'none';
-      }
-      return curDockAttr === 'fixed';
+  function isHostAtEndSkippingOverlayHosts(hostEl, container) {
+    if (!hostEl || !container) return false;
+    if ((hostEl.parentElement || hostEl.parentNode) !== container) return false;
+    let cur = hostEl.nextElementSibling !== undefined ? hostEl.nextElementSibling : hostEl.nextSibling;
+    while (cur && isOverlayHostNode(cur)) {
+      cur = cur.nextElementSibling !== undefined ? cur.nextElementSibling : cur.nextSibling;
     }
-    if (capsuleHost.style.display === 'none') return false;
-    if (!dock.targetContainer?.contains?.(capsuleHost) || curDockAttr !== dock.kind) return false;
+    return !cur;
+  }
+
+  function resolveZoneSyncPlan() {
+    const curTel = getTelemetry();
+    const curSettings = curTel?.settings || null;
+    const mountMode = resolveClientEffectiveOverlayMountMode(curSettings);
+    const forceZone = isForceTopbarOverlay() ? 'topbar' : null;
+    const showMulti = resolveEffectiveShowMulti(curTel);
+    const slotKeys = normalizeClientTopbarSlots(curSettings?.topbarCapsuleSlots);
+
+    if (!zoneManager) {
+      const singleDock = resolveActiveDockTarget({
+        capsuleNode: capsuleHost,
+        portalNode: portalHost,
+        patchedNode: patchedActionToolbar,
+      });
+      return {
+        isMultiZone: false,
+        composerAvailable: singleDock?.kind === 'composer',
+        primaryDock: singleDock,
+        entries: [{ zoneId: singleDock?.zoneId || 'topbar', host: capsuleHost, capsuleBtn, isPrimary: true, hasMulti: showMulti, slotIndices: slotKeys.map((_, i) => i) }],
+        targetsByZone: new Map([[singleDock?.zoneId || 'topbar', singleDock]]),
+      };
+    }
+
+    const previewPlan = zoneManager.resolveEffectiveZones(curSettings, {
+      mountMode,
+      forceZone,
+      showMulti,
+      slotKeys,
+      composerAvailable: true,
+    });
+    const needsComposer = previewPlan.orderedZones.some((z) => isComposerMountZone(z.zoneId));
+    const needsTopbar = previewPlan.orderedZones.some((z) => !isComposerMountZone(z.zoneId));
+
+    const composerCtx = needsComposer
+      ? resolveComposerZoneTargets({
+          capsuleNode: capsuleHost,
+          portalNode: portalHost,
+          patchedNode: patchedActionToolbar,
+        })
+      : null;
+    const composerAvailable = needsComposer ? Boolean(composerCtx) : true;
+    const topbarDock =
+      needsTopbar || (!composerAvailable && !isIdeExtensionChatFrame())
+        ? resolveTopbarDockTarget()
+        : null;
+
+    if (composerAvailable !== lastComposerAvailable) {
+      lastComposerAvailable = composerAvailable;
+      onComposerAvailabilityChanged?.(composerAvailable);
+    }
+
+    const activeEntries = zoneManager.getAllEntries();
+    const targetsByZone = new Map();
+    for (const entry of activeEntries) {
+      if (isComposerMountZone(entry.zoneId)) {
+        const zTarget = composerCtx?.zones?.[entry.zoneId] || null;
+        if (zTarget) {
+          targetsByZone.set(entry.zoneId, zTarget);
+        } else if (!isIdeExtensionChatFrame() && !needsTopbar && entry.isPrimary) {
+          targetsByZone.set(entry.zoneId, topbarDock);
+        } else {
+          targetsByZone.set(entry.zoneId, null);
+        }
+      } else {
+        targetsByZone.set(entry.zoneId, topbarDock);
+      }
+    }
+    const primaryEntry = activeEntries.find((e) => e.isPrimary) || activeEntries[0];
+    const primaryDock = primaryEntry ? targetsByZone.get(primaryEntry.zoneId) || null : null;
+    const plan = {
+      isMultiZone: activeEntries.length > 1,
+      composerAvailable,
+      primaryDock,
+      entries: activeEntries,
+      targetsByZone,
+    };
+    lastResolvedZonePlan = plan;
+    return plan;
+  }
+
+  function resolveRuntimeDockTarget() {
+    if (!zoneManager) {
+      return resolveActiveDockTarget({
+        capsuleNode: capsuleHost,
+        portalNode: portalHost,
+        patchedNode: patchedActionToolbar,
+      });
+    }
+    return resolveZoneSyncPlan().primaryDock;
+  }
+
+  function isSingleHostPlacementSynced(hostEl, dock, { isPrimary = true, zoneId = 'topbar' } = {}) {
+    const curDockAttr = hostEl.getAttribute('data-dock');
+    if (!hostEl.isConnected) return false;
+    if (!dock) {
+      if (isIdeExtensionChatFrame() || (!isPrimary && isComposerMountZone(zoneId))) {
+        return curDockAttr === 'pending-composer' && hostEl.style.display === 'none';
+      }
+      return isPrimary ? curDockAttr === 'fixed' : hostEl.style.display === 'none';
+    }
+    if (hostEl.style.display === 'none') return false;
+    if (!dock.targetContainer?.contains?.(hostEl) || curDockAttr !== dock.kind) return false;
     if (dock.kind === 'composer') {
       if (dock.anchorNode) {
-        if (!isImmediatelyBeforeNode(capsuleHost, dock.anchorNode)) return false;
-      } else {
-        const lastEl =
-          dock.targetContainer.lastElementChild !== undefined
-            ? dock.targetContainer.lastElementChild
-            : dock.targetContainer.children?.[dock.targetContainer.children.length - 1] ||
-              dock.targetContainer.lastChild;
-        if (lastEl !== capsuleHost) return false;
+        if (!isHostBeforeAnchorSkippingOverlayHosts(hostEl, dock.anchorNode)) return false;
+      } else if (!isHostAtEndSkippingOverlayHosts(hostEl, dock.targetContainer)) {
+        return false;
+      }
+    }
+    return true;
+  }
+
+  function isDockPlacementSynced(dockOverride = undefined) {
+    if (!portalHost.isConnected) return false;
+    if (!zoneManager) {
+      return isSingleHostPlacementSynced(capsuleHost, dockOverride, { isPrimary: true });
+    }
+    const plan =
+      dockOverride !== undefined &&
+      lastResolvedZonePlan &&
+      dockOverride === lastResolvedZonePlan.primaryDock
+        ? lastResolvedZonePlan
+        : resolveZoneSyncPlan();
+    for (const entry of plan.entries) {
+      const zDock = plan.targetsByZone.get(entry.zoneId) || null;
+      if (
+        !isSingleHostPlacementSynced(entry.host, zDock, {
+          isPrimary: entry.isPrimary,
+          zoneId: entry.zoneId,
+        })
+      ) {
+        return false;
       }
     }
     return true;
@@ -97,26 +225,99 @@ export function createOverlayPlacement({ capsuleHost, portalHost, capsuleBtn, mu
 
   function syncCapsuleOsAttr() {
     const nextOs = isMac() ? 'mac' : 'default';
-    if (capsuleHost.getAttribute('data-os') !== nextOs) {
-      patchAttr(capsuleHost, 'data-os', nextOs);
-      if (capsuleHost.getAttribute('data-dock') === 'fixed') {
-        updateFixedFallbackPosition();
+    const hosts = zoneManager?.getAllHosts?.() || [capsuleHost];
+    for (const host of hosts) {
+      if (host.getAttribute('data-os') !== nextOs) {
+        patchAttr(host, 'data-os', nextOs);
+        if (host === capsuleHost && host.getAttribute('data-dock') === 'fixed') {
+          updateFixedFallbackPosition();
+        }
       }
     }
+  }
+
+  function sumInFlowHostChildrenWidth(container) {
+    if (!container?.children) return 0;
+    let total = 0;
+    for (const child of container.children) {
+      if (!child || isOverlayHostNode(child)) continue;
+      if (child.hasAttribute?.('hidden')) continue;
+      if (typeof window !== 'undefined' && typeof window.getComputedStyle === 'function') {
+        const cs = window.getComputedStyle(child);
+        if (cs?.display === 'none' || cs?.position === 'absolute' || cs?.position === 'fixed') {
+          continue;
+        }
+      }
+      const hasNestedOverlay =
+        typeof child.querySelector === 'function' &&
+        Boolean(child.querySelector('[data-ag-overlay-host="1"]'));
+      if (hasNestedOverlay) {
+        total += sumInFlowHostChildrenWidth(child);
+        continue;
+      }
+      const r = child.getBoundingClientRect?.();
+      if (r && Number.isFinite(r.width) && r.width > 0) {
+        total += r.width;
+      }
+    }
+    return total;
+  }
+
+  function measureComposerHostOccupiedWidth(dockTarget) {
+    const footerRow = dockTarget?.footerRow || null;
+    if (!footerRow?.children) return 0;
+    const leftGroup = dockTarget.leftGroup || null;
+    const rightGroup = dockTarget.rightGroup || null;
+    let occupied = 0;
+    for (const child of footerRow.children) {
+      if (!child || isOverlayHostNode(child)) continue;
+      if (child.hasAttribute?.('hidden')) continue;
+      if (typeof window !== 'undefined' && typeof window.getComputedStyle === 'function') {
+        const cs = window.getComputedStyle(child);
+        if (cs?.display === 'none' || cs?.position === 'absolute' || cs?.position === 'fixed') {
+          continue;
+        }
+      }
+      if (child === leftGroup || child === rightGroup) {
+        occupied += sumInFlowHostChildrenWidth(child);
+      } else {
+        const hasNestedOverlay =
+          typeof child.querySelector === 'function' &&
+          Boolean(child.querySelector('[data-ag-overlay-host="1"]'));
+        if (hasNestedOverlay) {
+          occupied += sumInFlowHostChildrenWidth(child);
+        } else {
+          const r = child.getBoundingClientRect?.();
+          if (r && Number.isFinite(r.width) && r.width > 0) {
+            occupied += r.width;
+          }
+        }
+      }
+    }
+    return occupied;
   }
 
   function measureAvailableTitlebarWidth(dockTarget) {
     const titlebar = dockTarget?.titlebar || null;
     if (dockTarget?.kind === 'composer' && titlebar?.getBoundingClientRect) {
       const cRect = titlebar.getBoundingClientRect();
-      const aRect = dockTarget.anchorNode?.getBoundingClientRect?.();
-      if (cRect.width > 0) {
+      const fRect = dockTarget.footerRow?.getBoundingClientRect?.();
+      const rowWidth = fRect && fRect.width > 0 ? fRect.width : cRect.width;
+      if (rowWidth > 0) {
+        const hostOccupied = measureComposerHostOccupiedWidth(dockTarget);
+        if (hostOccupied > 0) {
+          return rowWidth - hostOccupied - 24;
+        }
         const leftEdge =
           Number.isFinite(dockTarget.leftClusterRightEdge) &&
           dockTarget.leftClusterRightEdge > cRect.left + 12
             ? dockTarget.leftClusterRightEdge
             : cRect.left + 12;
         const leftOccupied = Math.max(12, leftEdge - cRect.left);
+        if (dockTarget.composerGroup === 'left') {
+          return rowWidth - leftOccupied - 160;
+        }
+        const aRect = dockTarget.anchorNode?.getBoundingClientRect?.();
         if (aRect && aRect.width > 0) {
           const rightOccupied = Math.max(aRect.width + 8, cRect.right - aRect.left);
           return cRect.width - leftOccupied - rightOccupied - 16;
@@ -273,9 +474,20 @@ export function createOverlayPlacement({ capsuleHost, portalHost, capsuleBtn, mu
   }
 
   function positionFloatingElements() {
-    if (isDisposed() || !capsuleBtn.getBoundingClientRect) return;
-    const bRect = capsuleBtn.getBoundingClientRect();
-    if (bRect.width === 0 && bRect.height === 0) return;
+    if (isDisposed()) return;
+    const triggerBtn = zoneManager?.getActiveTriggerButton?.() || capsuleBtn;
+    const triggerHost = zoneManager?.getActiveTriggerHost?.() || capsuleHost;
+    const multiHost = zoneManager?.getMultiHost?.() || capsuleHost;
+    const rawTriggerRect = triggerBtn?.getBoundingClientRect?.() || null;
+    const fallbackRect = capsuleBtn?.getBoundingClientRect?.() || null;
+    const multiRectFallback = multiBtn?.getBoundingClientRect?.() || null;
+    const bRect =
+      rawTriggerRect && (rawTriggerRect.width > 0 || rawTriggerRect.height > 0)
+        ? rawTriggerRect
+        : fallbackRect && (fallbackRect.width > 0 || fallbackRect.height > 0)
+          ? fallbackRect
+          : multiRectFallback;
+    if (!bRect || (bRect.width === 0 && bRect.height === 0)) return;
     const bounds = readHostBoundsSnapshot();
     const { vw, vh, navRight, multiRightEdge, panelRightEdge } = bounds;
     lastHostBoundsSig = bounds.sig;
@@ -291,7 +503,10 @@ export function createOverlayPlacement({ capsuleHost, portalHost, capsuleBtn, mu
       Math.round(FLOATING_CARD_WIDTH * panelScale),
       Math.max(280, vw - 24)
     );
-    const isDockComposer = capsuleHost.getAttribute('data-dock') === 'composer';
+    const isDockComposer = triggerHost.getAttribute('data-dock') === 'composer';
+    const isTriggerComposerLeft =
+      isDockComposer && triggerHost.getAttribute('data-composer-group') === 'left';
+    const isMultiDockComposer = multiHost.getAttribute('data-dock') === 'composer';
 
     if (panels.multiOpen) {
       if (panels.isMultiMorphing?.()) {
@@ -318,7 +533,7 @@ export function createOverlayPlacement({ capsuleHost, portalHost, capsuleBtn, mu
         const spaceBelowMulti = vh - anchorRect.bottom - 12;
         const spaceAboveMulti = anchorRect.top - 16;
         const openMultiAbove =
-          (isDockComposer && spaceAboveMulti > spaceBelowMulti) ||
+          (isMultiDockComposer && spaceAboveMulti > spaceBelowMulti) ||
           (anchorRect.bottom + 6 + panelH > vh - 8 && spaceAboveMulti > spaceBelowMulti);
 
         let top;
@@ -344,7 +559,9 @@ export function createOverlayPlacement({ capsuleHost, portalHost, capsuleBtn, mu
     }
 
     const rightAnchorEdge =
-      !topbarUpdateBtn.hasAttribute('hidden') && topbarUpdateBtn.getBoundingClientRect
+      triggerBtn === capsuleBtn &&
+      !topbarUpdateBtn.hasAttribute('hidden') &&
+      topbarUpdateBtn.getBoundingClientRect
         ? Math.max(bRect.right, topbarUpdateBtn.getBoundingClientRect().right || 0)
         : bRect.right;
 
@@ -461,7 +678,9 @@ export function createOverlayPlacement({ capsuleHost, portalHost, capsuleBtn, mu
         popoverEl.style.maxHeight = `${Math.max(240, vh - top - 12)}px`;
       }
       patchClasses(popoverEl, { 'is-above': openPopAbove });
-      let left = Math.round(rightAnchorEdge - panelW);
+      let left = isTriggerComposerLeft
+        ? Math.round(bRect.left)
+        : Math.round(rightAnchorEdge - panelW);
       left = Math.min(left, panelBounds.maxRight - panelW);
       left = Math.max(panelBounds.minLeft, left);
       popoverEl.style.top = `${top}px`;
@@ -502,7 +721,9 @@ export function createOverlayPlacement({ capsuleHost, portalHost, capsuleBtn, mu
           hoverTipEl.style.maxHeight = `${Math.max(240, vh - top - 12)}px`;
         }
         patchClasses(hoverTipEl, { 'is-above': openTipAbove });
-        let left = Math.round(rightAnchorEdge - tipW);
+        let left = isTriggerComposerLeft
+          ? Math.round(bRect.left)
+          : Math.round(rightAnchorEdge - tipW);
         if (panels.isSingleSlotHover?.()) {
           const slotEl = panels.getHoverAnchorEl?.();
           const sRect = slotEl?.getBoundingClientRect?.();
@@ -522,8 +743,6 @@ export function createOverlayPlacement({ capsuleHost, portalHost, capsuleBtn, mu
   function updateResponsiveLayout(dockOverride = undefined) {
     if (isDisposed()) return;
     syncHostLayoutObservers();
-    const dockTarget = dockOverride === undefined ? resolveRuntimeDockTarget() : dockOverride;
-    const avail = measureAvailableTitlebarWidth(dockTarget);
     const curTel = getTelemetry();
     const showMulti = resolveEffectiveShowMulti(curTel);
     const curUpdateMode = normalizeClientUpdateMode(
@@ -531,15 +750,55 @@ export function createOverlayPlacement({ capsuleHost, portalHost, capsuleBtn, mu
       curTel?.settings?.autoUpdatePlugin
     );
     const hasUpdate = Boolean(curTel?.cloudStatus?.updateAvailable) && curUpdateMode !== 'off';
-    const slotCount = normalizeClientTopbarSlots(curTel?.settings?.topbarCapsuleSlots).length;
-    const nextMode = computeCapsuleLayoutMode(avail, layoutMode, {
-      showMulti,
-      hasUpdate,
-      slotCount,
-    });
-    if (nextMode !== layoutMode) {
-      layoutMode = nextMode;
-      capsuleHost.setAttribute('data-layout', layoutMode);
+    const entries = zoneManager?.getAllEntries?.() || null;
+
+    if (!entries || entries.length <= 1) {
+      const dockTarget = dockOverride === undefined ? resolveRuntimeDockTarget() : dockOverride;
+      const avail = measureAvailableTitlebarWidth(dockTarget);
+      const slotCount = normalizeClientTopbarSlots(curTel?.settings?.topbarCapsuleSlots).length;
+      const nextMode = computeCapsuleLayoutMode(avail, layoutMode, {
+        showMulti,
+        hasUpdate,
+        slotCount,
+      });
+      if (nextMode !== layoutMode) {
+        layoutMode = nextMode;
+        capsuleHost.setAttribute('data-layout', layoutMode);
+      }
+    } else {
+      for (const entry of entries) {
+        const entryDock =
+          (entry.isPrimary && dockOverride !== undefined
+            ? dockOverride
+            : lastZoneTargetsById.get(entry.zoneId)) || null;
+        if (entry.zoneId === 'topbar') {
+          const avail = measureAvailableTitlebarWidth(entryDock);
+          const nextMode = computeCapsuleLayoutMode(avail, layoutMode, {
+            showMulti: entry.hasMulti && showMulti,
+            hasUpdate: entry.isUpdateOwner && hasUpdate,
+            slotCount: Math.max(1, entry.slotIndices.length),
+          });
+          if (nextMode !== layoutMode) {
+            layoutMode = nextMode;
+          }
+          entry.host.setAttribute('data-layout', nextMode);
+        } else {
+          // Split composer pills hold compact targeted slots; keep them full fidelity unless crowded
+          const entrySlotCount = entry.slotIndices.length;
+          if (entrySlotCount >= 3 || (entry.hasMulti && showMulti && entrySlotCount >= 2)) {
+            const avail = measureAvailableTitlebarWidth(entryDock);
+            const prevMode = entry.host.getAttribute('data-layout') || 'wide';
+            const nextMode = computeCapsuleLayoutMode(avail, prevMode, {
+              showMulti: entry.hasMulti && showMulti,
+              hasUpdate: entry.isUpdateOwner && hasUpdate,
+              slotCount: Math.max(1, entrySlotCount),
+            });
+            entry.host.setAttribute('data-layout', nextMode);
+          } else {
+            entry.host.setAttribute('data-layout', 'wide');
+          }
+        }
+      }
     }
     if (capsuleHost.getAttribute('data-dock') === 'fixed') {
       updateFixedFallbackPosition();
@@ -642,23 +901,17 @@ export function createOverlayPlacement({ capsuleHost, portalHost, capsuleBtn, mu
     positionFloatingElements();
   }
 
-  function ensureCapsuleDocked() {
-    if (isDisposed()) return false;
-    const bodyOrDoc = document.body || document.documentElement;
-    if (bodyOrDoc && !portalHost.isConnected) {
-      bodyOrDoc.appendChild(portalHost);
-    }
-    syncCapsuleOsAttr();
-    ensureWorkbenchThemeObserved();
-
-    const dockTarget = resolveRuntimeDockTarget();
+  function dockHostToTarget(hostEl, dockTarget, { isPrimary = true, zoneId = 'topbar', bodyOrDoc } = {}) {
     if (dockTarget) {
-      if (capsuleHost.style.display === 'none') {
-        capsuleHost.style.display = '';
-      }
       const { kind, titlebar, targetContainer, actionToolbar } = dockTarget;
+      if (!targetContainer || targetContainer === hostEl || hostEl.contains?.(targetContainer)) {
+        return;
+      }
+      if (hostEl.style.display === 'none') {
+        hostEl.style.display = '';
+      }
       if (kind === 'composer') {
-        if (patchedActionToolbar !== actionToolbar) {
+        if (actionToolbar && patchedActionToolbar !== actionToolbar) {
           restorePatchedActionToolbar();
           if (actionToolbar?.style) {
             patchedActionToolbar = actionToolbar;
@@ -668,27 +921,22 @@ export function createOverlayPlacement({ capsuleHost, portalHost, capsuleBtn, mu
         }
         if (dockTarget.anchorNode) {
           if (
-            (capsuleHost.parentElement || capsuleHost.parentNode) !== targetContainer ||
-            !isImmediatelyBeforeNode(capsuleHost, dockTarget.anchorNode)
+            (hostEl.parentElement || hostEl.parentNode) !== targetContainer ||
+            !isHostBeforeAnchorSkippingOverlayHosts(hostEl, dockTarget.anchorNode)
           ) {
-            targetContainer.insertBefore(capsuleHost, dockTarget.anchorNode);
+            targetContainer.insertBefore(hostEl, dockTarget.anchorNode);
           }
-        } else {
-          const lastEl =
-            targetContainer.lastElementChild !== undefined
-              ? targetContainer.lastElementChild
-              : targetContainer.children?.[targetContainer.children.length - 1] ||
-                targetContainer.lastChild;
-          if (
-            (capsuleHost.parentElement || capsuleHost.parentNode) !== targetContainer ||
-            lastEl !== capsuleHost
-          ) {
-            targetContainer.appendChild(capsuleHost);
-          }
+        } else if (
+          (hostEl.parentElement || hostEl.parentNode) !== targetContainer ||
+          !isHostAtEndSkippingOverlayHosts(hostEl, targetContainer)
+        ) {
+          targetContainer.appendChild(hostEl);
         }
-        patchAttr(capsuleHost, 'data-dock', 'composer');
+        patchAttr(hostEl, 'data-dock', 'composer');
+        patchAttr(hostEl, 'data-composer-zone', dockTarget.zoneId || zoneId);
+        patchAttr(hostEl, 'data-composer-group', dockTarget.composerGroup || 'right');
         patchAttr(
-          capsuleHost,
+          hostEl,
           'data-composer-push',
           dockTarget.needsAutoMarginTransfer ? '1' : null
         );
@@ -701,58 +949,103 @@ export function createOverlayPlacement({ capsuleHost, portalHost, capsuleBtn, mu
             actionToolbar.style.marginLeft = '0px';
           }
         }
-        if (capsuleHost.parentElement !== targetContainer || targetContainer.firstChild !== capsuleHost) {
+        if (hostEl.parentElement !== targetContainer || targetContainer.firstChild !== hostEl) {
           if (targetContainer.firstChild) {
-            targetContainer.insertBefore(capsuleHost, targetContainer.firstChild);
+            targetContainer.insertBefore(hostEl, targetContainer.firstChild);
           } else {
-            targetContainer.appendChild(capsuleHost);
+            targetContainer.appendChild(hostEl);
           }
         }
-        patchAttr(capsuleHost, 'data-dock', 'ide-titlebar');
-        patchAttr(capsuleHost, 'data-composer-push', null);
+        patchAttr(hostEl, 'data-dock', 'ide-titlebar');
+        patchAttr(hostEl, 'data-composer-zone', null);
+        patchAttr(hostEl, 'data-composer-group', null);
+        patchAttr(hostEl, 'data-composer-push', null);
       } else {
-        restorePatchedActionToolbar();
-        if (capsuleHost.parentElement !== targetContainer) {
+        if (hostEl.parentElement !== targetContainer) {
           if (targetContainer.firstChild && targetContainer !== titlebar) {
-            targetContainer.insertBefore(capsuleHost, targetContainer.firstChild);
+            targetContainer.insertBefore(hostEl, targetContainer.firstChild);
           } else {
-            targetContainer.appendChild(capsuleHost);
+            targetContainer.appendChild(hostEl);
           }
         }
-        patchAttr(capsuleHost, 'data-dock', 'flow');
-        patchAttr(capsuleHost, 'data-composer-push', null);
+        patchAttr(hostEl, 'data-dock', 'flow');
+        patchAttr(hostEl, 'data-composer-zone', null);
+        patchAttr(hostEl, 'data-composer-group', null);
+        patchAttr(hostEl, 'data-composer-push', null);
       }
-      if (capsuleHost.style.top) capsuleHost.style.top = '';
-      if (capsuleHost.style.right) capsuleHost.style.right = '';
-
-      if (observedTitlebar !== titlebar) {
+      if (hostEl.style.top) hostEl.style.top = '';
+      if (hostEl.style.right) hostEl.style.right = '';
+      if (isPrimary && observedTitlebar !== titlebar) {
         observedTitlebar = titlebar;
       }
-    } else if (isIdeExtensionChatFrame()) {
-      restorePatchedActionToolbar();
-      if (panels.popoverOpen) setPopoverOpen(false);
-      if (panels.multiOpen) setMultiOpen(false, { immediate: true, skipRecordClosed: true });
-      if (panels.tooltipOpen) setTooltipOpen(false, { immediate: true, skipRecordClosed: true });
-      if (bodyOrDoc && (capsuleHost.parentElement || capsuleHost.parentNode) !== bodyOrDoc) {
-        bodyOrDoc.appendChild(capsuleHost);
-      }
-      capsuleHost.style.display = 'none';
-      patchAttr(capsuleHost, 'data-dock', 'pending-composer');
-      patchAttr(capsuleHost, 'data-composer-push', null);
-    } else if (bodyOrDoc) {
-      if (capsuleHost.style.display === 'none') {
-        capsuleHost.style.display = '';
-      }
-      restorePatchedActionToolbar();
-      if (capsuleHost.parentElement !== bodyOrDoc) {
-        bodyOrDoc.appendChild(capsuleHost);
-      }
-      patchAttr(capsuleHost, 'data-dock', 'fixed');
-      patchAttr(capsuleHost, 'data-composer-push', null);
-      updateFixedFallbackPosition();
+      return;
     }
 
-    updateResponsiveLayout(dockTarget);
+    if (isIdeExtensionChatFrame() || (!isPrimary && isComposerMountZone(zoneId))) {
+      if (isPrimary) {
+        if (panels.popoverOpen) setPopoverOpen(false);
+        if (panels.multiOpen) setMultiOpen(false, { immediate: true, skipRecordClosed: true });
+        if (panels.tooltipOpen) setTooltipOpen(false, { immediate: true, skipRecordClosed: true });
+      }
+      if (bodyOrDoc && (hostEl.parentElement || hostEl.parentNode) !== bodyOrDoc) {
+        bodyOrDoc.appendChild(hostEl);
+      }
+      hostEl.style.display = 'none';
+      patchAttr(hostEl, 'data-dock', 'pending-composer');
+      patchAttr(hostEl, 'data-composer-zone', null);
+      patchAttr(hostEl, 'data-composer-group', null);
+      patchAttr(hostEl, 'data-composer-push', null);
+      return;
+    }
+
+    if (isPrimary && bodyOrDoc) {
+      if (hostEl.style.display === 'none') {
+        hostEl.style.display = '';
+      }
+      if (hostEl.parentElement !== bodyOrDoc) {
+        bodyOrDoc.appendChild(hostEl);
+      }
+      patchAttr(hostEl, 'data-dock', 'fixed');
+      patchAttr(hostEl, 'data-composer-zone', null);
+      patchAttr(hostEl, 'data-composer-group', null);
+      patchAttr(hostEl, 'data-composer-push', null);
+      updateFixedFallbackPosition();
+    }
+  }
+
+  function ensureCapsuleDocked() {
+    if (isDisposed()) return false;
+    const bodyOrDoc = document.body || document.documentElement;
+    if (bodyOrDoc && !portalHost.isConnected) {
+      bodyOrDoc.appendChild(portalHost);
+    }
+    syncCapsuleOsAttr();
+    ensureWorkbenchThemeObserved();
+
+    const plan = resolveZoneSyncPlan();
+    lastZoneTargetsById = plan.targetsByZone;
+
+    let anyActionToolbar = null;
+    for (const entry of plan.entries) {
+      const zDock = plan.targetsByZone.get(entry.zoneId) || null;
+      if (zDock?.actionToolbar) {
+        anyActionToolbar = zDock.actionToolbar;
+      }
+    }
+    if (!anyActionToolbar) {
+      restorePatchedActionToolbar();
+    }
+
+    for (const entry of plan.entries) {
+      const zDock = plan.targetsByZone.get(entry.zoneId) || null;
+      dockHostToTarget(entry.host, zDock, {
+        isPrimary: entry.isPrimary,
+        zoneId: entry.zoneId,
+        bodyOrDoc,
+      });
+    }
+
+    updateResponsiveLayout(plan.primaryDock);
     return Boolean(capsuleHost.isConnected && portalHost.isConnected);
   }
 
@@ -797,5 +1090,5 @@ export function createOverlayPlacement({ capsuleHost, portalHost, capsuleBtn, mu
     lastHostBoundsSig = '';
   });
   scope.add(restorePatchedActionToolbar);
-  return { positionFloatingElements, updateResponsiveLayout, syncHostLayout, ensureCapsuleDocked, scheduleDockSync, resolveRuntimeDockTarget, isDockPlacementSynced, syncCapsuleOsAttr, start, stopScheduling, dispose: scope.dispose, getLayoutMode: () => layoutMode };
+  return { positionFloatingElements, updateResponsiveLayout, syncHostLayout, ensureCapsuleDocked, scheduleDockSync, resolveRuntimeDockTarget, isDockPlacementSynced, syncCapsuleOsAttr, start, stopScheduling, dispose: scope.dispose, getLayoutMode: () => layoutMode, isComposerAvailable: () => lastComposerAvailable };
 }

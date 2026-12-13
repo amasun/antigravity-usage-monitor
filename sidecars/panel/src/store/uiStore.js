@@ -14,12 +14,15 @@ export function getViewTabs() {
   ];
 }
 
+export const DEEP_DEVELOPER_UNLOCK_TAPS = 7;
+
 export const uiStore = createReactiveStore({
   activeView: 'overview',
   monitorVisible: true,
   stepsSubTab: 'steps', // 'steps' | 'models'
-  settingsSubTab: 'general', // 'general' | 'structure' | 'sessions' | 'account' | 'other'
+  settingsSubTab: 'general', // 'general' | 'structure' | 'sessions' | 'account' | 'developer' | 'other'
   settingsStructureTab: 'mount', // 'mount' | 'hover' | 'overview' | 'steps'
+  deepDeveloperUnlocked: false, // 仅当前面板会话内存有效，关闭或重启后自动恢复隐藏
   selectedAgentScope: 'all', // 'all' | 'main' | <subagent cascadeId>
   ctxInspectorAgentId: 'main', // 'main' | 'auto' | <subagent cascadeId>
   toast: null, // { id, message, detail, actionLabel, onAction, tone, durationMs }
@@ -117,4 +120,23 @@ export function navigateToPluginUpdateFailure(message = '', { tone = 'error' } =
 
 export function getVisibleMonitorView(state = uiStore.getState()) {
   return state.monitorVisible ? state.activeView : null;
+}
+
+export function unlockDeepDeveloperMode({ navigate = true } = {}) {
+  const patch = { deepDeveloperUnlocked: true };
+  if (navigate) {
+    patch.activeView = 'settings';
+    patch.settingsSubTab = 'developer';
+  }
+  uiStore.setState(patch, { sync: true });
+}
+
+export function lockDeepDeveloperMode({ fallbackSubTab = 'general' } = {}) {
+  const cur = uiStore.getState();
+  if (!cur.deepDeveloperUnlocked && cur.settingsSubTab !== 'developer') return;
+  const patch = { deepDeveloperUnlocked: false };
+  if (cur.settingsSubTab === 'developer') {
+    patch.settingsSubTab = fallbackSubTab;
+  }
+  uiStore.setState(patch, { sync: true });
 }

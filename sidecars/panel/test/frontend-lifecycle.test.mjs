@@ -1002,15 +1002,32 @@ test('frontend:R03: endpoint switches immediately revoke confirmation and recove
   assert.equal(card.refs.isLoaded(), true);
 });
 
-test('frontend:R06: a shared migration rescan terminates after one list and one catalog failure', async (t) => {
+test('frontend:R06: a shared migration rescan avoids redundant catalog scan on 500 and bounds legacy 404 fallback', async (t) => {
   const { restore } = installDom(t);
   const { SettingsSessionsTab } = await import('../src/views/settings/SettingsSessionsTab.js');
   const calls = [], errors = [];
+  let failStatus = 500;
   t.mock.method(console, 'error', (...args) => errors.push(args));
-  window.sidecar = { fetch: async path => { calls.push(path); return { ok: false, status: 500, json: async () => ({ error: 'scan failed' }) }; } };
+  window.sidecar = {
+    fetch: async (path) => {
+      calls.push(path);
+      return { ok: false, status: failStatus, json: async () => ({ error: 'scan failed' }) };
+    },
+  };
   const tab = SettingsSessionsTab();
   t.after(() => { tab.destroy(); restore(); });
   tab.refs.setActiveMode('migrate'); await setImmediate();
+  assert.deepEqual(calls, ['/api/sessions/list']);
+  assert.equal(tab.refs.rescanBtn.hasAttribute('hidden'), false);
+  calls.length = 0; errors.length = 0;
+  tab.refs.rescanBtn.dispatchEvent({ type: 'click' });
+  await setImmediate(); await setImmediate();
+  assert.deepEqual(calls, ['/api/sessions/list']);
+  assert.equal(errors.length, 1);
+  assert.equal(tab.refs.rescanBtn.hasAttribute('hidden'), false);
+
+  // Legacy backend missing /api/sessions/list (404) falls back once to /api/session-migration/catalog and terminates
+  failStatus = 404;
   calls.length = 0; errors.length = 0;
   tab.refs.rescanBtn.dispatchEvent({ type: 'click' });
   await setImmediate(); await setImmediate();

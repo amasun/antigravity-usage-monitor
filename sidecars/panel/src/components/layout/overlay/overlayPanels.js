@@ -23,7 +23,7 @@ import {
 import { resolveOverlayCtxInspectorAgentId } from '../../../domain/telemetrySelectors.js';
 import { fetchTelemetry, setOverlayStepsDemand } from '../../../store/telemetryActions.js';
 import { telemetryStore } from '../../../store/telemetryState.js';
-import { uiStore } from '../../../store/uiStore.js';
+import { lockDeepDeveloperMode, uiStore } from '../../../store/uiStore.js';
 import {
   createHoverMotionCoordinator,
   createHoverSurfaceMotion,
@@ -31,7 +31,7 @@ import {
   resolveHorizontalDirection,
 } from './overlayHoverMotion.js';
 
-export function createOverlayPanels({ capsuleBtn, multiBtn, topbarUpdateBtn, carryOverPointer, isDisposed, positionFloatingElements, renderCapsuleTelemetry, inspectSessionInMonitor }) {
+export function createOverlayPanels({ capsuleBtn, multiBtn, topbarUpdateBtn, zoneManager = null, carryOverPointer, isDisposed, positionFloatingElements, renderCapsuleTelemetry, inspectSessionInMonitor }) {
   const scope = createDisposableScope('OverlayPanels');
   const layoutFrames = new Set();
   let popoverOpen = false;
@@ -43,21 +43,47 @@ export function createOverlayPanels({ capsuleBtn, multiBtn, topbarUpdateBtn, car
   let activeHoverSlotKey = '';
   let activeHoverSlotEl = null;
   let highlightedSlotEl = null;
+  let highlightedBtnEl = null;
   let singleSlotKind = '';
   let singleSlotWidget = null;
   let hoverCtxAgentOverride = null;
   let lastHoverCascadeId = '';
 
+  function clearHighlightedSlot() {
+    if (highlightedSlotEl) {
+      patchAttr(highlightedSlotEl, 'data-slot-active', null);
+      highlightedSlotEl = null;
+    }
+    if (highlightedBtnEl) {
+      patchAttr(highlightedBtnEl, 'data-hover-active', null);
+      highlightedBtnEl = null;
+    }
+  }
+
   function syncActiveSlotHighlight() {
     const nextEl =
       tooltipOpen && getEffectiveCapsuleHoverMode() === 'slot' ? activeHoverSlotEl : null;
-    if (highlightedSlotEl === nextEl) return;
-    if (highlightedSlotEl) {
-      patchAttr(highlightedSlotEl, 'data-slot-active', null);
+    const ownerEntry = nextEl ? zoneManager?.getEntryForSlotEl?.(nextEl) : null;
+    const nextBtn =
+      nextEl && ownerEntry?.slotIndices?.length === 1 ? ownerEntry.capsuleBtn : null;
+    if (highlightedSlotEl === nextEl && highlightedBtnEl === nextBtn) return;
+    if (highlightedSlotEl !== nextEl) {
+      if (highlightedSlotEl) {
+        patchAttr(highlightedSlotEl, 'data-slot-active', null);
+      }
+      highlightedSlotEl = nextEl;
+      if (highlightedSlotEl) {
+        patchAttr(highlightedSlotEl, 'data-slot-active', '1');
+      }
     }
-    highlightedSlotEl = nextEl;
-    if (highlightedSlotEl) {
-      patchAttr(highlightedSlotEl, 'data-slot-active', '1');
+    if (highlightedBtnEl !== nextBtn) {
+      if (highlightedBtnEl) {
+        patchAttr(highlightedBtnEl, 'data-hover-active', null);
+      }
+      highlightedBtnEl = nextBtn;
+      if (highlightedBtnEl) {
+        patchAttr(highlightedBtnEl, 'data-hover-active', '1');
+      }
     }
   }
 
@@ -139,25 +165,54 @@ export function createOverlayPanels({ capsuleBtn, multiBtn, topbarUpdateBtn, car
     return slotKey === 'cost' ? 'step_cost' : slotKey;
   }
 
+  function getManagedCapsuleButtons() {
+    const btns = zoneManager?.getAllCapsuleButtons?.();
+    return Array.isArray(btns) && btns.length > 0 ? btns : [capsuleBtn];
+  }
+
   function isPointerStillInCapsule(bridgePad = 1) {
-    if (!hasPointerCoords || document.hidden || !capsuleBtn.getBoundingClientRect) {
+    if (!hasPointerCoords || document.hidden) {
       return false;
     }
-    const r = capsuleBtn.getBoundingClientRect();
-    if (r.width <= 0 || r.height <= 0) return false;
-    let rightBound = r.right;
-    if (!topbarUpdateBtn.hasAttribute('hidden') && topbarUpdateBtn.getBoundingClientRect) {
-      const ur = topbarUpdateBtn.getBoundingClientRect();
-      if (ur.width > 0 && ur.height > 0) {
-        rightBound = Math.max(rightBound, ur.right);
+    const btns = getManagedCapsuleButtons();
+    for (const btn of btns) {
+      if (!btn || btn.hasAttribute?.('hidden') || !btn.getBoundingClientRect) continue;
+      const r = btn.getBoundingClientRect();
+      if (r.width <= 0 || r.height <= 0) continue;
+      let rightBound = r.right;
+      if (
+        btn === capsuleBtn &&
+        !topbarUpdateBtn.hasAttribute('hidden') &&
+        topbarUpdateBtn.getBoundingClientRect
+      ) {
+        const ur = topbarUpdateBtn.getBoundingClientRect();
+        if (ur.width > 0 && ur.height > 0) {
+          rightBound = Math.max(rightBound, ur.right);
+        }
+      }
+      if (
+        lastPointerX >= r.left - 1 &&
+        lastPointerX <= rightBound + 1 &&
+        lastPointerY >= r.top - bridgePad &&
+        lastPointerY <= r.bottom + bridgePad
+      ) {
+        return true;
       }
     }
-    return (
-      lastPointerX >= r.left - 1 &&
-      lastPointerX <= rightBound + 1 &&
-      lastPointerY >= r.top - bridgePad &&
-      lastPointerY <= r.bottom + bridgePad
-    );
+    if (!topbarUpdateBtn.hasAttribute('hidden') && topbarUpdateBtn.getBoundingClientRect) {
+      const ur = topbarUpdateBtn.getBoundingClientRect();
+      if (
+        ur.width > 0 &&
+        ur.height > 0 &&
+        lastPointerX >= ur.left - 1 &&
+        lastPointerX <= ur.right + 1 &&
+        lastPointerY >= ur.top - bridgePad &&
+        lastPointerY <= ur.bottom + bridgePad
+      ) {
+        return true;
+      }
+    }
+    return false;
   }
 
   function isPointerInHoverZone() {
@@ -325,6 +380,12 @@ export function createOverlayPanels({ capsuleBtn, multiBtn, topbarUpdateBtn, car
       : 0;
     activeHoverSlotKey = nextKey;
     activeHoverSlotEl = slotEl || null;
+    if (activeHoverSlotEl && zoneManager?.getEntryForSlotEl) {
+      const owner = zoneManager.getEntryForSlotEl(activeHoverSlotEl);
+      if (owner?.capsuleBtn) {
+        zoneManager.setActiveTriggerButton(owner.capsuleBtn);
+      }
+    }
     syncActiveSlotHighlight();
     if (shouldMorph) {
       hoverMotion.morphFrom(fromRect, {
@@ -340,10 +401,15 @@ export function createOverlayPanels({ capsuleBtn, multiBtn, topbarUpdateBtn, car
   }
 
   // 左侧多会话实时看板浮层（受控复用 LiveActivityWidget，保持零硬编码与同一套计时器状态机）
-  const multiPinBadge = h('span', {
+  const multiPinBadge = h('button', {
+    type: 'button',
     className: 'wm-pin-badge',
     hidden: true,
     text: t('multi.pinned'),
+    onClick: (e) => {
+      e.stopPropagation();
+      setMultiOpen(false);
+    },
   });
   const multiRunningMetaEl = h('span', {
     className: 'panel-meta text-mono',
@@ -446,7 +512,8 @@ export function createOverlayPanels({ capsuleBtn, multiBtn, topbarUpdateBtn, car
       const slotCenter = getElementCenterX(activeHoverSlotEl);
       if (Number.isFinite(slotCenter)) return slotCenter;
     }
-    return getElementCenterX(capsuleBtn);
+    const anchorBtn = zoneManager?.getActiveTriggerButton?.() || capsuleBtn;
+    return getElementCenterX(anchorBtn);
   }
 
   function morphHoverLayoutChange(meta = null) {
@@ -793,10 +860,17 @@ export function createOverlayPanels({ capsuleBtn, multiBtn, topbarUpdateBtn, car
         void fetchTelemetry({ force: false });
       }
     }
-    patchClasses(capsuleBtn, { 'is-open': popoverOpen });
+    if (zoneManager?.syncPopoverOpenState) {
+      zoneManager.syncPopoverOpenState(popoverOpen);
+    } else {
+      patchClasses(capsuleBtn, { 'is-open': popoverOpen });
+      patchAttr(capsuleBtn, 'aria-expanded', popoverOpen ? 'true' : 'false');
+    }
     patchClasses(popoverEl, { 'is-instant': Boolean(instant && popoverOpen) });
-    patchAttr(capsuleBtn, 'aria-expanded', popoverOpen ? 'true' : 'false');
     patchAttr(popoverEl, 'hidden', !popoverOpen);
+    if (!popoverOpen && uiStore.getState().deepDeveloperUnlocked) {
+      lockDeepDeveloperMode({ fallbackSubTab: 'general' });
+    }
     uiStore.setState({ monitorVisible: popoverOpen && !document.hidden }, { sync: true });
     if (popoverOpen) {
       positionFloatingElements();
@@ -835,6 +909,7 @@ export function createOverlayPanels({ capsuleBtn, multiBtn, topbarUpdateBtn, car
     multiRunningWidget.refs.update({
       items: rawRunningList,
       hostRouteConversationId,
+      settings: telemetryStore.getState().telemetry?.settings || null,
     });
     multiScrollbar.refresh();
     if (wasEmpty !== isEmpty) {
@@ -929,8 +1004,11 @@ export function createOverlayPanels({ capsuleBtn, multiBtn, topbarUpdateBtn, car
     hoverLeaveTimer = setTimeout(() => {
       hoverLeaveTimer = null;
       if (isDisposed() || popoverOpen) return;
+      const anyBtnHovered = getManagedCapsuleButtons().some((btn) =>
+        Boolean(btn && !btn.hasAttribute?.('hidden') && btn.matches?.(':hover'))
+      );
       const nativeHover = Boolean(
-        capsuleBtn.matches?.(':hover') ||
+        anyBtnHovered ||
           topbarUpdateBtn.matches?.(':hover') ||
           (interactive && hoverTipEl.matches?.(':hover'))
       );
@@ -944,10 +1022,7 @@ export function createOverlayPanels({ capsuleBtn, multiBtn, topbarUpdateBtn, car
     patchText(multiRunningMetaEl, t('multi.loading'));
     patchAttr(multiEmptyEl, 'hidden', false);
     hoverCtxAgentOverride = null;
-    if (highlightedSlotEl) {
-      patchAttr(highlightedSlotEl, 'data-slot-active', null);
-      highlightedSlotEl = null;
-    }
+    clearHighlightedSlot();
     multiRunningWidget.refs.stopLiveTicker();
 
 
@@ -1010,10 +1085,7 @@ export function createOverlayPanels({ capsuleBtn, multiBtn, topbarUpdateBtn, car
     hoverMotion.cancelMorph();
     multiMotion.cancelMorph();
     hoverCtxAgentOverride = null;
-    if (highlightedSlotEl) {
-      patchAttr(highlightedSlotEl, 'data-slot-active', null);
-      highlightedSlotEl = null;
-    }
+    clearHighlightedSlot();
     multiRunningWidget.refs.stopLiveTicker();
   }
 

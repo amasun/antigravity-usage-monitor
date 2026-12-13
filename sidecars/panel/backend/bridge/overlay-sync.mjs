@@ -58,6 +58,7 @@ export function createWindowOverlayPass({
   token,
   mountMode,
   vsCodeMountMode,
+  hasSplitComposerZones = false,
   enabled,
   disposeSingleTarget,
   cliDataRoot = '',
@@ -547,6 +548,28 @@ export function createWindowOverlayPass({
             });
           }
           continue;
+        }
+
+        if (
+          hasSplitComposerZones &&
+          targetMountMode === 'dual' &&
+          target.isIdeWorkbench &&
+          !target.isVsCodeHost
+        ) {
+          const chatList = Array.isArray(target.ideChatTargets) ? target.ideChatTargets : [];
+          for (const chatTarget of chatList) {
+            if (!chatTarget.webSocketDebuggerUrl) continue;
+            try {
+              await syncSingleTarget(chatTarget, {
+                ideRouteOverride: chatTarget.cascadeId || target.ideRouteCascadeId,
+                ideRouteResolved: true,
+                isIdeChatFrame: true,
+                effectiveMountMode: 'composer',
+              });
+            } catch {
+              // 单个聊天子视图异常不阻断主窗口顶栏同步
+            }
+          }
         }
 
         if (

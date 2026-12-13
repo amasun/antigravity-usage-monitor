@@ -119,6 +119,7 @@ export const QUOTA_RESERVATION_STATE_FILE = join(DATA_DIR, 'quota_reservation_st
 export const ACCOUNT_QUOTAS_CACHE_FILE = join(DATA_DIR, 'account_quotas_cache.json');
 export const SAFETY_MONITOR_STATE_FILE = join(DATA_DIR, 'safety_monitor_state.json');
 export const ACCOUNT_QUOTA_HISTORY_FILE = join(DATA_DIR, 'account_quota_history.json');
+export const EXTERNAL_CHANNEL_BINDINGS_FILE = join(DATA_DIR, 'external_channel_bindings.json');
 export const DEEP_STATS_COVERAGE_MEMO_FILE = join(DATA_DIR, 'deep_stats_coverage_memo.json');
 
 /**

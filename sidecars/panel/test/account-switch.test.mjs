@@ -71,8 +71,99 @@ test('accepts a shared OAuth credential or refresh token, and rejects other cred
   })));
   assert.equal(saved.token.access_token, 'example-access');
   assert.equal(saved.token.expiry, '2027-01-15T08:00:00.000Z');
+
+  // CLIProxyAPI exported Antigravity JSON (`type: "antigravity"`, `expired`, CPA hints)
+  const cpaSaved = JSON.parse(normalizeAccountCredential(JSON.stringify({
+    access_token: 'ya29.synthetic-cpa-access',
+    antigravity_capability_hints: { endpoint: 'https://daily-cloudcode-pa.googleapis.com', model_ids: ['gemini-3-flash'] },
+    cpa_signature_cache_grant: 'grant:synthetic-grant',
+    cpa_signature_cache_grant_binding: 'grant:synthetic-binding',
+    disabled: false,
+    email: 'synthetic-cpa@example.com',
+    expired: '2026-12-08T14:28:02+08:00',
+    expires_in: 3599,
+    priority: -10,
+    project_id: 'aicode-consumers',
+    refresh_token: refreshToken,
+    timestamp: 1796707683252,
+    type: 'antigravity',
+  })));
+  assert.deepEqual(cpaSaved, {
+    auth_method: 'consumer',
+    token: {
+      access_token: 'ya29.synthetic-cpa-access',
+      refresh_token: refreshToken,
+      token_type: 'Bearer',
+      expiry: '2026-12-08T06:28:02.000Z',
+    },
+  });
+  assert.equal(
+    normalizeAccountCredential(JSON.stringify({ type: 'antigravity', refresh_token: refreshToken, expired: 'not-a-date' })),
+    null
+  );
+  assert.equal(
+    normalizeAccountCredential(JSON.stringify({
+      type: 'antigravity',
+      client_id: 'evil-third-party.apps.googleusercontent.com',
+      refresh_token: refreshToken,
+    })),
+    null
+  );
+
   assert.equal(normalizeAccountCredential(JSON.stringify({ auth_method: 'enterprise', refresh_token: refreshToken })), null);
   assert.equal(normalizeAccountCredential('example-api-key'), null);
+});
+
+test('importing CPA Antigravity JSON verifies real OAuth email and strips CPA metadata before vault save', async () => {
+  const cpaJson = JSON.stringify({
+    access_token: 'ya29.synthetic-cpa-access',
+    antigravity_capability_hints: { endpoint: 'https://daily-cloudcode-pa.googleapis.com' },
+    cpa_signature_cache_grant: 'grant:synthetic-grant',
+    email: 'spoofed-cpa@example.com',
+    expired: '2026-12-08T14:28:02+08:00',
+    refresh_token: '1//synthetic-cpa-refresh-token',
+    type: 'antigravity',
+  });
+  let storedReq = null;
+  const res = await handleAccountCredentialAction(
+    { action: 'save', credential: cpaJson },
+    {
+      platform: 'win32',
+      resolveCredential: async (cred, opts) => {
+        assert.equal(opts.refresh, true);
+        assert.equal(cred.token.refresh_token, '1//synthetic-cpa-refresh-token');
+        assert.equal(cred.token.expiry, '2026-12-08T06:28:02.000Z');
+        return {
+          email: 'Verified-Owner@example.com',
+          credential: {
+            token: {
+              access_token: 'ya29.fresh-access',
+              refresh_token: '1//synthetic-cpa-refresh-token',
+              token_type: 'Bearer',
+              expiry: new Date(Date.now() + 3600_000).toISOString(),
+            },
+            auth_method: 'consumer',
+          },
+        };
+      },
+      store: async (req) => {
+        storedReq = req;
+        return { accounts: [req.email], selectedEmail: '', quotas: {} };
+      },
+    }
+  );
+  assert.deepEqual(res, {
+    supported: true,
+    accounts: ['verified-owner@example.com'],
+    selectedEmail: '',
+    quotas: {},
+  });
+  assert.equal(storedReq.action, 'save');
+  assert.equal(storedReq.email, 'verified-owner@example.com');
+  assert.deepEqual(JSON.parse(storedReq.credential), {
+    token: { refresh_token: '1//synthetic-cpa-refresh-token', token_type: 'Bearer' },
+    auth_method: 'consumer',
+  });
 });
 
 test('import uses the verified email and switches only after checking the credential identity', async () => {
@@ -448,13 +539,18 @@ test('enforces OAuth client_id allowlist, minimizes at-rest vault payload, and v
   assert.equal(verifyAccountActionNonce(nonce, 1_700_000_000_000 + 45 * 60_000), false);
 
   // Default risk gate blocks mutations until accepted, and list returns riskLocked without vault access
-  const riskBlockedRes = await executeAccountCredentialAction({
-    action: 'remove',
-    email: 'a@example.com',
-  });
+  const riskBlockedRes = await executeAccountCredentialAction(
+    {
+      action: 'remove',
+      email: 'a@example.com',
+    },
+    { loadSettingsFn: () => ({}) }
+  );
   assert.equal(JSON.parse(riskBlockedRes.body).error, 'riskNotAccepted');
 
-  const riskLockedList = JSON.parse((await executeAccountCredentialAction(undefined)).body);
+  const riskLockedList = JSON.parse(
+    (await executeAccountCredentialAction(undefined, { loadSettingsFn: () => ({}) })).body
+  );
   assert.equal(riskLockedList.riskLocked, true);
   assert.deepEqual(riskLockedList.accounts, []);
 

@@ -730,7 +730,9 @@ export function createStandaloneWebServer(options = {}) {
       return;
     }
     if (
-      (pathname === '/api/network-proxy' || pathname === '/api/bridge/relaunch') &&
+      (pathname === '/api/network-proxy' ||
+        pathname === '/api/bridge/relaunch' ||
+        pathname === '/api/developer-radar') &&
       !isLoopbackClient
     ) {
       sendResponse(
@@ -739,7 +741,7 @@ export function createStandaloneWebServer(options = {}) {
         'application/json; charset=utf-8',
         JSON.stringify({
           ok: false,
-          error: 'Host network proxy and relaunch controls are only allowed from loopback clients',
+          error: 'Host network proxy, developer radar, and relaunch controls are only allowed from loopback clients',
         })
       );
       return;
@@ -807,7 +809,8 @@ export function createStandaloneWebServer(options = {}) {
         data &&
         typeof data === 'object' &&
         (typeof data.__networkProxyAction === 'string' ||
-          typeof data.__bridgeAction === 'string') &&
+          typeof data.__bridgeAction === 'string' ||
+          typeof data.__developerRadarAction === 'string') &&
         !isLoopbackClient
       ) {
         sendResponse(

@@ -10,12 +10,16 @@ import { stripModuleSyntax } from '../scripts/build-bundle.mjs';
 import { MockMutationObserver, createMockDom } from './mock-dom.mjs';
 import {
   associateIdeIframeRoutes,
+  classifyWindowTargetEndpoint,
   extractIdeExtensionCascadeId,
   isAntigravityMainPageTarget,
   isIdeExtensionChatTarget,
   parseDevToolsPortFile,
   resolveDevToolsPortCandidates,
 } from '../backend/bridge/targets.mjs';
+import {
+  detectCurrentAntigravityHostProduct,
+} from '../shared/window-bridge-protocol.mjs';
 import {
   createWindowBridgeController,
 } from '../backend/bridge/controller.mjs';
@@ -1553,7 +1557,10 @@ test('Compiled app.js mounts dual Shadow DOM hosts, tracks /c/<uuid> routes, pro
       /\.settings-subnav-bar\s+\.segmented\s*\{[^}]*grid-auto-flow:\s*column;[^}]*grid-auto-columns:\s*minmax\(0,\s*1fr\);/,
       'Settings subnav uses auto-sized equal columns regardless of visible tab count'
     );
-    const [generalPane, structurePane, sessionsPane, accountPane, otherPane] = settingsRoot.querySelectorAll('.settings-tab-stack');
+    const [generalPane, structurePane, sessionsPane, accountPane, developerPane, otherPane] =
+      settingsRoot
+        .querySelectorAll('.settings-tab-stack')
+        .filter((el) => !el.parentElement?.classList?.contains('settings-developer-tab'));
     const thirdNavBar = settingsRoot.querySelector('.settings-thirdnav-bar');
     assert.ok(thirdNavBar, '3rd-level structure menu bar mounted in SettingsView');
     assert.equal(thirdNavBar.hasAttribute('hidden'), true, '3rd-level menu hidden when General tab is active');
@@ -1561,6 +1568,7 @@ test('Compiled app.js mounts dual Shadow DOM hosts, tracks /c/<uuid> routes, pro
     assert.equal(structurePane.hasAttribute('hidden'), true);
     assert.equal(sessionsPane.hasAttribute('hidden'), true);
     assert.equal(accountPane.hasAttribute('hidden'), true);
+    assert.equal(developerPane.hasAttribute('hidden'), true);
     assert.equal(otherPane.hasAttribute('hidden'), true);
 
     // --- Tab 0: 常规 (languageSwitch, currencySelect, themeAccent, fontScaleSwitch, hostI18nDepth, pluginUpdateMode) ---
@@ -1774,43 +1782,37 @@ test('Compiled app.js mounts dual Shadow DOM hosts, tracks /c/<uuid> routes, pro
       ['Carbon (High)'],
       'Composer preview bar shows only Carbon (High) chip without Auto'
     );
+    const mountToggleEl = sec0.querySelector('[data-mount-toggle="window-overlay"]');
     const mountSelectEl = sec0.querySelectorAll('.custom-select')[0];
+    assert.ok(mountToggleEl, 'Desktop/IDE mount section uses binary enable-mount ToggleSwitch');
+    assert.equal(mountToggleEl.hasAttribute('hidden'), false);
+    assert.equal(mountSelectEl.hasAttribute('hidden'), true, 'Legacy 3-way mount dropdown is hidden on Desktop/IDE');
 
-    // Toggle windowMountSelect: dual -> composer -> sidebar -> dual (updating both live host & preview bar)
-    assert.equal(mountSelectEl.querySelector('.select-label').textContent.trim(), '顶部栏');
-    mountSelectEl.querySelector('.select-trigger').dispatchEvent({ type: 'click', stopPropagation() {} });
-    mountSelectEl.querySelectorAll('.select-option')[1].dispatchEvent({ type: 'click', stopPropagation() {} });
+    // Toggle windowMountToggle: on (dual) -> off (sidebar) -> on (restores dual)
+    const mountToggleBtns = mountToggleEl.querySelectorAll('.seg-btn');
+    assert.equal(mountToggleBtns.length, 2);
+    assert.equal(mountToggleBtns[0].classList.contains('is-active'), true, 'Window overlay mount enabled by default');
+    mountToggleBtns[1].dispatchEvent({ type: 'click', stopPropagation() {} });
     await new Promise((r) => setTimeout(r, 30));
-    assert.equal(mockSettings.windowMountMode, 'composer', 'windowMountMode persisted as composer');
-    assert.equal(mockSettings.enableWindowOverlay, true, 'enableWindowOverlay stays true in composer mode');
-    assert.equal(mountSelectEl.querySelector('.select-label').textContent.trim(), '输入框', 'UI reflects composer mode');
-    assert.equal(previewCapsuleBar.getAttribute('data-mount-mode'), 'composer', 'Preview bar switches to composer mode');
-    assert.equal(previewCapsuleBar.classList.contains('is-composer'), true);
-
-    mountSelectEl.querySelector('.select-trigger').dispatchEvent({ type: 'click', stopPropagation() {} });
-    mountSelectEl.querySelectorAll('.select-option')[2].dispatchEvent({ type: 'click', stopPropagation() {} });
-    await new Promise((r) => setTimeout(r, 30));
-    assert.equal(mockSettings.windowMountMode, 'sidebar', 'windowMountMode persisted as sidebar');
-    assert.equal(mockSettings.enableWindowOverlay, false, 'enableWindowOverlay persisted as false');
-    assert.ok(mountSelectEl.querySelector('.select-label').textContent.includes('仅侧边栏'), 'UI reflects sidebar mode');
+    assert.equal(mockSettings.windowMountMode, 'sidebar', 'windowMountMode persisted as sidebar when toggled off');
+    assert.equal(mockSettings.enableWindowOverlay, false, 'enableWindowOverlay persisted as false when toggled off');
     assert.equal(previewCapsuleBar.classList.contains('is-sidebar-only'), true);
     assert.equal(sec0.querySelector('.preview-sidebar-note').hasAttribute('hidden'), false, 'Sidebar-only preview hint shown');
 
-    // Re-open popover after sidebar closed it and switch back to dual
+    // Re-open popover after sidebar closed it and toggle back on
     ov.open();
-    mountSelectEl.querySelector('.select-trigger').dispatchEvent({ type: 'click', stopPropagation() {} });
-    mountSelectEl.querySelectorAll('.select-option')[0].dispatchEvent({ type: 'click', stopPropagation() {} });
+    mountToggleBtns[0].dispatchEvent({ type: 'click', stopPropagation() {} });
     await new Promise((r) => setTimeout(r, 30));
-    assert.equal(mockSettings.windowMountMode, 'dual', 'windowMountMode persisted back to dual');
-    assert.equal(mockSettings.enableWindowOverlay, true, 'enableWindowOverlay persisted back to true');
+    assert.equal(mockSettings.windowMountMode, 'dual', 'windowMountMode restored back to dual when toggled on');
+    assert.equal(mockSettings.enableWindowOverlay, true, 'enableWindowOverlay restored back to true');
     assert.equal(previewCapsuleBar.getAttribute('data-mount-mode'), 'dual');
 
     // Toggle popover width mode (auto -> custom 640px -> step +10px -> auto), topbar multi-session 3-way mode via canvas preview badge menu (hide -> running_only -> show), capsule/hover context agent mode (main -> auto -> main), and separate CLI bottom capsule switch
     const allMountSegBtns = sec0.querySelectorAll('.seg-btn');
     assert.equal(
       allMountSegBtns.length,
-      12,
-      'App mount card renders 12 segmented buttons (Hover mode [3] + Hover interactive [2] + Click action [3] + Popover width [2] + Capsule/Hover context mode [2])'
+      14,
+      'App mount card renders 14 segmented buttons (Mount toggle [2] + Hover mode [3] + Hover interactive [2] + Click action [3] + Popover width [2] + Capsule/Hover context mode [2])'
     );
     const topbarSegBtns = allMountSegBtns.slice(-4);
     const cliSegBtns = cliSec.querySelectorAll('.seg-btn');
@@ -4286,16 +4288,26 @@ test('Composer mount mode (输入框挂载) docks capsule immediately left of Au
     const popTop = parseInt(popoverEl.style.top, 10);
     assert.ok(Number.isFinite(popTop) && popTop < 810 - 200, `Popover opens above composer (top=${popTop})`);
 
-    // 4. Live hot-switch inside SettingsView (结构 sub-tab) from composer -> dual moves capsule back to topbar immediately
+    // 4. Live hot-switch inside SettingsView (结构 sub-tab) by dragging the group between Composer Bottom Bar and Top Bar
     const pillTabs = popoverEl.querySelectorAll('.pill-tab');
     pillTabs[pillTabs.length - 1].dispatchEvent({ type: 'click', stopPropagation() {} });
     await new Promise((r) => setTimeout(r, 15));
     const settingsRoot = popoverEl.querySelector('.settings-view-root');
     settingsRoot.querySelector('.settings-subnav-bar').querySelectorAll('.seg-btn')[1].dispatchEvent({ type: 'click', stopPropagation() {} });
     const structurePane = settingsRoot.querySelectorAll('.settings-tab-stack')[1];
-    const mountSelectEl = structurePane.querySelectorAll('.custom-select')[0];
-    mountSelectEl.querySelector('.select-trigger').dispatchEvent({ type: 'click', stopPropagation() {} });
-    mountSelectEl.querySelectorAll('.select-option')[0].dispatchEvent({ type: 'click', stopPropagation() {} });
+    const topbarRowEl = structurePane.querySelector('.preview-host-row.is-topbar-row');
+    const composerRowEl = structurePane.querySelector('.preview-host-row.is-composer-row');
+    const topbarZoneEl = structurePane.querySelector('[data-drop-zone="topbar"]');
+    const composerRightStartZoneEl = structurePane.querySelector('[data-drop-zone="composer_right_start"]');
+    topbarRowEl.getBoundingClientRect = () => ({ left: 20, top: 10, right: 500, bottom: 60, width: 480, height: 50 });
+    composerRowEl.getBoundingClientRect = () => ({ left: 20, top: 76, right: 500, bottom: 132, width: 480, height: 56 });
+    topbarZoneEl.getBoundingClientRect = () => ({ left: 220, top: 26, right: 490, bottom: 54, width: 270, height: 28 });
+    composerRightStartZoneEl.getBoundingClientRect = () => ({ left: 240, top: 96, right: 320, bottom: 124, width: 80, height: 28 });
+
+    const composerGroupGrip = composerRightStartZoneEl.querySelector('.preview-zone-group-grip');
+    composerGroupGrip.dispatchEvent({ type: 'pointerdown', button: 0, clientX: 250, clientY: 110, preventDefault() {}, stopPropagation() {} });
+    mockDocument.dispatchEvent({ type: 'pointermove', clientX: 300, clientY: 36, preventDefault() {} });
+    mockDocument.dispatchEvent({ type: 'pointerup', clientX: 300, clientY: 36 });
     await new Promise((r) => setTimeout(r, 30));
 
     assert.equal(mockSettings.windowMountMode, 'dual');
@@ -4311,8 +4323,10 @@ test('Composer mount mode (输入框挂载) docks capsule immediately left of Au
     toolbarRow.appendChild(micBtn);
     toolbarRow.appendChild(sendBtn);
 
-    mountSelectEl.querySelector('.select-trigger').dispatchEvent({ type: 'click', stopPropagation() {} });
-    mountSelectEl.querySelectorAll('.select-option')[1].dispatchEvent({ type: 'click', stopPropagation() {} });
+    const topbarGroupGrip = topbarZoneEl.querySelector('.preview-zone-group-grip');
+    topbarGroupGrip.dispatchEvent({ type: 'pointerdown', button: 0, clientX: 250, clientY: 36, preventDefault() {}, stopPropagation() {} });
+    mockDocument.dispatchEvent({ type: 'pointermove', clientX: 260, clientY: 110, preventDefault() {} });
+    mockDocument.dispatchEvent({ type: 'pointerup', clientX: 260, clientY: 110 });
     await new Promise((r) => setTimeout(r, 30));
 
     assert.equal(mockSettings.windowMountMode, 'composer');
@@ -4321,8 +4335,9 @@ test('Composer mount mode (输入框挂载) docks capsule immediately left of Au
     assert.equal(autoWrap.style.marginLeft, '0px', 'Host Auto wrapper marginLeft zeroed while capsule absorbs auto push');
     assert.equal(capsuleHost.nextElementSibling, autoWrap);
 
-    mountSelectEl.querySelector('.select-trigger').dispatchEvent({ type: 'click', stopPropagation() {} });
-    mountSelectEl.querySelectorAll('.select-option')[0].dispatchEvent({ type: 'click', stopPropagation() {} });
+    composerGroupGrip.dispatchEvent({ type: 'pointerdown', button: 0, clientX: 250, clientY: 110, preventDefault() {}, stopPropagation() {} });
+    mockDocument.dispatchEvent({ type: 'pointermove', clientX: 300, clientY: 36, preventDefault() {} });
+    mockDocument.dispatchEvent({ type: 'pointerup', clientX: 300, clientY: 36 });
     await new Promise((r) => setTimeout(r, 30));
     assert.equal(autoWrap.style.marginLeft, 'auto', 'Host Auto wrapper marginLeft cleanly restored when switching back to dual');
   } finally {
@@ -7576,7 +7591,78 @@ test('Hover HUD (.wm-hover-tip) auto-dismiss regression: outside mousedown, Esca
     settings: { ...mockSettings },
     quotas: { pools: [] },
     conversations: [],
-    runningConversations: [],
+    runningConversations: [
+      {
+        cascadeId: rootUuid,
+        title: 'Hover Dismiss',
+        isCurrentSelected: true,
+        isMainRunning: true,
+        isRunning: true,
+        stepCount: 4,
+        totalStepCount: 21,
+        latestTokPerSec: 26.0,
+        contextUsedPct: 55.2,
+        subagentCount: 2,
+        runningSubagentCount: 1,
+        mainActivity: {
+          phase: 'tool',
+          actionKey: 'run_command',
+          label: '执行命令',
+          detail: 'Run full verification chain',
+          stepProgress: '4/4',
+          startedAtMs: 1700000000000,
+          signature: 'cmd:4',
+        },
+        subagents: [
+          {
+            cascadeId: `${rootUuid}-sub-1`,
+            index: 1,
+            agentKind: 'subagent',
+            agentOrdinal: 1,
+            badgeText: '子1',
+            shortLabel: '子代理 #1',
+            role: 'Reference Site Visual',
+            customRole: 'Reference Site Visual',
+            isRunning: false,
+            stepCount: 14,
+            contextUsedPct: 48.1,
+            lastModifiedMs: 1700000005000,
+            liveActivity: {
+              phase: 'done',
+              actionKey: 'done',
+              label: '已完成',
+              detail: '',
+              stepProgress: '',
+              startedAtMs: 1700000005000,
+              signature: 'done:14',
+            },
+          },
+          {
+            cascadeId: `${rootUuid}-sub-2`,
+            index: 2,
+            agentKind: 'subagent',
+            agentOrdinal: 2,
+            badgeText: '子2',
+            shortLabel: '子代理 #2',
+            role: 'Backend Verifier',
+            customRole: 'Backend Verifier',
+            isRunning: true,
+            stepCount: 3,
+            contextUsedPct: 62.5,
+            lastModifiedMs: 1700000008000,
+            liveActivity: {
+              phase: 'thinking',
+              actionKey: 'thinking',
+              label: '推理中',
+              detail: '',
+              stepProgress: '',
+              startedAtMs: 1700000008000,
+              signature: 'think:3',
+            },
+          },
+        ],
+      },
+    ],
     activeConversation: {
       cascadeId: rootUuid,
       title: 'Hover Dismiss',
@@ -7690,6 +7776,11 @@ test('Hover HUD (.wm-hover-tip) auto-dismiss regression: outside mousedown, Esca
 
     multiBtn.dispatchEvent({ type: 'mouseenter', clientX: 930, clientY: 18 });
     assert.equal(ov.isMultiHoverOpen(), true, 'Unpinned multi-session panel opens on hover');
+    mockDocument.dispatchEvent({ type: 'mousedown', target: body, composedPath: () => [body] });
+    assert.equal(ov.isMultiOpen(), false, 'Outside mousedown closes unpinned multi-session panel');
+
+    multiBtn.dispatchEvent({ type: 'mouseenter', clientX: 930, clientY: 18 });
+    assert.equal(ov.isMultiHoverOpen(), true, 'Unpinned multi-session panel re-opens on hover');
     mockDocument.dispatchEvent({ type: 'mouseleave', relatedTarget: null });
     assert.equal(ov.isMultiOpen(), false, 'Viewport mouseleave closes unpinned multi-session panel');
 
@@ -7697,6 +7788,35 @@ test('Hover HUD (.wm-hover-tip) auto-dismiss regression: outside mousedown, Esca
     assert.equal(ov.isMultiPinnedOpen(), true, 'Multi-session panel pinned by click');
     mockDocument.dispatchEvent({ type: 'mouseleave', relatedTarget: null });
     assert.equal(ov.isMultiPinnedOpen(), true, 'Viewport mouseleave keeps pinned multi-session panel open');
+    mockDocument.dispatchEvent({ type: 'mousedown', target: body, composedPath: () => [body] });
+    assert.equal(ov.isMultiPinnedOpen(), true, 'Outside mousedown keeps pinned multi-session panel locked open');
+    mockDocument.dispatchEvent({ type: 'keydown', key: 'Escape', target: body, composedPath: () => [body] });
+    assert.equal(ov.isMultiPinnedOpen(), true, 'Host editor Escape keeps pinned multi-session panel locked open');
+
+    const portalHost = mockDocument.getElementById('ag-usage-monitor-portal');
+    const multiPanelEl = portalHost.shadowRoot.querySelector('.wm-multi-panel');
+    const mainRingFill = multiPanelEl.querySelector('.live-task-main-row .live-ctx-ring-fill');
+    assert.ok(mainRingFill && !mainRingFill.classList.contains('is-empty'), 'Main row renders left-column context ring');
+    const subRows = Array.from(multiPanelEl.querySelectorAll('.live-sub-row'));
+    assert.equal(subRows.length, 2, 'Running and completed subagents render in multi-session panel');
+    const doneSubRow = subRows.find((r) => r.classList.contains('is-done'));
+    assert.ok(doneSubRow, 'Completed subagent row is present');
+    const doneSubRingFill = doneSubRow.querySelector('.live-ctx-ring-fill');
+    assert.ok(doneSubRingFill && !doneSubRingFill.classList.contains('is-empty'), 'Subagent row renders left-column context ring');
+    assert.equal(
+      doneSubRow.querySelector('.live-sub-summary').textContent.trim(),
+      'Done',
+      'Completed subagent status does not duplicate step count in middle summary'
+    );
+    assert.equal(
+      doneSubRow.querySelector('.live-sub-elapsed').textContent.trim(),
+      '14 steps',
+      'Completed subagent step count is shown only once at the trailing end'
+    );
+
+    const pinBadgeBtn = multiPanelEl.querySelector('.wm-pin-badge');
+    pinBadgeBtn.dispatchEvent({ type: 'click', stopPropagation() {} });
+    assert.equal(ov.isMultiOpen(), false, 'Clicking pinned badge unlocks and closes multi-session panel');
   } finally {
     ov?.dispose?.();
   }
@@ -10356,6 +10476,288 @@ test('Issue #118: bridge controller, launcher provisioning, and relaunch API han
     assert.equal(activeStatus.isWslRemote, true);
     assert.equal(activeStatus.canRelaunch, false);
     await wslActiveCtrl.stop();
+  } finally {
+    if (cdpHttpServer) {
+      await new Promise((resolve) => cdpHttpServer.close(resolve));
+    }
+    fs.rmSync(tmpDir, { recursive: true, force: true });
+  }
+});
+
+test('Antigravity 2.40.0 plain HTTP Desktop windows mount cleanly, enforce bridge Origin guards, reject local preview WebContentsViews, and classify HTTP Remote-SSH accurately', async () => {
+  const localHubPorts = new Set([10493]);
+
+  // 1. Target filter: accept 2.40.0 HTTP Desktop windows (by title or localHubPorts), reject previews & nested/extension pages
+  assert.equal(
+    isAntigravityMainPageTarget({
+      type: 'page',
+      title: 'Review - antigravity-usage-monitor - Antigravity',
+      url: 'http://127.0.0.1:10493/c/11111111-1111-1111-1111-111111111111',
+      webSocketDebuggerUrl: 'ws://127.0.0.1:7551/devtools/page/main-240',
+    }),
+    true
+  );
+  assert.equal(
+    isAntigravityMainPageTarget(
+      {
+        type: 'page',
+        title: '',
+        url: 'http://127.0.0.1:10493/',
+        webSocketDebuggerUrl: 'ws://127.0.0.1:7551/devtools/page/main-240-home',
+      },
+      { localHubPorts }
+    ),
+    true
+  );
+  assert.equal(
+    isAntigravityMainPageTarget({
+      type: 'page',
+      title: 'Session [SSH: gpu4]',
+      url: 'http://127.0.0.1:52002/c/22222222-2222-2222-2222-222222222222',
+      webSocketDebuggerUrl: 'ws://127.0.0.1:7551/devtools/page/ssh-240',
+    }),
+    true
+  );
+  assert.equal(
+    isAntigravityMainPageTarget(
+      {
+        type: 'page',
+        title: 'Vite + React',
+        url: 'http://127.0.0.1:5173/',
+        webSocketDebuggerUrl: 'ws://127.0.0.1:7551/devtools/page/preview-1',
+      },
+      { localHubPorts }
+    ),
+    false
+  );
+  assert.equal(
+    isAntigravityMainPageTarget(
+      {
+        type: 'page',
+        parentId: 'WB-1',
+        title: 'Antigravity',
+        url: 'http://127.0.0.1:10493/',
+        webSocketDebuggerUrl: 'ws://127.0.0.1:7551/devtools/page/child-1',
+      },
+      { localHubPorts }
+    ),
+    false
+  );
+  assert.equal(
+    isAntigravityMainPageTarget(
+      {
+        type: 'page',
+        title: 'Antigravity',
+        url: 'http://127.0.0.1:10493/c/11111111-1111-1111-1111-111111111111?extensionView=true',
+        webSocketDebuggerUrl: 'ws://127.0.0.1:7551/devtools/page/ext-1',
+      },
+      { localHubPorts }
+    ),
+    false
+  );
+
+  // 2. Protocol-aware endpoint classification for 2.40.0 HTTP Desktop vs SSH windows
+  const httpsOnlyHub = {
+    allPorts: new Set([10492]),
+    httpPorts: new Set(),
+    httpsPorts: new Set([10492]),
+    csrfTokens: new Set(['local-csrf']),
+  };
+  assert.equal(
+    classifyWindowTargetEndpoint({
+      target: { url: 'http://127.0.0.1:10493/c/11111111-1111-1111-1111-111111111111' },
+      probedInfo: { origin: 'http://127.0.0.1:10493', csrfToken: '', appConfig: {} },
+      localHubInfo: httpsOnlyHub,
+      confirmedLocalPorts: new Set(),
+    }).isRemote,
+    false,
+    'Lone HTTP Desktop window must not false-positive as SSH when only httpsPort is known'
+  );
+  const httpHub = {
+    allPorts: new Set([10492, 10493]),
+    httpPorts: new Set([10493]),
+    httpsPorts: new Set([10492]),
+    csrfTokens: new Set(['local-csrf']),
+  };
+  const ssh240Cls = classifyWindowTargetEndpoint({
+    target: { url: 'http://127.0.0.1:52002/c/22222222-2222-2222-2222-222222222222' },
+    probedInfo: { origin: 'http://127.0.0.1:52002', csrfToken: '', appConfig: {} },
+    localHubInfo: httpHub,
+    confirmedLocalPorts: new Set(),
+  });
+  assert.equal(ssh240Cls.isRemote, true);
+  assert.equal(ssh240Cls.hostLabel, 'SSH:52002');
+
+  // 3. detectCurrentAntigravityHostProduct recognizes 2.40.0 HTTP Desktop while preserving Standalone Web auto fallback
+  assert.equal(
+    detectCurrentAntigravityHostProduct('http://127.0.0.1:10493/c/11111111-1111-1111-1111-111111111111'),
+    'desktop'
+  );
+  const prevWindow = globalThis.window;
+  try {
+    globalThis.window = { location: { href: 'http://127.0.0.1:18499/' } };
+    assert.equal(detectCurrentAntigravityHostProduct(), 'auto');
+    globalThis.window = {
+      location: { href: 'http://127.0.0.1:10493/c/11111111-1111-1111-1111-111111111111' },
+      __APP_CONFIG__: { productName: 'antigravity', appVersion: '2.40.0' },
+    };
+    assert.equal(detectCurrentAntigravityHostProduct(), 'desktop');
+  } finally {
+    if (prevWindow === undefined) delete globalThis.window;
+    else globalThis.window = prevWindow;
+  }
+
+  // 4. End-to-end bridge controller: local 2.40.0 HTTP + Remote-SSH 2.40.0 HTTP mount & bridge CORS, while title-spoofed preview WebContentsView is excluded
+  const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), 'ag-240-http-mount-'));
+  let cdpHttpServer = null;
+  try {
+    const portFile = path.join(tmpDir, 'DevToolsActivePort');
+    const createPageCtx = (origin, appConfig) => {
+      const ctx = vm.createContext({
+        window: {
+          location: { origin, href: `${origin}/c/11111111-1111-1111-1111-111111111111`, pathname: '/c/11111111-1111-1111-1111-111111111111' },
+          innerWidth: 1280,
+          innerHeight: 800,
+          ...(appConfig !== null ? { __APP_CONFIG__: appConfig } : {}),
+        },
+        document: { title: 'Antigravity', hidden: false },
+        console,
+      });
+      ctx.window.window = ctx.window;
+      ctx.globalThis = ctx;
+      return ctx;
+    };
+    const contexts = new Map([
+      ['main-local', createPageCtx('http://127.0.0.1:10493', { productName: 'antigravity', csrfToken: 'local-csrf', appVersion: '2.40.0' })],
+      ['preview-spoof', createPageCtx('http://127.0.0.1:5173', null)],
+      ['ssh-remote', createPageCtx('http://127.0.0.1:52002', { productName: 'antigravity', csrfToken: '', appVersion: '2.40.0' })],
+    ]);
+
+    class Http240MockWs {
+      constructor(url) {
+        this.pageId = String(url).split('/').pop();
+        this.listeners = new Map();
+        queueMicrotask(() => this._emit('open', {}));
+      }
+      addEventListener(type, fn) {
+        if (!this.listeners.has(type)) this.listeners.set(type, []);
+        this.listeners.get(type).push(fn);
+      }
+      send(raw) {
+        const msg = JSON.parse(raw);
+        if (msg.method === 'Runtime.evaluate') {
+          const ctx = contexts.get(this.pageId);
+          const val = vm.runInContext(msg.params.expression, ctx);
+          Promise.resolve(val).then((result) =>
+            this._emit('message', {
+              data: JSON.stringify({ id: msg.id, result: { result: { value: result } } }),
+            })
+          );
+        }
+      }
+      close() {}
+      _emit(type, ev) {
+        for (const fn of this.listeners.get(type) || []) fn(ev);
+      }
+    }
+
+    cdpHttpServer = http.createServer((req, res) => {
+      const port = cdpHttpServer.address().port;
+      if (req.url === '/json/version') {
+        res.writeHead(200, { 'Content-Type': 'application/json' });
+        res.end(JSON.stringify({ webSocketDebuggerUrl: `ws://127.0.0.1:${port}/devtools/browser/ag-240` }));
+        return;
+      }
+      if (req.url === '/json/list') {
+        res.writeHead(200, { 'Content-Type': 'application/json' });
+        res.end(
+          JSON.stringify([
+            {
+              id: 'main-local',
+              type: 'page',
+              title: 'Chat - Antigravity',
+              url: 'http://127.0.0.1:10493/c/11111111-1111-1111-1111-111111111111',
+              webSocketDebuggerUrl: `ws://127.0.0.1:${port}/devtools/page/main-local`,
+            },
+            {
+              id: 'preview-spoof',
+              type: 'page',
+              title: 'Antigravity Docs Preview',
+              url: 'http://127.0.0.1:5173/',
+              webSocketDebuggerUrl: `ws://127.0.0.1:${port}/devtools/page/preview-spoof`,
+            },
+            {
+              id: 'ssh-remote',
+              type: 'page',
+              title: 'Remote - Antigravity',
+              url: 'http://127.0.0.1:52002/c/22222222-2222-2222-2222-222222222222',
+              webSocketDebuggerUrl: `ws://127.0.0.1:${port}/devtools/page/ssh-remote`,
+            },
+          ])
+        );
+        return;
+      }
+      res.writeHead(404);
+      res.end();
+    });
+    await new Promise((resolve) => cdpHttpServer.listen(0, '127.0.0.1', resolve));
+    fs.writeFileSync(portFile, `${cdpHttpServer.address().port}\n/devtools/browser/ag-240`, 'utf8');
+
+    const mockOverlayJs = `
+      (() => {
+        const br = window.__AGUsageMonitorBridge;
+        window.__AGUsageMonitorOverlay = {
+          bundleVersion: br.bundleVersion,
+          ensureAlive: () => true,
+          dispose: () => {},
+        };
+      })();
+    `;
+    const ctrl = createWindowBridgeController({
+      handleApiRequest: async () => ({ status: 200, body: JSON.stringify({ ok: true }) }),
+      readAssetFn: async (rel) => (rel === 'styles.css' ? ':host{}' : mockOverlayJs),
+      getSettingsFn: () => ({ enableWindowOverlay: true, windowMountMode: 'dual', enableRemoteSshTelemetry: true }),
+      getBundleVersionFn: () => 'v240-test',
+      env: { ANTIGRAVITY_DEVTOOLS_PORT_FILE: portFile },
+      WebSocketImpl: Http240MockWs,
+      getLocalHubPortsFn: () => httpHub,
+    });
+
+    try {
+      // Even before syncAllWindows() runs, local Hub HTTP origin (10493) is accepted immediately on bridge startup
+      const { port, token } = await ctrl.ensureBridgeServer();
+      const preSyncLocalRes = await fetch(`http://127.0.0.1:${port}/api/telemetry`, {
+        headers: { Origin: 'http://127.0.0.1:10493', 'X-Usage-Monitor-Token': token },
+      });
+      assert.equal(preSyncLocalRes.status, 200, 'Local Hub HTTP origin must pass CORS before first sync');
+
+      const preSyncUnknownRes = await fetch(`http://127.0.0.1:${port}/api/telemetry`, {
+        headers: { Origin: 'http://127.0.0.1:58123', 'X-Usage-Monitor-Token': token },
+      });
+      assert.equal(preSyncUnknownRes.status, 403, 'Arbitrary plain HTTP origin must stay rejected');
+
+      const syncRes = await ctrl.syncAllWindows();
+      assert.equal(syncRes.ok, true);
+      assert.equal(syncRes.targets, 2, 'Preview WebContentsView without __APP_CONFIG__ must be excluded');
+      assert.equal(syncRes.aliveCount, 2, 'Local + SSH 2.40.0 HTTP Desktop windows must both mount');
+      assert.ok(contexts.get('main-local').window.__AGUsageMonitorOverlay, 'Local 2.40.0 window mounted');
+      assert.equal(contexts.get('main-local').window.__AGUsageMonitorBridge.isRemoteEndpoint, false);
+      assert.ok(contexts.get('ssh-remote').window.__AGUsageMonitorOverlay, 'SSH 2.40.0 window mounted');
+      assert.equal(contexts.get('ssh-remote').window.__AGUsageMonitorBridge.isRemoteEndpoint, true);
+      assert.equal(contexts.get('preview-spoof').window.__AGUsageMonitorOverlay, undefined, 'Preview page must NEVER be injected');
+
+      // Confirmed Remote-SSH HTTP origin is allowed after sync, while spoofed preview origin stays 403
+      const sshBridgeRes = await fetch(`http://127.0.0.1:${port}/api/telemetry`, {
+        headers: { Origin: 'http://127.0.0.1:52002', 'X-Usage-Monitor-Token': token },
+      });
+      assert.equal(sshBridgeRes.status, 200, 'Verified Remote-SSH HTTP origin must be allowed');
+      const previewBridgeRes = await fetch(`http://127.0.0.1:${port}/api/telemetry`, {
+        headers: { Origin: 'http://127.0.0.1:5173', 'X-Usage-Monitor-Token': token },
+      });
+      assert.equal(previewBridgeRes.status, 403, 'Rejected preview origin must never enter bridge allowlist');
+    } finally {
+      await ctrl.stop();
+    }
   } finally {
     if (cdpHttpServer) {
       await new Promise((resolve) => cdpHttpServer.close(resolve));

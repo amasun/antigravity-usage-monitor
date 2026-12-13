@@ -361,7 +361,8 @@ for (const route of BRIDGE_API_ROUTE_DEFS) {
         route.method,
         route.method === 'GET' &&
           route.action !== 'telemetry' &&
-          route.action !== 'network_proxy_get'
+          route.action !== 'network_proxy_get' &&
+          route.action !== 'developer_radar_get'
           ? undefined
           : data,
         req

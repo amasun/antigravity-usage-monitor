@@ -923,3 +923,70 @@ test('frontend:SafeContentFrame: in-place hot-reload swaps styles/app atomically
     assert.equal(scriptAppends, 1);
   }
 });
+
+test('frontend:F02: local HTTPS overlay recovers from CDP timeout back to HTTP while HTTPS Remote-SSH stays strictly in CDP mode', async (t) => {
+  t.mock.timers.enable({ apis: ['setTimeout'] });
+
+  // 1. Local Antigravity 2.0 HTTPS window: transient standby network error flips to CDP, then CDP timeout heals back to HTTP
+  let localFetchCalls = 0;
+  let failFirstHttp = true;
+  const localHttpsBridge = {
+    port: 43823,
+    token: 'local-tok',
+    endpointId: 'local',
+    isRemoteEndpoint: false,
+    transportMode: 'http',
+  };
+  installWindow(t, {
+    location: { protocol: 'https:', origin: 'https://127.0.0.1:49784' },
+    [WINDOW_BRIDGE_KEY]: localHttpsBridge,
+    fetch: async () => {
+      localFetchCalls += 1;
+      if (failFirstHttp) {
+        failFirstHttp = false;
+        throw new TypeError('Failed to fetch');
+      }
+      return response({ ok: true, recovered: 'http' });
+    },
+  });
+
+  const localReq = callSidecarApi('/api/telemetry?includeSteps=0', { cdpTimeoutMs: 50 });
+  await setImmediate();
+  assert.equal(localHttpsBridge.transportMode, 'cdp', 'Transient HTTP failure enters CDP fallback');
+  assert.equal(localHttpsBridge.rpcQueue.length, 1);
+
+  t.mock.timers.tick(50);
+  const localOut = await localReq;
+  assert.deepEqual(localOut, { ok: true, recovered: 'http' });
+  assert.equal(localHttpsBridge.transportMode, 'http', 'Local HTTPS window heals back to HTTP after CDP timeout');
+  assert.equal(localFetchCalls, 2);
+
+  // 2. HTTPS Remote-SSH window: CDP timeout MUST NOT issue a blocked http://127.0.0.1 fetch
+  let remoteFetchCalls = 0;
+  const remoteHttpsBridge = {
+    port: 43823,
+    token: 'remote-tok',
+    endpointId: 'remote:ssh-gpu-1',
+    isRemoteEndpoint: true,
+    transportMode: 'cdp',
+  };
+  globalThis.window = {
+    location: { protocol: 'https:', origin: 'https://127.0.0.1:49785' },
+    [WINDOW_BRIDGE_KEY]: remoteHttpsBridge,
+    fetch: async () => {
+      remoteFetchCalls += 1;
+      return response({ ok: true });
+    },
+  };
+
+  const remoteReq = assert.rejects(
+    callSidecarApi('/api/telemetry?includeSteps=0', { cdpTimeoutMs: 50 }),
+    { code: 'CDP_TIMEOUT' }
+  );
+  await setImmediate();
+  assert.equal(remoteHttpsBridge.rpcQueue.length, 1);
+  t.mock.timers.tick(50);
+  await remoteReq;
+  assert.equal(remoteFetchCalls, 0, 'HTTPS Remote-SSH must stay strictly in CDP mode on timeout');
+  assert.equal(remoteHttpsBridge.transportMode, 'cdp');
+});

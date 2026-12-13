@@ -92,6 +92,17 @@ export const SVG_ICON_DEFS = Object.freeze({
   'arrow-up': [
     { tag: 'path', attrs: { d: 'M8 13.2V2.8M4.2 6.6L8 2.8l3.8 3.8' } },
   ],
+  'arrow-right': [
+    { tag: 'path', attrs: { d: 'M2.8 8h10.4M9.4 4.2L13.2 8l-3.8 3.8' } },
+  ],
+  mic: [
+    { tag: 'rect', attrs: { x: '5.6', y: '2.2', width: '4.8', height: '7.6', rx: '2.4' } },
+    { tag: 'path', attrs: { d: 'M3.6 7.8a4.4 4.4 0 0 0 8.8 0M8 12.2v2M5.8 14.2h4.4' } },
+  ],
+  'file-text': [
+    { tag: 'rect', attrs: { x: '2.5', y: '2.5', width: '11', height: '11', rx: '2' } },
+    { tag: 'path', attrs: { d: 'M5.2 6h5.6M5.2 8.2h5.6M5.2 10.4h3.6' } },
+  ],
   dock: [
     { tag: 'rect', attrs: { x: '1.8', y: '2.5', width: '12.4', height: '11', rx: '1.5' } },
     { tag: 'path', attrs: { d: 'M1.8 6h12.4' } },

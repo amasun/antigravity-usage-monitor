@@ -32,6 +32,10 @@ import {
   executeNetworkProxyPostAction,
 } from './network-proxy.mjs';
 import {
+  executeDeveloperRadarGetAction,
+  executeDeveloperRadarPostAction,
+} from './developer-radar.mjs';
+import {
   executeSessionMigrationCatalogAction,
   executeSessionMigrationMigrateAction,
   executeSessionsCleanupPreviewAction,
@@ -212,6 +216,15 @@ export async function dispatchBridgeApiRequest(pathname, method, data, opts = un
           opts
         );
       }
+      if (isPlainObject(data) && typeof data.__developerRadarAction === 'string') {
+        if (data.__developerRadarAction === 'get') {
+          return executeDeveloperRadarGetAction(data.payload || data, opts);
+        }
+        return executeDeveloperRadarPostAction(
+          { ...(isPlainObject(data.payload) ? data.payload : {}), action: data.__developerRadarAction },
+          opts
+        );
+      }
       if (isPlainObject(data) && data.__fxAction === 'sync') {
         return executeFxSyncAction(opts);
       }
@@ -267,6 +280,10 @@ export async function dispatchBridgeApiRequest(pathname, method, data, opts = un
       return executeNetworkProxyGetAction(data, opts);
     case 'network_proxy_action':
       return executeNetworkProxyPostAction(data, opts);
+    case 'developer_radar_get':
+      return executeDeveloperRadarGetAction(data, opts);
+    case 'developer_radar_action':
+      return executeDeveloperRadarPostAction(data, opts);
     case 'sessions_list_page':
       return executeSessionsListAction({ ...data, stream: true }, opts);
     case 'sessions_list':

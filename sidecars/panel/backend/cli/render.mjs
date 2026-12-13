@@ -843,6 +843,10 @@ export function buildCliJsonStatusOutput(
     resetWeekly: p?.weeklyResetTime || null,
   }));
 
+  const externalChannels = Array.isArray(slotCtx?.quotas?.externalChannels)
+    ? slotCtx.quotas.externalChannels
+    : [];
+
   return {
     timestamp: new Date(nowMs).toISOString(),
     hasTelemetry: slotCtx.hasTelemetry !== false,
@@ -877,6 +881,7 @@ export function buildCliJsonStatusOutput(
     quotas: {
       autoRemainingPct: resolveCapsuleQuotaSlotPct(slotCtx.quotas, 'quota_auto'),
       pools: quotaPools,
+      ...(externalChannels.length > 0 ? { externalChannels } : {}),
     },
     latestAnomaly: slotCtx.latestAnomaly || null,
   };

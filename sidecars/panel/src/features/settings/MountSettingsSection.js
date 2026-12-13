@@ -19,8 +19,11 @@ import {
   DEFAULT_TOPBAR_SLOTS as DEFAULT_CLIENT_TOPBAR_SLOTS,
   MAX_POPOVER_WIDTH as MAX_CLIENT_POPOVER_WIDTH,
   MIN_POPOVER_WIDTH as MIN_CLIENT_POPOVER_WIDTH,
+  deriveMountSettingsFromItemZones,
+  isComposerMountZone,
   normalizeCapsuleClickAction,
   normalizeCapsuleHoverMode,
+  normalizeCapsuleItemZones,
   normalizeCapsuleSlotConfigs,
   normalizeContextAgentMode as normalizeClientContextAgentMode,
   normalizeHoverInteractive,
@@ -166,6 +169,7 @@ export function MountSettingsSection({
       ? 'dual'
       : 'composer'
     : 'dual';
+  let lastActiveWindowMountMode = draftWindowMountMode === 'composer' ? 'composer' : 'dual';
   let draftPopoverWidthMode = 'auto';
   let draftPopoverWidth = DEFAULT_CLIENT_POPOVER_WIDTH;
   let draftTopbarMultiSessionMode = DEFAULT_CLIENT_TOPBAR_MULTI_SESSION_MODE;
@@ -176,18 +180,62 @@ export function MountSettingsSection({
   let draftHoverInteractive = DEFAULT_HOVER_INTERACTIVE;
   let draftCapsuleClickAction = DEFAULT_CAPSULE_CLICK_ACTION;
   let draftCapsuleSlotConfigs = {};
+  let draftCapsuleItemZones = {};
   let hoveredSlotKey = '';
   let editingSlotIdx = -1;
   let editingSlotKey = '';
   let hoverOptionPreview = null;
   let previewHoverLeaveTimer = null;
   // --- Pane 1: 挂载与胶囊栏 (`mount`) ---
-  function commitTopbarSlots(nextSlots) {
+  function commitTopbarSlots(nextSlots, nextItemZones = null) {
     draftTopbarSlots = normalizeClientTopbarSlots(nextSlots);
+    const patch = { topbarCapsuleSlots: draftTopbarSlots };
+    if (nextItemZones !== null) {
+      draftCapsuleItemZones = normalizeCapsuleItemZones(nextItemZones);
+      patch.capsuleItemZones = draftCapsuleItemZones;
+    }
     sharedStyleBus?.markCustomMutated?.();
     syncMountSectionMeta();
     onLayoutChange?.();
-    void persistStructurePatch(mountSection, { topbarCapsuleSlots: draftTopbarSlots });
+    void persistStructurePatch(mountSection, patch);
+  }
+
+  function commitMountLayout({
+    topbarCapsuleSlots,
+    capsuleItemZones,
+    windowMountMode,
+    enableWindowOverlay,
+  }) {
+    const nextSlots = normalizeClientTopbarSlots(topbarCapsuleSlots);
+    const nextZones = normalizeCapsuleItemZones(capsuleItemZones);
+    draftTopbarSlots = nextSlots;
+    draftCapsuleItemZones = nextZones;
+
+    const vsCodeHost = isVsCodeExtensionHost();
+    const forceTopbar = vsCodeHost && isForceTopbarOverlay();
+    const patch = {
+      topbarCapsuleSlots: nextSlots,
+      capsuleItemZones: nextZones,
+    };
+    if (vsCodeHost) {
+      if (!forceTopbar) {
+        const nextVsMode = normalizeClientVsCodeMountMode(windowMountMode);
+        draftWindowMountMode = nextVsMode;
+        patch.vsCodeMountMode = nextVsMode;
+      }
+    } else {
+      const nextMode = normalizeClientWindowMountMode(windowMountMode, enableWindowOverlay);
+      draftWindowMountMode = nextMode;
+      if (nextMode !== 'sidebar') {
+        lastActiveWindowMountMode = nextMode;
+      }
+      patch.windowMountMode = nextMode;
+      patch.enableWindowOverlay = nextMode !== 'sidebar';
+    }
+    sharedStyleBus?.markCustomMutated?.();
+    syncMountSectionMeta();
+    onLayoutChange?.();
+    void persistStructurePatch(mountSection, patch);
   }
 
   function commitCapsuleSlotConfig(slotKey, partial) {
@@ -375,13 +423,45 @@ export function MountSettingsSection({
       onLayout: () => positionMountLiveHover(),
       onSelect: (nextVal) => {
         hoverOptionPreview = null;
+        const prevKey = draftTopbarSlots[slotIdx];
         const next = applyCanvasSlotSelection(draftTopbarSlots, slotIdx, nextVal);
-        if (next) commitTopbarSlots(next);
+        if (next) {
+          let nextZones = null;
+          if (prevKey && nextVal && prevKey !== nextVal && draftCapsuleItemZones[prevKey]) {
+            nextZones = { ...draftCapsuleItemZones };
+            nextZones[nextVal] = nextZones[prevKey];
+            delete nextZones[prevKey];
+          }
+          commitTopbarSlots(next, nextZones);
+        }
       },
       onRemove: () => {
         hoverOptionPreview = null;
         if (draftTopbarSlots.length <= 1) return;
-        commitTopbarSlots(draftTopbarSlots.filter((_, idx) => idx !== slotIdx));
+        const removedKey = draftTopbarSlots[slotIdx];
+        const nextSlots = draftTopbarSlots.filter((_, idx) => idx !== slotIdx);
+        if (Object.keys(draftCapsuleItemZones).length > 0 || removedKey) {
+          const fallbackZone = draftWindowMountMode === 'composer' ? 'composer_right_start' : 'topbar';
+          const effectiveMap = {};
+          if (draftTopbarMultiSessionMode !== 'hide') {
+            effectiveMap.multi = draftCapsuleItemZones.multi || fallbackZone;
+          }
+          for (const key of nextSlots) {
+            effectiveMap[key] = draftCapsuleItemZones[key] || fallbackZone;
+          }
+          const derived = deriveMountSettingsFromItemZones(effectiveMap, nextSlots, {
+            includeMulti: draftTopbarMultiSessionMode !== 'hide',
+            fallbackZone,
+          });
+          commitMountLayout({
+            topbarCapsuleSlots: nextSlots,
+            capsuleItemZones: derived.capsuleItemZones,
+            windowMountMode: derived.windowMountMode,
+            enableWindowOverlay: derived.enableWindowOverlay,
+          });
+          return;
+        }
+        commitTopbarSlots(nextSlots);
       },
       onCloseCleanup: () => {
         editingSlotIdx = -1;
@@ -741,6 +821,7 @@ export function MountSettingsSection({
       refreshCliPreview();
     },
     onReorderSlots: commitTopbarSlots,
+    onChangeMountLayout: commitMountLayout,
   });
 
   const mountAddSlot = createCanvasAddSlot({
@@ -777,9 +858,10 @@ export function MountSettingsSection({
     mountAddSlot.el,
   ]);
 
+  const vsCodeHostInitial = isVsCodeExtensionHost();
   const mountModeLabelEl = h('span', {
     className: 'form-label',
-    text: t('settings.str.mountMode'),
+    text: vsCodeHostInitial ? t('settings.str.mountMode') : t('settings.str.mountEnabledLabel'),
   });
   const capsuleHoverModeLabelEl = h('span', {
     className: 'form-label',
@@ -801,6 +883,42 @@ export function MountSettingsSection({
     className: 'form-label',
     text: t('settings.str.contextAgentModeLabel'),
   });
+  const windowMountToggle = ToggleSwitch({
+    ariaLabelKey: 'settings.str.mountEnabledLabel',
+    preset: 'enable',
+    modelValue: draftWindowMountMode !== 'sidebar' ? 'on' : 'off',
+    onUpdateModelValue: (val) => {
+      if (val === 'off') {
+        if (draftWindowMountMode !== 'sidebar') {
+          lastActiveWindowMountMode = draftWindowMountMode;
+        }
+        draftWindowMountMode = 'sidebar';
+        syncMountSectionMeta();
+        onLayoutChange?.();
+        void persistStructurePatch(mountSection, {
+          windowMountMode: 'sidebar',
+          enableWindowOverlay: false,
+        });
+        return;
+      }
+      const hasExplicitComposerOnly =
+        Object.keys(draftCapsuleItemZones).length > 0 &&
+        draftTopbarSlots.every((k) => isComposerMountZone(draftCapsuleItemZones[k])) &&
+        (draftTopbarMultiSessionMode === 'hide' ||
+          isComposerMountZone(draftCapsuleItemZones.multi));
+      const restoredMode =
+        lastActiveWindowMountMode === 'composer' || hasExplicitComposerOnly ? 'composer' : 'dual';
+      draftWindowMountMode = restoredMode;
+      syncMountSectionMeta();
+      onLayoutChange?.();
+      void persistStructurePatch(mountSection, {
+        windowMountMode: restoredMode,
+        enableWindowOverlay: true,
+      });
+    },
+  });
+  patchAttr(windowMountToggle.el, 'data-mount-toggle', 'window-overlay');
+
   const windowMountSelect = CustomSelect({
     modelValue: draftWindowMountMode,
     icon: 'dock',
@@ -814,23 +932,32 @@ export function MountSettingsSection({
         }
         const nextVsMode = normalizeClientVsCodeMountMode(val);
         draftWindowMountMode = nextVsMode;
+        draftCapsuleItemZones = {};
         syncMountSectionMeta();
         onLayoutChange?.();
         void persistStructurePatch(mountSection, {
           vsCodeMountMode: nextVsMode,
+          capsuleItemZones: {},
         });
         return;
       }
       const nextMode = normalizeClientWindowMountMode(val);
       draftWindowMountMode = nextMode;
+      if (nextMode !== 'sidebar') {
+        lastActiveWindowMountMode = nextMode;
+      }
+      draftCapsuleItemZones = {};
       syncMountSectionMeta();
       onLayoutChange?.();
       void persistStructurePatch(mountSection, {
         windowMountMode: nextMode,
         enableWindowOverlay: nextMode !== 'sidebar',
+        capsuleItemZones: {},
       });
     },
   });
+  patchAttr(windowMountToggle.el, 'hidden', vsCodeHostInitial);
+  patchAttr(windowMountSelect.el, 'hidden', !vsCodeHostInitial);
 
   const popoverWidthStepper = CustomNumberInput({
     modelValue: draftPopoverWidth,
@@ -938,6 +1065,7 @@ export function MountSettingsSection({
       const vsCodeHost = isVsCodeExtensionHost();
       const forceTopbar = vsCodeHost && isForceTopbarOverlay();
       draftWindowMountMode = vsCodeHost ? (forceTopbar ? 'dual' : 'composer') : 'dual';
+      lastActiveWindowMountMode = draftWindowMountMode === 'composer' ? 'composer' : 'dual';
       draftPopoverWidthMode = 'auto';
       draftPopoverWidth = DEFAULT_CLIENT_POPOVER_WIDTH;
       popoverWidthStepper.setProps({ modelValue: DEFAULT_CLIENT_POPOVER_WIDTH });
@@ -949,6 +1077,7 @@ export function MountSettingsSection({
       draftHoverInteractive = DEFAULT_HOVER_INTERACTIVE;
       draftCapsuleClickAction = DEFAULT_CAPSULE_CLICK_ACTION;
       draftCapsuleSlotConfigs = {};
+      draftCapsuleItemZones = {};
       uiStore.setState({ ctxInspectorAgentId: DEFAULT_CLIENT_CONTEXT_AGENT_MODE });
       syncMountSectionMeta();
       onLayoutChange?.();
@@ -971,6 +1100,7 @@ export function MountSettingsSection({
           hoverInteractive: DEFAULT_HOVER_INTERACTIVE,
           capsuleClickAction: DEFAULT_CAPSULE_CLICK_ACTION,
           capsuleSlotConfigs: {},
+          capsuleItemZones: {},
         },
         'settings.resetDone'
       );
@@ -978,15 +1108,19 @@ export function MountSettingsSection({
     children: [
       mountPreviewCanvas,
       h('div', { className: 'settings-divider' }),
-      h('div', { className: 'settings-inline-row' }, [mountModeLabelEl, windowMountSelect.el]),
-      mountBridgeNotice.el,
-      h('div', { className: 'settings-inline-row is-wrap-narrow' }, [
-        capsuleHoverModeLabelEl,
-        capsuleHoverModeToggle.el,
+      h('div', { className: 'settings-inline-row' }, [
+        mountModeLabelEl,
+        windowMountToggle.el,
+        windowMountSelect.el,
       ]),
+      mountBridgeNotice.el,
       h('div', { className: 'settings-inline-row' }, [
         hoverInteractiveLabelEl,
         hoverInteractiveToggle.el,
+      ]),
+      h('div', { className: 'settings-inline-row is-wrap-narrow' }, [
+        capsuleHoverModeLabelEl,
+        capsuleHoverModeToggle.el,
       ]),
       h('div', { className: 'settings-inline-row is-wrap-narrow' }, [
         capsuleClickActionLabelEl,
@@ -1024,6 +1158,15 @@ export function MountSettingsSection({
     const vsCodeHost = isVsCodeExtensionHost();
     const forceTopbar = vsCodeHost && isForceTopbarOverlay();
     const effectiveDraftMountMode = forceTopbar ? 'dual' : draftWindowMountMode;
+    patchText(
+      mountModeLabelEl,
+      vsCodeHost ? t('settings.str.mountMode') : t('settings.str.mountEnabledLabel')
+    );
+    patchAttr(windowMountToggle.el, 'hidden', vsCodeHost);
+    patchAttr(windowMountSelect.el, 'hidden', !vsCodeHost);
+    windowMountToggle.setProps({
+      modelValue: effectiveDraftMountMode !== 'sidebar' ? 'on' : 'off',
+    });
     windowMountSelect.setProps({
       modelValue: effectiveDraftMountMode,
       options: getMountModeOptions(),
@@ -1088,6 +1231,7 @@ export function MountSettingsSection({
       draftHoverInteractive === DEFAULT_HOVER_INTERACTIVE &&
       draftCapsuleClickAction === DEFAULT_CAPSULE_CLICK_ACTION &&
       Object.keys(draftCapsuleSlotConfigs).length === 0 &&
+      Object.keys(draftCapsuleItemZones).length === 0 &&
       isSameList(draftTopbarSlots, DEFAULT_CLIENT_TOPBAR_SLOTS);
     mountSection.refs.setResetDisabled(isDefault);
     refreshMountPreview();
@@ -1109,6 +1253,7 @@ export function MountSettingsSection({
       hoverInteractive: draftHoverInteractive,
       capsuleClickAction: draftCapsuleClickAction,
       capsuleSlotConfigs: draftCapsuleSlotConfigs,
+      capsuleItemZones: draftCapsuleItemZones,
     };
   }
 
@@ -1125,6 +1270,9 @@ export function MountSettingsSection({
           settings.windowMountMode,
           settings.enableWindowOverlay
         );
+    if (draftWindowMountMode !== 'sidebar') {
+      lastActiveWindowMountMode = draftWindowMountMode;
+    }
     draftPopoverWidthMode = normalizeClientPopoverWidthMode(settings.popoverWidthMode);
     draftPopoverWidth = normalizeClientPopoverWidth(settings.popoverWidth);
     draftTopbarMultiSessionMode = normalizeClientTopbarMultiSessionMode(
@@ -1140,12 +1288,16 @@ export function MountSettingsSection({
     draftHoverInteractive = normalizeHoverInteractive(settings.hoverInteractive);
     draftCapsuleClickAction = normalizeCapsuleClickAction(settings.capsuleClickAction);
     draftCapsuleSlotConfigs = normalizeCapsuleSlotConfigs(settings.capsuleSlotConfigs);
+    draftCapsuleItemZones = normalizeCapsuleItemZones(settings.capsuleItemZones);
   }
 
   function refreshLabels() {
     mountSection.refs.setTitle(t('settings.str.mountSection'));
     mountSection.refs.setResetLabel(t('settings.resetBtn'));
-    patchText(mountModeLabelEl, t('settings.str.mountMode'));
+    patchText(
+      mountModeLabelEl,
+      isVsCodeExtensionHost() ? t('settings.str.mountMode') : t('settings.str.mountEnabledLabel')
+    );
     patchText(capsuleHoverModeLabelEl, t('settings.str.capsuleHoverModeLabel'));
     patchText(hoverInteractiveLabelEl, t('settings.str.hoverInteractiveLabel'));
     patchText(capsuleClickActionLabelEl, t('settings.str.capsuleClickActionLabel'));
@@ -1169,6 +1321,7 @@ export function MountSettingsSection({
     capsuleHoverModeToggle.destroy();
     hoverInteractiveToggle.destroy();
     capsuleClickActionToggle.destroy();
+    windowMountToggle.destroy();
     windowMountSelect.destroy();
     popoverWidthStepper.destroy();
     popoverWidthModeToggle.destroy();
@@ -1190,6 +1343,7 @@ export function MountSettingsSection({
       capsulePreviewWidget,
       mountAddSlot,
       mountBridgeNotice,
+      windowMountToggle,
       windowMountSelect,
       contextAgentModeToggle,
       capsuleHoverModeToggle,

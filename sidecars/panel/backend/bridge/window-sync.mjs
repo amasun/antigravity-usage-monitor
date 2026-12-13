@@ -1,6 +1,11 @@
 /** @fileoverview 按原顺序执行桥接同步阶段；复用控制器状态和原集合引用。 */
 
 import {
+  getActiveDeveloperExperimentOverrides,
+  getActiveDeveloperProxyOptions,
+  hasActiveComposerZoneItems,
+  hasActiveDeveloperExperimentOverrides,
+  hasActiveTopbarZoneItems,
   isContextWindowFeatureActive,
   normalizeAutoConfigureLaunch,
   normalizeEnableRemoteSshTelemetry,
@@ -10,6 +15,7 @@ import {
 import { loadJson } from '../storage/cache/json-files.mjs';
 import { recordLiveCdpHostTheme } from '../host/theme-store.mjs';
 import {
+  isHardDevToolsPortFailureReason,
   resolveCurrentHostProbeState,
   resolveFollowerBridgeStatus,
 } from '../host/devtools-port-probe.mjs';
@@ -26,6 +32,7 @@ import {
   resolveDevToolsPortCandidates,
 } from './targets.mjs';
 import { pruneStaleRemoteEndpoints } from '../upstream/endpoints.mjs';
+import { getContextModelCatalog } from '../upstream/rpc.mjs';
 import {
   buildDesktopClassifyExpression,
   buildHostThemeProbeSnippet,
@@ -35,6 +42,7 @@ import {
 } from './page-scripts.mjs';
 import { lsRuntimeEndpoint } from '../core/environment.mjs';
 import { registerClassifiedEndpoints } from './window-rpc.mjs';
+import { filterVerifiedDesktopHttpTargets } from './transports.mjs';
 import { normalizeHostThemeSnapshot } from '../../shared/host-theme.mjs';
 import { createWindowOverlayDisposer, createWindowOverlayPass } from './overlay-sync.mjs';
 
@@ -89,6 +97,7 @@ export function createWindowSyncRunner({
   updateBridgeStatus,
   resolvePreferredTargetProduct,
   collectAllMainWindowTargets,
+  allowedDynamicOrigins = null,
   evaluateOnTarget,
   getLocalHubPortsFn,
   ideRemoteSshOptions,
@@ -122,6 +131,12 @@ export function createWindowSyncRunner({
     );
     const vsCodeMountMode = normalizeVsCodeMountMode(curSettings.vsCodeMountMode);
     const enabled = Boolean(curSettings.enableWindowOverlay !== false && mountMode !== 'sidebar');
+    const hasSplitComposerZones = Boolean(
+      enabled &&
+        mountMode === 'dual' &&
+        hasActiveComposerZoneItems(curSettings, { mountMode }) &&
+        hasActiveTopbarZoneItems(curSettings, { mountMode })
+    );
     const remoteSshEnabled = normalizeEnableRemoteSshTelemetry(
       curSettings.enableRemoteSshTelemetry
     );
@@ -144,8 +159,12 @@ export function createWindowSyncRunner({
     const hasContextWindows = Object.keys(contextWindows).length > 0;
     const ctxMainEnabled = contextWindowAllowed && curSettings.contextWindowMainEnabled !== false;
     const ctxSwarmEnabled = contextWindowAllowed && curSettings.contextWindowSwarmEnabled === true;
+    const devExperimentOverrides = getActiveDeveloperExperimentOverrides(curSettings);
+    const devProxyOptions = getActiveDeveloperProxyOptions(curSettings);
+    const hasDevExperimentOverrides = hasActiveDeveloperExperimentOverrides(curSettings);
     const needsMainCdpContext = hasContextWindows && ctxMainEnabled;
-    const needsCloudCodeProxy = hasContextWindows && ctxSwarmEnabled;
+    const needsContextSwarmProxy = hasContextWindows && ctxSwarmEnabled;
+    const needsCloudCodeProxy = Boolean(needsContextSwarmProxy || hasDevExperimentOverrides);
     const needsAnyCdpContext = hasContextWindows && (ctxMainEnabled || ctxSwarmEnabled);
     const hostI18nDesc =
       typeof getHostI18nDescriptorFn === 'function' ? getHostI18nDescriptorFn() : null;
@@ -157,18 +176,22 @@ export function createWindowSyncRunner({
     const antigravityNeedsCdp = Boolean(enabled || needsMainCdpContext || needsHostI18n);
 
 
-      return { curSettings, mountMode, vsCodeMountMode, enabled, remoteSshEnabled, localVsCodeSupport, hasPendingVsCodeCleanup, contextWindows, ctxMainEnabled, needsMainCdpContext, needsCloudCodeProxy, needsAnyCdpContext, hostI18nDesc, needsHostI18n, antigravityNeedsCdp };
+      return { curSettings, mountMode, vsCodeMountMode, enabled, hasSplitComposerZones, remoteSshEnabled, localVsCodeSupport, hasPendingVsCodeCleanup, contextWindows, ctxMainEnabled, devExperimentOverrides, devProxyOptions, needsContextSwarmProxy, needsMainCdpContext, needsCloudCodeProxy, needsAnyCdpContext, hostI18nDesc, needsHostI18n, antigravityNeedsCdp };
     }
     const {
       curSettings,
       mountMode,
       vsCodeMountMode,
       enabled,
+      hasSplitComposerZones,
       remoteSshEnabled,
       localVsCodeSupport,
       hasPendingVsCodeCleanup,
       contextWindows,
       ctxMainEnabled,
+      devExperimentOverrides,
+      devProxyOptions,
+      needsContextSwarmProxy,
       needsMainCdpContext,
       needsCloudCodeProxy,
       needsAnyCdpContext,
@@ -298,20 +321,28 @@ export function createWindowSyncRunner({
     let preResolvedLocalCtx = null;
     if (activeCloudCodeProxy) {
       async function synchronizeCloudCodeProxy() {
-      if (needsCloudCodeProxy) {
-        preResolvedLocalCtx = await resolveFallbackRulesForEndpoint(
-          LOCAL_ENDPOINT_ID,
-          contextWindows
-        );
-        await activeCloudCodeProxy.reconcile({
-          enabled: true,
-          rulesByModelId: preResolvedLocalCtx.rules,
-          initialCatalogModels: preResolvedLocalCtx.catalog,
-        });
-      } else {
-        await activeCloudCodeProxy.reconcile({ enabled: false, rulesByModelId: {} });
-      }
-
+        if (needsCloudCodeProxy) {
+          preResolvedLocalCtx = needsContextSwarmProxy
+            ? await resolveFallbackRulesForEndpoint(LOCAL_ENDPOINT_ID, contextWindows)
+            : { verified: false, rules: {}, catalog: null };
+          const catalogForSeed =
+            preResolvedLocalCtx.catalog ||
+            (await getContextModelCatalog(null).catch(() => null));
+          await activeCloudCodeProxy.reconcile({
+            enabled: true,
+            rulesByModelId: needsContextSwarmProxy ? preResolvedLocalCtx.rules : {},
+            developerOverrides: devExperimentOverrides,
+            observeEnabled: devProxyOptions.observeEnabled,
+            blockTelemetry: devProxyOptions.blockTelemetry,
+            initialCatalogModels: catalogForSeed,
+          });
+        } else {
+          await activeCloudCodeProxy.reconcile({
+            enabled: false,
+            rulesByModelId: {},
+            developerOverrides: {},
+          });
+        }
       }
       await synchronizeCloudCodeProxy();
     }
@@ -409,12 +440,6 @@ export function createWindowSyncRunner({
         antigravityTransientFiles.length > 0 ||
         probeReport.explicitPortUnreachable
     );
-    const isHardPortFailureReason = (reason) =>
-      reason === 'ECONNREFUSED' ||
-      reason === 'browser_ws_path_mismatch' ||
-      reason === 'not_devtools_endpoint' ||
-      reason === 'missing_browser_ws_url' ||
-      reason === 'invalid_version_payload';
     const tryHoldActiveOnTransientCdpMiss = ({ hardRefusal = false } = {}) => {
       if (!(antigravityNeedsCdp || localVsCodeSupport.hasAnySupport)) {
         return false;
@@ -443,7 +468,7 @@ export function createWindowSyncRunner({
 
     const cdpPorts = probeReport.livePorts;
 
-      return { antigravityPortFiles, probeReport, antigravityStaleFiles, antigravityTransientFiles, antigravityStaleDetected, vsCodeLivePortsSet, hadDeadAntigravityPort, isHardPortFailureReason, tryHoldActiveOnTransientCdpMiss, cdpPorts };
+      return { antigravityPortFiles, probeReport, antigravityStaleFiles, antigravityTransientFiles, antigravityStaleDetected, vsCodeLivePortsSet, hadDeadAntigravityPort, tryHoldActiveOnTransientCdpMiss, cdpPorts };
     }
     const {
       antigravityPortFiles,
@@ -453,7 +478,6 @@ export function createWindowSyncRunner({
       antigravityStaleDetected,
       vsCodeLivePortsSet,
       hadDeadAntigravityPort,
-      isHardPortFailureReason,
       tryHoldActiveOnTransientCdpMiss,
       cdpPorts,
     } = await discoverActiveDevToolsTargets();
@@ -471,7 +495,7 @@ export function createWindowSyncRunner({
       const hardRefusal =
         !hasTransientTimeout &&
         (relevantDeadFiles.length === 0 ||
-          relevantDeadFiles.every((f) => isHardPortFailureReason(f?.reason)));
+          relevantDeadFiles.every((f) => isHardDevToolsPortFailureReason(f?.reason)));
       if (tryHoldActiveOnTransientCdpMiss({ hardRefusal })) {
         return {
           ok: false,
@@ -525,10 +549,11 @@ export function createWindowSyncRunner({
     launcherState.lastStaleProducts = initialOwnHostState.staleProducts;
     launcherState.lastStalePortDetected = Boolean(initialOwnHostState.staleDetected);
     launcherState.lastTargetProduct = resolvePreferredTargetProduct(probeReport);
-    const { reachableCount, targets, hostI18nExtraWsUrls } = await collectAllMainWindowTargets(
+    const { reachableCount, targets: discoveredTargets, hostI18nExtraWsUrls } = await collectAllMainWindowTargets(
       cdpPorts,
       vsCodeLivePortsSet
     );
+    let targets = discoveredTargets;
     if (reachableCount === 0) {
       if (tryHoldActiveOnTransientCdpMiss({ hardRefusal: false })) {
         return {
@@ -666,9 +691,9 @@ export function createWindowSyncRunner({
 
     const nowClassifyMs = Date.now();
     const localHubInfo =
-      typeof getLocalHubPortsFn === 'function' ? getLocalHubPortsFn() : { allPorts: new Set(), httpsPorts: new Set(), csrfTokens: new Set() };
+      typeof getLocalHubPortsFn === 'function' ? getLocalHubPortsFn() : { allPorts: new Set(), httpPorts: new Set(), httpsPorts: new Set(), csrfTokens: new Set() };
     const probedByWsUrl = new Map();
-    const desktopTargets = targets.filter((t) => !t.isIdeWorkbench && t.webSocketDebuggerUrl);
+    let desktopTargets = targets.filter((t) => !t.isIdeWorkbench && t.webSocketDebuggerUrl);
     const ideTargets = targets.filter((t) => t.isIdeWorkbench && t.webSocketDebuggerUrl);
     const ideChatProbeTargets = new Map();
     const defaultHubPort = Number(LOOPBACK_HUB_ORIGIN_RE.exec(lsRuntimeEndpoint.baseUrl)?.[1]);
@@ -725,6 +750,31 @@ export function createWindowSyncRunner({
       for (const [k, rec] of targetClassifyCache.entries()) {
         if (nowClassifyMs - rec.ts > 30_000) targetClassifyCache.delete(k);
       }
+    }
+
+    const verifiedHttpPass = filterVerifiedDesktopHttpTargets({
+      targets,
+      desktopTargets,
+      probedByWsUrl,
+      localHubInfo,
+      allowedDynamicOrigins,
+    });
+    targets = verifiedHttpPass.targets;
+    desktopTargets = verifiedHttpPass.desktopTargets;
+    if (verifiedHttpPass.rejectedCount > 0 && !targets.length && !hostI18nExtraWsUrls.length) {
+      attachmentState.activeIdeSshHostKeys = new Set();
+      attachmentState.activeOverlayWsUrls?.clear();
+      pruneStaleRemoteEndpoints(new Set());
+      ideSshCoordinator.pruneInactiveHosts(attachmentState.activeIdeSshHostKeys);
+      const noTargetsState = antigravityNeedsCdp
+        ? !currentHostProbeState.hasLive
+          ? currentHostProbeState.hasDead
+            ? 'cdp_unreachable'
+            : 'no_devtools_port'
+          : 'no_targets'
+        : 'disabled';
+      updateBridgeStatus(noTargetsState, { enabled, leasedBySelf, bundleVersion, prevLease: currentLease });
+      return { ok: true, enabled, reason: 'no_targets', injected: 0 };
     }
 
     // 两趟分类：第一趟确认明确归属本机的 Desktop 窗口端口，第二趟据此精准识别 SSH 远端窗口与 IDE Remote-SSH 窗口
@@ -1056,6 +1106,7 @@ export function createWindowSyncRunner({
       token,
       mountMode,
       vsCodeMountMode,
+      hasSplitComposerZones,
       enabled,
       disposeSingleTarget,
     });

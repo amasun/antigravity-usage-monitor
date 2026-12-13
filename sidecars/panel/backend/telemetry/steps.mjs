@@ -9,7 +9,11 @@ import {
   summarizeSpeed,
   summarizeTtft,
 } from '../metrics/measurement.mjs';
-import { scaleBucketsExact } from '../../shared/telemetry-display-rules.mjs';
+import {
+  alignContextChannelsToPrompt,
+  isReliableApiContextPrompt,
+  scaleBucketsExact,
+} from '../../shared/telemetry-display-rules.mjs';
 
 const trajectoryModelFacts = new WeakMap();
 export function findTrajectoryCacheEntry(cascadeId, cacheStore = null, { hydrate = false } = {}) {
@@ -202,6 +206,8 @@ export function enrichActiveConversationSteps(
       modelLabel: st.isCompactionStep ? `${mInfo.label} [自动压缩]` : mInfo.label,
       modelShort: st.isCompactionStep ? `${mInfo.shortName}·压缩` : mInfo.shortName,
       family: mInfo.family,
+      billingChannel: st.billingChannel || mInfo.billingChannel || 'official',
+      ...(mInfo.externalSource ? { externalSource: mInfo.externalSource } : {}),
       tokPerSec: roundMetric(tokPerSec),
       streamTokPerSec: roundMetric(streamTokPerSec),
       selectedSpeedReason: metric.reason,
@@ -515,6 +521,54 @@ export function extractActiveContextTelemetry(
     return { lastCompactionIdx, latestBreakdown, breakdownIdx };
   }
 
+  function findPrevSegmentPromptTokens(beforeIdx, boundaryIdx) {
+    for (let i = beforeIdx - 1; i > boundaryIdx; i--) {
+      const st = enrichedActiveSteps[i];
+      if (!st || st.isCompactionStep) break;
+      if (st.isImageGenStep || st.isFailedAttemptStep || st.isReverted) continue;
+      const prompt = Number(st.inputTokens || 0) + Number(st.cacheReadTokens || 0);
+      if (prompt > 0) return prompt;
+    }
+    return 0;
+  }
+
+  function resolveObservedStaticScale(targetChannels, startIdx, endIdx) {
+    for (let i = Math.max(0, startIdx); i < endIdx; i++) {
+      const st = enrichedActiveSteps[i];
+      if (!st || st.isCompactionStep || st.isImageGenStep || st.isFailedAttemptStep || st.isReverted) {
+        continue;
+      }
+      if (!st.contextBreakdown) continue;
+      const stChannels = extractRawBreakdownChannels(st.contextBreakdown);
+      const stRawTotal = CONTEXT_CHANNEL_KEYS.reduce((sum, k) => sum + stChannels[k], 0);
+      const stPrompt = Number(st.inputTokens || 0) + Number(st.cacheReadTokens || 0);
+      if (stRawTotal <= 0 || stPrompt <= 0) continue;
+      const ratio = stPrompt / stRawTotal;
+      if (ratio >= 0.65 && ratio <= 1.05) {
+        return ratio;
+      }
+    }
+    if (fallbackStaticContext && typeof fallbackStaticContext === 'object') {
+      const fbSum =
+        Math.max(0, Number(fallbackStaticContext.systemToolsTokens || 0)) +
+        Math.max(0, Number(fallbackStaticContext.mcpToolsTokens || 0)) +
+        Math.max(0, Number(fallbackStaticContext.skillsTokens || 0)) +
+        Math.max(0, Number(fallbackStaticContext.systemPromptTokens || 0)) +
+        Math.max(0, Number(fallbackStaticContext.userRulesTokens || 0));
+      const rawStaticSum = STATIC_CONTEXT_CHANNEL_KEYS.reduce(
+        (sum, k) => sum + Math.max(0, Number(targetChannels?.[k] || 0)),
+        0
+      );
+      if (fbSum > 0 && rawStaticSum > 0) {
+        const fbRatio = fbSum / rawStaticSum;
+        if (fbRatio >= 0.65 && fbRatio <= 1.05) {
+          return fbRatio;
+        }
+      }
+    }
+    return 0;
+  }
+
   function alignReportedContextChannels() {
     const rawBreakdownTotal = CONTEXT_CHANNEL_KEYS.reduce((sum, k) => sum + channels[k], 0);
     if (rawBreakdownTotal > 0) {
@@ -522,9 +576,28 @@ export function extractActiveContextTelemetry(
       const bdPromptTokens =
         Number(bdStep?.inputTokens || 0) + Number(bdStep?.cacheReadTokens || 0);
       const bdOutTokens = resolveStepOutputTokens(bdStep);
-      // 仅当模型 API 返回了完整的请求级输入（排除省略 cacheReadTokens 的残缺网关或极小合成桩数据）时对齐至真实分词口径
-      if (bdPromptTokens >= rawBreakdownTotal * 0.5) {
-        channels = scaleBucketsExact(channels, CONTEXT_CHANNEL_KEYS, bdPromptTokens);
+      const nonEvictableRawTotal =
+        STATIC_CONTEXT_CHANNEL_KEYS.reduce((sum, k) => sum + channels[k], 0) +
+        channels.checkpoint;
+      const prevPromptTokens = findPrevSegmentPromptTokens(breakdownIdx, lastCompactionIdx);
+      // 校验云端回执具备完整请求级输入（放行多图高估和历史思考剥离导致的 < 0.5 真实回执，拦截漏传缓存的残缺网关或微型合成假桩）
+      if (
+        isReliableApiContextPrompt({
+          promptTokens: bdPromptTokens,
+          cacheReadTokens: bdStep?.cacheReadTokens,
+          rawBreakdownTotal,
+          nonEvictableRawTotal,
+          prevPromptTokens,
+        })
+      ) {
+        const preferredStaticScale = resolveObservedStaticScale(
+          channels,
+          lastCompactionIdx + 1,
+          breakdownIdx
+        );
+        channels = alignContextChannelsToPrompt(channels, bdPromptTokens, {
+          preferredStaticScale,
+        });
         channels.assistant += bdOutTokens;
         let runningTotal = bdPromptTokens + bdOutTokens;
 
@@ -534,8 +607,12 @@ export function extractActiveContextTelemetry(
           if (stepM.isImageGenStep || stepM.isFailedAttemptStep) continue;
           const mPrompt =
             Number(stepM.inputTokens || 0) + Number(stepM.cacheReadTokens || 0);
+          const mCache = Number(stepM.cacheReadTokens || 0);
           const mOut = resolveStepOutputTokens(stepM);
-          if (mPrompt >= runningTotal * 0.5) {
+          if (
+            mPrompt >= runningTotal * 0.5 ||
+            (mCache > 0 && mPrompt >= 1500 && mPrompt >= runningTotal * 0.15)
+          ) {
             if (mPrompt > runningTotal) {
               const delta = mPrompt - runningTotal;
               if (enrichedActiveSteps[m - 1]?.hasToolCalls) {
@@ -544,7 +621,9 @@ export function extractActiveContextTelemetry(
                 channels.userInput += delta;
               }
             } else if (mPrompt < runningTotal) {
-              channels = scaleBucketsExact(channels, CONTEXT_CHANNEL_KEYS, mPrompt);
+              channels = alignContextChannelsToPrompt(channels, mPrompt, {
+                preferredStaticScale,
+              });
             }
             channels.assistant += mOut;
             runningTotal = mPrompt + mOut;
@@ -558,9 +637,11 @@ export function extractActiveContextTelemetry(
   function rebuildCompactedContextChannels() {
     const compactionStep = enrichedActiveSteps[lastCompactionIdx];
     let preStep = null;
+    let preIdx = -1;
     for (let i = lastCompactionIdx - 1; i >= 0; i--) {
       if (enrichedActiveSteps[i]?.contextBreakdown) {
         preStep = enrichedActiveSteps[i];
+        preIdx = i;
         break;
       }
     }
@@ -582,8 +663,34 @@ export function extractActiveContextTelemetry(
       const preRawTotal = CONTEXT_CHANNEL_KEYS.reduce((sum, k) => sum + preChannels[k], 0);
       const prePromptTokens =
         Number(preStep.inputTokens || 0) + Number(preStep.cacheReadTokens || 0);
-      if (preRawTotal > 0 && prePromptTokens >= preRawTotal * 0.5) {
-        preChannels = scaleBucketsExact(preChannels, CONTEXT_CHANNEL_KEYS, prePromptTokens);
+      const preNonEvictRaw =
+        STATIC_CONTEXT_CHANNEL_KEYS.reduce((sum, k) => sum + preChannels[k], 0) +
+        preChannels.checkpoint;
+      let prevCompactIdx = -1;
+      for (let i = preIdx - 1; i >= 0; i--) {
+        if (enrichedActiveSteps[i]?.isCompactionStep) {
+          prevCompactIdx = i;
+          break;
+        }
+      }
+      const prePrevPrompt = findPrevSegmentPromptTokens(preIdx, prevCompactIdx);
+      if (
+        isReliableApiContextPrompt({
+          promptTokens: prePromptTokens,
+          cacheReadTokens: preStep?.cacheReadTokens,
+          rawBreakdownTotal: preRawTotal,
+          nonEvictableRawTotal: preNonEvictRaw,
+          prevPromptTokens: prePrevPrompt,
+        })
+      ) {
+        const preferredStaticScale = resolveObservedStaticScale(
+          preChannels,
+          prevCompactIdx + 1,
+          preIdx
+        );
+        preChannels = alignContextChannelsToPrompt(preChannels, prePromptTokens, {
+          preferredStaticScale,
+        });
       }
       channels.systemTools = preChannels.systemTools;
       channels.mcpTools = preChannels.mcpTools;

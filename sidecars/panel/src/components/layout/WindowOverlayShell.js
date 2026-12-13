@@ -9,6 +9,7 @@
  */
 
 import { LOCAL_ENDPOINT_ID, WINDOW_BRIDGE_ENDPOINT_KEY, WINDOW_OVERLAY_KEY, WINDOW_OVERLAY_METHODS, isForceTopbarOverlay, isVsCodeExtensionHost, resolveClientEffectiveOverlayMountMode } from '../../../shared/window-bridge-protocol.mjs';
+import { createOverlayZoneManager } from './overlay/overlayZoneManager.js';
 import { createOverlayPlacement } from './overlay/overlayPlacement.js';
 import { createOverlayPanels } from './overlay/overlayPanels.js';
 import { createOverlayTheme } from './overlay/overlayTheme.js';
@@ -86,6 +87,10 @@ export function mountWindowOverlay() {
   }
   document.getElementById(CAPSULE_HOST_ID)?.remove?.();
   document.getElementById(PORTAL_HOST_ID)?.remove?.();
+  const staleSatellites = document.querySelectorAll?.('.wm-zone-satellite') || [];
+  for (const staleSat of staleSatellites) {
+    staleSat?.remove?.();
+  }
 
   const bridgeConfig = getWindowBridgeConfig();
   const bundleVersion = String(bridgeConfig?.bundleVersion || '');
@@ -293,7 +298,13 @@ export function mountWindowOverlay() {
       [topbarUpdateIcon, topbarUpdateLabel]
     );
 
-    function findClickedCapsuleSlotKey(e) {
+    function resolveSoleSlotElForButton(sourceBtn) {
+      const ownerEntry = zoneManager?.getEntryForButton?.(sourceBtn);
+      if (ownerEntry?.slotIndices?.length !== 1) return null;
+      return capsuleSlots[ownerEntry.slotIndices[0]]?.el || null;
+    }
+
+    function findClickedCapsuleSlotKey(e, sourceBtn = null) {
       const path = typeof e?.composedPath === 'function' ? e.composedPath() : [];
       for (const node of path) {
         if (node?.classList?.contains?.('wm-cap-slot')) {
@@ -303,7 +314,10 @@ export function mountWindowOverlay() {
       }
       const closest = e?.target?.closest?.('.wm-cap-slot[data-metric]');
       const fallback = closest?.getAttribute?.('data-metric') || '';
-      return fallback && fallback !== 'none' ? fallback : '';
+      if (fallback && fallback !== 'none') return fallback;
+      const soleSlotEl = resolveSoleSlotElForButton(sourceBtn);
+      const soleMetric = soleSlotEl?.getAttribute?.('data-metric') || '';
+      return soleMetric && soleMetric !== 'none' ? soleMetric : '';
     }
 
     function resolveTargetViewForCapsuleSlot(slotKey) {
@@ -322,6 +336,82 @@ export function mountWindowOverlay() {
       return 'overview';
     }
 
+    function handleCapsuleButtonClick(e, sourceBtn = capsuleBtn) {
+      e.stopPropagation();
+      zoneManager?.setActiveTriggerButton(sourceBtn);
+      const clickAction = normalizeCapsuleClickAction(
+        telemetryStore.getState().telemetry?.settings?.capsuleClickAction
+      );
+      if (clickAction === 'none') return;
+      if (clickAction === 'slot_target') {
+        const slotKey = findClickedCapsuleSlotKey(e, sourceBtn);
+        const targetView = resolveTargetViewForCapsuleSlot(slotKey);
+        if (targetView) {
+          if (panels.popoverOpen && uiStore.getState().activeView === targetView) {
+            setPopoverOpen(false);
+          } else {
+            uiStore.setState({ activeView: targetView });
+            setPopoverOpen(true);
+          }
+          return;
+        }
+      }
+      setPopoverOpen(!panels.popoverOpen);
+    }
+
+    function handleCapsuleButtonContextmenu(e) {
+      e.preventDefault();
+      e.stopPropagation();
+      void fetchTelemetry({ force: true });
+    }
+
+    function handleCapsuleButtonMouseenter(e, sourceBtn = capsuleBtn) {
+      recordPointerCoords(e);
+      zoneManager?.setActiveTriggerButton(sourceBtn);
+      const hoverMode = normalizeCapsuleHoverMode(
+        telemetryStore.getState().telemetry?.settings?.capsuleHoverMode
+      );
+      const hoveredSlotEl =
+        e?.target?.closest?.('.wm-cap-slot[data-metric]') ||
+        resolveSoleSlotElForButton(sourceBtn) ||
+        null;
+      const hoveredKey = hoveredSlotEl?.getAttribute?.('data-metric') || '';
+      if (hoveredKey && hoveredKey !== 'none') {
+        panels.setHoveredSlot(hoveredKey, hoveredSlotEl);
+      } else if (hoverMode === 'slot') {
+        panels.cancelHoverClose();
+        return;
+      } else {
+        const firstVisibleSlot = capsuleSlots.find(
+          (s) =>
+            !s.el.hasAttribute('hidden') &&
+            s.el.getAttribute('data-metric') &&
+            s.el.getAttribute('data-metric') !== 'none' &&
+            (!sourceBtn || sourceBtn.contains?.(s.el) || s.el.parentNode === sourceBtn)
+        ) || capsuleSlots.find(
+          (s) =>
+            !s.el.hasAttribute('hidden') &&
+            s.el.getAttribute('data-metric') &&
+            s.el.getAttribute('data-metric') !== 'none'
+        );
+        if (firstVisibleSlot) {
+          panels.setHoveredSlot(firstVisibleSlot.el.getAttribute('data-metric'), firstVisibleSlot.el);
+        }
+      }
+      panels.cancelHoverClose();
+      if (!panels.popoverOpen && !panels.multiPinned) {
+        if (panels.multiOpen) {
+          setMultiOpen(false);
+        }
+        setTooltipOpen(true);
+      }
+    }
+
+    function handleCapsuleButtonMouseleave(e) {
+      recordPointerCoords(e);
+      panels.scheduleHoverClose();
+    }
+
     const capsuleBtn = h(
       'button',
       {
@@ -329,64 +419,10 @@ export function mountWindowOverlay() {
         className: 'wm-capsule-btn',
         'aria-label': t('capsule.ariaMonitor'),
         'aria-expanded': 'false',
-        onClick: (e) => {
-          e.stopPropagation();
-          const clickAction = normalizeCapsuleClickAction(
-            telemetryStore.getState().telemetry?.settings?.capsuleClickAction
-          );
-          if (clickAction === 'none') return;
-          if (clickAction === 'slot_target') {
-            const slotKey = findClickedCapsuleSlotKey(e);
-            const targetView = resolveTargetViewForCapsuleSlot(slotKey);
-            if (targetView) {
-              if (panels.popoverOpen && uiStore.getState().activeView === targetView) {
-                setPopoverOpen(false);
-              } else {
-                uiStore.setState({ activeView: targetView });
-                setPopoverOpen(true);
-              }
-              return;
-            }
-          }
-          setPopoverOpen(!panels.popoverOpen);
-        },
-        onContextmenu: (e) => {
-          e.preventDefault();
-          e.stopPropagation();
-          void fetchTelemetry({ force: true });
-        },
-        onMouseenter: (e) => {
-          recordPointerCoords(e);
-          const hoverMode = normalizeCapsuleHoverMode(
-            telemetryStore.getState().telemetry?.settings?.capsuleHoverMode
-          );
-          const hoveredSlotEl = e?.target?.closest?.('.wm-cap-slot[data-metric]') || null;
-          const hoveredKey = hoveredSlotEl?.getAttribute?.('data-metric') || '';
-          if (hoveredKey && hoveredKey !== 'none') {
-            panels.setHoveredSlot(hoveredKey, hoveredSlotEl);
-          } else if (hoverMode === 'slot') {
-            panels.cancelHoverClose();
-            return;
-          } else {
-            const firstVisibleSlot = capsuleSlots.find(
-              (s) => !s.el.hasAttribute('hidden') && s.el.getAttribute('data-metric') && s.el.getAttribute('data-metric') !== 'none'
-            );
-            if (firstVisibleSlot) {
-              panels.setHoveredSlot(firstVisibleSlot.el.getAttribute('data-metric'), firstVisibleSlot.el);
-            }
-          }
-          panels.cancelHoverClose();
-          if (!panels.popoverOpen && !panels.multiPinned) {
-            if (panels.multiOpen) {
-              setMultiOpen(false);
-            }
-            setTooltipOpen(true);
-          }
-        },
-        onMouseleave: (e) => {
-          recordPointerCoords(e);
-          panels.scheduleHoverClose();
-        },
+        onClick: (e) => handleCapsuleButtonClick(e, capsuleBtn),
+        onContextmenu: handleCapsuleButtonContextmenu,
+        onMouseenter: (e) => handleCapsuleButtonMouseenter(e, capsuleBtn),
+        onMouseleave: handleCapsuleButtonMouseleave,
       },
       [
         capsuleSlots[0].el,
@@ -405,6 +441,10 @@ export function mountWindowOverlay() {
       const slotNode = capsuleSlots[i];
       const onSlotEnter = (e) => {
         recordPointerCoords(e);
+        const ownerEntry = zoneManager?.getEntryForSlotEl?.(slotNode.el);
+        if (ownerEntry?.capsuleBtn) {
+          zoneManager.setActiveTriggerButton(ownerEntry.capsuleBtn);
+        }
         const metricKey = slotNode.el.getAttribute('data-metric') || '';
         if (metricKey && metricKey !== 'none') {
           panels.setHoveredSlot(metricKey, slotNode.el);
@@ -491,6 +531,27 @@ export function mountWindowOverlay() {
     );
     capsuleShadow.appendChild(topbarCompactBtn);
 
+    let needsDockAfterTopology = false;
+    const zoneManager = createOverlayZoneManager({
+      capsuleHost,
+      capsuleShadow,
+      capsuleBtn,
+      multiBtn,
+      topbarUpdateBtn,
+      updateDot,
+      capsuleSlots,
+      capsuleSeps,
+      stylesCss,
+      onCapsuleClick: handleCapsuleButtonClick,
+      onCapsuleContextmenu: handleCapsuleButtonContextmenu,
+      onCapsuleMouseenter: handleCapsuleButtonMouseenter,
+      onCapsuleMouseleave: handleCapsuleButtonMouseleave,
+      onHostsTopologyChanged: () => {
+        needsDockAfterTopology = true;
+      },
+    });
+    scope.add(zoneManager.dispose);
+
     // --- 2. 创建 Body 顶层浮层 Portal Shadow Host ---
     const portalHost = document.createElement('div');
     portalHost.id = PORTAL_HOST_ID;
@@ -502,7 +563,7 @@ export function mountWindowOverlay() {
     const initialSettings = telemetryStore.getState().telemetry?.settings;
 
     const panels = createOverlayPanels({
-      capsuleBtn, multiBtn, topbarUpdateBtn, carryOverPointer,
+      capsuleBtn, multiBtn, topbarUpdateBtn, zoneManager, carryOverPointer,
       isDisposed: () => disposed, positionFloatingElements: () => positionFloatingElements(),
       renderCapsuleTelemetry, inspectSessionInMonitor,
     });
@@ -713,6 +774,7 @@ export function mountWindowOverlay() {
     const theme = createOverlayTheme({
       capsuleHost,
       portalHost,
+      getCapsuleHosts: zoneManager.getAllHosts,
       panelElements: [popoverEl, hoverTipEl, multiPanelEl, cacheAlertGlowEl, cacheAlertToastEl],
       isDisposed: () => disposed,
       getSettings: () => telemetryStore.getState().telemetry?.settings,
@@ -729,7 +791,38 @@ export function mountWindowOverlay() {
     (document.body || document.documentElement).appendChild(portalHost);
 
     // --- 3. 几何测量、IDE 主题桥接、顶栏停靠与防溢出定位 ---
-    const placement = createOverlayPlacement({ capsuleHost, portalHost, capsuleBtn, multiBtn, topbarUpdateBtn, panels, theme, isDisposed: () => disposed, getTelemetry: () => telemetryStore.getState().telemetry, resolveEffectiveShowMulti });
+    let composerAvailableFlag = true;
+    const placement = createOverlayPlacement({
+      capsuleHost,
+      portalHost,
+      capsuleBtn,
+      multiBtn,
+      topbarUpdateBtn,
+      zoneManager,
+      panels,
+      theme,
+      isDisposed: () => disposed,
+      getTelemetry: () => telemetryStore.getState().telemetry,
+      resolveEffectiveShowMulti,
+      onComposerAvailabilityChanged: (avail) => {
+        composerAvailableFlag = Boolean(avail);
+        const curTel = telemetryStore.getState().telemetry;
+        const curSettings = curTel?.settings || null;
+        const curMountMode = resolveClientEffectiveOverlayMountMode(curSettings);
+        const curSlots = normalizeClientTopbarSlots(curSettings?.topbarCapsuleSlots);
+        zoneManager.syncLayout(curSettings, {
+          mountMode: curMountMode,
+          forceZone: isForceTopbarOverlay() ? 'topbar' : null,
+          showMulti: resolveEffectiveShowMulti(curTel),
+          slotKeys: curSlots,
+          isRunning: Boolean(capsuleBtn.classList?.contains?.('is-running')),
+          isSlotHoverMode: normalizeCapsuleHoverMode(curSettings?.capsuleHoverMode) === 'slot',
+          showUpdatePrompt: lastShowUpdate,
+          composerAvailable: composerAvailableFlag,
+          popoverOpen: panels.popoverOpen,
+        });
+      },
+    });
     scope.add(placement.dispose);
     const { positionFloatingElements, updateResponsiveLayout, ensureCapsuleDocked, scheduleDockSync, resolveRuntimeDockTarget, isDockPlacementSynced, syncCapsuleOsAttr } = placement;
 
@@ -758,16 +851,31 @@ export function mountWindowOverlay() {
         if (!showMulti && panels.multiOpen) {
           setMultiOpen(false);
         }
-        if (showMulti !== lastShowMulti || slotKeys.length !== lastSlotCount) {
-          lastShowMulti = showMulti;
-          lastSlotCount = slotKeys.length;
-          updateResponsiveLayout();
-        }
         patchClasses(multiBtn, { 'is-running': false, 'is-waiting': false });
         patchCapsuleOdometerText(multiLabel, t('capsule.multiZero'), { resetKey: 'multi' });
         panels.renderLoadingMulti();
 
         applyCapsuleSlots(slotKeys, { hasTelemetry: false });
+        zoneManager.syncLayout(null, {
+          mountMode: resolveClientEffectiveOverlayMountMode(null),
+          forceZone: isForceTopbarOverlay() ? 'topbar' : null,
+          showMulti,
+          slotKeys,
+          isRunning: false,
+          isSlotHoverMode: false,
+          showUpdatePrompt: false,
+          composerAvailable: composerAvailableFlag,
+          popoverOpen: panels.popoverOpen,
+        });
+        if (needsDockAfterTopology) {
+          needsDockAfterTopology = false;
+          ensureCapsuleDocked();
+        }
+        if (showMulti !== lastShowMulti || slotKeys.length !== lastSlotCount) {
+          lastShowMulti = showMulti;
+          lastSlotCount = slotKeys.length;
+          updateResponsiveLayout();
+        }
         syncOverlayPromptCacheAlert(null);
         return;
       }
@@ -816,17 +924,13 @@ export function mountWindowOverlay() {
         telemetry.settings?.multiSessionCapsuleStyle
       );
       const slotCfgRaw = telemetry.settings?.capsuleSlotConfigs;
-      const capsuleLayoutSig = `${showMulti ? 1 : 0}|${slotKeys.join(',')}|${multiStyle}|${String(telemetry.settings?.fontScale || '')}|${slotCfgRaw ? JSON.stringify(slotCfgRaw) : ''}`;
+      const itemZonesRaw = telemetry.settings?.capsuleItemZones;
+      const curMountMode = resolveClientEffectiveOverlayMountMode(telemetry.settings);
+      const capsuleLayoutSig = `${curMountMode}|${showMulti ? 1 : 0}|${slotKeys.join(',')}|${multiStyle}|${String(telemetry.settings?.fontScale || '')}|${slotCfgRaw ? JSON.stringify(slotCfgRaw) : ''}|${itemZonesRaw ? JSON.stringify(itemZonesRaw) : ''}`;
       const layoutInputsChanged =
         showMulti !== lastShowMulti ||
         slotKeys.length !== lastSlotCount ||
         capsuleLayoutSig !== lastCapsuleLayoutSig;
-      if (layoutInputsChanged) {
-        lastShowMulti = showMulti;
-        lastSlotCount = slotKeys.length;
-        lastCapsuleLayoutSig = capsuleLayoutSig;
-        updateResponsiveLayout();
-      }
 
       patchClasses(multiBtn, {
         'is-running': runningCount > 0 && !hasWaiting,
@@ -852,12 +956,7 @@ export function mountWindowOverlay() {
 
       const isSlotHoverMode =
         normalizeCapsuleHoverMode(telemetry.settings?.capsuleHoverMode) === 'slot';
-      patchClasses(capsuleBtn, {
-        'is-running': slotCtx.isRunning,
-        'is-slot-hover-mode': isSlotHoverMode,
-      });
       applyCapsuleSlots(slotKeys, slotCtx);
-      syncOverlayPromptCacheAlert(telemetry);
 
       const updateMode = normalizeClientUpdateMode(
         telemetry.settings?.pluginUpdateMode,
@@ -868,7 +967,36 @@ export function mountWindowOverlay() {
       const latestVer = telemetry.cloudStatus?.latestPluginVersion || '';
       patchAttr(updateDot, 'hidden', !showUpdatePrompt);
       patchAttr(topbarUpdateBtn, 'hidden', !showUpdatePrompt);
-      panels.updateNotice(showUpdatePrompt, latestVer, capsuleHost.getAttribute('data-dock') === 'composer');
+
+      zoneManager.syncLayout(telemetry.settings, {
+        mountMode: curMountMode,
+        forceZone: isForceTopbarOverlay() ? 'topbar' : null,
+        showMulti,
+        slotKeys,
+        isRunning: slotCtx.isRunning,
+        isSlotHoverMode,
+        showUpdatePrompt,
+        composerAvailable: composerAvailableFlag,
+        popoverOpen: panels.popoverOpen,
+      });
+      if (needsDockAfterTopology || layoutInputsChanged) {
+        lastShowMulti = showMulti;
+        lastSlotCount = slotKeys.length;
+        lastCapsuleLayoutSig = capsuleLayoutSig;
+        if (needsDockAfterTopology) {
+          needsDockAfterTopology = false;
+          ensureCapsuleDocked();
+        } else {
+          updateResponsiveLayout();
+        }
+      }
+      syncPortalAppearance(telemetry?.settings);
+      syncOverlayPromptCacheAlert(telemetry);
+      panels.updateNotice(
+        showUpdatePrompt,
+        latestVer,
+        zoneManager.getActiveTriggerHost().getAttribute('data-dock') === 'composer'
+      );
       if (showUpdatePrompt) {
         if (!isTopbarUpdating) {
           patchText(topbarUpdateLabel, latestVer ? `v${latestVer}` : t('capsule.newVersion'));
@@ -966,7 +1094,7 @@ export function mountWindowOverlay() {
       (st) => st.locale,
       () => {
         patchAttr(multiBtn, 'aria-label', t('capsule.ariaMulti'));
-        patchAttr(capsuleBtn, 'aria-label', t('capsule.ariaMonitor'));
+        zoneManager.refreshLocale();
         patchAttr(topbarUpdateBtn, 'aria-label', t('capsule.ariaUpdateTitle'));
         patchAttr(topbarUpdateBtn, 'title', t('capsule.ariaUpdateTitle'));
         patchAttr(cacheAlertCloseBtn, 'aria-label', t('promptCache.dismissAlert'));
@@ -982,15 +1110,21 @@ export function mountWindowOverlay() {
 
     // --- 5. 宿主会话路由跟随与全局交互监听 ---
     const onDocMouseDown = (e) => {
-      if (panels.popoverOpen && !isEventInside(e, popoverEl) && !isEventInside(e, capsuleHost)) {
+      const insideAnyCapsule = zoneManager.isEventInsideAnyHost(e);
+      if (panels.popoverOpen && !isEventInside(e, popoverEl) && !insideAnyCapsule) {
         setPopoverOpen(false);
       }
-      if (panels.multiOpen && !isEventInside(e, multiPanelEl) && !isEventInside(e, capsuleHost)) {
+      if (
+        panels.multiOpen &&
+        !panels.multiPinned &&
+        !isEventInside(e, multiPanelEl) &&
+        !insideAnyCapsule
+      ) {
         setMultiOpen(false);
       }
       if (
         panels.tooltipOpen &&
-        !isEventInside(e, capsuleHost) &&
+        !insideAnyCapsule &&
         !(panels.isHoverInteractive() && isEventInside(e, hoverTipEl))
       ) {
         setTooltipOpen(false);
@@ -1002,7 +1136,7 @@ export function mountWindowOverlay() {
         if (panels.popoverOpen) {
           setPopoverOpen(false);
         }
-        if (panels.multiOpen) {
+        if (panels.multiOpen && (!panels.multiPinned || isEventInside(e, multiPanelEl))) {
           setMultiOpen(false);
         }
         if (panels.tooltipOpen) {
@@ -1124,7 +1258,7 @@ export function mountWindowOverlay() {
           if (
             Array.isArray(records) &&
             records.length > 0 &&
-            records.every((r) => r?.target === capsuleHost || r?.target === portalHost)
+            records.every((r) => zoneManager.isNodeManagedHost(r?.target) || r?.target === portalHost)
           ) {
             return;
           }
@@ -1168,8 +1302,8 @@ export function mountWindowOverlay() {
     }, 1200);
     scope.add(() => clearInterval(watchdogTimer));
 
-    ensureCapsuleDocked();
     renderCapsuleTelemetry();
+    ensureCapsuleDocked();
     const allowMultiCarryOver = !multiBtn.hasAttribute('hidden');
     if (carryOverPopoverOpen) {
       setPopoverOpen(true, { instant: true });

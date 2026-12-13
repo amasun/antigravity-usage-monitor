@@ -144,6 +144,12 @@ export function aggregateSelectedWindowUsage({
       Boolean(isCustomWeeklyMode) === Boolean(snapshot.isCustomWeeklyMode) &&
       normalizedQuotaAccount === snapshot.normalizedQuotaAccount &&
       modelInputs.catalogRevision === snapshot.modelInputs.catalogRevision &&
+      (modelInputs.runtimeBillingMode || '') === (snapshot.modelInputs.runtimeBillingMode || '') &&
+      (modelInputs.cliBillingMode || '') === (snapshot.modelInputs.cliBillingMode || '') &&
+      (modelInputs.externalChannelBindingsSig || '') ===
+        (snapshot.modelInputs.externalChannelBindingsSig || '') &&
+      Boolean(modelInputs.hasOfficialSubscriptionBuckets !== false) ===
+        Boolean(snapshot.modelInputs.hasOfficialSubscriptionBuckets !== false) &&
       isDeepStrictEqual(modelInputs.dynamicModelMap, snapshot.modelInputs.dynamicModelMap) &&
       sameUsageEntries(snapshot.entries, allEntriesToAggregate)
   );
@@ -455,7 +461,17 @@ export function aggregateSelectedWindowUsage({
             poolCycleBuckets,
             poolByModel,
             hasDedicatedCarbonPool,
-            hasDedicatedArgonPool
+            hasDedicatedArgonPool,
+            modelInputs
+              ? {
+                  dynamicModelMap: modelInputs.dynamicModelMap || null,
+                  runtimeBillingMode: modelInputs.runtimeBillingMode || '',
+                  cliBillingMode: modelInputs.cliBillingMode || '',
+                  hasOfficialSubscriptionBuckets:
+                    modelInputs.hasOfficialSubscriptionBuckets !== false,
+                  entryAppSource: srcKey,
+                }
+              : { entryAppSource: srcKey }
           );
           poolBucketEntry = stepPool.bucket;
           if (effectiveCyclePool !== 'all' && stepPool.poolKey !== effectiveCyclePool) {
@@ -586,6 +602,7 @@ export function aggregateSessionUsageForFamily({
   activeFamilyCascadeIds = null,
   resolveStepModel,
   quotaPoolsMap = null,
+  modelInputs = null,
   endpoint = null,
 }) {
   const isRemote = Boolean(endpoint && endpoint.isRemote);
@@ -660,6 +677,7 @@ export function aggregateSessionUsageForFamily({
     normalizedQuotaAccount,
     nowMs,
     resolveStepModel,
+    modelInputs,
   });
 }
 

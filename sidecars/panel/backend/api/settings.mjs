@@ -23,6 +23,8 @@ import {
   createDefaultSettingsObject,
   getContextWindowGroups,
   getContextWindowModels,
+  hasActiveComposerZoneItems,
+  hasActiveTopbarZoneItems,
   isContextWindowFeatureActive,
   isContextWindowOption,
   isContextWindowSettingId,
@@ -175,11 +177,25 @@ export function executeSettingsAction(data) {
     Boolean(updated.developerModeEnabled) !== Boolean(current.developerModeEnabled) ||
     Boolean(updated.riskyFeaturesEnabled) !== Boolean(current.riskyFeaturesEnabled) ||
     Boolean(updated.accountSwitchRiskAccepted) !== Boolean(current.accountSwitchRiskAccepted) ||
-    Boolean(updated.contextWindowRiskAccepted) !== Boolean(current.contextWindowRiskAccepted);
+    Boolean(updated.contextWindowRiskAccepted) !== Boolean(current.contextWindowRiskAccepted) ||
+    Boolean(updated.developerExperimentRiskAccepted) !==
+      Boolean(current.developerExperimentRiskAccepted);
+  const devExpOverridesChanged =
+    Boolean(updated.developerProxyObserveEnabled) !==
+      Boolean(current.developerProxyObserveEnabled) ||
+    Boolean(updated.developerProxyBlockTelemetry) !==
+      Boolean(current.developerProxyBlockTelemetry) ||
+    JSON.stringify(updated.developerExperimentOverrides || {}) !==
+      JSON.stringify(current.developerExperimentOverrides || {});
   const contextWindowScopeChanged =
     prevContextActive !== nextContextActive ||
     (updated.contextWindowMainEnabled !== false) !== (current.contextWindowMainEnabled !== false) ||
-    (updated.contextWindowSwarmEnabled === true) !== (current.contextWindowSwarmEnabled === true);
+    (updated.contextWindowSwarmEnabled === true) !== (current.contextWindowSwarmEnabled === true) ||
+    Boolean(updated.developerModeEnabled) !== Boolean(current.developerModeEnabled) ||
+    Boolean(updated.riskyFeaturesEnabled) !== Boolean(current.riskyFeaturesEnabled) ||
+    Boolean(updated.developerExperimentRiskAccepted) !==
+      Boolean(current.developerExperimentRiskAccepted) ||
+    devExpOverridesChanged;
   const bridgeAuxChanged =
     (updated.autoConfigureLaunch !== false) !== (current.autoConfigureLaunch !== false) ||
     (updated.enableRemoteSshTelemetry !== false) !== (current.enableRemoteSshTelemetry !== false);
@@ -213,10 +229,16 @@ export function executeSettingsAction(data) {
     clearPromptCacheDesktopAlerts();
   }
   void notifyOverlaySettingsChanged(updated);
+  const prevHasComposerZones = hasActiveComposerZoneItems(current);
+  const nextHasComposerZones = hasActiveComposerZoneItems(updated);
+  const prevHasTopbarZones = hasActiveTopbarZoneItems(current);
+  const nextHasTopbarZones = hasActiveTopbarZoneItems(updated);
   if (
     updated.enableWindowOverlay !== (current.enableWindowOverlay !== false) ||
     updated.windowMountMode !== prevMountMode ||
     updated.vsCodeMountMode !== prevVsCodeMountMode ||
+    nextHasComposerZones !== prevHasComposerZones ||
+    nextHasTopbarZones !== prevHasTopbarZones ||
     bridgeAuxChanged
   ) {
     void notifyWindowOverlaySetting(updated.enableWindowOverlay, { bridgeAuxChanged });
@@ -353,10 +375,16 @@ export function executeResetSettingsAction() {
     (updated.autoConfigureLaunch !== false) !== (current.autoConfigureLaunch !== false) ||
     (updated.enableRemoteSshTelemetry !== false) !== (current.enableRemoteSshTelemetry !== false);
   void notifyOverlaySettingsChanged(updated);
+  const prevHasComposerZones = hasActiveComposerZoneItems(current);
+  const nextHasComposerZones = hasActiveComposerZoneItems(updated);
+  const prevHasTopbarZones = hasActiveTopbarZoneItems(current);
+  const nextHasTopbarZones = hasActiveTopbarZoneItems(updated);
   if (
     updated.enableWindowOverlay !== (current.enableWindowOverlay !== false) ||
     updated.windowMountMode !== prevMountMode ||
     updated.vsCodeMountMode !== prevVsCodeMountMode ||
+    nextHasComposerZones !== prevHasComposerZones ||
+    nextHasTopbarZones !== prevHasTopbarZones ||
     bridgeAuxChanged
   ) {
     void notifyWindowOverlaySetting(updated.enableWindowOverlay, { bridgeAuxChanged });

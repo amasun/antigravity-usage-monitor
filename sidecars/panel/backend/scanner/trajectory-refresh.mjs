@@ -122,6 +122,7 @@ export function createTrajectoryBatchFetcher({
   getPollSwarmManifest,
   activeLiveActivityMemo,
   currentAccountName,
+  activeBillingChannel = '',
   setEntry,
   cacheWriteState,
   diskConvMap,
@@ -698,7 +699,8 @@ export function createTrajectoryBatchFetcher({
               contextPreserved.steps,
               prev,
               currentAccountName,
-              entryAccountName
+              entryAccountName,
+              activeBillingChannel
             );
             const mergedSteps = mergeRetainedRevertedSteps(stepsWithOwners, prev);
             const countBillableSteps = (list) =>
@@ -918,7 +920,8 @@ export function createTrajectoryBatchFetcher({
                   offlinePreserved.steps,
                   prev,
                   offlineFallback.accountName || currentAccountName,
-                  offlineAccountName
+                  offlineAccountName,
+                  offlineFallback.appSource === 'cli' ? '' : activeBillingChannel
                 );
                 const offlineEntry = {
                   signature: sig,

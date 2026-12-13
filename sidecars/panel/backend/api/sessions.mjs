@@ -21,7 +21,7 @@ import { clearUsageAggregatorMemo } from '../usage/snapshots.mjs';
 import { deleteLocalSessionsAsync, sweepLedgerPrivacy } from './session-commands.mjs';
 import { getSessionMigrationCatalog } from '../sessions/migration/catalog.mjs';
 import { invalidateLocalDisplayProjectionCaches } from './telemetry.mjs';
-import { invalidateSessionPages, readSessionPage } from '../sessions/pages.mjs';
+import { getCachedSessionScanCatalog, invalidateSessionPages, readSessionPage } from '../sessions/pages.mjs';
 import { lsRuntimeEndpoint } from '../core/environment.mjs';
 import { migrateSessions } from '../sessions/migration/migrate.mjs';
 import { previewSessionCleanupAsync } from '../sessions/preview.mjs';
@@ -47,6 +47,17 @@ export function executeSessionMigrationCatalogAction(data = undefined, opts = {}
         error: 'unsupported_remote',
       }),
     };
+  }
+  if (!opts?.sessionOptions && data?.force !== true) {
+    const cached = getCachedSessionScanCatalog({ pricingRevision: pricingCatalogRevision });
+    if (cached?.migrationCatalog) {
+      return {
+        status: 200,
+        contentType: 'application/json',
+        headers: { 'Cache-Control': 'no-store' },
+        body: JSON.stringify(cached.migrationCatalog),
+      };
+    }
   }
   const catalog = getSessionMigrationCatalog(opts?.sessionOptions || {});
   return {
@@ -118,7 +129,6 @@ export async function executeSessionsListAction(data = undefined, opts = {}) {
       skipRecovery,
     } = source;
     try {
-      const telemetryOverlay = data.scanId ? undefined : await prepareSessionScanOverlay(source);
       const page = await readSessionPage(data, {
         geminiDir,
         backupDir,
@@ -127,7 +137,7 @@ export async function executeSessionsListAction(data = undefined, opts = {}) {
         onlineDeleteClientsOverride,
         skipRecovery,
         includePreview: data.includePreview !== false,
-        telemetryOverlay,
+        prepareOverlay: data.scanId ? undefined : () => prepareSessionScanOverlay(source),
         runtimeEndpoint: { ...lsRuntimeEndpoint },
         pricingRevision: pricingCatalogRevision,
       });
@@ -154,6 +164,17 @@ export async function executeSessionsListAction(data = undefined, opts = {}) {
   const sessionOpts = opts?.sessionOptions || {};
   const isDefaultLocal = !opts?.sessionOptions;
   let result;
+  if (isDefaultLocal && data?.force !== true) {
+    const cached = getCachedSessionScanCatalog({ pricingRevision: pricingCatalogRevision });
+    if (cached) {
+      return {
+        status: 200,
+        contentType: 'application/json',
+        headers: { 'Cache-Control': 'no-store' },
+        body: JSON.stringify(cached),
+      };
+    }
+  }
   if (isDefaultLocal) {
     if (!inFlightSessionsListPromise) {
       inFlightSessionsListPromise = scanLocalSessionsAsync(sessionOpts).finally(() => {
