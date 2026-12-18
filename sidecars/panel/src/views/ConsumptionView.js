@@ -16,7 +16,13 @@ import { defineComponent } from '../core/component.js';
 import { h, patchAttr, patchText } from '../core/domPatch.js';
 
 import { formatDateSpanBadge, formatFxRateCaption, formatPctNumber, formatQuotaPoolLabel, formatSecondaryCostApprox, formatTokensPrecise, formatUsd } from '../core/formatters.js';
-import { normalizeModelDisplayMode } from '../../shared/settings-normalization.mjs';
+import {
+  buildModelDisplaySettingsSig,
+  normalizeModelDisplayMode,
+  normalizeModelHideEffortSuffix,
+  normalizeModelHideVendorPrefix,
+  normalizeModelPlaceholderCodeMode,
+} from '../../shared/settings-normalization.mjs';
 import { normalizeDisplayCurrency } from '../../shared/currency-catalog.mjs';
 import { scaleBucketsExact } from '../../shared/telemetry-display-rules.mjs';
 import { buildConsumptionExportBaseName, buildConsumptionMarkdownReport, buildConsumptionXlsx } from '../reports/consumptionReport.js';
@@ -28,6 +34,7 @@ import {
 import { getEffectiveLocale, i18nStore, t } from '../i18n/index.js';
 import { createSvgIcon } from '../icons/SvgIcon.js';
 import { ActionMenu } from '../components/ui/ActionMenu.js';
+import { ShareRecapModal } from '../components/modals/ShareRecapModal.js';
 import { getDefaultCtxInspectorAgentId } from '../domain/telemetrySelectors.js';
 import { normalizeClientConsumptionAccountFilter } from '../store/telemetryCache.js';
 import {
@@ -50,6 +57,7 @@ import { createFourSegmentBar } from '../components/ui/FourSegmentBar.js';
 
 import { SegmentedControl } from '../components/ui/SegmentedControl.js';
 import { partitionModelSegments } from '../components/widgets/ConsumptionBreakdownRows.js';
+import { ModelCongestionCard } from '../components/widgets/ModelCongestionCard.js';
 import { SafetyMonitorCard } from '../components/widgets/SafetyMonitorCard.js';
 import { CoverageForecastCalendar } from '../components/widgets/CoverageForecastCalendar.js';
 
@@ -282,10 +290,39 @@ export const ConsumptionView = defineComponent({
     const outputMainTokens = h('strong', { className: 'cons-hero-num text-mono', text: '0' });
 
     const overviewSegBar = createFourSegmentBar();
+    const shareRecapModal = ShareRecapModal({
+      getHomeContainer: () => rootEl,
+    });
     const consExportMenu = ActionMenu({
       ariaLabel: t('cons.exportMenuAria'),
       className: 'cons-export-menu',
       items: [
+        {
+          key: 'share_card',
+          icon: 'share-card',
+          label: t('cons.exportShareCard'),
+          title: t('cons.exportShareCardTip'),
+          onSelect: () => {
+            const cons = latestSlice?.consumption;
+            if (!cons) return;
+            const telSettings = telemetryStore.getState().telemetry?.settings;
+            shareRecapModal.refs.open({
+              mode: 'period_recap',
+              accentKey: telSettings?.themeAccent || 'host',
+              input: {
+                consumption: cons,
+                modelBreakdown: latestSlice?.modelBreakdown || [],
+                rangeKey: latestSlice?.range || 'all',
+                displaySettings: {
+                  modelDisplayMode: latestSlice?.modelDisplayMode,
+                  showUpstreamModel: latestSlice?.showUpstreamModel,
+                },
+                displayCurrency: latestSlice?.displayCurrency || 'auto',
+                fxStatus: latestSlice?.fxStatus || null,
+              },
+            });
+          },
+        },
         {
           key: 'xlsx',
           icon: 'download',
@@ -297,6 +334,9 @@ export const ConsumptionView = defineComponent({
             const displaySettings = {
               modelDisplayMode: latestSlice?.modelDisplayMode,
               showUpstreamModel: latestSlice?.showUpstreamModel,
+              modelHideVendorPrefix: latestSlice?.modelHideVendorPrefix,
+              modelPlaceholderCodeMode: latestSlice?.modelPlaceholderCodeMode,
+              modelHideEffortSuffix: latestSlice?.modelHideEffortSuffix,
             };
             const bytes = buildConsumptionXlsx(cons, latestSlice?.modelBreakdown || [], {
               displaySettings,
@@ -322,6 +362,9 @@ export const ConsumptionView = defineComponent({
             const displaySettings = {
               modelDisplayMode: latestSlice?.modelDisplayMode,
               showUpstreamModel: latestSlice?.showUpstreamModel,
+              modelHideVendorPrefix: latestSlice?.modelHideVendorPrefix,
+              modelPlaceholderCodeMode: latestSlice?.modelPlaceholderCodeMode,
+              modelHideEffortSuffix: latestSlice?.modelHideEffortSuffix,
             };
             const md = buildConsumptionMarkdownReport(cons, latestSlice?.modelBreakdown || [], {
               displaySettings,
@@ -487,6 +530,11 @@ export const ConsumptionView = defineComponent({
 
     const coverageForecastCard = CoverageForecastCalendar();
     const safetyMonitorCard = SafetyMonitorCard();
+    const modelCongestionCard = ModelCongestionCard({
+      onLayoutChange: () => {
+        viewScrollbar.refresh();
+      },
+    });
 
     const scrollInner = h(
       'div',
@@ -498,6 +546,7 @@ export const ConsumptionView = defineComponent({
         trendPanel,
         coverageForecastCard.el,
         rankingPanel,
+        modelCongestionCard.el,
         sourcesPanel,
         monthlyPanel,
         safetyMonitorCard.el,
@@ -508,11 +557,17 @@ export const ConsumptionView = defineComponent({
       contentEl: scrollInner,
       className: 'view-pane',
     });
-    viewScrollbar.el.addEventListener?.('scroll', hideBreakdownPopover, { passive: true });
+    const onViewScroll = () => {
+      hideBreakdownPopover();
+      modelCongestionCard.refs.hideTooltip();
+    };
+    scrollInner.addEventListener?.('scroll', onViewScroll, { passive: true });
+    viewScrollbar.el.addEventListener?.('scroll', onViewScroll, { passive: true });
 
     const rootEl = h('div', { className: 'cons-view-stage' }, [
       viewScrollbar.el,
       breakdownPopoverEl,
+      shareRecapModal.el,
     ]);
 
     let latestSlice = null;
@@ -646,8 +701,7 @@ export const ConsumptionView = defineComponent({
         Boolean(rangeInfo.isFallbackWeek),
         slice.customStartMs,
         slice.customEndMs,
-        slice.modelDisplayMode,
-        slice.showUpstreamModel,
+        buildModelDisplaySettingsSig(slice),
         dateSpan,
         preset?.label || rangeInfo.label,
         acct,
@@ -655,9 +709,12 @@ export const ConsumptionView = defineComponent({
         slice.modelBreakdown,
         selection.activeRankingTab,
         selection.modelsSortBy,
+        selection.modelsShowAll,
         cons.topConversations,
+        cons.topWorkspaces,
         selection.topConvsSortBy,
         cons.sourcesBreakdown,
+        cons.modelCongestion,
         monthlyYear,
         currentMonthIdx,
         cons.monthlySeries,
@@ -820,6 +877,13 @@ export const ConsumptionView = defineComponent({
 
       ranking.render(model, { slice, activePoolFilter, totalTokens, costUsd });
 
+      modelCongestionCard.refs.update({
+        modelCongestion: cons.modelCongestion || [],
+        displaySettings: model.displaySettings,
+        rangeLabel: rangeBadgeText,
+        dateSpan,
+      });
+
       breakdown.render(model, { monthlyYear, currentMonthIdx });
 
       viewScrollbar.refresh();
@@ -843,15 +907,27 @@ export const ConsumptionView = defineComponent({
           st.telemetry?.settings?.showUpstreamModel
         ),
         showUpstreamModel: Boolean(st.telemetry?.settings?.showUpstreamModel),
+        modelHideVendorPrefix: normalizeModelHideVendorPrefix(
+          st.telemetry?.settings?.modelHideVendorPrefix,
+          st.telemetry?.settings?.modelDisplayMode
+        ),
+        modelPlaceholderCodeMode: normalizeModelPlaceholderCodeMode(
+          st.telemetry?.settings?.modelPlaceholderCodeMode
+        ),
+        modelHideEffortSuffix: normalizeModelHideEffortSuffix(
+          st.telemetry?.settings?.modelHideEffortSuffix
+        ),
         displayCurrency: normalizeDisplayCurrency(st.telemetry?.settings?.displayCurrency),
         fxStatus: st.telemetry?.fxStatus || null,
         isRemote: Boolean(st.telemetry?.endpoint?.isRemote),
         safetyMonitor: st.telemetry?.safetyMonitor || null,
+        settings: st.telemetry?.settings || null,
       }),
       (slice) => {
         latestSlice = slice;
         if (getVisibleMonitorView() !== 'consumption') {
           hideBreakdownPopover();
+          modelCongestionCard.refs.hideTooltip();
           isDirty = true;
           return;
         }
@@ -870,6 +946,8 @@ export const ConsumptionView = defineComponent({
         if (activeView !== 'consumption') {
           prefetchedOnCurrentVisit = false;
           hideBreakdownPopover();
+          shareRecapModal.refs.close();
+          modelCongestionCard.refs.hideTooltip();
           return;
         }
         if (isDirty) {
@@ -901,9 +979,11 @@ export const ConsumptionView = defineComponent({
       patchText(outputUsageLabel, t('cons.outputUsage'));
       consExportMenu.refs.setAriaLabel(t('cons.exportMenuAria'));
       consExportMenu.refs.updateItemLabels({
+        share_card: { label: t('cons.exportShareCard'), title: t('cons.exportShareCardTip') },
         xlsx: { label: t('cons.exportXlsx'), title: t('cons.exportXlsxTip') },
         md: { label: t('cons.exportMd'), title: t('cons.exportMdTip') },
       });
+      shareRecapModal.refs.refreshLocale();
       patchText(trendTitleSpan, t('cons.trendTitle'));
       heatmapModeSwitch.setProps({
         ariaLabel: t('cons.hmModeAria'),
@@ -911,6 +991,7 @@ export const ConsumptionView = defineComponent({
         options: getHeatmapModeOptions(),
       });
       ranking.refreshLocale();
+      modelCongestionCard.refs.refreshLabels();
       breakdown.refreshLocale();
       safetyMonitorCard.refs.refreshLabels();
       coverageForecastCard.refs.refreshLabels();
@@ -941,6 +1022,7 @@ export const ConsumptionView = defineComponent({
       unsub();
       unsubView();
       unsubI18n();
+      shareRecapModal.destroy();
       consExportMenu.destroy();
       cyclePoolSelect.destroy();
       heatmapModeSwitch.destroy();
@@ -949,6 +1031,9 @@ export const ConsumptionView = defineComponent({
       accountFilterSelect.destroy();
       startPicker.destroy();
       endPicker.destroy();
+      scrollInner.removeEventListener?.('scroll', onViewScroll);
+      viewScrollbar.el.removeEventListener?.('scroll', onViewScroll);
+      modelCongestionCard.destroy();
       safetyMonitorCard.destroy();
       coverageForecastCard.destroy();
       viewScrollbar.destroy();
@@ -967,6 +1052,8 @@ export const ConsumptionView = defineComponent({
         viewScrollbar,
         breakdownPopoverEl,
         consExportMenu,
+        shareRecapModal,
+        modelCongestionCard,
         safetyMonitorCard,
         coverageForecastCard,
       },

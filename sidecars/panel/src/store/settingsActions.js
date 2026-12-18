@@ -27,6 +27,9 @@ import {
   normalizeHoverModules,
   normalizeHoverSyncOverviewMetrics,
   normalizeModelDisplayMode,
+  normalizeModelHideEffortSuffix,
+  normalizeModelHideVendorPrefix,
+  normalizeModelPlaceholderCodeMode,
   normalizeNetworkProxyBypass,
   normalizeNetworkProxyMode,
   normalizeNetworkProxyUrl,
@@ -137,16 +140,26 @@ function clearPendingBatchTimer() {
   }
 }
 
+function flushSoonOnUnload() {
+  void flushPendingSettingsWrites();
+}
+
 function ensureUnloadFlushHook() {
   if (unloadFlushBound || typeof window === 'undefined' || typeof window.addEventListener !== 'function') {
     return;
   }
   unloadFlushBound = true;
-  const flushSoon = () => {
-    void flushPendingSettingsWrites();
-  };
-  window.addEventListener('pagehide', flushSoon);
-  window.addEventListener('beforeunload', flushSoon);
+  window.addEventListener('pagehide', flushSoonOnUnload);
+  window.addEventListener('beforeunload', flushSoonOnUnload);
+}
+
+function releaseUnloadFlushHookIfIdle() {
+  if (!unloadFlushBound || activeSettingsWrite || pendingSettingsBatch) return;
+  unloadFlushBound = false;
+  if (typeof window !== 'undefined' && typeof window.removeEventListener === 'function') {
+    window.removeEventListener('pagehide', flushSoonOnUnload);
+    window.removeEventListener('beforeunload', flushSoonOnUnload);
+  }
 }
 
 function rollbackBatchTransactions(batch) {
@@ -257,6 +270,8 @@ function pumpSettingsWriteQueue({ forceFlushTimer = false } = {}) {
     }
     if (pendingSettingsBatch && pendingBatchTimer === null) {
       pumpSettingsWriteQueue();
+    } else {
+      releaseUnloadFlushHookIfIdle();
     }
   });
   activeSettingsWrite = tracked;
@@ -558,10 +573,26 @@ export async function saveSettingsPatch(patch, { debounceMs = 0, immediate = fal
       safePatch.showUpstreamModel
     );
     safePatch.modelDisplayMode = normDisp;
-    safePatch.showUpstreamModel = normDisp !== 'short';
+    safePatch.showUpstreamModel = normDisp === 'upstream' || normDisp === 'upstream_compact';
   } else if (Object.prototype.hasOwnProperty.call(safePatch, 'showUpstreamModel')) {
     safePatch.showUpstreamModel = Boolean(safePatch.showUpstreamModel);
-    safePatch.modelDisplayMode = safePatch.showUpstreamModel ? 'upstream' : 'short';
+    safePatch.modelDisplayMode = safePatch.showUpstreamModel ? 'upstream' : 'label';
+  }
+  if (Object.prototype.hasOwnProperty.call(safePatch, 'modelHideVendorPrefix')) {
+    safePatch.modelHideVendorPrefix = normalizeModelHideVendorPrefix(
+      safePatch.modelHideVendorPrefix,
+      safePatch.modelDisplayMode
+    );
+  }
+  if (Object.prototype.hasOwnProperty.call(safePatch, 'modelPlaceholderCodeMode')) {
+    safePatch.modelPlaceholderCodeMode = normalizeModelPlaceholderCodeMode(
+      safePatch.modelPlaceholderCodeMode
+    );
+  }
+  if (Object.prototype.hasOwnProperty.call(safePatch, 'modelHideEffortSuffix')) {
+    safePatch.modelHideEffortSuffix = normalizeModelHideEffortSuffix(
+      safePatch.modelHideEffortSuffix
+    );
   }
   if (Object.prototype.hasOwnProperty.call(safePatch, 'popoverWidthMode')) {
     safePatch.popoverWidthMode = normalizePopoverWidthMode(safePatch.popoverWidthMode);

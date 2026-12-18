@@ -7,6 +7,7 @@
  */
 
 
+import { sameStableDynamicModelMap } from '../pricing/model-pricing.mjs';
 import {
   MAX_TREND_TIMESTAMP_MS,
   accumulateStepIntoBucket,
@@ -35,10 +36,14 @@ import {
 import {
   MAX_USAGE_SNAPSHOT_ENDPOINTS,
   USAGE_SOURCE_LABELS,
+  accumulateFailedAttemptIntoCongestionIfInWindow,
+  accumulateStepIntoCongestion,
   accumulateStepIntoConversationMap,
   accumulateStepIntoWorkspaceMap,
   buildFamilySig,
   collectUsageEntriesToAggregate,
+  createModelCongestionAccumulator,
+  finalizeModelCongestion,
   finalizeTopConversationsMap,
   finalizeTopWorkspacesMap,
   lastUsageSnapshotsByEndpoint,
@@ -149,6 +154,7 @@ export function aggregateMultiWindowUsage({
   const perModelStats = new Map();
   const perConvStats = new Map();
   const perWorkspaceStats = new Map();
+  const congestionAcc = createModelCongestionAccumulator();
   const selectedWindowSteps = [];
   let earliestSelectedStepMs = Infinity;
   let latestSelectedStepMs = 0;
@@ -192,13 +198,14 @@ export function aggregateMultiWindowUsage({
     Boolean(isCustomWeeklyMode) === Boolean(snapshot.isCustomWeeklyMode) &&
     normalizedQuotaAccount === snapshot.normalizedQuotaAccount &&
     modelInputs.catalogRevision === snapshot.modelInputs.catalogRevision &&
+    Number(modelInputs.phaseEpoch || 0) === Number(snapshot.modelInputs.phaseEpoch || 0) &&
     (modelInputs.runtimeBillingMode || '') === (snapshot.modelInputs.runtimeBillingMode || '') &&
     (modelInputs.cliBillingMode || '') === (snapshot.modelInputs.cliBillingMode || '') &&
     (modelInputs.externalChannelBindingsSig || '') ===
       (snapshot.modelInputs.externalChannelBindingsSig || '') &&
     Boolean(modelInputs.hasOfficialSubscriptionBuckets !== false) ===
       Boolean(snapshot.modelInputs.hasOfficialSubscriptionBuckets !== false) &&
-    isDeepStrictEqual(modelInputs.dynamicModelMap, snapshot.modelInputs.dynamicModelMap) &&
+    sameStableDynamicModelMap(modelInputs.dynamicModelMap, snapshot.modelInputs.dynamicModelMap) &&
     sameUsageEntries(snapshot.entries, allEntriesToAggregate);
   const previous = sameSnapshot ? snapshot.ranges.get(rangeCacheKey) : null;
   if (previous) {
@@ -354,6 +361,7 @@ export function aggregateMultiWindowUsage({
   const modelBreakdown = finalizeModelBreakdownMap(perModelStats);
   const topConversations = finalizeTopConversationsMap(perConvStats);
   const topWorkspaces = finalizeTopWorkspacesMap(perWorkspaceStats);
+  const { modelCongestion } = finalizeModelCongestion(congestionAcc);
 
   const formatCycleSummary = (b) => {
     const fin = finalizeUsageBucket(b);
@@ -504,6 +512,7 @@ export function aggregateMultiWindowUsage({
     modelBreakdown,
     topConversations,
     topWorkspaces,
+    modelCongestion,
     poolCycleStats,
     poolsWeeklySummary,
     externalChannelStats,
@@ -543,7 +552,28 @@ export function aggregateMultiWindowUsage({
       const entrySteps = entry.steps || [];
       for (let sIdx = 0; sIdx < entrySteps.length; sIdx++) {
         const st = entrySteps[sIdx];
-        if (!st || typeof st !== 'object' || st.isFailedAttemptStep) continue;
+        if (!st || typeof st !== 'object') continue;
+        if (st.isFailedAttemptStep) {
+          accumulateFailedAttemptIntoCongestionIfInWindow({
+            congestionAcc,
+            st,
+            entryOwner,
+            selectedWindow,
+            weekStartMs: presetWindows.week.startMs,
+            cycleStartFallbackMs: presetWindows.cycle.startMs,
+            effectiveCyclePool,
+            isCustomWeeklyMode,
+            normalizedQuotaAccount,
+            nowMs,
+            resolveStepModel,
+            poolCycleBuckets,
+            poolByModel,
+            hasDedicatedCarbonPool,
+            hasDedicatedArgonPool,
+            entryBillingCtx,
+          });
+          continue;
+        }
         const nextSt = entrySteps[sIdx + 1] || null;
         const stepOwner = normalizeUsageOwnerAccount(st.accountName) || entryOwner;
         const includeInQuotaPools =
@@ -782,6 +812,7 @@ export function aggregateMultiWindowUsage({
               costUsd: resolvedCost,
               unpricedCalls: unpriced,
               mInfo,
+              modelKey: st.modelKey || '',
               responseModel: st.responseModel || '',
             });
           }
@@ -811,6 +842,7 @@ export function aggregateMultiWindowUsage({
           accumulateStepIntoModelMap(sAgg.perModelStats, st, mInfo, stepCost);
 
           accumulateStepIntoModelMap(perModelStats, st, mInfo, stepCost);
+          accumulateStepIntoCongestion(congestionAcc, st, mInfo, tMs);
           accumulateStepIntoConversationMap(
             perConvStats,
             entry,

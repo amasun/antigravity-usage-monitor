@@ -19,6 +19,8 @@ import {
 } from './json-files.mjs';
 import { hasBuiltinNodeSqlite } from '../sqlite/client.mjs';
 import { createTrajectorySqliteLedger } from '../ledger/store.mjs';
+import { searchInMemoryTrajectoryEntries } from '../ledger/search.mjs';
+import { tslReadLedgerVersionMeta } from '../ledger/read.mjs';
 import { DEFAULT_REDACTED_SESSION_TITLE, computePrecomputedStepFlags, redactLedgerMetaObject, redactLedgerStepDetailObject } from '../ledger/codec.mjs';
 import { isPlainObject } from '../../core/http-helpers.mjs';
 
@@ -78,6 +80,7 @@ export function createTrajectoryCacheStore({
   writeCacheFn = null,
   shouldBypassThrottleFn = () => false,
   registerExitHook = false,
+  brainDirs = null,
 }) {
   let maxHotSessions = Math.max(1, Math.floor(Number(hotSessionLimit) || DEFAULT_HOT_SESSION_LRU_LIMIT));
   const useSqlite =
@@ -96,6 +99,7 @@ export function createTrajectoryCacheStore({
         sqliteFilePath,
         legacyJsonPath: cacheFilePath,
         loadJsonFn,
+        brainDirs,
       })
     : null;
 
@@ -505,6 +509,8 @@ export function createTrajectoryCacheStore({
     cacheFilePath,
     sqliteFilePath: useSqlite ? sqliteFilePath : '',
     isSqliteBacked: useSqlite,
+    isLoaded: () => loadedOnce,
+    getSqliteFilePath: () => (useSqlite ? sqliteFilePath : ''),
     cacheState: state,
     cancelFlushTimer,
     syncExternalChangesNow,
@@ -514,6 +520,17 @@ export function createTrajectoryCacheStore({
     getSessionScanOverlay() {
       if (!loadedOnce) return null;
       if (!useSqlite) return { replace: true, entries: Object.entries(cacheObj) };
+      const localVer = sqliteLedger?.getLocalVersion?.();
+      const diskVer = localVer ? tslReadLedgerVersionMeta(sqliteFilePath) : null;
+      const diskSynced = Boolean(
+        diskVer &&
+          localVer &&
+          diskVer.epoch === localVer.epoch &&
+          diskVer.writeSeq === localVer.writeSeq
+      );
+      if (diskSynced && !pendingEpochBump) {
+        return { replace: true, entries: Object.entries(cacheObj) };
+      }
       const entries = [];
       for (const id of dirtyUpserts) entries.push([id, cacheObj[byLower.get(id)]]);
       for (const id of dirtyRemovals) entries.push([id, null]);
@@ -847,6 +864,30 @@ export function createTrajectoryCacheStore({
         rekeyedCount: Math.max(dbRes.rekeyedCount, memMoved),
         pairs: movedPairs,
       };
+    },
+    backfillSearchIndex(options = {}) {
+      ensureLoaded();
+      if (useSqlite && sqliteLedger) {
+        if (dirtyUpserts.size > 0 || dirtyRemovals.size > 0 || pendingEpochBump) {
+          flushTrajectoryCacheNow();
+        }
+        return sqliteLedger.backfillSearchIndex(options);
+      }
+      return { indexed: 0, remaining: 0 };
+    },
+    searchSessions(options = {}) {
+      ensureLoaded();
+      syncExternalIfDue();
+      if (useSqlite && sqliteLedger) {
+        if (dirtyUpserts.size > 0 || dirtyRemovals.size > 0 || pendingEpochBump) {
+          flushTrajectoryCacheNow();
+        }
+        return sqliteLedger.searchSessions(options);
+      }
+      return searchInMemoryTrajectoryEntries(Object.entries(cacheObj), {
+        ...options,
+        brainDirs: options.brainDirs || brainDirs,
+      });
     },
     persistTrajectoryCacheIfNeeded,
     flushTrajectoryCacheNow,

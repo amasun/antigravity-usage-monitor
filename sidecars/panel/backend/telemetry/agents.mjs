@@ -2,6 +2,7 @@
 
 import { LOCAL_ENDPOINT_ID } from '../../shared/window-bridge-protocol.mjs';
 import { derivePromptCacheModelGroupId } from '../../shared/settings-normalization.mjs';
+import { sameStableDynamicModelMap } from '../pricing/model-pricing.mjs';
 import { buildScopedModelBreakdown } from '../usage/calculation.mjs';
 import {
   enrichActiveConversationSteps,
@@ -12,6 +13,7 @@ import {
   readTrajectoryModelFacts,
 } from './steps.mjs';
 import { extractLiveActivity, parseSwarmWorkerRole } from '../metrics/activity.mjs';
+import { mergeCacheMissSummaries } from '../metrics/cache-attribution.mjs';
 import { isDeepStrictEqual } from 'node:util';
 import {
   roundMetric,
@@ -136,7 +138,8 @@ function prepareAgentSteps(
       isDeepStrictEqual(previous.agentFields, agentFields) &&
       previous.catalogRevision === reuseInputs.catalogRevision &&
       previous.phaseEpoch === reuseInputs.phaseEpoch &&
-      isDeepStrictEqual(previous.dynamicModelMap, reuseInputs.dynamicModelMap) &&
+      (previous.promptCacheTtlSig || '') === (reuseInputs.promptCacheTtlSig || '') &&
+      sameStableDynamicModelMap(previous.dynamicModelMap, reuseInputs.dynamicModelMap) &&
       isDeepStrictEqual(previous.fallbackStaticContext || null, fallbackStaticContext || null) &&
       sameFallbackUpstreams(previous.fallbackUpstreams, facts.fallbackModelKeys, upstream)
     ) {
@@ -144,7 +147,13 @@ function prepareAgentSteps(
       return previous.prepared;
     }
   }
-  const enrichedRes = enrichActiveConversationSteps(rawSteps, resolveStepModel, upstream, agentFields);
+  const enrichedRes = enrichActiveConversationSteps(
+    rawSteps,
+    resolveStepModel,
+    upstream,
+    agentFields,
+    reuseInputs?.promptCacheTtlSettings || null
+  );
   const taggedSteps = enrichedRes.enrichedActiveSteps;
   const liveTaggedSteps = taggedSteps.filter((st) => !st?.isReverted);
   const latestLiveEnriched =
@@ -167,6 +176,7 @@ function prepareAgentSteps(
       agentFields,
       catalogRevision: reuseInputs.catalogRevision,
       phaseEpoch: reuseInputs.phaseEpoch,
+      promptCacheTtlSig: reuseInputs.promptCacheTtlSig || '',
       dynamicModelMap: reuseInputs.dynamicModelMap,
       fallbackStaticContext: fallbackStaticContext || null,
       fallbackUpstreams: snapshotFallbackUpstreams(facts.fallbackModelKeys, upstream),
@@ -293,7 +303,10 @@ export function buildAgentUnitTelemetry({
         : 0,
       latestCacheHitPct: ctxRes.latestCacheHitPct,
       sessionCacheHitPct: ctxRes.sessionCacheHitPct,
+      cacheMissSummary: enrichedRes.cacheMissSummary,
       hasKnownModel: Boolean(latestModel?.hasKnownModel),
+      activeModelKey: latestModel?.modelKey || '',
+      latestModelKey: latestModel?.modelKey || '',
       activeBaseModelShort: latestModel?.baseModelShort || '',
       activeBaseModelLabel: latestModel?.baseModelLabel || '',
       activeModelShort: latestModel?.modelShort || '模型未知',
@@ -490,7 +503,8 @@ export function buildActiveConversationAssembly({
     cachedAssembly.subRawStepsList.every((s, idx) => s === subRawStepsList[idx]) &&
     cachedAssembly.catalogRevision === modelInputs.catalogRevision &&
     cachedAssembly.phaseEpoch === modelInputs.phaseEpoch &&
-    isDeepStrictEqual(cachedAssembly.dynamicModelMap, modelInputs.dynamicModelMap) &&
+    (cachedAssembly.promptCacheTtlSig || '') === (modelInputs.promptCacheTtlSig || '') &&
+    sameStableDynamicModelMap(cachedAssembly.dynamicModelMap, modelInputs.dynamicModelMap) &&
     sameFallbackUpstreams(
       cachedAssembly.fallbackUpstreams,
       combinedFallbackKeys,
@@ -665,6 +679,11 @@ export function buildActiveConversationAssembly({
       (a, b) => a.turnIndex - b.turnIndex
     );
     if (mainTurns.length > 0) {
+      const mainTurnsByStart = mainTurns
+        .slice()
+        .sort((a, b) => a.startMs - b.startMs || a.turnIndex - b.turnIndex);
+      let turnCursor = 0;
+      let runningMaxTurn = null;
       const seenRootStarts = new Set();
       for (const st of allCombinedEnrichedSteps) {
         if (st.isReverted) {
@@ -684,13 +703,14 @@ export function buildActiveConversationAssembly({
           matched = mainTurnByIdx.get(st.turnIndex) || null;
         } else {
           const ts = st.createdAtMs || 0;
-          for (let k = mainTurns.length - 1; k >= 0; k--) {
-            if (ts >= mainTurns[k].startMs) {
-              matched = mainTurns[k];
-              break;
+          while (turnCursor < mainTurnsByStart.length && mainTurnsByStart[turnCursor].startMs <= ts) {
+            const candTurn = mainTurnsByStart[turnCursor];
+            if (!runningMaxTurn || candTurn.turnIndex > runningMaxTurn.turnIndex) {
+              runningMaxTurn = candTurn;
             }
+            turnCursor += 1;
           }
-          if (!matched) matched = mainTurns[0];
+          matched = runningMaxTurn || mainTurns[0];
         }
         if (matched) {
           st.rootTurnIndex = matched.turnIndex;
@@ -854,7 +874,10 @@ export function buildActiveConversationAssembly({
       latestPromptTokens: latestMetricAgent.latestPromptTokens ?? 0,
       latestCacheHitPct: latestMetricAgent.latestCacheHitPct,
       sessionCacheHitPct: combinedSessionCacheHitPct,
+      cacheMissSummary: mergeCacheMissSummaries(allAgents.map((a) => a.cacheMissSummary)),
       hasKnownModel: Boolean(latestMetricAgent.hasKnownModel),
+      activeModelKey: latestMetricAgent.activeModelKey || '',
+      latestModelKey: latestMetricAgent.latestModelKey || latestMetricAgent.activeModelKey || '',
       activeBaseModelShort: latestMetricAgent.activeBaseModelShort || '',
       activeBaseModelLabel: latestMetricAgent.activeBaseModelLabel || '',
       activeModelShort: latestMetricAgent.activeModelShort,
@@ -923,7 +946,10 @@ export function buildActiveConversationAssembly({
     latestPromptTokens: mainAgentTelemetry.latestPromptTokens,
     latestCacheHitPct,
     sessionCacheHitPct,
+    cacheMissSummary: mainAgentTelemetry.cacheMissSummary,
     hasKnownModel: mainAgentTelemetry.hasKnownModel,
+    activeModelKey: mainAgentTelemetry.activeModelKey || '',
+    latestModelKey: mainAgentTelemetry.latestModelKey || mainAgentTelemetry.activeModelKey || '',
     activeBaseModelShort: mainAgentTelemetry.activeBaseModelShort,
     activeBaseModelLabel: mainAgentTelemetry.activeBaseModelLabel,
     activeModelShort: mainAgentTelemetry.activeModelShort,
@@ -954,6 +980,7 @@ export function buildActiveConversationAssembly({
     assemblyMetaSig,
     catalogRevision: modelInputs.catalogRevision,
     phaseEpoch: modelInputs.phaseEpoch,
+    promptCacheTtlSig: modelInputs.promptCacheTtlSig || '',
     dynamicModelMap: modelInputs.dynamicModelMap,
     fallbackUpstreams: snapshotFallbackUpstreams(combinedFallbackKeys, knownUpstreamByModelKey),
     stepBudget: assemblyStepBudget,

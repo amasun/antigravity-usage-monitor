@@ -28,6 +28,8 @@ import { executeBridgeRelaunchAction } from '../backend/api/settings.mjs';
 import {
   isAllowedBridgeOrigin,
 } from '../backend/bridge/transports.mjs';
+import { buildWindowRemoteRpcExpression } from '../backend/bridge/window-rpc.mjs';
+import { extractActiveBackgroundTasks } from '../backend/metrics/activity.mjs';
 import {
   ensureIdeRemoteDebuggingArgv,
   ensureRemoteDebuggingInArgvText,
@@ -773,6 +775,9 @@ test('Compiled app.js mounts dual Shadow DOM hosts, tracks /c/<uuid> routes, pro
     showStepFilterToolbar: false,
     modelDisplayMode: 'short',
     showUpstreamModel: false,
+    modelHideVendorPrefix: false,
+    modelPlaceholderCodeMode: 'off',
+    modelHideEffortSuffix: false,
     weeklyLimitMode: 'official',
     weeklyTokenBudget: 150000000,
     weeklyCostBudget: 100,
@@ -2598,20 +2603,37 @@ test('Compiled app.js mounts dual Shadow DOM hosts, tracks /c/<uuid> routes, pro
     assert.ok(otherSelects[1].classList.contains('proxy-protocol-select'));
     assert.equal(otherPane.querySelector('.settings-proxy-panel').hasAttribute('hidden'), false);
 
-    // Toggle stepModelSelect: short -> upstream -> upstream_compact
-    assert.ok(modelFormatSelectEl.querySelector('.select-label').textContent.includes('精简代号'));
+    // Toggle stepModelSelect: label -> upstream -> label, plus orthogonal model display switches
+    assert.equal(otherPane.querySelector('.model-display-preview'), null, 'ModelDisplayCard omits redundant preview strip');
+    assert.ok(modelFormatSelectEl.querySelector('.select-label').textContent.includes('官方名称'));
     modelFormatSelectEl.querySelector('.select-trigger').dispatchEvent({ type: 'click', stopPropagation() {} });
+    assert.equal(modelFormatSelectEl.querySelectorAll('.select-option').length, 2, 'ModelDisplayCard offers 2 orthogonal base styles (label / upstream)');
     modelFormatSelectEl.querySelectorAll('.select-option')[1].dispatchEvent({ type: 'click', stopPropagation() {} });
     await new Promise((r) => setTimeout(r, 30));
     assert.equal(mockSettings.modelDisplayMode, 'upstream');
     assert.equal(mockSettings.showUpstreamModel, true);
     assert.ok(modelFormatSelectEl.querySelector('.select-label').textContent.includes('原始模型 ID'));
     modelFormatSelectEl.querySelector('.select-trigger').dispatchEvent({ type: 'click', stopPropagation() {} });
-    modelFormatSelectEl.querySelectorAll('.select-option')[2].dispatchEvent({ type: 'click', stopPropagation() {} });
+    modelFormatSelectEl.querySelectorAll('.select-option')[0].dispatchEvent({ type: 'click', stopPropagation() {} });
     await new Promise((r) => setTimeout(r, 30));
-    assert.equal(mockSettings.modelDisplayMode, 'upstream_compact');
-    assert.equal(mockSettings.showUpstreamModel, true);
-    assert.ok(modelFormatSelectEl.querySelector('.select-label').textContent.includes('去前缀原始 ID'));
+    assert.equal(mockSettings.modelDisplayMode, 'label');
+    assert.equal(mockSettings.showUpstreamModel, false);
+    assert.ok(modelFormatSelectEl.querySelector('.select-label').textContent.includes('官方名称'));
+
+    const modelOptionRows = otherPane.querySelectorAll('.model-display-option-row');
+    assert.equal(modelOptionRows.length, 3, 'ModelDisplayCard renders code / prefix / effort controls');
+    const codeAppendBtn = modelOptionRows[0].querySelectorAll('.seg-btn')[1];
+    const hidePrefixOnBtn = modelOptionRows[1].querySelectorAll('.seg-btn')[0];
+    const hideEffortOnBtn = modelOptionRows[2].querySelectorAll('.seg-btn')[0];
+    codeAppendBtn.dispatchEvent({ type: 'click', stopPropagation() {} });
+    await new Promise((r) => setTimeout(r, 25));
+    assert.equal(mockSettings.modelPlaceholderCodeMode, 'append');
+    hidePrefixOnBtn.dispatchEvent({ type: 'click', stopPropagation() {} });
+    await new Promise((r) => setTimeout(r, 25));
+    assert.equal(mockSettings.modelHideVendorPrefix, true);
+    hideEffortOnBtn.dispatchEvent({ type: 'click', stopPropagation() {} });
+    await new Promise((r) => setTimeout(r, 25));
+    assert.equal(mockSettings.modelHideEffortSuffix, true);
 
     const [contextModel, contextWindow] = otherSelects.slice(6);
     const selectOption = (select, index) => {
@@ -2703,10 +2725,13 @@ test('Compiled app.js mounts dual Shadow DOM hosts, tracks /c/<uuid> routes, pro
     // Two-step confirm for Reset All Settings: 1st click arms confirm, 2nd click resets all settings
     resetAllBtn.dispatchEvent({ type: 'click', stopPropagation() {} });
     assert.equal(resetAllBtn.classList.contains('btn-danger-confirm'), true, '1st click arms confirmation state');
-    assert.equal(mockSettings.modelDisplayMode, 'upstream_compact', 'Not yet reset on 1st click');
+    assert.equal(mockSettings.modelDisplayMode, 'label', 'Not yet reset on 1st click');
     resetAllBtn.dispatchEvent({ type: 'click', stopPropagation() {} });
     await new Promise((r) => setTimeout(r, 260));
     assert.equal(mockSettings.modelDisplayMode, 'short', '2nd click resets modelDisplayMode to default');
+    assert.equal(mockSettings.modelHideVendorPrefix, false, 'Reset restores modelHideVendorPrefix to false');
+    assert.equal(mockSettings.modelPlaceholderCodeMode, 'off', 'Reset restores modelPlaceholderCodeMode to off');
+    assert.equal(mockSettings.modelHideEffortSuffix, false, 'Reset restores modelHideEffortSuffix to false');
     assert.equal(mockSettings.developerModeEnabled, false, 'Reset restores developerModeEnabled to false');
     assert.equal(mockSettings.riskyFeaturesEnabled, false, 'Reset restores riskyFeaturesEnabled to false');
     assert.equal(mockSettings.contextWindowRiskAccepted, false, 'Reset restores contextWindowRiskAccepted to false');
@@ -2884,10 +2909,12 @@ test('Compiled app.js mounts dual Shadow DOM hosts, tracks /c/<uuid> routes, pro
     stepRows[0].children[0].onmouseleave();
     assert.equal(turnPromptTipEl.hasAttribute('hidden'), true, 'Leaving cell hides turn prompt preview');
 
-    // Verify '按步查看' multi-select model filter (visible when >1 model) & '总汇总' sub-tab rename
+    // Verify 3-segment sub-tab ('按轮', '按步查看', '总汇总') & multi-select model filter (visible when >1 model)
     const stepsHeaderSegBtns = stepsPane.querySelector('.steps-header-controls').querySelectorAll('.seg-btn');
-    assert.equal(stepsHeaderSegBtns[0].textContent, '按步查看 (2)');
-    assert.equal(stepsHeaderSegBtns[1].textContent, '总汇总', 'Second sub-tab renamed cleanly to 总汇总');
+    assert.equal(stepsHeaderSegBtns.length, 3);
+    assert.equal(stepsHeaderSegBtns[0].textContent, '按轮');
+    assert.equal(stepsHeaderSegBtns[1].textContent, '按步查看 (2)');
+    assert.equal(stepsHeaderSegBtns[2].textContent, '总汇总', 'Third sub-tab cleanly labeled 总汇总');
 
     const stepsModelSelectEl = stepsPane.querySelector('.steps-inline-model-select');
     assert.ok(stepsModelSelectEl, 'Inline model multi-select mounted in 按步查看 header');
@@ -2908,7 +2935,7 @@ test('Compiled app.js mounts dual Shadow DOM hosts, tracks /c/<uuid> routes, pro
       1,
       'Filtering 按步查看 by Gemini 4 Hydrogen narrows table to 1 matching row'
     );
-    assert.equal(stepsHeaderSegBtns[0].textContent, '按步查看 (1/2)');
+    assert.equal(stepsHeaderSegBtns[1].textContent, '按步查看 (1/2)');
     // Reset 按步查看 model filter back to 全部模型
     stepsModelSelectEl
       .querySelectorAll('.select-option')
@@ -2918,7 +2945,7 @@ test('Compiled app.js mounts dual Shadow DOM hosts, tracks /c/<uuid> routes, pro
     assert.equal(stepsPane.querySelectorAll('.data-table')[0].children[1].children.length, 2);
 
     // Switch to '总汇总' sub-tab and verify top SessionLineChart + ModelFitChart + minimalist model cards
-    stepsHeaderSegBtns[1].dispatchEvent({ type: 'click', stopPropagation() {} });
+    stepsHeaderSegBtns[2].dispatchEvent({ type: 'click', stopPropagation() {} });
     await new Promise((r) => setTimeout(r, 25));
     assert.equal(
       stepsModelSelectEl.hasAttribute('hidden'),
@@ -2964,13 +2991,13 @@ test('Compiled app.js mounts dual Shadow DOM hosts, tracks /c/<uuid> routes, pro
     lineSegBtns[4].dispatchEvent({ type: 'click', stopPropagation() {} }); // 费用
     assert.match(lineCard.querySelector('.cons-badge').textContent, /^累计 \$0\.046$/);
 
-    // Verify ModelFitChart defaults to current calling model ('gemini-4-hydrogen') on view entry
+    // Verify ModelFitChart defaults to current calling model ('Gemini 4 Hydrogen') on view entry
     const fitModelSelectEl = fitCard.querySelector('.sstep-fit-model-select');
     assert.equal(fitModelSelectEl.hasAttribute('hidden'), false, 'Fit model dropdown visible when >1 model');
     assert.equal(fitModelSelectEl.classList.contains('is-multi'), true);
     assert.equal(
       fitModelSelectEl.querySelector('.select-label').textContent,
-      'gemini-4-hydrogen',
+      'Gemini 4 Hydrogen',
       'Fit chart defaults to active calling model upon entering 总汇总'
     );
     const fitSegBtns = fitCard.querySelectorAll('.seg-btn');
@@ -2983,7 +3010,7 @@ test('Compiled app.js mounts dual Shadow DOM hosts, tracks /c/<uuid> routes, pro
     let smodelCards = modelsAnalyticsPane.querySelectorAll('.smodel-card');
     assert.equal(smodelCards.length, 2, 'Two minimalist model summary cards rendered');
     assert.equal(smodelCards[0].classList.contains('is-fit-active'), true);
-    assert.equal(smodelCards[0].querySelector('.smodel-name').textContent, 'gemini-4-hydrogen');
+    assert.equal(smodelCards[0].querySelector('.smodel-name').textContent, 'Gemini 4 Hydrogen');
     assert.match(smodelCards[0].querySelector('.cons-share-pill').textContent, /%/);
     assert.match(smodelCards[0].querySelector('.smodel-perf').textContent, /均速 92\.3 tok\/s · 首字 5\.6s · 缓存 93\.3%/);
     assert.match(
@@ -3002,7 +3029,7 @@ test('Compiled app.js mounts dual Shadow DOM hosts, tracks /c/<uuid> routes, pro
     assert.equal(smodelCards.length, 3, 'Subagent model card added in aggregated scope');
     assert.equal(
       fitModelSelectEl.querySelector('.select-label').textContent,
-      'gemini-4-hydrogen',
+      'Gemini 4 Hydrogen',
       'Fit chart model remains pinned and does NOT jump when activeModelShort switches to subagent model during polling'
     );
 
@@ -3038,9 +3065,9 @@ test('Compiled app.js mounts dual Shadow DOM hosts, tracks /c/<uuid> routes, pro
     lineModelSelectEl.querySelector('.select-trigger').dispatchEvent({ type: 'click', stopPropagation() {} });
     assert.equal(lineModelSelectEl.querySelector('.select-label').textContent, '全部模型');
 
-    // Clicking another model card ('claude-opus-4.6') updates fit target; multi-checking a second model draws 2 independent colored fit curves!
+    // Clicking another model card ('Claude Opus 4.6') updates fit target; multi-checking a second model draws 2 independent colored fit curves!
     smodelCards[1].onclick();
-    assert.equal(fitModelSelectEl.querySelector('.select-label').textContent, 'claude-opus-4.6');
+    assert.equal(fitModelSelectEl.querySelector('.select-label').textContent, 'Claude Opus 4.6');
     assert.equal(smodelCards[1].classList.contains('is-fit-active'), true);
 
     fitModelSelectEl.querySelector('.select-trigger').dispatchEvent({ type: 'click', stopPropagation() {} });
@@ -3137,7 +3164,7 @@ test('Compiled app.js mounts dual Shadow DOM hosts, tracks /c/<uuid> routes, pro
     await new Promise((r) => setTimeout(r, 20));
     smodelCards = modelsAnalyticsPane.querySelectorAll('.smodel-card');
     assert.equal(smodelCards.length, 1, 'Scoped to subagent #1 model only');
-    assert.equal(smodelCards[0].querySelector('.smodel-name').textContent, 'gemini-3-flash');
+    assert.equal(smodelCards[0].querySelector('.smodel-name').textContent, 'Gemini 3 Flash');
     assert.match(fitCard.querySelector('.cons-badge').textContent, /^1步 · 均 145 tok\/s$/);
     assert.equal(
       lineModelSelectEl.hasAttribute('hidden'),
@@ -3151,7 +3178,7 @@ test('Compiled app.js mounts dual Shadow DOM hosts, tracks /c/<uuid> routes, pro
     );
 
     // Restore sub-tab to 'steps', reset scope to 'all', and verify multi-agent rootTurnIndex rail + decoupled [主]/[子] badge toggle
-    stepsHeaderSegBtns[0].dispatchEvent({ type: 'click', stopPropagation() {} });
+    stepsHeaderSegBtns[1].dispatchEvent({ type: 'click', stopPropagation() {} });
     await new Promise((r) => setTimeout(r, 15));
     inlineScopeSelectEl
       .querySelectorAll('.select-option')
@@ -5876,7 +5903,20 @@ test('WindowOverlayShell adaptive popover width handles virtualized .is-cols-loc
       '612px',
       'Auto width must pierce .is-cols-locked, unscale pop-in scale(0.975), and include pane padding-right'
     );
+    assert.equal(
+      popEl.classList.contains('is-width-morphing'),
+      true,
+      'Widening an already-open popover activates the 150ms width/left transition class'
+    );
     assert.equal(stepTable.classList.contains('is-cols-locked'), true, 'Virtualized 138-row table stays column-locked after measuring');
+
+    // Width transition finishes cleanly and removes .is-width-morphing
+    popEl.dispatchEvent({ type: 'transitionend', target: popEl, propertyName: 'width' });
+    assert.equal(
+      popEl.classList.contains('is-width-morphing'),
+      false,
+      'Popover removes .is-width-morphing once the width transition ends'
+    );
 
     // Animation finishes -> animationend re-verifies cleanly at scale=1
     popAnimScale = 1;
@@ -5886,12 +5926,76 @@ test('WindowOverlayShell adaptive popover width handles virtualized .is-cols-loc
     await new Promise((r) => setTimeout(r, 20));
     assert.equal(popEl.style.width, '612px', 'Popover preserves exact 612px width after animationend');
 
-    // Narrowing table content (e.g. fewer columns) shrinks popover back to 540px even when previously locked with minWidth
+    // Switching from wide Steps (612px) to Summary ('models') synchronously starts the 150ms width morph,
+    // stretches chart SVGs cleanly via preserveAspectRatio="none", and clears stretch on transitionend
+    const stepsTabBtn = popEl.querySelector('.steps-panel-header .seg-btn[data-seg-value="steps"]');
+    const modelsTabBtn = popEl.querySelector('.steps-panel-header .seg-btn[data-seg-value="models"]');
+    assert.ok(stepsTabBtn && modelsTabBtn, 'Steps and Summary (models) sub-tab buttons exist in Steps header');
+    modelsTabBtn.dispatchEvent({ type: 'click', stopPropagation() {} });
+    await new Promise((r) => setTimeout(r, 10));
+    assert.equal(popEl.style.width, '540px', 'Switching to Summary shrinks popover width back to 540px');
+    assert.equal(
+      popEl.classList.contains('is-width-morphing'),
+      true,
+      'Shrinking from Steps to Summary activates .is-width-morphing'
+    );
+    assert.equal(
+      popEl.getAttribute('data-target-popover-w'),
+      '540',
+      'Popover exposes target width during width morph so charts project directly to final width'
+    );
+    const summarySvgs = popEl.querySelectorAll('.sstep-svg');
+    assert.ok(summarySvgs.length >= 2, 'Summary panel mounts both line and fit chart SVGs');
+    for (const chartSvg of summarySvgs) {
+      assert.equal(
+        chartSvg.getAttribute('preserveAspectRatio'),
+        'none',
+        'Chart SVGs use preserveAspectRatio="none" while popover width morph is active'
+      );
+    }
+    popEl.offsetWidth = 540;
+    popEl.dispatchEvent({ type: 'transitionend', target: popEl, propertyName: 'width' });
+    assert.equal(popEl.classList.contains('is-width-morphing'), false);
+    assert.equal(popEl.getAttribute('data-target-popover-w'), null);
+    for (const chartSvg of summarySvgs) {
+      assert.equal(
+        chartSvg.hasAttribute('preserveAspectRatio'),
+        false,
+        'Chart SVGs restore default aspect ratio once width morph settles'
+      );
+    }
+
+    // Switching back to Steps widens cleanly back to 612px before verifying turns follow Steps
+    stepsTabBtn.dispatchEvent({ type: 'click', stopPropagation() {} });
+    await new Promise((r) => setTimeout(r, 30));
+    popEl.offsetWidth = 612;
+    popEl.dispatchEvent({ type: 'transitionend', target: popEl, propertyName: 'width' });
+    assert.equal(popEl.style.width, '612px', 'Returning to Steps restores 612px auto width');
+
+    // Switching to 'turns' (按轮) follows '按步查看' width (612px -> zero jump!) and ignores huge prompt scrollWidth
+    const turnsTabBtn = popEl.querySelector('.steps-panel-header .seg-btn[data-seg-value="turns"]');
+    assert.ok(turnsTabBtn && stepsTabBtn, 'Turns and Steps sub-tab buttons exist in Steps header');
+    turnsTabBtn.dispatchEvent({ type: 'click', stopPropagation() {} });
+    await new Promise((r) => setTimeout(r, 30));
+    const turnsTable = popEl.querySelector('.step-turns-table');
+    assert.ok(turnsTable, 'Turns table mounted on switching to turns sub-tab');
+    turnsTable.scrollWidth = 920;
+    turnsTable.offsetWidth = 920;
+    popEl.dispatchEvent({ type: 'animationend', target: popEl });
+    await new Promise((r) => setTimeout(r, 20));
+    assert.equal(popEl.style.width, '612px', 'Turns sub-tab follows Steps tab 612px width without jumping or blowing up to 960px');
+
+    // Switching back to Steps and narrowing table content shrinks both Steps and Turns cleanly to 540px
+    stepsTabBtn.dispatchEvent({ type: 'click', stopPropagation() {} });
+    await new Promise((r) => setTimeout(r, 30));
     trueNaturalTableW = 360;
     stepTable.style.minWidth = '600px';
     popEl.dispatchEvent({ type: 'animationend', target: popEl });
     await new Promise((r) => setTimeout(r, 20));
     assert.equal(popEl.style.width, '540px', 'Auto width ignores stale locked minWidth and shrinks back to 540px');
+    turnsTabBtn.dispatchEvent({ type: 'click', stopPropagation() {} });
+    await new Promise((r) => setTimeout(r, 30));
+    assert.equal(popEl.style.width, '540px', 'Turns sub-tab follows updated 540px Steps width cleanly');
   } finally {
     ov.dispose();
   }
@@ -10764,4 +10868,120 @@ test('Antigravity 2.40.0 plain HTTP Desktop windows mount cleanly, enforce bridg
     }
     fs.rmSync(tmpDir, { recursive: true, force: true });
   }
+});
+
+test('Remote-SSH slimStepsList retains historical manage_task(kill) steps beyond tailFloor so stale background tasks reconcile cleanly', async () => {
+  const trailingSteps = Array.from({ length: 28 }, (_, i) => ({
+    type: 'CORTEX_STEP_TYPE_GREP_SEARCH',
+    status: 'CORTEX_STEP_STATUS_DONE',
+    grepSearch: { query: `q${i}`, rawOutput: 'Y'.repeat(5000) },
+    metadata: {
+      createdAt: `2026-12-14T00:10:${String(i).padStart(2, '0')}Z`,
+      sourceTrajectoryStepInfo: { stepIndex: 6 + i, cascadeId: 'conv-1' },
+    },
+  }));
+  const rawSteps = [
+    {
+      type: 'CORTEX_STEP_TYPE_USER_INPUT',
+      status: 'CORTEX_STEP_STATUS_DONE',
+      userInput: { userResponse: 'Run remote build and cleanup' },
+      metadata: {
+        createdAt: '2026-12-14T00:00:00Z',
+        sourceTrajectoryStepInfo: { stepIndex: 0, cascadeId: 'conv-1' },
+      },
+    },
+    {
+      type: 'CORTEX_STEP_TYPE_RUN_COMMAND',
+      status: 'CORTEX_STEP_STATUS_RUNNING',
+      metadata: {
+        createdAt: '2026-12-14T00:01:00Z',
+        sourceTrajectoryStepInfo: { stepIndex: 1, cascadeId: 'conv-1' },
+        toolCall: {
+          name: 'run_command',
+          argumentsJson: JSON.stringify({ CommandLine: 'npm run build', toolSummary: 'Build project artifact' }),
+        },
+      },
+      taskDetails: {
+        id: 'conv-1/task-131',
+        title: 'Build project artifact',
+        movedToBackgroundAt: '2026-12-14T00:01:05Z',
+      },
+    },
+    {
+      type: 'CORTEX_STEP_TYPE_RUN_COMMAND',
+      status: 'CORTEX_STEP_STATUS_RUNNING',
+      metadata: {
+        createdAt: '2026-12-14T00:02:00Z',
+        sourceTrajectoryStepInfo: { stepIndex: 2, cascadeId: 'conv-1' },
+        toolCall: {
+          name: 'run_command',
+          argumentsJson: JSON.stringify({ CommandLine: 'npm run worker', toolSummary: 'Remote worker' }),
+        },
+      },
+      taskDetails: {
+        id: 'conv-1/task-140',
+        title: 'Remote worker',
+        movedToBackgroundAt: '2026-12-14T00:02:05Z',
+      },
+    },
+    {
+      type: 'CORTEX_STEP_TYPE_GENERIC',
+      status: 'CORTEX_STEP_STATUS_DONE',
+      metadata: {
+        createdAt: '2026-12-14T00:03:00Z',
+        completedAt: '2026-12-14T00:03:01Z',
+        sourceTrajectoryStepInfo: { stepIndex: 3, cascadeId: 'conv-1' },
+        toolCall: {
+          name: 'manage_task',
+          argumentsJson: JSON.stringify({ Action: 'kill', TaskId: 'conv-1/task-131' }),
+        },
+      },
+    },
+    ...trailingSteps,
+  ];
+
+  const fakeWindow = {
+    location: { origin: 'https://127.0.0.1:41999', host: '127.0.0.1:41999', protocol: 'https:' },
+    __APP_CONFIG__: { csrfToken: 'tok-remote-bg' },
+    fetch: async () => ({
+      ok: true,
+      status: 200,
+      json: async () => ({
+        numTotalSteps: rawSteps.length,
+        trajectory: {
+          cascadeId: 'conv-1',
+          metadata: { createdAt: '2026-12-14T00:00:00Z' },
+          steps: rawSteps,
+          generatorMetadata: [],
+        },
+      }),
+    }),
+  };
+
+  const expr = buildWindowRemoteRpcExpression('GetCascadeTrajectory', { cascadeId: 'conv-1' }, 5000, '');
+  const out = await new Function('window', `return ${expr}`)(fakeWindow);
+  assert.equal(out.ok, true);
+  const projectedSteps = out.data.trajectory.steps;
+  assert.equal(projectedSteps[3].metadata?.toolCall?.name, 'manage_task');
+  assert.match(String(projectedSteps[3].metadata?.toolCall?.argumentsJson || ''), /conv-1\/task-131/);
+  assert.deepEqual(
+    extractActiveBackgroundTasks(projectedSteps).map((t) => t.id),
+    ['conv-1/task-140']
+  );
+
+  // When a post-task server-restart notice also appears before tailFloor, both tasks reconcile to []
+  rawSteps.splice(4, 0, {
+    type: 'CORTEX_STEP_TYPE_SYSTEM_MESSAGE',
+    status: 'CORTEX_STEP_STATUS_DONE',
+    metadata: {
+      createdAt: '2026-12-14T00:04:00Z',
+      sourceTrajectoryStepInfo: { stepIndex: 4, cascadeId: 'conv-1' },
+    },
+    systemMessage: {
+      message: '[Notice] All your background tasks have been stopped due to server restart.',
+    },
+  });
+  const outRestart = await new Function('window', `return ${expr}`)(fakeWindow);
+  assert.equal(outRestart.ok, true);
+  assert.deepEqual(extractActiveBackgroundTasks(outRestart.data.trajectory.steps), []);
 });

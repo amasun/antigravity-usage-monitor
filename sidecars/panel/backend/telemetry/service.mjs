@@ -83,7 +83,7 @@ import {
   getLocalRebuildGeneration,
   setLocalBackgroundRebuildHook,
 } from '../scanner/background-drain.mjs';
-import { loadJson, saveJson } from '../storage/cache/json-files.mjs';
+import { saveCliStatusSnapshotWithPolicy } from '../storage/cache/json-files.mjs';
 import { loadSettings } from '../settings/store.mjs';
 import { localSummaryMemo, readLocalSummarySnapshot } from '../storage/sqlite/native-summary.mjs';
 import { parseIsoMs } from '../metrics/measurement.mjs';
@@ -100,6 +100,8 @@ import { updatePoolQuotaReservationEstimates } from '../quota/reservation-tracke
 export const inFlightRequests = new Map();
 
 const CLI_STATUS_SNAPSHOT_HEARTBEAT_MS = 8000;
+const CLI_STATUS_SNAPSHOT_LIVE_MIN_INTERVAL_MS = 3000;
+const CLI_STATUS_SNAPSHOT_QUOTA_ONLY_HEARTBEAT_MS = 5 * 60_000;
 const POOL_PRIORITY_ORDER = ['Gemini', 'Argon', 'Carbon', 'Claude & GPT'];
 const inFlightTelemetrySources = new Map();
 
@@ -517,6 +519,14 @@ export async function buildTelemetryPayloadInternal(
   const reportedContextLimits = new Map();
   const knownUpstreamByModelKey = buildKnownUpstreamModelMap(reportedContextLimits, cacheStore);
   const activeEntry = findTrajectoryCacheEntry(activeCascadeId, cacheStore, { hydrate: true });
+  const promptCacheTtlSettings = {
+    promptCacheFamilyTtlSec: settings.promptCacheFamilyTtlSec,
+    promptCacheModelTtlSec: settings.promptCacheModelTtlSec,
+  };
+  const promptCacheTtlSig = JSON.stringify([
+    settings.promptCacheFamilyTtlSec || null,
+    settings.promptCacheModelTtlSec || null,
+  ]);
   const modelInputs = {
     catalogRevision: pricingCatalogRevision,
     phaseEpoch: getPricingPhaseEpoch(),
@@ -526,6 +536,8 @@ export async function buildTelemetryPayloadInternal(
     hasOfficialSubscriptionBuckets: extRuntime.hasOfficialSubscriptionBuckets,
     externalChannelBindings: extRuntime.externalChannelBindings,
     externalChannelBindingsSig: extRuntime.externalChannelBindingsSig,
+    promptCacheTtlSettings,
+    promptCacheTtlSig,
   };
   const {
     activeConversation: assembledActiveConversation,
@@ -575,27 +587,11 @@ export async function buildTelemetryPayloadInternal(
 
   // 5. 多时间窗口聚合（预设窗口 + 当前选定窗口 + 趋势 + 月序列 + 来源与模型拆解 + 各配额池独立周期统计）
   const {
-    usageRevision,
-    accountFilter, availableAccounts, hasUnattributedAccounts,
-    selectedWindow,
-    trendStartMs,
-    trendEndMs,
-    finalizedSelectedSession,
-    finalizedSelectedAccount,
-    finalizedPresets,
-    trendSeries,
-    sourcesBreakdown,
-    currentYear,
-    monthlySeries,
-    recentDailyTokens,
-    weekBucket,
-    quotaWeekBucket,
-    modelBreakdown,
-    topConversations,
-    topWorkspaces,
-    poolCycleStats,
-    poolsWeeklySummary,
-    externalChannelStats,
+    usageRevision, accountFilter, availableAccounts, hasUnattributedAccounts, selectedWindow,
+    trendStartMs, trendEndMs, finalizedSelectedSession, finalizedSelectedAccount, finalizedPresets,
+    trendSeries, sourcesBreakdown, currentYear, monthlySeries, recentDailyTokens, weekBucket,
+    quotaWeekBucket, modelBreakdown, topConversations, topWorkspaces, modelCongestion,
+    poolCycleStats, poolsWeeklySummary, externalChannelStats,
   } = aggregateMultiWindowUsage({
     filterOpts,
     cycleAnchors,
@@ -945,6 +941,7 @@ export async function buildTelemetryPayloadInternal(
       sourcesBreakdown,
       topConversations: enrichTopConversationTitles(topConversations, conversations),
       topWorkspaces: enrichTopWorkspaces(topWorkspaces, conversations),
+      modelCongestion,
       ...(selectedSafetyRange ? { safetyRange: selectedSafetyRange } : {}),
       monthlyYear: currentYear,
       monthlySeries,
@@ -988,6 +985,7 @@ export async function buildTelemetryPayloadInternal(
       weeklyCostBudget: settings.weeklyCostBudget,
       catalogRevision: modelInputs.catalogRevision,
       phaseEpoch: modelInputs.phaseEpoch,
+      promptCacheTtlSig,
       basePayload: {
         endpoint: finalPayload.endpoint,
         uiBundleVersion: finalPayload.uiBundleVersion,
@@ -1026,7 +1024,10 @@ export async function buildTelemetryPayloadInternal(
 
     if (!isRemote && lsRuntimeEndpoint.addr !== 'test.invalid') {
       try {
-        persistCliStatusSnapshot(finalPayload);
+        persistCliStatusSnapshot(finalPayload, Date.now(), {
+          enableCliStatusLine:
+            settings.enableCliStatusLine !== false && finalPayload?.cliStatusLine?.installed !== false,
+        });
       } catch {
         // 快照落盘属于旁路辅助能力，任何异常绝不阻断主遥测响应
       }
@@ -1036,19 +1037,14 @@ export async function buildTelemetryPayloadInternal(
   return finalPayload;
 }
 
-export function persistCliStatusSnapshot(finalPayload, updatedAtMs = Date.now()) {
+export function persistCliStatusSnapshot(finalPayload, updatedAtMs = Date.now(), options = {}) {
   const snapshot = buildCliStatusSnapshot(finalPayload, updatedAtMs);
-  const previous = loadJson(CLI_STATUS_SNAPSHOT_FILE, null);
-  const ageMs = updatedAtMs - previous?.updatedAtMs;
-  // 与磁盘上的快照比较，兼容同一数据目录下的其他写入者，并给 CLI 的 20 秒有效期留出轮询余量。
-  if (
-    ageMs >= 0 &&
-    ageMs < CLI_STATUS_SNAPSHOT_HEARTBEAT_MS &&
-    JSON.stringify({ ...previous, updatedAtMs }) === JSON.stringify(snapshot)
-  ) {
-    return;
-  }
-  saveJson(CLI_STATUS_SNAPSHOT_FILE, snapshot);
+  return saveCliStatusSnapshotWithPolicy(CLI_STATUS_SNAPSHOT_FILE, snapshot, updatedAtMs, {
+    enableCliStatusLine: options?.enableCliStatusLine !== false,
+    heartbeatMs: CLI_STATUS_SNAPSHOT_HEARTBEAT_MS,
+    liveMinIntervalMs: CLI_STATUS_SNAPSHOT_LIVE_MIN_INTERVAL_MS,
+    quotaOnlyHeartbeatMs: CLI_STATUS_SNAPSHOT_QUOTA_ONLY_HEARTBEAT_MS,
+  });
 }
 
 export function buildCliStatusSnapshot(finalPayload, updatedAtMs = Date.now()) {

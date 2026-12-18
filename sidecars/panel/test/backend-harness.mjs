@@ -30,6 +30,22 @@ import {
   summarizeTtft,
   roundMetric,
 } from '../backend/metrics/measurement.mjs';
+import {
+  CACHE_MISS_REASON_KEYS,
+  CACHE_MISS_MIN_PROMPT_TOKENS,
+  CACHE_MISS_MIN_UNCACHED_INPUT_TOKENS,
+  CACHE_MISS_LOW_HIT_RATE_PCT,
+  CACHE_MISS_DROP_PP,
+  CACHE_STATIC_CHANNEL_FIELDS,
+  formatCacheDiagnosisSig,
+  diagnoseStepCacheMiss,
+  createCacheAttributionTracker,
+  createCacheMissAccumulator,
+  accumulateCacheDiagnosis,
+  finalizeCacheMissSummary,
+  mergeCacheMissSummaries,
+  annotateStepsWithCacheDiagnosis,
+} from '../backend/metrics/cache-attribution.mjs';
 import { extractContextBreakdown } from '../backend/metrics/context.mjs';
 import {
   classifyStepAnomalyError,
@@ -57,6 +73,20 @@ export const DEFAULT_METRICS_BINDINGS = {
   MIN_SPEED_DURATION_SECONDS,
   MIN_MEAN_OUTPUT_TOKENS,
   parseIsoMs,
+  CACHE_MISS_REASON_KEYS,
+  CACHE_MISS_MIN_PROMPT_TOKENS,
+  CACHE_MISS_MIN_UNCACHED_INPUT_TOKENS,
+  CACHE_MISS_LOW_HIT_RATE_PCT,
+  CACHE_MISS_DROP_PP,
+  CACHE_STATIC_CHANNEL_FIELDS,
+  formatCacheDiagnosisSig,
+  diagnoseStepCacheMiss,
+  createCacheAttributionTracker,
+  createCacheMissAccumulator,
+  accumulateCacheDiagnosis,
+  finalizeCacheMissSummary,
+  mergeCacheMissSummaries,
+  annotateStepsWithCacheDiagnosis,
   extractContextBreakdown,
   classifyStepAnomalyError,
   estimateImageGenStepUsage,
@@ -114,6 +144,7 @@ export const BACKEND_MODULE_FILES = [
   '../backend/storage/ledger/codec.mjs',
   '../backend/storage/cache/json-files.mjs',
   '../backend/storage/ledger/read.mjs',
+  '../backend/storage/ledger/search.mjs',
   '../backend/storage/ledger/store.mjs',
   '../backend/storage/cache/store.mjs',
   '../backend/storage/cache/local-store.mjs',
@@ -486,6 +517,9 @@ export function backendHarness({
         const qs=await state.quotaSummary;
         if(qs instanceof Error) throw qs;
         return {ok:true,json:async()=>({response:qs})};
+      }
+      if (method === 'GetGeminiApiKeyStatus' && state.geminiApiKeyStatus instanceof Error) {
+        throw state.geminiApiKeyStatus;
       }
       const data={GetUserStatus:{userStatus:state.userStatus},GetAvailableModels:{response:{models:availableModels}},GetGeminiApiKeyStatus:state.geminiApiKeyStatus||{},GetAllCascadeTrajectories:{trajectorySummaries:state.summaries}}[method];
       return {ok:true,json:async()=>data};

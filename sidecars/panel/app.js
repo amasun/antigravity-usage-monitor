@@ -2,7 +2,7 @@
 'use strict';
 
 // --- shared/settings-normalization.mjs ---
-const { SUPPORTED_LOCALE_ENTRIES, SUPPORTED_LOCALES, SUPPORTED_LANGUAGES, THEME_ACCENT_KEYS, FONT_SCALE_KEYS, TOPBAR_SLOT_KEYS, DEFAULT_TOPBAR_SLOTS, MIN_TOPBAR_SLOTS, MAX_TOPBAR_SLOTS, DEFAULT_CLI_STATUSLINE_SLOTS, MIN_CLI_STATUSLINE_SLOTS, MAX_CLI_STATUSLINE_SLOTS, CLI_STATUSLINE_PRESETS, OVERVIEW_MODULE_KEYS, DEFAULT_OVERVIEW_MODULES, DEFAULT_HOVER_MODULES, METRIC_CARD_STYLES, HOVER_METRIC_STYLES, DEFAULT_OVERVIEW_METRIC_STYLE, DEFAULT_HOVER_METRIC_STYLE, DEFAULT_HOVER_SYNC_OVERVIEW_METRICS, MAX_LARGE_METRIC_SLOTS, METRIC_GRID_COLS, METRIC_GRID_ROWS, DEFAULT_METRIC_ROWS, DEFAULT_OVERVIEW_METRIC_ROWS, DEFAULT_HOVER_METRIC_ROWS, METRIC_CARD_SIZES, DEFAULT_OVERVIEW_METRIC_SIZES, DEFAULT_HOVER_METRIC_SIZES, METRIC_TEXT_MODES, DEFAULT_METRIC_TEXT_MODE, DEFAULT_OVERVIEW_METRIC_TEXT_MODE, DEFAULT_HOVER_METRIC_TEXT_MODE, MAX_OVERVIEW_METRICS, OVERVIEW_METRIC_KEYS, DEFAULT_OVERVIEW_METRICS, DEFAULT_HOVER_METRICS, STEP_TABLE_COLUMN_KEYS, DEFAULT_STEP_TABLE_COLUMNS, DEFAULT_STEP_TOKEN_COMBO_FORMAT, STEP_TOKEN_SEGMENT_ALIASES, POPOVER_WIDTH_MODES, MIN_POPOVER_WIDTH, MAX_POPOVER_WIDTH, DEFAULT_POPOVER_WIDTH, resolveLocaleFromLanguageTag, normalizeLanguageSetting, normalizeThemeAccent, normalizeFontScale, normalizeModelDisplayMode, normalizePopoverWidthMode, normalizePopoverWidth, parseStepTokenComboSegments, normalizeStepTokenComboFormat, normalizePluginUpdateMode, normalizeWindowMountMode, VSCODE_MOUNT_MODES, DEFAULT_VSCODE_MOUNT_MODE, normalizeVsCodeMountMode, normalizeWeeklyLimitMode, normalizeTopbarCapsuleSlots, normalizeCliStatusLineSlots, resolveEffectiveCliStatusLineSlots, normalizeOverviewMetrics, normalizeOverviewModules, normalizeHoverModules, normalizeMetricCardStyle, normalizeOverviewMetricStyle, normalizeHoverMetricStyle, normalizeMetricGridRows, normalizeOverviewMetricRows, normalizeHoverMetricRows, normalizeMetricCardSize, normalizeMetricCardSizes, normalizeOverviewMetricSizes, normalizeHoverMetricSizes, normalizeMetricTextMode, normalizeOverviewMetricTextMode, normalizeHoverMetricTextMode, deriveMetricCardStyleFromLayout, packMetricBentoLayout, normalizeHoverSyncOverviewMetrics, normalizeHoverMetrics, resolveEffectiveMetricMatrixConfig, normalizeStepTableColumns, normalizeStandalonePort, normalizeModernUi, CONTEXT_AGENT_MODES, DEFAULT_CONTEXT_AGENT_MODE, TOPBAR_MULTI_SESSION_MODES, DEFAULT_TOPBAR_MULTI_SESSION_MODE, normalizeTopbarMultiSessionMode, isTopbarMultiSessionVisible, QUOTA_DISPLAY_MODES, DEFAULT_QUOTA_DISPLAY_MODE, normalizeQuotaDisplayMode, QUOTA_RESET_TIME_FORMATS, DEFAULT_QUOTA_RESET_TIME_FORMAT, normalizeQuotaResetTimeFormat, QUOTA_PACE_MARKER_MODES, DEFAULT_QUOTA_PACE_MARKER, normalizeQuotaPaceMarker, ACCOUNT_QUOTA_REFRESH_MINUTES, DEFAULT_ACCOUNT_QUOTA_REFRESH_MINUTES, normalizeAccountQuotaRefreshMinutes, ACCOUNT_AUTO_SWITCH_THRESHOLDS, DEFAULT_ACCOUNT_AUTO_SWITCH_THRESHOLD, normalizeAccountAutoSwitchThreshold, normalizeContextAgentMode, normalizeExperimentalQuotaReservation, normalizeExperimentalModernUi, normalizeAutoConfigureLaunch, normalizeEnableRemoteSshTelemetry, normalizeEnableCliUsageHook, normalizeDeveloperModeEnabled, DEVELOPER_EXPERIMENT_VALUE_TYPES, MAX_DEVELOPER_EXPERIMENT_MODELS, MAX_DEVELOPER_EXPERIMENTS_PER_MODEL, MAX_DEVELOPER_UNIGNORE_PER_MODEL, MAX_DEVELOPER_EXPERIMENT_VALUE_LEN, normalizeDeveloperExperimentOverrides, countDeveloperExperimentOverrides, hasDeveloperExperimentOverrides, isDeveloperExperimentFeatureActive, getActiveDeveloperExperimentOverrides, getActiveDeveloperProxyOptions, hasActiveDeveloperExperimentOverrides, normalizeRiskyFeaturesEnabled, isRiskyFeaturesGateOpen, isContextWindowFeatureActive, isAccountSwitchFeatureActive, STAGE_COLOR_TOKENS, METRIC_STAGE_FAMILY_KEYS, METRIC_STAGE_FAMILY_DEFS, CONTEXT_UI_CHANNEL_KEYS, QUOTA_LEGEND_ITEM_KEYS, CAPSULE_HOVER_MODES, DEFAULT_CAPSULE_HOVER_MODE, DEFAULT_HOVER_INTERACTIVE, CAPSULE_CLICK_ACTIONS, DEFAULT_CAPSULE_CLICK_ACTION, MULTI_SESSION_CAPSULE_STYLES, DEFAULT_MULTI_SESSION_CAPSULE_STYLE, CAPSULE_PCT_SLOT_KEYS, CAPSULE_GRAPHIC_MODES, CAPSULE_CONTEXT_HOVER_LEGEND_MODES, DEFAULT_CAPSULE_CONTEXT_HOVER_LEGEND_MODE, CLI_GRAPHIC_MODES, SLOT_DENSITY_MODES, STEP_COLORABLE_COLUMN_KEYS, STEP_UNIT_COLUMN_KEYS, MAX_CUSTOM_STRUCTURE_PRESETS, DEFAULT_MODULE_CONFIGS, DEFAULT_HOVER_MODULE_CONFIGS, cloneDefaultHoverModuleConfigs, normalizeStageColorValue, getDefaultMetricStageRule, normalizeSingleMetricStageRule, isDefaultMetricStageRule, normalizeMetricStageRules, resolveMetricStageRule, resolveMetricStageFamilyForKey, normalizeContextChannelColors, normalizeCapsuleHoverMode, normalizeHoverInteractive, normalizeCapsuleClickAction, normalizeMultiSessionCapsuleStyle, normalizeCapsuleContextHoverLegendMode, getDefaultCapsuleSlotConfig, resolveCapsuleSlotConfig, normalizeCapsuleSlotConfigs, DEFAULT_COMPOSER_MOUNT_ZONE, COMPOSER_MOUNT_ZONES, CAPSULE_MOUNT_ZONES, CAPSULE_ZONE_ITEM_KEYS, isComposerMountZone, isValidCapsuleMountZone, normalizeCapsuleItemZones, resolveEffectiveCapsuleItemZone, groupCapsuleItemsByZone, hasActiveComposerZoneItems, hasActiveTopbarZoneItems, deriveMountSettingsFromItemZones, getDefaultCliSlotConfig, resolveCliSlotConfig, normalizeCliSlotConfigs, normalizeModuleConfigs, normalizeHoverModuleConfigs, resolveEffectiveModuleConfigs, normalizeStepColumnConfigs, normalizeStructurePresetSnapshot, normalizeStructurePresets, BUILT_IN_STRUCTURE_PRESETS, NETWORK_PROXY_MODES, DEFAULT_NETWORK_PROXY_MODE, DEFAULT_NETWORK_PROXY_BYPASS, normalizeNetworkProxyMode, formatNetworkProxyHost, normalizeNetworkProxyUrl, isValidNetworkProxyUrl, maskNetworkProxyUrl, normalizeNetworkProxyBypass, isValidNetworkProxyBypass, isNetworkProxyGateOpen, isNetworkProxyFeatureActive, DEFAULT_PROMPT_CACHE_ALERT_ENABLED, DEFAULT_PROMPT_CACHE_MIN_CONTEXT_PCT, PROMPT_CACHE_MIN_CONTEXT_PCT_PRESETS, DEFAULT_PROMPT_CACHE_WARN_BEFORE_SEC, PROMPT_CACHE_WARN_BEFORE_PRESETS, DEFAULT_PROMPT_CACHE_OVERLAY_ALERT, DEFAULT_PROMPT_CACHE_DESKTOP_NOTIFY, PROMPT_CACHE_FAMILIES, DEFAULT_PROMPT_CACHE_FAMILY_TTL_SEC, PROMPT_CACHE_TTL_PRESET_SECONDS, MIN_PROMPT_CACHE_TTL_SEC, MAX_PROMPT_CACHE_TTL_SEC, normalizePromptCacheAlertEnabled, normalizePromptCacheMinContextPct, normalizePromptCacheWarnBeforeSec, normalizePromptCacheOverlayAlert, normalizePromptCacheDesktopNotify, normalizePromptCacheTtlSeconds, normalizePromptCacheFamilyTtlSec, normalizePromptCacheModelTtlSec, normalizePromptCacheFamilyName, derivePromptCacheModelGroupId, resolvePromptCacheTtlSec } = (() => {
+const { SUPPORTED_LOCALE_ENTRIES, SUPPORTED_LOCALES, SUPPORTED_LANGUAGES, THEME_ACCENT_KEYS, FONT_SCALE_KEYS, TOPBAR_SLOT_KEYS, DEFAULT_TOPBAR_SLOTS, MIN_TOPBAR_SLOTS, MAX_TOPBAR_SLOTS, DEFAULT_CLI_STATUSLINE_SLOTS, MIN_CLI_STATUSLINE_SLOTS, MAX_CLI_STATUSLINE_SLOTS, CLI_STATUSLINE_PRESETS, OVERVIEW_MODULE_KEYS, DEFAULT_OVERVIEW_MODULES, DEFAULT_HOVER_MODULES, METRIC_CARD_STYLES, HOVER_METRIC_STYLES, DEFAULT_OVERVIEW_METRIC_STYLE, DEFAULT_HOVER_METRIC_STYLE, DEFAULT_HOVER_SYNC_OVERVIEW_METRICS, MAX_LARGE_METRIC_SLOTS, METRIC_GRID_COLS, METRIC_GRID_ROWS, DEFAULT_METRIC_ROWS, DEFAULT_OVERVIEW_METRIC_ROWS, DEFAULT_HOVER_METRIC_ROWS, METRIC_CARD_SIZES, DEFAULT_OVERVIEW_METRIC_SIZES, DEFAULT_HOVER_METRIC_SIZES, METRIC_TEXT_MODES, DEFAULT_METRIC_TEXT_MODE, DEFAULT_OVERVIEW_METRIC_TEXT_MODE, DEFAULT_HOVER_METRIC_TEXT_MODE, MAX_OVERVIEW_METRICS, OVERVIEW_METRIC_KEYS, DEFAULT_OVERVIEW_METRICS, DEFAULT_HOVER_METRICS, STEP_TABLE_COLUMN_KEYS, DEFAULT_STEP_TABLE_COLUMNS, DEFAULT_STEP_TOKEN_COMBO_FORMAT, STEP_TOKEN_SEGMENT_ALIASES, POPOVER_WIDTH_MODES, MIN_POPOVER_WIDTH, MAX_POPOVER_WIDTH, DEFAULT_POPOVER_WIDTH, resolveLocaleFromLanguageTag, normalizeLanguageSetting, normalizeThemeAccent, normalizeFontScale, MODEL_DISPLAY_MODES, MODEL_PLACEHOLDER_CODE_MODES, DEFAULT_MODEL_PLACEHOLDER_CODE_MODE, normalizeModelDisplayMode, normalizeModelHideVendorPrefix, normalizeModelPlaceholderCodeMode, normalizeModelHideEffortSuffix, resolveEffectiveModelDisplaySettings, buildModelDisplaySettingsSig, normalizePopoverWidthMode, normalizePopoverWidth, parseStepTokenComboSegments, normalizeStepTokenComboFormat, normalizePluginUpdateMode, normalizeWindowMountMode, VSCODE_MOUNT_MODES, DEFAULT_VSCODE_MOUNT_MODE, normalizeVsCodeMountMode, normalizeWeeklyLimitMode, normalizeTopbarCapsuleSlots, normalizeCliStatusLineSlots, resolveEffectiveCliStatusLineSlots, normalizeOverviewMetrics, normalizeOverviewModules, normalizeHoverModules, normalizeMetricCardStyle, normalizeOverviewMetricStyle, normalizeHoverMetricStyle, normalizeMetricGridRows, normalizeOverviewMetricRows, normalizeHoverMetricRows, normalizeMetricCardSize, normalizeMetricCardSizes, normalizeOverviewMetricSizes, normalizeHoverMetricSizes, normalizeMetricTextMode, normalizeOverviewMetricTextMode, normalizeHoverMetricTextMode, deriveMetricCardStyleFromLayout, packMetricBentoLayout, normalizeHoverSyncOverviewMetrics, normalizeHoverMetrics, resolveEffectiveMetricMatrixConfig, normalizeStepTableColumns, normalizeStandalonePort, normalizeModernUi, CONTEXT_AGENT_MODES, DEFAULT_CONTEXT_AGENT_MODE, TOPBAR_MULTI_SESSION_MODES, DEFAULT_TOPBAR_MULTI_SESSION_MODE, normalizeTopbarMultiSessionMode, isTopbarMultiSessionVisible, QUOTA_DISPLAY_MODES, DEFAULT_QUOTA_DISPLAY_MODE, normalizeQuotaDisplayMode, QUOTA_RESET_TIME_FORMATS, DEFAULT_QUOTA_RESET_TIME_FORMAT, normalizeQuotaResetTimeFormat, QUOTA_PACE_MARKER_MODES, DEFAULT_QUOTA_PACE_MARKER, normalizeQuotaPaceMarker, ACCOUNT_QUOTA_REFRESH_MINUTES, DEFAULT_ACCOUNT_QUOTA_REFRESH_MINUTES, normalizeAccountQuotaRefreshMinutes, ACCOUNT_AUTO_SWITCH_THRESHOLDS, DEFAULT_ACCOUNT_AUTO_SWITCH_THRESHOLD, normalizeAccountAutoSwitchThreshold, normalizeContextAgentMode, normalizeExperimentalQuotaReservation, normalizeExperimentalModernUi, normalizeAutoConfigureLaunch, normalizeEnableRemoteSshTelemetry, normalizeEnableCliUsageHook, normalizeDeveloperModeEnabled, DEVELOPER_EXPERIMENT_VALUE_TYPES, MAX_DEVELOPER_EXPERIMENT_MODELS, MAX_DEVELOPER_EXPERIMENTS_PER_MODEL, MAX_DEVELOPER_UNIGNORE_PER_MODEL, MAX_DEVELOPER_EXPERIMENT_VALUE_LEN, normalizeDeveloperExperimentOverrides, countDeveloperExperimentOverrides, hasDeveloperExperimentOverrides, isDeveloperExperimentFeatureActive, getActiveDeveloperExperimentOverrides, getActiveDeveloperProxyOptions, hasActiveDeveloperExperimentOverrides, normalizeRiskyFeaturesEnabled, isRiskyFeaturesGateOpen, isContextWindowFeatureActive, isAccountSwitchFeatureActive, STAGE_COLOR_TOKENS, METRIC_STAGE_FAMILY_KEYS, METRIC_STAGE_FAMILY_DEFS, CONTEXT_UI_CHANNEL_KEYS, QUOTA_LEGEND_ITEM_KEYS, CAPSULE_HOVER_MODES, DEFAULT_CAPSULE_HOVER_MODE, DEFAULT_HOVER_INTERACTIVE, CAPSULE_CLICK_ACTIONS, DEFAULT_CAPSULE_CLICK_ACTION, MULTI_SESSION_CAPSULE_STYLES, DEFAULT_MULTI_SESSION_CAPSULE_STYLE, CAPSULE_PCT_SLOT_KEYS, CAPSULE_GRAPHIC_MODES, CAPSULE_CONTEXT_HOVER_LEGEND_MODES, DEFAULT_CAPSULE_CONTEXT_HOVER_LEGEND_MODE, CLI_GRAPHIC_MODES, SLOT_DENSITY_MODES, STEP_COLORABLE_COLUMN_KEYS, STEP_UNIT_COLUMN_KEYS, STEP_DENSITY_COLUMN_KEYS, MAX_CUSTOM_STRUCTURE_PRESETS, DEFAULT_MODULE_CONFIGS, DEFAULT_HOVER_MODULE_CONFIGS, cloneDefaultHoverModuleConfigs, normalizeStageColorValue, getDefaultMetricStageRule, normalizeSingleMetricStageRule, isDefaultMetricStageRule, normalizeMetricStageRules, resolveMetricStageRule, resolveMetricStageFamilyForKey, normalizeContextChannelColors, normalizeCapsuleHoverMode, normalizeHoverInteractive, normalizeCapsuleClickAction, normalizeMultiSessionCapsuleStyle, normalizeCapsuleContextHoverLegendMode, getDefaultCapsuleSlotConfig, resolveCapsuleSlotConfig, normalizeCapsuleSlotConfigs, DEFAULT_COMPOSER_MOUNT_ZONE, COMPOSER_MOUNT_ZONES, CAPSULE_MOUNT_ZONES, CAPSULE_ZONE_ITEM_KEYS, isComposerMountZone, isValidCapsuleMountZone, normalizeCapsuleItemZones, resolveEffectiveCapsuleItemZone, groupCapsuleItemsByZone, hasActiveComposerZoneItems, hasActiveTopbarZoneItems, deriveMountSettingsFromItemZones, getDefaultCliSlotConfig, resolveCliSlotConfig, normalizeCliSlotConfigs, normalizeModuleConfigs, normalizeHoverModuleConfigs, resolveEffectiveModuleConfigs, normalizeStepColumnConfigs, normalizeStructurePresetSnapshot, normalizeStructurePresets, BUILT_IN_STRUCTURE_PRESETS, NETWORK_PROXY_MODES, DEFAULT_NETWORK_PROXY_MODE, DEFAULT_NETWORK_PROXY_BYPASS, normalizeNetworkProxyMode, formatNetworkProxyHost, normalizeNetworkProxyUrl, isValidNetworkProxyUrl, maskNetworkProxyUrl, normalizeNetworkProxyBypass, isValidNetworkProxyBypass, isNetworkProxyGateOpen, isNetworkProxyFeatureActive, DEFAULT_PROMPT_CACHE_ALERT_ENABLED, DEFAULT_PROMPT_CACHE_MIN_CONTEXT_PCT, PROMPT_CACHE_MIN_CONTEXT_PCT_PRESETS, DEFAULT_PROMPT_CACHE_WARN_BEFORE_SEC, PROMPT_CACHE_WARN_BEFORE_PRESETS, DEFAULT_PROMPT_CACHE_OVERLAY_ALERT, DEFAULT_PROMPT_CACHE_DESKTOP_NOTIFY, PROMPT_CACHE_FAMILIES, DEFAULT_PROMPT_CACHE_FAMILY_TTL_SEC, PROMPT_CACHE_TTL_PRESET_SECONDS, MIN_PROMPT_CACHE_TTL_SEC, MAX_PROMPT_CACHE_TTL_SEC, normalizePromptCacheAlertEnabled, normalizePromptCacheMinContextPct, normalizePromptCacheWarnBeforeSec, normalizePromptCacheOverlayAlert, normalizePromptCacheDesktopNotify, normalizePromptCacheTtlSeconds, normalizePromptCacheFamilyTtlSec, normalizePromptCacheModelTtlSec, normalizePromptCacheFamilyName, derivePromptCacheModelGroupId, resolvePromptCacheTtlSec } = (() => {
 const SUPPORTED_LOCALE_ENTRIES = Object.freeze([
 Object.freeze({
 locale: 'zh-CN',
@@ -279,6 +279,13 @@ function normalizeFontScale(scale){
 const clean = String(scale ?? '').trim().toLowerCase();
 return FONT_SCALE_KEYS.includes(clean)?  (clean): 'md';
 }
+const MODEL_DISPLAY_MODES = Object.freeze([
+'label',
+'upstream',
+'upstream_compact',
+]);
+const MODEL_PLACEHOLDER_CODE_MODES = Object.freeze(['off','append','only']);
+const DEFAULT_MODEL_PLACEHOLDER_CODE_MODE = 'off';
 
 function normalizeModelDisplayMode(mode,legacyShowUpstream){
 const m = String(mode ?? '').trim().toLowerCase();
@@ -286,9 +293,79 @@ if(m === 'upstream' || m === 'raw' || m === 'full')return 'upstream';
 if(m === 'upstream_compact' || m === 'compact_upstream' || m === 'trimmed'){
 return 'upstream_compact';
 }
-if(m === 'short')return 'short';
+if(m === 'label' || m === 'official' || m === 'name' || m === 'display' || m === 'short'){
+return 'label';
+}
 if(legacyShowUpstream === true)return 'upstream';
-return 'short';
+return 'label';
+}
+
+function normalizeModelHideVendorPrefix(raw,rawMode = undefined){
+if(typeof raw === 'boolean')return raw;
+if(typeof raw === 'string'){
+const lower = raw.trim().toLowerCase();
+if(lower === 'true' || lower === '1' || lower === 'on')return true;
+if(lower === 'false' || lower === '0' || lower === 'off')return false;
+}
+if(rawMode !== undefined && normalizeModelDisplayMode(rawMode)=== 'upstream_compact'){
+return true;
+}
+return false;
+}
+
+function normalizeModelPlaceholderCodeMode(raw){
+if(raw === true)return 'append';
+const m = String(raw ?? '').trim().toLowerCase();
+if(m === 'only' || m === 'code_only' || m === 'id_only')return 'only';
+if(m === 'append' || m === 'short' || m === 'code' || m === 'show' || m === 'true' || m === 'on'){
+return 'append';
+}
+return DEFAULT_MODEL_PLACEHOLDER_CODE_MODE;
+}
+
+function normalizeModelHideEffortSuffix(raw){
+if(typeof raw === 'boolean')return raw;
+if(typeof raw === 'string'){
+const lower = raw.trim().toLowerCase();
+return lower === 'true' || lower === '1' || lower === 'on';
+}
+return false;
+}
+
+function resolveEffectiveModelDisplaySettings(settings){
+if(typeof settings === 'boolean'){
+return{
+modelDisplayMode: settings ? 'upstream' : 'label',
+baseMode: settings ? 'upstream' : 'label',
+showUpstreamModel: settings,
+modelHideVendorPrefix: false,
+modelPlaceholderCodeMode: DEFAULT_MODEL_PLACEHOLDER_CODE_MODE,
+modelHideEffortSuffix: false,
+};
+}
+const s = settings && typeof settings === 'object' ? settings :{};
+const modelDisplayMode = normalizeModelDisplayMode(s.modelDisplayMode,s.showUpstreamModel);
+const isLegacyCompact = modelDisplayMode === 'upstream_compact';
+const baseMode = isLegacyCompact ? 'upstream' : modelDisplayMode;
+const modelHideVendorPrefix = normalizeModelHideVendorPrefix(
+s.modelHideVendorPrefix,
+modelDisplayMode
+);
+const modelPlaceholderCodeMode = normalizeModelPlaceholderCodeMode(s.modelPlaceholderCodeMode);
+const modelHideEffortSuffix = normalizeModelHideEffortSuffix(s.modelHideEffortSuffix);
+return{
+modelDisplayMode,
+baseMode,
+showUpstreamModel: baseMode === 'upstream',
+modelHideVendorPrefix,
+modelPlaceholderCodeMode,
+modelHideEffortSuffix,
+};
+}
+
+function buildModelDisplaySettingsSig(settings){
+const eff = resolveEffectiveModelDisplaySettings(settings);
+return `${eff.baseMode}:${eff.modelHideVendorPrefix ? 1 : 0}:${eff.modelPlaceholderCodeMode}:${eff.modelHideEffortSuffix ? 1 : 0}`;
 }
 
 function normalizePopoverWidthMode(mode){
@@ -1427,6 +1504,11 @@ const STEP_UNIT_COLUMN_KEYS = Object.freeze([
 'cache',
 'cost',
 ]);
+const STEP_DENSITY_COLUMN_KEYS = Object.freeze([
+'step',
+'time',
+...STEP_UNIT_COLUMN_KEYS,
+]);
 const MAX_CUSTOM_STRUCTURE_PRESETS = 8;
 const DEFAULT_MODULE_CONFIGS = Object.freeze({
 metrics: Object.freeze({
@@ -1442,6 +1524,7 @@ showBar: true,
 showAgentPills: true,
 legendMode: 'detailed',
 hideZeroChannels: false,
+showLegendPct: false,
 showFreeChannel: false,
 hiddenChannels: Object.freeze([]),
 }),
@@ -1989,6 +2072,7 @@ for(const boolKey of[
 'showBar',
 'showAgentPills',
 'hideZeroChannels',
+'showLegendPct',
 'showFreeChannel',
 ]){
 if(typeof src[boolKey]=== 'boolean' && src[boolKey]!== def[boolKey]){
@@ -2108,7 +2192,7 @@ const entry ={};
 if(STEP_COLORABLE_COLUMN_KEYS.includes(colKey)&& typeof cfg.color === 'boolean'){
 entry.color = cfg.color;
 }
-if(STEP_UNIT_COLUMN_KEYS.includes(colKey)&& cfg.density === 'compact'){
+if(STEP_DENSITY_COLUMN_KEYS.includes(colKey)&& cfg.density === 'compact'){
 entry.density = 'compact';
 }
 if(Object.keys(entry).length > 0){
@@ -2515,7 +2599,7 @@ family,
 familyDefaultSec,
 };
 }
-return { SUPPORTED_LOCALE_ENTRIES, SUPPORTED_LOCALES, SUPPORTED_LANGUAGES, THEME_ACCENT_KEYS, FONT_SCALE_KEYS, TOPBAR_SLOT_KEYS, DEFAULT_TOPBAR_SLOTS, MIN_TOPBAR_SLOTS, MAX_TOPBAR_SLOTS, DEFAULT_CLI_STATUSLINE_SLOTS, MIN_CLI_STATUSLINE_SLOTS, MAX_CLI_STATUSLINE_SLOTS, CLI_STATUSLINE_PRESETS, OVERVIEW_MODULE_KEYS, DEFAULT_OVERVIEW_MODULES, DEFAULT_HOVER_MODULES, METRIC_CARD_STYLES, HOVER_METRIC_STYLES, DEFAULT_OVERVIEW_METRIC_STYLE, DEFAULT_HOVER_METRIC_STYLE, DEFAULT_HOVER_SYNC_OVERVIEW_METRICS, MAX_LARGE_METRIC_SLOTS, METRIC_GRID_COLS, METRIC_GRID_ROWS, DEFAULT_METRIC_ROWS, DEFAULT_OVERVIEW_METRIC_ROWS, DEFAULT_HOVER_METRIC_ROWS, METRIC_CARD_SIZES, DEFAULT_OVERVIEW_METRIC_SIZES, DEFAULT_HOVER_METRIC_SIZES, METRIC_TEXT_MODES, DEFAULT_METRIC_TEXT_MODE, DEFAULT_OVERVIEW_METRIC_TEXT_MODE, DEFAULT_HOVER_METRIC_TEXT_MODE, MAX_OVERVIEW_METRICS, OVERVIEW_METRIC_KEYS, DEFAULT_OVERVIEW_METRICS, DEFAULT_HOVER_METRICS, STEP_TABLE_COLUMN_KEYS, DEFAULT_STEP_TABLE_COLUMNS, DEFAULT_STEP_TOKEN_COMBO_FORMAT, STEP_TOKEN_SEGMENT_ALIASES, POPOVER_WIDTH_MODES, MIN_POPOVER_WIDTH, MAX_POPOVER_WIDTH, DEFAULT_POPOVER_WIDTH, resolveLocaleFromLanguageTag, normalizeLanguageSetting, normalizeThemeAccent, normalizeFontScale, normalizeModelDisplayMode, normalizePopoverWidthMode, normalizePopoverWidth, parseStepTokenComboSegments, normalizeStepTokenComboFormat, normalizePluginUpdateMode, normalizeWindowMountMode, VSCODE_MOUNT_MODES, DEFAULT_VSCODE_MOUNT_MODE, normalizeVsCodeMountMode, normalizeWeeklyLimitMode, normalizeTopbarCapsuleSlots, normalizeCliStatusLineSlots, resolveEffectiveCliStatusLineSlots, normalizeOverviewMetrics, normalizeOverviewModules, normalizeHoverModules, normalizeMetricCardStyle, normalizeOverviewMetricStyle, normalizeHoverMetricStyle, normalizeMetricGridRows, normalizeOverviewMetricRows, normalizeHoverMetricRows, normalizeMetricCardSize, normalizeMetricCardSizes, normalizeOverviewMetricSizes, normalizeHoverMetricSizes, normalizeMetricTextMode, normalizeOverviewMetricTextMode, normalizeHoverMetricTextMode, deriveMetricCardStyleFromLayout, packMetricBentoLayout, normalizeHoverSyncOverviewMetrics, normalizeHoverMetrics, resolveEffectiveMetricMatrixConfig, normalizeStepTableColumns, normalizeStandalonePort, normalizeModernUi, CONTEXT_AGENT_MODES, DEFAULT_CONTEXT_AGENT_MODE, TOPBAR_MULTI_SESSION_MODES, DEFAULT_TOPBAR_MULTI_SESSION_MODE, normalizeTopbarMultiSessionMode, isTopbarMultiSessionVisible, QUOTA_DISPLAY_MODES, DEFAULT_QUOTA_DISPLAY_MODE, normalizeQuotaDisplayMode, QUOTA_RESET_TIME_FORMATS, DEFAULT_QUOTA_RESET_TIME_FORMAT, normalizeQuotaResetTimeFormat, QUOTA_PACE_MARKER_MODES, DEFAULT_QUOTA_PACE_MARKER, normalizeQuotaPaceMarker, ACCOUNT_QUOTA_REFRESH_MINUTES, DEFAULT_ACCOUNT_QUOTA_REFRESH_MINUTES, normalizeAccountQuotaRefreshMinutes, ACCOUNT_AUTO_SWITCH_THRESHOLDS, DEFAULT_ACCOUNT_AUTO_SWITCH_THRESHOLD, normalizeAccountAutoSwitchThreshold, normalizeContextAgentMode, normalizeExperimentalQuotaReservation, normalizeExperimentalModernUi, normalizeAutoConfigureLaunch, normalizeEnableRemoteSshTelemetry, normalizeEnableCliUsageHook, normalizeDeveloperModeEnabled, DEVELOPER_EXPERIMENT_VALUE_TYPES, MAX_DEVELOPER_EXPERIMENT_MODELS, MAX_DEVELOPER_EXPERIMENTS_PER_MODEL, MAX_DEVELOPER_UNIGNORE_PER_MODEL, MAX_DEVELOPER_EXPERIMENT_VALUE_LEN, normalizeDeveloperExperimentOverrides, countDeveloperExperimentOverrides, hasDeveloperExperimentOverrides, isDeveloperExperimentFeatureActive, getActiveDeveloperExperimentOverrides, getActiveDeveloperProxyOptions, hasActiveDeveloperExperimentOverrides, normalizeRiskyFeaturesEnabled, isRiskyFeaturesGateOpen, isContextWindowFeatureActive, isAccountSwitchFeatureActive, STAGE_COLOR_TOKENS, METRIC_STAGE_FAMILY_KEYS, METRIC_STAGE_FAMILY_DEFS, CONTEXT_UI_CHANNEL_KEYS, QUOTA_LEGEND_ITEM_KEYS, CAPSULE_HOVER_MODES, DEFAULT_CAPSULE_HOVER_MODE, DEFAULT_HOVER_INTERACTIVE, CAPSULE_CLICK_ACTIONS, DEFAULT_CAPSULE_CLICK_ACTION, MULTI_SESSION_CAPSULE_STYLES, DEFAULT_MULTI_SESSION_CAPSULE_STYLE, CAPSULE_PCT_SLOT_KEYS, CAPSULE_GRAPHIC_MODES, CAPSULE_CONTEXT_HOVER_LEGEND_MODES, DEFAULT_CAPSULE_CONTEXT_HOVER_LEGEND_MODE, CLI_GRAPHIC_MODES, SLOT_DENSITY_MODES, STEP_COLORABLE_COLUMN_KEYS, STEP_UNIT_COLUMN_KEYS, MAX_CUSTOM_STRUCTURE_PRESETS, DEFAULT_MODULE_CONFIGS, DEFAULT_HOVER_MODULE_CONFIGS, cloneDefaultHoverModuleConfigs, normalizeStageColorValue, getDefaultMetricStageRule, normalizeSingleMetricStageRule, isDefaultMetricStageRule, normalizeMetricStageRules, resolveMetricStageRule, resolveMetricStageFamilyForKey, normalizeContextChannelColors, normalizeCapsuleHoverMode, normalizeHoverInteractive, normalizeCapsuleClickAction, normalizeMultiSessionCapsuleStyle, normalizeCapsuleContextHoverLegendMode, getDefaultCapsuleSlotConfig, resolveCapsuleSlotConfig, normalizeCapsuleSlotConfigs, DEFAULT_COMPOSER_MOUNT_ZONE, COMPOSER_MOUNT_ZONES, CAPSULE_MOUNT_ZONES, CAPSULE_ZONE_ITEM_KEYS, isComposerMountZone, isValidCapsuleMountZone, normalizeCapsuleItemZones, resolveEffectiveCapsuleItemZone, groupCapsuleItemsByZone, hasActiveComposerZoneItems, hasActiveTopbarZoneItems, deriveMountSettingsFromItemZones, getDefaultCliSlotConfig, resolveCliSlotConfig, normalizeCliSlotConfigs, normalizeModuleConfigs, normalizeHoverModuleConfigs, resolveEffectiveModuleConfigs, normalizeStepColumnConfigs, normalizeStructurePresetSnapshot, normalizeStructurePresets, BUILT_IN_STRUCTURE_PRESETS, NETWORK_PROXY_MODES, DEFAULT_NETWORK_PROXY_MODE, DEFAULT_NETWORK_PROXY_BYPASS, normalizeNetworkProxyMode, formatNetworkProxyHost, normalizeNetworkProxyUrl, isValidNetworkProxyUrl, maskNetworkProxyUrl, normalizeNetworkProxyBypass, isValidNetworkProxyBypass, isNetworkProxyGateOpen, isNetworkProxyFeatureActive, DEFAULT_PROMPT_CACHE_ALERT_ENABLED, DEFAULT_PROMPT_CACHE_MIN_CONTEXT_PCT, PROMPT_CACHE_MIN_CONTEXT_PCT_PRESETS, DEFAULT_PROMPT_CACHE_WARN_BEFORE_SEC, PROMPT_CACHE_WARN_BEFORE_PRESETS, DEFAULT_PROMPT_CACHE_OVERLAY_ALERT, DEFAULT_PROMPT_CACHE_DESKTOP_NOTIFY, PROMPT_CACHE_FAMILIES, DEFAULT_PROMPT_CACHE_FAMILY_TTL_SEC, PROMPT_CACHE_TTL_PRESET_SECONDS, MIN_PROMPT_CACHE_TTL_SEC, MAX_PROMPT_CACHE_TTL_SEC, normalizePromptCacheAlertEnabled, normalizePromptCacheMinContextPct, normalizePromptCacheWarnBeforeSec, normalizePromptCacheOverlayAlert, normalizePromptCacheDesktopNotify, normalizePromptCacheTtlSeconds, normalizePromptCacheFamilyTtlSec, normalizePromptCacheModelTtlSec, normalizePromptCacheFamilyName, derivePromptCacheModelGroupId, resolvePromptCacheTtlSec };
+return { SUPPORTED_LOCALE_ENTRIES, SUPPORTED_LOCALES, SUPPORTED_LANGUAGES, THEME_ACCENT_KEYS, FONT_SCALE_KEYS, TOPBAR_SLOT_KEYS, DEFAULT_TOPBAR_SLOTS, MIN_TOPBAR_SLOTS, MAX_TOPBAR_SLOTS, DEFAULT_CLI_STATUSLINE_SLOTS, MIN_CLI_STATUSLINE_SLOTS, MAX_CLI_STATUSLINE_SLOTS, CLI_STATUSLINE_PRESETS, OVERVIEW_MODULE_KEYS, DEFAULT_OVERVIEW_MODULES, DEFAULT_HOVER_MODULES, METRIC_CARD_STYLES, HOVER_METRIC_STYLES, DEFAULT_OVERVIEW_METRIC_STYLE, DEFAULT_HOVER_METRIC_STYLE, DEFAULT_HOVER_SYNC_OVERVIEW_METRICS, MAX_LARGE_METRIC_SLOTS, METRIC_GRID_COLS, METRIC_GRID_ROWS, DEFAULT_METRIC_ROWS, DEFAULT_OVERVIEW_METRIC_ROWS, DEFAULT_HOVER_METRIC_ROWS, METRIC_CARD_SIZES, DEFAULT_OVERVIEW_METRIC_SIZES, DEFAULT_HOVER_METRIC_SIZES, METRIC_TEXT_MODES, DEFAULT_METRIC_TEXT_MODE, DEFAULT_OVERVIEW_METRIC_TEXT_MODE, DEFAULT_HOVER_METRIC_TEXT_MODE, MAX_OVERVIEW_METRICS, OVERVIEW_METRIC_KEYS, DEFAULT_OVERVIEW_METRICS, DEFAULT_HOVER_METRICS, STEP_TABLE_COLUMN_KEYS, DEFAULT_STEP_TABLE_COLUMNS, DEFAULT_STEP_TOKEN_COMBO_FORMAT, STEP_TOKEN_SEGMENT_ALIASES, POPOVER_WIDTH_MODES, MIN_POPOVER_WIDTH, MAX_POPOVER_WIDTH, DEFAULT_POPOVER_WIDTH, resolveLocaleFromLanguageTag, normalizeLanguageSetting, normalizeThemeAccent, normalizeFontScale, MODEL_DISPLAY_MODES, MODEL_PLACEHOLDER_CODE_MODES, DEFAULT_MODEL_PLACEHOLDER_CODE_MODE, normalizeModelDisplayMode, normalizeModelHideVendorPrefix, normalizeModelPlaceholderCodeMode, normalizeModelHideEffortSuffix, resolveEffectiveModelDisplaySettings, buildModelDisplaySettingsSig, normalizePopoverWidthMode, normalizePopoverWidth, parseStepTokenComboSegments, normalizeStepTokenComboFormat, normalizePluginUpdateMode, normalizeWindowMountMode, VSCODE_MOUNT_MODES, DEFAULT_VSCODE_MOUNT_MODE, normalizeVsCodeMountMode, normalizeWeeklyLimitMode, normalizeTopbarCapsuleSlots, normalizeCliStatusLineSlots, resolveEffectiveCliStatusLineSlots, normalizeOverviewMetrics, normalizeOverviewModules, normalizeHoverModules, normalizeMetricCardStyle, normalizeOverviewMetricStyle, normalizeHoverMetricStyle, normalizeMetricGridRows, normalizeOverviewMetricRows, normalizeHoverMetricRows, normalizeMetricCardSize, normalizeMetricCardSizes, normalizeOverviewMetricSizes, normalizeHoverMetricSizes, normalizeMetricTextMode, normalizeOverviewMetricTextMode, normalizeHoverMetricTextMode, deriveMetricCardStyleFromLayout, packMetricBentoLayout, normalizeHoverSyncOverviewMetrics, normalizeHoverMetrics, resolveEffectiveMetricMatrixConfig, normalizeStepTableColumns, normalizeStandalonePort, normalizeModernUi, CONTEXT_AGENT_MODES, DEFAULT_CONTEXT_AGENT_MODE, TOPBAR_MULTI_SESSION_MODES, DEFAULT_TOPBAR_MULTI_SESSION_MODE, normalizeTopbarMultiSessionMode, isTopbarMultiSessionVisible, QUOTA_DISPLAY_MODES, DEFAULT_QUOTA_DISPLAY_MODE, normalizeQuotaDisplayMode, QUOTA_RESET_TIME_FORMATS, DEFAULT_QUOTA_RESET_TIME_FORMAT, normalizeQuotaResetTimeFormat, QUOTA_PACE_MARKER_MODES, DEFAULT_QUOTA_PACE_MARKER, normalizeQuotaPaceMarker, ACCOUNT_QUOTA_REFRESH_MINUTES, DEFAULT_ACCOUNT_QUOTA_REFRESH_MINUTES, normalizeAccountQuotaRefreshMinutes, ACCOUNT_AUTO_SWITCH_THRESHOLDS, DEFAULT_ACCOUNT_AUTO_SWITCH_THRESHOLD, normalizeAccountAutoSwitchThreshold, normalizeContextAgentMode, normalizeExperimentalQuotaReservation, normalizeExperimentalModernUi, normalizeAutoConfigureLaunch, normalizeEnableRemoteSshTelemetry, normalizeEnableCliUsageHook, normalizeDeveloperModeEnabled, DEVELOPER_EXPERIMENT_VALUE_TYPES, MAX_DEVELOPER_EXPERIMENT_MODELS, MAX_DEVELOPER_EXPERIMENTS_PER_MODEL, MAX_DEVELOPER_UNIGNORE_PER_MODEL, MAX_DEVELOPER_EXPERIMENT_VALUE_LEN, normalizeDeveloperExperimentOverrides, countDeveloperExperimentOverrides, hasDeveloperExperimentOverrides, isDeveloperExperimentFeatureActive, getActiveDeveloperExperimentOverrides, getActiveDeveloperProxyOptions, hasActiveDeveloperExperimentOverrides, normalizeRiskyFeaturesEnabled, isRiskyFeaturesGateOpen, isContextWindowFeatureActive, isAccountSwitchFeatureActive, STAGE_COLOR_TOKENS, METRIC_STAGE_FAMILY_KEYS, METRIC_STAGE_FAMILY_DEFS, CONTEXT_UI_CHANNEL_KEYS, QUOTA_LEGEND_ITEM_KEYS, CAPSULE_HOVER_MODES, DEFAULT_CAPSULE_HOVER_MODE, DEFAULT_HOVER_INTERACTIVE, CAPSULE_CLICK_ACTIONS, DEFAULT_CAPSULE_CLICK_ACTION, MULTI_SESSION_CAPSULE_STYLES, DEFAULT_MULTI_SESSION_CAPSULE_STYLE, CAPSULE_PCT_SLOT_KEYS, CAPSULE_GRAPHIC_MODES, CAPSULE_CONTEXT_HOVER_LEGEND_MODES, DEFAULT_CAPSULE_CONTEXT_HOVER_LEGEND_MODE, CLI_GRAPHIC_MODES, SLOT_DENSITY_MODES, STEP_COLORABLE_COLUMN_KEYS, STEP_UNIT_COLUMN_KEYS, STEP_DENSITY_COLUMN_KEYS, MAX_CUSTOM_STRUCTURE_PRESETS, DEFAULT_MODULE_CONFIGS, DEFAULT_HOVER_MODULE_CONFIGS, cloneDefaultHoverModuleConfigs, normalizeStageColorValue, getDefaultMetricStageRule, normalizeSingleMetricStageRule, isDefaultMetricStageRule, normalizeMetricStageRules, resolveMetricStageRule, resolveMetricStageFamilyForKey, normalizeContextChannelColors, normalizeCapsuleHoverMode, normalizeHoverInteractive, normalizeCapsuleClickAction, normalizeMultiSessionCapsuleStyle, normalizeCapsuleContextHoverLegendMode, getDefaultCapsuleSlotConfig, resolveCapsuleSlotConfig, normalizeCapsuleSlotConfigs, DEFAULT_COMPOSER_MOUNT_ZONE, COMPOSER_MOUNT_ZONES, CAPSULE_MOUNT_ZONES, CAPSULE_ZONE_ITEM_KEYS, isComposerMountZone, isValidCapsuleMountZone, normalizeCapsuleItemZones, resolveEffectiveCapsuleItemZone, groupCapsuleItemsByZone, hasActiveComposerZoneItems, hasActiveTopbarZoneItems, deriveMountSettingsFromItemZones, getDefaultCliSlotConfig, resolveCliSlotConfig, normalizeCliSlotConfigs, normalizeModuleConfigs, normalizeHoverModuleConfigs, resolveEffectiveModuleConfigs, normalizeStepColumnConfigs, normalizeStructurePresetSnapshot, normalizeStructurePresets, BUILT_IN_STRUCTURE_PRESETS, NETWORK_PROXY_MODES, DEFAULT_NETWORK_PROXY_MODE, DEFAULT_NETWORK_PROXY_BYPASS, normalizeNetworkProxyMode, formatNetworkProxyHost, normalizeNetworkProxyUrl, isValidNetworkProxyUrl, maskNetworkProxyUrl, normalizeNetworkProxyBypass, isValidNetworkProxyBypass, isNetworkProxyGateOpen, isNetworkProxyFeatureActive, DEFAULT_PROMPT_CACHE_ALERT_ENABLED, DEFAULT_PROMPT_CACHE_MIN_CONTEXT_PCT, PROMPT_CACHE_MIN_CONTEXT_PCT_PRESETS, DEFAULT_PROMPT_CACHE_WARN_BEFORE_SEC, PROMPT_CACHE_WARN_BEFORE_PRESETS, DEFAULT_PROMPT_CACHE_OVERLAY_ALERT, DEFAULT_PROMPT_CACHE_DESKTOP_NOTIFY, PROMPT_CACHE_FAMILIES, DEFAULT_PROMPT_CACHE_FAMILY_TTL_SEC, PROMPT_CACHE_TTL_PRESET_SECONDS, MIN_PROMPT_CACHE_TTL_SEC, MAX_PROMPT_CACHE_TTL_SEC, normalizePromptCacheAlertEnabled, normalizePromptCacheMinContextPct, normalizePromptCacheWarnBeforeSec, normalizePromptCacheOverlayAlert, normalizePromptCacheDesktopNotify, normalizePromptCacheTtlSeconds, normalizePromptCacheFamilyTtlSec, normalizePromptCacheModelTtlSec, normalizePromptCacheFamilyName, derivePromptCacheModelGroupId, resolvePromptCacheTtlSec };
 })();
 
 // --- shared/currency-catalog.mjs ---
@@ -2668,7 +2752,7 @@ return { DEFAULT_DISPLAY_CURRENCY, LOCALE_DEFAULT_CURRENCY, CURRENCY_CATALOG, SU
 })();
 
 // --- shared/telemetry-display-rules.mjs ---
-const { THIRD_PARTY_POOL_RE, isThirdPartyPoolText, evaluateMetricStage, classifySpeedTier, classifyCacheTier, classifyStepCostTier, classifyTtftTier, formatCompactTokens, formatCompactCapsuleCost, formatCompactCapsuleTtft, formatPctNumber, stripMetricUnitText, hasAnyAvailableQuotaPool, hasClaudeQuotaPool, hasArgonWeeklyQuotaPool, resolveCapsuleQuotaSlotPct, scaleBucketsExact, CONTEXT_ANCHOR_CHANNEL_KEYS, CONTEXT_DYNAMIC_CHANNEL_KEYS, isReliableApiContextPrompt, alignContextChannelsToPrompt, formatPromptCacheCountdown, formatPromptCacheContextSummary, evaluatePromptCacheStatus } = (() => {
+const { THIRD_PARTY_POOL_RE, isThirdPartyPoolText, evaluateMetricStage, classifySpeedTier, classifyCacheTier, classifyStepCostTier, classifyTtftTier, formatCompactTokens, formatCompactCapsuleCost, formatCompactCapsuleTtft, formatPctNumber, stripMetricUnitText, hasAnyAvailableQuotaPool, hasClaudeQuotaPool, hasArgonWeeklyQuotaPool, resolveCapsuleQuotaSlotPct, scaleBucketsExact, CONTEXT_ANCHOR_CHANNEL_KEYS, CONTEXT_DYNAMIC_CHANNEL_KEYS, isReliableApiContextPrompt, alignContextChannelsToPrompt, formatPromptCacheCountdown, formatPromptCacheContextSummary, evaluatePromptCacheStatus, CONGESTION_MIN_HOUR_CALLS, CONGESTION_MIN_BASELINE_SAMPLES, computeModelHourlyCongestionScore, resolveCongestionTier } = (() => {
 const THIRD_PARTY_POOL_RE =
 /3p|claude|anthropic|fable|gpt|openai|oss|sonnet|opus|haiku|third[-_\s]?party/i;
 
@@ -3206,7 +3290,123 @@ remainingSec,
 shouldAlert: false,
 };
 }
-return { THIRD_PARTY_POOL_RE, isThirdPartyPoolText, evaluateMetricStage, classifySpeedTier, classifyCacheTier, classifyStepCostTier, classifyTtftTier, formatCompactTokens, formatCompactCapsuleCost, formatCompactCapsuleTtft, formatPctNumber, stripMetricUnitText, hasAnyAvailableQuotaPool, hasClaudeQuotaPool, hasArgonWeeklyQuotaPool, resolveCapsuleQuotaSlotPct, scaleBucketsExact, CONTEXT_ANCHOR_CHANNEL_KEYS, CONTEXT_DYNAMIC_CHANNEL_KEYS, isReliableApiContextPrompt, alignContextChannelsToPrompt, formatPromptCacheCountdown, formatPromptCacheContextSummary, evaluatePromptCacheStatus };
+const CONGESTION_MIN_HOUR_CALLS = 2;
+const CONGESTION_MIN_BASELINE_SAMPLES = 4;
+const CONGESTION_RELATIVE_BASELINE_FLOOR_SEC = 0.6;
+const CONGESTION_RELATIVE_MIN_DELTA_SEC = 0.4;
+function toFiniteNonNegativeNumber(value){
+if(value === null || value === undefined || value === '')return null;
+const n = Number(value);
+return Number.isFinite(n)&& n >= 0 ? n : null;
+}
+function scoreRelativeTtftCongestion(refTtftSec,baselineTtftSec){
+if(!Number.isFinite(refTtftSec)|| !Number.isFinite(baselineTtftSec)|| baselineTtftSec <= 0){
+return 0;
+}
+const delta = refTtftSec - baselineTtftSec;
+if(delta <= 0)return 0;
+const effBaseline = Math.max(CONGESTION_RELATIVE_BASELINE_FLOOR_SEC,baselineTtftSec);
+const ratio = refTtftSec / effBaseline;
+let raw = 0;
+if(ratio <= 1.2){
+raw = 0;
+} else if(ratio <= 1.8){
+raw =((ratio - 1.2)/(1.8 - 1.2))* 35;
+} else if(ratio <= 3.0){
+raw = 35 +((ratio - 1.8)/(3.0 - 1.8))* 40;
+} else if(ratio <= 5.0){
+raw = 75 +((ratio - 3.0)/(5.0 - 3.0))* 25;
+} else{
+raw = 100;
+}
+if(delta < CONGESTION_RELATIVE_MIN_DELTA_SEC){
+return raw *(delta / CONGESTION_RELATIVE_MIN_DELTA_SEC);
+}
+return raw;
+}
+const[DEFAULT_TTFT_WARN_SEC,DEFAULT_TTFT_DANGER_SEC]=
+METRIC_STAGE_FAMILY_DEFS?.ttft?.defaultThresholds3 ||[18,30];
+function scoreAbsoluteTtftGuard(refTtftSec){
+if(!Number.isFinite(refTtftSec))return 0;
+const smoothCeilSec = DEFAULT_TTFT_WARN_SEC * 0.5;
+const maxSec = DEFAULT_TTFT_DANGER_SEC * 1.5;
+if(refTtftSec <= smoothCeilSec)return 0;
+if(refTtftSec <= DEFAULT_TTFT_WARN_SEC){
+return((refTtftSec - smoothCeilSec)/(DEFAULT_TTFT_WARN_SEC - smoothCeilSec))* 50;
+}
+if(refTtftSec <= DEFAULT_TTFT_DANGER_SEC){
+return(
+50 +
+((refTtftSec - DEFAULT_TTFT_WARN_SEC)/
+(DEFAULT_TTFT_DANGER_SEC - DEFAULT_TTFT_WARN_SEC))*
+25
+);
+}
+if(refTtftSec <= maxSec){
+return 75 +((refTtftSec - DEFAULT_TTFT_DANGER_SEC)/(maxSec - DEFAULT_TTFT_DANGER_SEC))* 25;
+}
+return 100;
+}
+
+function computeModelHourlyCongestionScore({
+calls = 0,
+ttftSamples = 0,
+p50TtftSec = null,
+avgTtftSec = null,
+p90TtftSec = null,
+baselineTtftSec = null,
+baselineSamples = 0,
+rateLimitCount = 0,
+severeAnomalyCount = 0,
+} ={}){
+const nCalls = Math.max(0,Math.floor(Number(calls)|| 0));
+if(nCalls < CONGESTION_MIN_HOUR_CALLS)return null;
+const p50 = toFiniteNonNegativeNumber(p50TtftSec);
+const avg = toFiniteNonNegativeNumber(avgTtftSec);
+const p90 = toFiniteNonNegativeNumber(p90TtftSec);
+const centerTtft = p50 !== null ? p50 : avg;
+const refTtft =
+centerTtft !== null && p90 !== null
+? centerTtft * 0.6 + p90 * 0.4
+: p90 !== null
+? p90
+: centerTtft;
+const hasTtft = Number(ttftSamples)> 0 && refTtft !== null;
+const rlCount = Math.max(0,Number(rateLimitCount)|| 0);
+const severeCount = Math.max(0,Number(severeAnomalyCount)|| 0);
+const hasErrorSignal = severeCount > 0 || rlCount > 0;
+if(!hasTtft && !hasErrorSignal)return null;
+const severeRate = severeCount / nCalls;
+const rateLimitRate = rlCount / nCalls;
+const errorPenalty = Math.min(100,severeRate * 110 + rateLimitRate * 80);
+if(!hasTtft){
+return Math.max(0,Math.min(100,Math.round(errorPenalty)));
+}
+const baseTtft = toFiniteNonNegativeNumber(baselineTtftSec);
+const hasBaseline =
+Number(baselineSamples)>= CONGESTION_MIN_BASELINE_SAMPLES &&
+baseTtft !== null &&
+baseTtft > 0;
+const absPenalty = scoreAbsoluteTtftGuard(refTtft);
+const relPenalty = hasBaseline ? scoreRelativeTtftCongestion(refTtft,baseTtft): 0;
+const ttftPenalty = hasBaseline ? Math.max(relPenalty,absPenalty): absPenalty;
+const combined = Math.max(
+ttftPenalty,
+errorPenalty,
+ttftPenalty * 0.65 + errorPenalty * 0.6
+);
+return Math.max(0,Math.min(100,Math.round(combined)));
+}
+
+function resolveCongestionTier(score){
+if(score === null || score === undefined || !Number.isFinite(Number(score)))return 'empty';
+const v = Number(score);
+if(v < 25)return 'low';
+if(v < 50)return 'moderate';
+if(v < 75)return 'warn';
+return 'danger';
+}
+return { THIRD_PARTY_POOL_RE, isThirdPartyPoolText, evaluateMetricStage, classifySpeedTier, classifyCacheTier, classifyStepCostTier, classifyTtftTier, formatCompactTokens, formatCompactCapsuleCost, formatCompactCapsuleTtft, formatPctNumber, stripMetricUnitText, hasAnyAvailableQuotaPool, hasClaudeQuotaPool, hasArgonWeeklyQuotaPool, resolveCapsuleQuotaSlotPct, scaleBucketsExact, CONTEXT_ANCHOR_CHANNEL_KEYS, CONTEXT_DYNAMIC_CHANNEL_KEYS, isReliableApiContextPrompt, alignContextChannelsToPrompt, formatPromptCacheCountdown, formatPromptCacheContextSummary, evaluatePromptCacheStatus, CONGESTION_MIN_HOUR_CALLS, CONGESTION_MIN_BASELINE_SAMPLES, computeModelHourlyCongestionScore, resolveCongestionTier };
 })();
 
 // --- shared/window-bridge-protocol.mjs ---
@@ -3267,6 +3467,7 @@ Object.freeze({path: '/api/developer-radar',method: 'GET',action: 'developer_rad
 Object.freeze({path: '/api/developer-radar',method: 'POST',action: 'developer_radar_action'}),
 Object.freeze({path: '/api/sessions/list',method: 'POST',action: 'sessions_list_page'}),
 Object.freeze({path: '/api/sessions/list',method: 'GET',action: 'sessions_list'}),
+Object.freeze({path: '/api/sessions/search',method: 'GET',action: 'sessions_search'}),
 Object.freeze({
 path: '/api/sessions/cleanup-preview',
 method: 'POST',
@@ -3771,6 +3972,15 @@ bookmark:[
 sparkles:[
 {tag: 'path',attrs:{d: 'M8 2l1.3 3.7L13 7l-3.7 1.3L8 12l-1.3-3.7L3 7l3.7-1.3L8 2z'}},
 {tag: 'path',attrs:{d: 'M12.8 10.6l.5 1.4 1.4.5-1.4.5-.5 1.4-.5-1.4-1.4-.5 1.4-.5.5-1.4z'}},
+],
+'share-card':[
+{tag: 'rect',attrs:{x: '2',y: '2.8',width: '12',height: '10.4',rx: '1.8'}},
+{tag: 'path',attrs:{d: 'M4.5 10.2l2.3-2.5 2 1.8 2.7-3.3'}},
+{tag: 'circle',attrs:{cx: '5.3',cy: '5.7',r: '0.8',fill: 'currentColor',stroke: 'none'}},
+],
+receipt:[
+{tag: 'path',attrs:{d: 'M3.2 2.2h9.6v11.6l-1.6-1.1-1.6 1.1L8 12.7l-1.6 1.1-1.6-1.1-1.6 1.1V2.2z'}},
+{tag: 'path',attrs:{d: 'M5.5 5.4h5M5.5 7.9h5M5.5 10.2h3.2'}},
 ],
 });
 return { SVG_ICON_DEFS };
@@ -4359,8 +4569,30 @@ const I18N_MESSAGES_ZH_CN = Object.freeze({
 'cons.focusTtft': '首字 {ttft}',
 'cons.focusSpeedMeta': '首字 {ttft} · 缓存 {cache}% · 输出 {out}',
 'cons.focusCallsMeta': '单次均耗 {avgTok} · 费用 {cost}',
+'bench.radarTitle': '拥堵雷达',
+'bench.legendEmpty': '无样本',
+'bench.legendSmooth': '流畅',
+'bench.legendWarn': '偏慢',
+'bench.legendDanger': '拥堵',
+'bench.colModel': '模型',
+'bench.colBaseline': '基准',
+'bench.colBaselineTip': '该模型在本时间段内的 P50 首字响应基线，用于区分各模型自身响应速度差异',
+'bench.rowStripAria': '{model} 时段拥堵雷达',
+'bench.rowBaselineTip': '基准 P50 首字 {p50} · 共 {calls} 次',
+'bench.rowBaselineTipP90': '基准 P50 首字 {p50} · P90 {p90} · 共 {calls} 次',
+'bench.showMoreModels': '展开其余 {count} 个模型',
+'bench.showLessModels': '收起部分模型',
+'bench.tipNoCalls': '该时段暂无调用',
+'bench.tipScore': '拥堵指数 {score}',
+'bench.tipInsufficient': '样本不足 (<2次)',
+'bench.tipBaseline': '基准 {ttft}',
+'bench.tipTtftLabel': '首字 P50 / P90',
+'bench.tipSpeedLabel': '平均速度',
+'bench.tipAnomalyLabel': '异常 / 429',
+'bench.tipAnomalyWith429': '{pct}% ({rl}次 429)',
 
 'steps.title': '调用记录',
+'steps.tabTurns': '按轮',
 'steps.tabSteps': '按步查看 ({count})',
 'steps.tabStepsFiltered': '按步查看 ({filtered}/{total})',
 'steps.tabModels': '总汇总',
@@ -4418,6 +4650,7 @@ const I18N_MESSAGES_ZH_CN = Object.freeze({
 'steps.anomalyTag.auth_or_model': '受限{n}',
 'steps.anomalyTag.error': '报错{n}',
 'steps.anomalyTag.mixed': '异常{n}',
+'steps.anomalyTag.cache_miss': '缓存未命中{n}',
 'steps.anomalyKind.timeout': '流空闲 / 连接超时',
 'steps.anomalyKind.rate_limit': '429 限流 / 配额耗尽',
 'steps.anomalyKind.capacity': '503 上游算力不足',
@@ -4428,6 +4661,7 @@ const I18N_MESSAGES_ZH_CN = Object.freeze({
 'steps.anomalyKind.auth_or_model': '请求受限 / 模型不可用',
 'steps.anomalyKind.error': '调用异常',
 'steps.anomalyKind.canceled': '用户取消',
+'steps.anomalyKind.cache_miss': '缓存未命中',
 'steps.anomalyStepTitle': '#{step} · 异常 {count} 次',
 'steps.anomalyDelayPart': '退避 {sec}s',
 'steps.compactionStepTitle': '#{step} · 自动压缩',
@@ -4469,6 +4703,34 @@ const I18N_MESSAGES_ZH_CN = Object.freeze({
 'steps.revertedAlsoHint': '该步骤已在对话中撤销回退（用量仍计入统计）',
 'steps.timingStepTitle': '#{step} · 耗时拆解',
 'steps.timingTotalSub': '总计 {sec}',
+'steps.cacheSummaryTitle': '缓存未命中归因',
+'steps.cacheSummaryMeta': '{count} 次 · 漏读 {tokens}',
+'steps.cacheMissKind.ttl_expired': '空闲超时',
+'steps.cacheMissKind.compaction': '压缩重建',
+'steps.cacheMissKind.model_switch': '切换模型',
+'steps.cacheMissKind.prefix_changed': '静态前缀变动',
+'steps.cacheMissKind.upstream_miss': '上游未命中',
+'steps.cacheDurSec': '{s}秒',
+'steps.cacheDurMin': '{m}分钟',
+'steps.cacheDurMinSec': '{m}分{s}秒',
+'steps.cacheDurHour': '{h}小时',
+'steps.cacheDurHourMin': '{h}小时{m}分',
+'steps.cacheCause.ttl_expired': '空闲 {gap}，超过 {ttl} 缓存窗',
+'steps.cacheCause.ttl_expiredNoTtl': '空闲 {gap}，超出缓存保活窗',
+'steps.cacheCause.ttl_expiredGeneric': '超出缓存保活窗',
+'steps.cacheCause.compaction': '上下文压缩后前缀重建',
+'steps.cacheCause.model_switch': '由 {from} 切换至 {to}',
+'steps.cacheCause.model_switchGeneric': '切换模型后缓存前缀失效',
+'steps.cacheCause.prefix_changed': '「{channel}」静态前缀变动',
+'steps.cacheCause.prefix_changedDelta': '「{channel}」变动 ({delta})',
+'steps.cacheCause.prefix_changedGeneric': '静态提示前缀变动',
+'steps.cacheCause.upstream_miss': '模型和前缀未变，上游缓存失效或发生节点切换',
+'steps.cacheCause.upstream_missGap': '间隔 {gap} 内模型和前缀未变，上游缓存失效',
+'steps.cacheDiagTitle': '步 #{step} 缓存未命中',
+'steps.cacheDiagCauseLabel': '主要原因',
+'steps.cacheDiagMissedLabel': '未命中前缀',
+'steps.cacheDiagHitDropLabel': '命中率变化',
+'steps.cacheDiagPenaltyLabel': '额外支出',
 'steps.timingTtftLabel': '首字等待 (TTFT)',
 'steps.timingStreamLabel': '流式返回',
 'steps.timingAfterTtftLabel': '首字后耗时',
@@ -4492,8 +4754,8 @@ const I18N_MESSAGES_ZH_CN = Object.freeze({
 'steps.chipAll': '全部',
 'steps.chipAnomaly': '异常 {count}',
 'steps.chipCompaction': '压缩 {count}',
-'steps.chipLowCache': '低缓存 {count}',
-'steps.chipLowCacheTip': '筛选缓存命中率低于 50% 的步骤',
+'steps.chipCacheAnomaly': '缓存异常 {count}',
+'steps.chipCacheAnomalyTip': '筛选触发缓存未命中归因的步骤',
 'steps.chipSlowTtft': '慢首字 {count}',
 'steps.chipSlowTtftTip': '筛选首字延迟 >= 30s 的严重卡顿步骤',
 'steps.exportMenuAria': '导出及报告选项',
@@ -4505,6 +4767,24 @@ const I18N_MESSAGES_ZH_CN = Object.freeze({
 'steps.exportMd': '复制 Markdown 报告',
 'steps.exportMdTip': '复制当前步骤 Markdown 诊断报告',
 'steps.exportMdDone': '已复制步骤 Markdown 报告',
+'steps.expandAllTurns': '全部展开',
+'steps.collapseAllTurns': '全部折叠',
+'steps.turnsSummary': '{turns} 轮 · {steps} 步',
+'steps.turnsEmpty': '当前范围暂无可复盘轮次',
+'steps.turnStepCount': '{count} 步',
+'steps.turnOrphanBadge': '前置',
+'steps.turnOrphanPrompt': '首轮提问前的上下文步骤',
+'steps.turnPromptEmpty': '未记录提问内容',
+'steps.turnCompactionChip': '压缩',
+'steps.turnCompactionCount': '压缩×{count}',
+'steps.turnAnomalyChip': '异常 {count}',
+'steps.turnRevertedChip': '已回退',
+'steps.turnColTurn': '轮次',
+'steps.turnColPrompt': '提问',
+'steps.turnColSteps': '步数',
+'steps.turnCtxDeltaTip': '上下文 {start} → {end}（净变化 {delta}）',
+'steps.turnUnpricedTip': '含 {count} 步未计价',
+'steps.turnModelsTip': '使用模型：{models}',
 
 'export.savedLocal': '已导出 {file}',
 'export.savedPicked': '已保存 {file}',
@@ -4646,6 +4926,18 @@ const I18N_MESSAGES_ZH_CN = Object.freeze({
 'settings.smgr.sweepDone': '账本隐私补扫完成：已脱敏 {convs} 条历史已删会话（{steps} 条步骤提示词），Token 与费用统计完整保留。',
 'settings.smgr.sweepNone': '账本中所有历史已删会话均已完成脱敏，无需重复处理。',
 'settings.smgr.sweepFailed': '账本脱敏补扫失败：{error}',
+'settings.smgr.ftsToggle': '含提问和产物',
+'settings.smgr.ftsToggleTitle': '通过本地 SQLite FTS5 同时检索历史提问正文和产物文件名',
+'settings.smgr.ftsSearching': '正在检索提问正文和产物…',
+'settings.smgr.ftsMatchTitle': '标题',
+'settings.smgr.ftsMatchPrompt': '提问',
+'settings.smgr.ftsMatchPromptStep': '提问 #{step}',
+'settings.smgr.ftsMatchArtifact': '产物',
+'settings.smgr.ftsMatchWorkspace': '工作区',
+'settings.smgr.ftsOpenSteps': '明细',
+'settings.smgr.ftsOpenStepsTitle': '在调用明细中打开此会话',
+'settings.smgr.tagLedgerOnly': '仅账本',
+'settings.smgr.deleteLedgerOnlyTip': '该会话仅保留在统计账本中，本地会话文件已清理',
 'settings.account.current': '当前账号',
 'settings.account.signedOut': '未登录',
 'settings.account.unknown': '暂未获取账号状态',
@@ -5044,9 +5336,18 @@ const I18N_MESSAGES_ZH_CN = Object.freeze({
 'settings.mock.turnPromptPrev': '梳理路由守卫与过期会话清理逻辑',
 
 'settings.oth.modelTitle': '模型标识显示',
-'settings.oth.modelShort': '精简代号 (如 argon-4-high)',
+'settings.oth.modelModeLabel': '显示格式',
 'settings.oth.modelUpstream': '原始模型 ID (如 gemini-3.8-flash-n)',
-'settings.oth.modelUpstreamCompact': '去前缀原始 ID (如 3.8-flash-n / sonnet-4-6 / 5.4-mini)',
+'settings.oth.modelLabel': '官方名称 (如 Gemini 4 Carbon (High))',
+'settings.oth.modelCodeLabel': '原始模型编号',
+'settings.oth.modelCodeDesc': '显示宿主占位短号（如 M429），悬停查看完整编号',
+'settings.oth.modelCodeOff': '关闭',
+'settings.oth.modelCodeAppend': '附带',
+'settings.oth.modelCodeOnly': '仅短号',
+'settings.oth.modelHidePrefixLabel': '隐藏厂商前缀',
+'settings.oth.modelHidePrefixDesc': '省略开头的 gemini- / claude- / gpt- 等前缀',
+'settings.oth.modelHideEffortLabel': '隐藏推理档位',
+'settings.oth.modelHideEffortDesc': '省略末尾的 (High) / -low / (Thinking) 等后缀',
 'settings.oth.hostTitle': '运行设置',
 'settings.oth.autoLaunchLabel': '自动维护宿主启动参数',
 'settings.oth.autoLaunchDesc': '自动为 Antigravity Desktop 与 IDE 维护调试端口参数',
@@ -5502,6 +5803,7 @@ const I18N_MESSAGES_ZH_CN = Object.freeze({
 'settings.str.ctxLegendDetailed': '双列',
 'settings.str.ctxLegendDetailedList': '单列',
 'settings.str.ctxHideZero': '隐藏 0 Token 通道',
+'settings.str.ctxShowLegendPct': '显示图例占比',
 'settings.str.ctxShowFree': '显示剩余可用项',
 'settings.str.ctxColorTitle': '通道自定义颜色',
 'settings.str.quotaRateHelp': '费率说明按钮',
@@ -5777,6 +6079,59 @@ const I18N_MESSAGES_ZH_CN = Object.freeze({
 "settings.dev.clearTrafficBtn": "清空记录",
 "settings.dev.blockedTelemetryRow": "已拦截遥测请求",
 "settings.dev.promptSummaryMeta": "{chars} 字 · {tools} 个工具",
+"cons.exportShareCard": "导出用量卡片 (PNG)",
+"cons.exportShareCardTip": "导出当前统计周期的用量概览卡片（支持一键脱敏）",
+"steps.exportShareReceipt": "导出会话卡片 (PNG)",
+"steps.exportShareReceiptTip": "导出当前会话的消耗概览卡片（支持一键脱敏）",
+"shareCard.modalRecapTitle": "用量概览",
+"shareCard.modalReceiptTitle": "会话概览",
+"shareCard.close": "关闭",
+"shareCard.hidePrivate": "隐藏项目和标题",
+"shareCard.themeAria": "切换卡片明暗主题",
+"shareCard.themeDark": "深色",
+"shareCard.themeLight": "浅色",
+"shareCard.savePng": "保存 PNG",
+"shareCard.saveSvg": "SVG",
+"shareCard.saveSvgTip": "导出矢量 SVG 文件",
+"shareCard.copyImage": "复制图片",
+"shareCard.rendering": "生成中…",
+"shareCard.copiedImage": "已复制图片到剪贴板",
+"shareCard.copiedSvgFallback": "已复制 SVG 代码（当前环境暂不支持图片剪贴板）",
+"shareCard.savedSvgFallback": "当前环境暂不支持 PNG 渲染，已自动保存为 SVG",
+"shareCard.previewAlt": "用量卡片预览",
+"shareCard.privacyBadge": "已脱敏",
+"shareCard.recapFilePrefix": "用量概览-{range}",
+"shareCard.receiptFilePrefix": "会话概览-{tag}",
+"shareCard.totalTokens": "总消耗 Token",
+"shareCard.equivCost": "等效 API 费用",
+"shareCard.cacheSaved": "缓存节省",
+"shareCard.cacheHitLabel": "命中率 {pct}",
+"shareCard.topModels": "模型分布",
+"shareCard.noModels": "暂无模型用量",
+"shareCard.activityTrend": "用量趋势",
+"shareCard.peakLabel": "峰值 {val}",
+"shareCard.scopeSummary": "统计范围",
+"shareCard.sessionsCount": "{count} 个会话",
+"shareCard.projectsCount": "{count} 个项目",
+"shareCard.privateHiddenNote": "项目名称已隐藏",
+"shareCard.topProject": "主要项目：{name}",
+"shareCard.tokenSplitLine": "新输入 {inTok} · 缓存 {cacheTok} · 输出 {outTok}",
+"shareCard.protectedSession": "会话 #{id}",
+"shareCard.workspacePrefix": "项目：{name}",
+"shareCard.receiptSteps": "{count} 步",
+"shareCard.receiptCompactions": "{count} 次压缩",
+"shareCard.receiptSubagents": "{count} 个子代理",
+"shareCard.peakSpeed": "峰值速度",
+"shareCard.avgSpeed": "平均速度",
+"shareCard.avgTtft": "平均首字",
+"shareCard.colModel": "模型",
+"shareCard.colSteps": "步数",
+"shareCard.colTokens": "Token",
+"shareCard.colCost": "费用",
+"shareCard.otherModels": "其他模型 (+{count})",
+"shareCard.cacheHitRow": "缓存命中率",
+"shareCard.cacheSavedRow": "缓存节省",
+"shareCard.receiptTotal": "等效 API 费用",
 });
 return { I18N_MESSAGES_ZH_CN };
 })();
@@ -6165,7 +6520,29 @@ const I18N_MESSAGES_ZH_TW = Object.freeze({
 "cons.focusTtft": "首字 {ttft}",
 "cons.focusSpeedMeta": "首字 {ttft} · 快取 {cache}% · 輸出 {out}",
 "cons.focusCallsMeta": "單次均耗 {avgTok} · 費用 {cost}",
+"bench.radarTitle": "壅塞雷達",
+"bench.legendEmpty": "無樣本",
+"bench.legendSmooth": "流暢",
+"bench.legendWarn": "偏慢",
+"bench.legendDanger": "壅塞",
+"bench.colModel": "模型",
+"bench.colBaseline": "基準",
+"bench.colBaselineTip": "此模型於本時間區間內的 P50 首字回應基準，用以區分各模型本身速度差異",
+"bench.rowStripAria": "{model} 時段壅塞雷達",
+"bench.rowBaselineTip": "基準 P50 首字 {p50} · 共 {calls} 次",
+"bench.rowBaselineTipP90": "基準 P50 首字 {p50} · P90 {p90} · 共 {calls} 次",
+"bench.showMoreModels": "展開其餘 {count} 個模型",
+"bench.showLessModels": "收合部分模型",
+"bench.tipNoCalls": "此時段暫無呼叫",
+"bench.tipScore": "壅塞指數 {score}",
+"bench.tipInsufficient": "樣本不足 (<2次)",
+"bench.tipBaseline": "基準 {ttft}",
+"bench.tipTtftLabel": "首字 P50 / P90",
+"bench.tipSpeedLabel": "平均速度",
+"bench.tipAnomalyLabel": "異常 / 429",
+"bench.tipAnomalyWith429": "{pct}% ({rl}次 429)",
 "steps.title": "呼叫紀錄",
+"steps.tabTurns": "按輪",
 "steps.tabSteps": "按步檢視 ({count})",
 "steps.tabStepsFiltered": "按步檢視 ({filtered}/{total})",
 "steps.tabModels": "總彙總",
@@ -6223,6 +6600,7 @@ const I18N_MESSAGES_ZH_TW = Object.freeze({
 "steps.anomalyTag.auth_or_model": "受限{n}",
 "steps.anomalyTag.error": "報錯{n}",
 "steps.anomalyTag.mixed": "異常{n}",
+"steps.anomalyTag.cache_miss": "快取未命中{n}",
 "steps.anomalyKind.timeout": "串流閒置 / 連線逾時",
 "steps.anomalyKind.rate_limit": "429 限流 / 配額耗盡",
 "steps.anomalyKind.capacity": "503 上游算力不足",
@@ -6233,6 +6611,7 @@ const I18N_MESSAGES_ZH_TW = Object.freeze({
 "steps.anomalyKind.auth_or_model": "請求受限 / 模型不可用",
 "steps.anomalyKind.error": "呼叫異常",
 "steps.anomalyKind.canceled": "使用者取消",
+"steps.anomalyKind.cache_miss": "快取未命中",
 "steps.anomalyStepTitle": "#{step} · 異常 {count} 次",
 "steps.anomalyDelayPart": "退避 {sec}s",
 "steps.compactionStepTitle": "#{step} · 自動壓縮",
@@ -6274,6 +6653,34 @@ const I18N_MESSAGES_ZH_TW = Object.freeze({
 "steps.revertedAlsoHint": "該步驟已在對話中復原回退（用量仍計入統計）",
 "steps.timingStepTitle": "#{step} · 耗時拆解",
 "steps.timingTotalSub": "總計 {sec}",
+"steps.cacheSummaryTitle": "快取未命中歸因",
+"steps.cacheSummaryMeta": "{count} 次 · 漏讀 {tokens}",
+"steps.cacheMissKind.ttl_expired": "閒置逾時",
+"steps.cacheMissKind.compaction": "壓縮重建",
+"steps.cacheMissKind.model_switch": "切換模型",
+"steps.cacheMissKind.prefix_changed": "靜態前綴變動",
+"steps.cacheMissKind.upstream_miss": "上游未命中",
+"steps.cacheDurSec": "{s}秒",
+"steps.cacheDurMin": "{m}分鐘",
+"steps.cacheDurMinSec": "{m}分{s}秒",
+"steps.cacheDurHour": "{h}小時",
+"steps.cacheDurHourMin": "{h}小時{m}分",
+"steps.cacheCause.ttl_expired": "閒置 {gap}，超過 {ttl} 快取窗",
+"steps.cacheCause.ttl_expiredNoTtl": "閒置 {gap}，超出快取保活窗",
+"steps.cacheCause.ttl_expiredGeneric": "超出快取保活窗",
+"steps.cacheCause.compaction": "上下文壓縮後前綴重建",
+"steps.cacheCause.model_switch": "由 {from} 切換至 {to}",
+"steps.cacheCause.model_switchGeneric": "切換模型後快取前綴失效",
+"steps.cacheCause.prefix_changed": "「{channel}」靜態前綴變動",
+"steps.cacheCause.prefix_changedDelta": "「{channel}」變動 ({delta})",
+"steps.cacheCause.prefix_changedGeneric": "靜態提示前綴變動",
+"steps.cacheCause.upstream_miss": "模型和前綴未變，上游快取失效或發生節點切換",
+"steps.cacheCause.upstream_missGap": "間隔 {gap} 內模型和前綴未變，上游快取失效",
+"steps.cacheDiagTitle": "步 #{step} 快取未命中",
+"steps.cacheDiagCauseLabel": "主要原因",
+"steps.cacheDiagMissedLabel": "未命中前綴",
+"steps.cacheDiagHitDropLabel": "命中率變化",
+"steps.cacheDiagPenaltyLabel": "額外支出",
 "steps.timingTtftLabel": "首字等待 (TTFT)",
 "steps.timingStreamLabel": "串流回傳",
 "steps.timingAfterTtftLabel": "首字後耗時",
@@ -6297,8 +6704,8 @@ const I18N_MESSAGES_ZH_TW = Object.freeze({
 "steps.chipAll": "全部",
 "steps.chipAnomaly": "異常 {count}",
 "steps.chipCompaction": "壓縮 {count}",
-"steps.chipLowCache": "低快取 {count}",
-"steps.chipLowCacheTip": "篩選快取命中率低於 50% 的步驟",
+"steps.chipCacheAnomaly": "快取異常 {count}",
+"steps.chipCacheAnomalyTip": "篩選觸發快取未命中歸因的步驟",
 "steps.chipSlowTtft": "慢首字 {count}",
 "steps.chipSlowTtftTip": "篩選首字延遲 >= 30s 的嚴重卡頓步驟",
 "steps.exportMenuAria": "匯出與報告選項",
@@ -6310,6 +6717,24 @@ const I18N_MESSAGES_ZH_TW = Object.freeze({
 "steps.exportMd": "複製 Markdown 報告",
 "steps.exportMdTip": "複製目前步驟 Markdown 診斷報告",
 "steps.exportMdDone": "已複製步驟 Markdown 報告",
+"steps.expandAllTurns": "全部展開",
+"steps.collapseAllTurns": "全部摺疊",
+"steps.turnsSummary": "{turns} 輪 · {steps} 步",
+"steps.turnsEmpty": "目前範圍暫無可複盤輪次",
+"steps.turnStepCount": "{count} 步",
+"steps.turnOrphanBadge": "前置",
+"steps.turnOrphanPrompt": "首輪提問前的上下文步驟",
+"steps.turnPromptEmpty": "未記錄提問內容",
+"steps.turnCompactionChip": "壓縮",
+"steps.turnCompactionCount": "壓縮×{count}",
+"steps.turnAnomalyChip": "異常 {count}",
+"steps.turnRevertedChip": "已回退",
+"steps.turnColTurn": "輪次",
+"steps.turnColPrompt": "提問",
+"steps.turnColSteps": "步數",
+"steps.turnCtxDeltaTip": "上下文 {start} → {end}（淨變化 {delta}）",
+"steps.turnUnpricedTip": "含 {count} 步未計價",
+"steps.turnModelsTip": "使用模型：{models}",
 "export.savedLocal": "已匯出 {file}",
 "export.savedPicked": "已儲存 {file}",
 "export.savedBrowser": "已下載 {file}",
@@ -6446,6 +6871,18 @@ const I18N_MESSAGES_ZH_TW = Object.freeze({
 "settings.smgr.sweepDone": "帳本隱私補掃完成：已遮罩 {convs} 筆歷史已刪工作階段（{steps} 筆步驟提示詞），Token 與費用統計皆完整保留。",
 "settings.smgr.sweepNone": "帳本中所有歷史已刪工作階段皆已完成遮罩，無須重複處理。",
 "settings.smgr.sweepFailed": "帳本隱私補掃失敗：{error}",
+"settings.smgr.ftsToggle": "含提問和產物",
+"settings.smgr.ftsToggleTitle": "透過本機 SQLite FTS5 同時檢索歷史提問正文和產物檔名",
+"settings.smgr.ftsSearching": "正在檢索提問正文和產物…",
+"settings.smgr.ftsMatchTitle": "標題",
+"settings.smgr.ftsMatchPrompt": "提問",
+"settings.smgr.ftsMatchPromptStep": "提問 #{step}",
+"settings.smgr.ftsMatchArtifact": "產物",
+"settings.smgr.ftsMatchWorkspace": "工作區",
+"settings.smgr.ftsOpenSteps": "明細",
+"settings.smgr.ftsOpenStepsTitle": "在呼叫明細中開啟此工作階段",
+"settings.smgr.tagLedgerOnly": "僅帳本",
+"settings.smgr.deleteLedgerOnlyTip": "該工作階段僅保留在統計帳本中，本機會話檔案已清理",
 "settings.account.current": "目前帳號",
 "settings.account.signedOut": "未登入",
 "settings.account.unknown": "暫無法取得帳號狀態",
@@ -6834,9 +7271,18 @@ const I18N_MESSAGES_ZH_TW = Object.freeze({
 "settings.mock.turnPromptLatest": "修復並行重新整理權杖時的競態條件並補齊單元測試",
 "settings.mock.turnPromptPrev": "盤點路由守衛與過期工作階段清理邏輯",
 "settings.oth.modelTitle": "模型識別顯示",
-"settings.oth.modelShort": "精簡代號 (如 argon-4-high)",
+"settings.oth.modelModeLabel": "顯示格式",
 "settings.oth.modelUpstream": "原始模型 ID (如 gemini-3.8-flash-n)",
-"settings.oth.modelUpstreamCompact": "去前綴原始 ID (隱藏 gemini- / claude- / gpt-)",
+"settings.oth.modelLabel": "官方名稱 (如 Gemini 4 Carbon (High))",
+"settings.oth.modelCodeLabel": "原始模型編號",
+"settings.oth.modelCodeDesc": "顯示宿主佔位短號（如 M429），懸停查看完整編號",
+"settings.oth.modelCodeOff": "關閉",
+"settings.oth.modelCodeAppend": "附帶",
+"settings.oth.modelCodeOnly": "僅短號",
+"settings.oth.modelHidePrefixLabel": "隱藏廠商前綴",
+"settings.oth.modelHidePrefixDesc": "省略開頭的 gemini- / claude- / gpt- 等前綴",
+"settings.oth.modelHideEffortLabel": "隱藏推理檔位",
+"settings.oth.modelHideEffortDesc": "省略末尾的 (High) / -low / (Thinking) 等後綴",
 "settings.oth.hostTitle": "執行設定",
 "settings.oth.autoLaunchLabel": "自動維護宿主啟動參數",
 "settings.oth.autoLaunchDesc": "自動為 Antigravity Desktop 與 IDE 維護偵錯連接埠參數",
@@ -7313,6 +7759,7 @@ const I18N_MESSAGES_ZH_TW = Object.freeze({
 'settings.str.ctxLegendDetailed': '雙欄',
 'settings.str.ctxLegendDetailedList': '單欄',
 'settings.str.ctxHideZero': '隱藏 0 Token 通道',
+'settings.str.ctxShowLegendPct': '顯示圖例佔比',
 'settings.str.ctxShowFree': '顯示剩餘可用項',
 'settings.str.ctxColorTitle': '通道自訂顏色',
 'settings.str.quotaRateHelp': '費率說明按鈕',
@@ -7587,6 +8034,59 @@ const I18N_MESSAGES_ZH_TW = Object.freeze({
 "settings.dev.clearTrafficBtn": "清空記錄",
 "settings.dev.blockedTelemetryRow": "已攔截遙測請求",
 "settings.dev.promptSummaryMeta": "{chars} 字 · {tools} 個工具",
+"cons.exportShareCard": "匯出用量卡片 (PNG)",
+"cons.exportShareCardTip": "匯出目前統計週期的用量概覽卡片（支援一鍵脫敏）",
+"steps.exportShareReceipt": "匯出工作階段卡片 (PNG)",
+"steps.exportShareReceiptTip": "匯出目前工作階段的消耗概覽卡片（支援一鍵脫敏）",
+"shareCard.modalRecapTitle": "用量概覽",
+"shareCard.modalReceiptTitle": "工作階段概覽",
+"shareCard.close": "關閉",
+"shareCard.hidePrivate": "隱藏專案和標題",
+"shareCard.themeAria": "切換卡片明暗主題",
+"shareCard.themeDark": "深色",
+"shareCard.themeLight": "淺色",
+"shareCard.savePng": "儲存 PNG",
+"shareCard.saveSvg": "SVG",
+"shareCard.saveSvgTip": "匯出向量 SVG 檔案",
+"shareCard.copyImage": "複製圖片",
+"shareCard.rendering": "產生中…",
+"shareCard.copiedImage": "已複製圖片到剪貼簿",
+"shareCard.copiedSvgFallback": "已複製 SVG 程式碼（目前環境暫不支援圖片剪貼簿）",
+"shareCard.savedSvgFallback": "目前環境暫不支援 PNG 繪製，已自動儲存為 SVG",
+"shareCard.previewAlt": "用量卡片預覽",
+"shareCard.privacyBadge": "已脫敏",
+"shareCard.recapFilePrefix": "用量概覽-{range}",
+"shareCard.receiptFilePrefix": "工作階段概覽-{tag}",
+"shareCard.totalTokens": "總消耗 Token",
+"shareCard.equivCost": "等效 API 費用",
+"shareCard.cacheSaved": "快取節省",
+"shareCard.cacheHitLabel": "命中率 {pct}",
+"shareCard.topModels": "模型分布",
+"shareCard.noModels": "暫無模型用量",
+"shareCard.activityTrend": "用量趨勢",
+"shareCard.peakLabel": "峰值 {val}",
+"shareCard.scopeSummary": "統計範圍",
+"shareCard.sessionsCount": "{count} 個工作階段",
+"shareCard.projectsCount": "{count} 個專案",
+"shareCard.privateHiddenNote": "專案名稱已隱藏",
+"shareCard.topProject": "主要專案：{name}",
+"shareCard.tokenSplitLine": "新輸入 {inTok} · 快取 {cacheTok} · 輸出 {outTok}",
+"shareCard.protectedSession": "工作階段 #{id}",
+"shareCard.workspacePrefix": "專案：{name}",
+"shareCard.receiptSteps": "{count} 步",
+"shareCard.receiptCompactions": "{count} 次壓縮",
+"shareCard.receiptSubagents": "{count} 個子代理",
+"shareCard.peakSpeed": "峰值速度",
+"shareCard.avgSpeed": "平均速度",
+"shareCard.avgTtft": "平均首字",
+"shareCard.colModel": "模型",
+"shareCard.colSteps": "步數",
+"shareCard.colTokens": "Token",
+"shareCard.colCost": "費用",
+"shareCard.otherModels": "其他模型 (+{count})",
+"shareCard.cacheHitRow": "快取命中率",
+"shareCard.cacheSavedRow": "快取節省",
+"shareCard.receiptTotal": "等效 API 費用",
 });
 return { I18N_MESSAGES_ZH_TW };
 })();
@@ -8003,8 +8503,30 @@ const I18N_MESSAGES_EN_US = Object.freeze({
 'cons.focusTtft': 'TTFT {ttft}',
 'cons.focusSpeedMeta': 'TTFT {ttft} · Cache {cache}% · Out {out}',
 'cons.focusCallsMeta': 'Avg {avgTok}/call · Cost {cost}',
+'bench.radarTitle': 'Congestion Radar',
+'bench.legendEmpty': 'No data',
+'bench.legendSmooth': 'Smooth',
+'bench.legendWarn': 'Slow',
+'bench.legendDanger': 'Congested',
+'bench.colModel': 'Model',
+'bench.colBaseline': 'Base',
+'bench.colBaselineTip': 'Model-specific P50 TTFT baseline in this window used to normalize congestion across fast and slow models',
+'bench.rowStripAria': '{model} hourly congestion radar',
+'bench.rowBaselineTip': 'Baseline P50 TTFT {p50} · {calls} calls',
+'bench.rowBaselineTipP90': 'Baseline P50 TTFT {p50} · P90 {p90} · {calls} calls',
+'bench.showMoreModels': 'Show {count} more models',
+'bench.showLessModels': 'Show fewer models',
+'bench.tipNoCalls': 'No calls in this hour',
+'bench.tipScore': 'Congestion {score}',
+'bench.tipInsufficient': 'Insufficient (<2 calls)',
+'bench.tipBaseline': 'Base {ttft}',
+'bench.tipTtftLabel': 'TTFT P50 / P90',
+'bench.tipSpeedLabel': 'Avg Speed',
+'bench.tipAnomalyLabel': 'Errors / 429',
+'bench.tipAnomalyWith429': '{pct}% ({rl}× 429)',
 
 'steps.title': 'Step Records',
+'steps.tabTurns': 'Turns',
 'steps.tabSteps': 'Steps ({count})',
 'steps.tabStepsFiltered': 'Steps ({filtered}/{total})',
 'steps.tabModels': 'Analytics',
@@ -8062,6 +8584,7 @@ const I18N_MESSAGES_EN_US = Object.freeze({
 'steps.anomalyTag.auth_or_model': 'Err{n}',
 'steps.anomalyTag.error': 'Err{n}',
 'steps.anomalyTag.mixed': 'Warn{n}',
+'steps.anomalyTag.cache_miss': 'CacheMiss×{n}',
 'steps.anomalyKind.timeout': 'Stream Idle / Connect Timeout',
 'steps.anomalyKind.rate_limit': '429 Rate Limit / Quota Reached',
 'steps.anomalyKind.capacity': '503 No Capacity Available',
@@ -8072,6 +8595,7 @@ const I18N_MESSAGES_EN_US = Object.freeze({
 'steps.anomalyKind.auth_or_model': 'Request / Model Rejected',
 'steps.anomalyKind.error': 'Call Error',
 'steps.anomalyKind.canceled': 'Canceled by User',
+'steps.anomalyKind.cache_miss': 'Cache Miss',
 'steps.anomalyStepTitle': '#{step} · {count} Retries / Errors',
 'steps.anomalyDelayPart': 'Backoff {sec}s',
 'steps.compactionStepTitle': '#{step} · Auto-Compaction',
@@ -8113,6 +8637,34 @@ const I18N_MESSAGES_EN_US = Object.freeze({
 'steps.revertedAlsoHint': 'This step was reverted via conversation undo (usage retained in totals)',
 'steps.timingStepTitle': '#{step} · Timing Breakdown',
 'steps.timingTotalSub': 'Total {sec}',
+'steps.cacheSummaryTitle': 'Cache Miss Attribution',
+'steps.cacheSummaryMeta': '{count} hits missed · {tokens}',
+'steps.cacheMissKind.ttl_expired': 'Idle TTL expired',
+'steps.cacheMissKind.compaction': 'Compaction rebuild',
+'steps.cacheMissKind.model_switch': 'Model switch',
+'steps.cacheMissKind.prefix_changed': 'Static prefix changed',
+'steps.cacheMissKind.upstream_miss': 'Upstream miss',
+'steps.cacheDurSec': '{s}s',
+'steps.cacheDurMin': '{m}m',
+'steps.cacheDurMinSec': '{m}m {s}s',
+'steps.cacheDurHour': '{h}h',
+'steps.cacheDurHourMin': '{h}h {m}m',
+'steps.cacheCause.ttl_expired': 'Idle {gap}, exceeded {ttl} cache window',
+'steps.cacheCause.ttl_expiredNoTtl': 'Idle {gap}, exceeded cache TTL',
+'steps.cacheCause.ttl_expiredGeneric': 'Exceeded cache TTL window',
+'steps.cacheCause.compaction': 'Prefix rebuilt after context compaction',
+'steps.cacheCause.model_switch': 'Switched from {from} to {to}',
+'steps.cacheCause.model_switchGeneric': 'Cache prefix invalidated by model switch',
+'steps.cacheCause.prefix_changed': 'Static prefix "{channel}" changed',
+'steps.cacheCause.prefix_changedDelta': '"{channel}" changed ({delta})',
+'steps.cacheCause.prefix_changedGeneric': 'Static prompt prefix changed',
+'steps.cacheCause.upstream_miss': 'Same model & prefix; upstream eviction or node switch',
+'steps.cacheCause.upstream_missGap': 'Same model & prefix within {gap}; upstream cache miss',
+'steps.cacheDiagTitle': 'Step #{step} Cache Miss',
+'steps.cacheDiagCauseLabel': 'Root cause',
+'steps.cacheDiagMissedLabel': 'Missed prefix',
+'steps.cacheDiagHitDropLabel': 'Hit rate drop',
+'steps.cacheDiagPenaltyLabel': 'Extra cost',
 'steps.timingTtftLabel': 'First Token (TTFT)',
 'steps.timingStreamLabel': 'Streaming',
 'steps.timingAfterTtftLabel': 'After First Token',
@@ -8136,8 +8688,8 @@ const I18N_MESSAGES_EN_US = Object.freeze({
 'steps.chipAll': 'All',
 'steps.chipAnomaly': 'Anomaly {count}',
 'steps.chipCompaction': 'Compact {count}',
-'steps.chipLowCache': 'Low Cache {count}',
-'steps.chipLowCacheTip': 'Filter steps with cache hit rate below 50%',
+'steps.chipCacheAnomaly': 'Cache Miss {count}',
+'steps.chipCacheAnomalyTip': 'Filter steps with cache miss attribution',
 'steps.chipSlowTtft': 'Slow TTFT {count}',
 'steps.chipSlowTtftTip': 'Filter severely delayed steps with TTFT >= 30s',
 'steps.exportMenuAria': 'Export and report actions',
@@ -8149,6 +8701,24 @@ const I18N_MESSAGES_EN_US = Object.freeze({
 'steps.exportMd': 'Copy Markdown Report',
 'steps.exportMdTip': 'Copy Markdown diagnostic report for current steps',
 'steps.exportMdDone': 'Steps Markdown report copied',
+'steps.expandAllTurns': 'Expand all',
+'steps.collapseAllTurns': 'Collapse all',
+'steps.turnsSummary': '{turns} turns · {steps} steps',
+'steps.turnsEmpty': 'No turns available in the current scope',
+'steps.turnStepCount': '{count} steps',
+'steps.turnOrphanBadge': 'Pre',
+'steps.turnOrphanPrompt': 'Steps before the first recorded prompt',
+'steps.turnPromptEmpty': 'No prompt text recorded',
+'steps.turnCompactionChip': 'Compacted',
+'steps.turnCompactionCount': 'Compacted×{count}',
+'steps.turnAnomalyChip': 'Anomalies {count}',
+'steps.turnRevertedChip': 'Reverted',
+'steps.turnColTurn': 'Turn',
+'steps.turnColPrompt': 'Prompt',
+'steps.turnColSteps': 'Steps',
+'steps.turnCtxDeltaTip': 'Context {start} → {end} (net {delta})',
+'steps.turnUnpricedTip': 'Includes {count} unpriced step(s)',
+'steps.turnModelsTip': 'Models used: {models}',
 
 'export.savedLocal': 'Exported {file}',
 'export.savedPicked': 'Saved {file}',
@@ -8289,6 +8859,18 @@ const I18N_MESSAGES_EN_US = Object.freeze({
 'settings.smgr.sweepDone': 'Ledger privacy sweep complete: redacted {convs} deleted session(s) ({steps} prompt step(s)); token & cost totals preserved.',
 'settings.smgr.sweepNone': 'All previously deleted local sessions in the ledger are already redacted.',
 'settings.smgr.sweepFailed': 'Ledger privacy sweep failed: {error}',
+'settings.smgr.ftsToggle': 'Prompts & artifacts',
+'settings.smgr.ftsToggleTitle': 'Also search historical user prompts and generated artifact names via local SQLite FTS5',
+'settings.smgr.ftsSearching': 'Searching prompts and artifacts…',
+'settings.smgr.ftsMatchTitle': 'Title',
+'settings.smgr.ftsMatchPrompt': 'Prompt',
+'settings.smgr.ftsMatchPromptStep': 'Prompt #{step}',
+'settings.smgr.ftsMatchArtifact': 'Artifact',
+'settings.smgr.ftsMatchWorkspace': 'Workspace',
+'settings.smgr.ftsOpenSteps': 'Steps',
+'settings.smgr.ftsOpenStepsTitle': 'Open this session in Step Details',
+'settings.smgr.tagLedgerOnly': 'Ledger only',
+'settings.smgr.deleteLedgerOnlyTip': 'Stored in the local telemetry ledger only; raw session files are already removed',
 'settings.account.current': 'Current account',
 'settings.account.signedOut': 'Signed out',
 'settings.account.unknown': 'Account status unavailable',
@@ -8688,9 +9270,18 @@ const I18N_MESSAGES_EN_US = Object.freeze({
 'settings.mock.turnPromptPrev': 'Audit route guards and expired session cleanup logic',
 
 'settings.oth.modelTitle': 'Model Identity Display',
-'settings.oth.modelShort': 'Short Alias (e.g. argon-4-high)',
+'settings.oth.modelModeLabel': 'Display Format',
 'settings.oth.modelUpstream': 'Raw Upstream ID (e.g. gemini-3.8-flash-n)',
-'settings.oth.modelUpstreamCompact': 'Trimmed Raw ID (hide gemini- / claude- / gpt-)',
+'settings.oth.modelLabel': 'Official Name (e.g. Gemini 4 Carbon (High))',
+'settings.oth.modelCodeLabel': 'Raw Model Code',
+'settings.oth.modelCodeDesc': 'Show host placeholder code (e.g. M429); hover reveals full ID',
+'settings.oth.modelCodeOff': 'Off',
+'settings.oth.modelCodeAppend': 'Append',
+'settings.oth.modelCodeOnly': 'Only',
+'settings.oth.modelHidePrefixLabel': 'Hide Vendor Prefix',
+'settings.oth.modelHidePrefixDesc': 'Strip leading gemini- / claude- / gpt- prefixes',
+'settings.oth.modelHideEffortLabel': 'Hide Effort Tier',
+'settings.oth.modelHideEffortDesc': 'Strip trailing (High) / -low / (Thinking) suffixes',
 'settings.oth.hostTitle': 'Runtime Settings',
 'settings.oth.autoLaunchLabel': 'Auto-Maintain Host Launch Flags',
 'settings.oth.autoLaunchDesc': 'Automatically maintain debug-port flags for Antigravity Desktop and IDE',
@@ -9146,6 +9737,7 @@ const I18N_MESSAGES_EN_US = Object.freeze({
 'settings.str.ctxLegendDetailed': 'Grid',
 'settings.str.ctxLegendDetailedList': 'List',
 'settings.str.ctxHideZero': 'Hide Zero Channels',
+'settings.str.ctxShowLegendPct': 'Show Legend Percent',
 'settings.str.ctxShowFree': 'Show Free Space',
 'settings.str.ctxColorTitle': 'Channel Color',
 'settings.str.quotaRateHelp': 'Rate Info Button',
@@ -9420,6 +10012,59 @@ const I18N_MESSAGES_EN_US = Object.freeze({
 "settings.dev.clearTrafficBtn": "Clear",
 "settings.dev.blockedTelemetryRow": "Blocked Telemetry Requests",
 "settings.dev.promptSummaryMeta": "{chars} chars · {tools} tools",
+"cons.exportShareCard": "Export Usage Card (PNG)",
+"cons.exportShareCardTip": "Export a privacy-safe usage summary card as PNG",
+"steps.exportShareReceipt": "Export Session Card (PNG)",
+"steps.exportShareReceiptTip": "Export a privacy-safe session summary card as PNG",
+"shareCard.modalRecapTitle": "Usage Summary",
+"shareCard.modalReceiptTitle": "Session Summary",
+"shareCard.close": "Close",
+"shareCard.hidePrivate": "Hide project & title",
+"shareCard.themeAria": "Switch card theme",
+"shareCard.themeDark": "Dark",
+"shareCard.themeLight": "Light",
+"shareCard.savePng": "Save PNG",
+"shareCard.saveSvg": "SVG",
+"shareCard.saveSvgTip": "Export vector SVG file",
+"shareCard.copyImage": "Copy Image",
+"shareCard.rendering": "Rendering…",
+"shareCard.copiedImage": "Image copied to clipboard",
+"shareCard.copiedSvgFallback": "Copied SVG markup (image clipboard unavailable)",
+"shareCard.savedSvgFallback": "PNG rendering unavailable; saved as SVG instead",
+"shareCard.previewAlt": "Usage card preview",
+"shareCard.privacyBadge": "Redacted",
+"shareCard.recapFilePrefix": "usage-summary-{range}",
+"shareCard.receiptFilePrefix": "session-summary-{tag}",
+"shareCard.totalTokens": "Total Tokens",
+"shareCard.equivCost": "Est. API Cost",
+"shareCard.cacheSaved": "Cache Saved",
+"shareCard.cacheHitLabel": "Hit {pct}",
+"shareCard.topModels": "Model Breakdown",
+"shareCard.noModels": "No model usage",
+"shareCard.activityTrend": "Usage Trend",
+"shareCard.peakLabel": "Peak {val}",
+"shareCard.scopeSummary": "Scope",
+"shareCard.sessionsCount": "{count} sessions",
+"shareCard.projectsCount": "{count} projects",
+"shareCard.privateHiddenNote": "Project names hidden",
+"shareCard.topProject": "Top project: {name}",
+"shareCard.tokenSplitLine": "In {inTok} · Cache {cacheTok} · Out {outTok}",
+"shareCard.protectedSession": "Session #{id}",
+"shareCard.workspacePrefix": "Project: {name}",
+"shareCard.receiptSteps": "{count} steps",
+"shareCard.receiptCompactions": "{count} compactions",
+"shareCard.receiptSubagents": "{count} subagents",
+"shareCard.peakSpeed": "Peak Speed",
+"shareCard.avgSpeed": "Avg Speed",
+"shareCard.avgTtft": "Avg TTFT",
+"shareCard.colModel": "Model",
+"shareCard.colSteps": "Steps",
+"shareCard.colTokens": "Tokens",
+"shareCard.colCost": "Cost",
+"shareCard.otherModels": "Other models (+{count})",
+"shareCard.cacheHitRow": "Cache Hit Rate",
+"shareCard.cacheSavedRow": "Saved",
+"shareCard.receiptTotal": "Est. API Cost",
 });
 return { I18N_MESSAGES_EN_US };
 })();
@@ -9808,7 +10453,29 @@ const I18N_MESSAGES_JA_JP = Object.freeze({
 "cons.focusTtft": "TTFT {ttft}",
 "cons.focusSpeedMeta": "TTFT {ttft} · キャッシュ {cache}% · 出力 {out}",
 "cons.focusCallsMeta": "平均 {avgTok}/回 · 費用 {cost}",
+"bench.radarTitle": "混雑レーダー",
+"bench.legendEmpty": "データなし",
+"bench.legendSmooth": "快適",
+"bench.legendWarn": "やや遅い",
+"bench.legendDanger": "混雑",
+"bench.colModel": "モデル",
+"bench.colBaseline": "基準",
+"bench.colBaselineTip": "この期間におけるモデル別の P50 初回応答基準（モデルごとの速度差を補正）",
+"bench.rowStripAria": "{model} 時間帯別混雑レーダー",
+"bench.rowBaselineTip": "基準 P50 TTFT {p50} · {calls} 回",
+"bench.rowBaselineTipP90": "基準 P50 TTFT {p50} · P90 {p90} · {calls} 回",
+"bench.showMoreModels": "残り {count} 件のモデルを表示",
+"bench.showLessModels": "一部モデルを折りたたむ",
+"bench.tipNoCalls": "この時間帯の呼び出しはありません",
+"bench.tipScore": "混雑指数 {score}",
+"bench.tipInsufficient": "サンプル不足 (<2回)",
+"bench.tipBaseline": "基準 {ttft}",
+"bench.tipTtftLabel": "TTFT P50 / P90",
+"bench.tipSpeedLabel": "平均速度",
+"bench.tipAnomalyLabel": "異常 / 429",
+"bench.tipAnomalyWith429": "{pct}% (429 {rl}回)",
 "steps.title": "ステップ記録",
+"steps.tabTurns": "ターン",
 "steps.tabSteps": "ステップ別 ({count})",
 "steps.tabStepsFiltered": "ステップ別 ({filtered}/{total})",
 "steps.tabModels": "分析サマリー",
@@ -9866,6 +10533,7 @@ const I18N_MESSAGES_JA_JP = Object.freeze({
 "steps.anomalyTag.auth_or_model": "制限{n}",
 "steps.anomalyTag.error": "エラー{n}",
 "steps.anomalyTag.mixed": "異常{n}",
+"steps.anomalyTag.cache_miss": "キャッシュミス{n}",
 "steps.anomalyKind.timeout": "ストリーム待機 / 接続タイムアウト",
 "steps.anomalyKind.rate_limit": "429 レート制限 / クォータ上限",
 "steps.anomalyKind.capacity": "503 上流リソース不足",
@@ -9876,6 +10544,7 @@ const I18N_MESSAGES_JA_JP = Object.freeze({
 "steps.anomalyKind.auth_or_model": "リクエスト制限 / モデル利用不可",
 "steps.anomalyKind.error": "呼び出しエラー",
 "steps.anomalyKind.canceled": "ユーザーによるキャンセル",
+"steps.anomalyKind.cache_miss": "キャッシュミス",
 "steps.anomalyStepTitle": "#{step} · リトライ/エラー {count} 回",
 "steps.anomalyDelayPart": "バックオフ {sec}s",
 "steps.compactionStepTitle": "#{step} · 自動圧縮",
@@ -9917,6 +10586,34 @@ const I18N_MESSAGES_JA_JP = Object.freeze({
 "steps.revertedAlsoHint": "このステップは取り消しで巻き戻されました（使用量は集計に含まれます）",
 "steps.timingStepTitle": "#{step} · 所要時間内訳",
 "steps.timingTotalSub": "合計 {sec}",
+"steps.cacheSummaryTitle": "キャッシュミス要因",
+"steps.cacheSummaryMeta": "{count} 回 · 未ヒット {tokens}",
+"steps.cacheMissKind.ttl_expired": "待機タイムアウト",
+"steps.cacheMissKind.compaction": "圧縮による再構築",
+"steps.cacheMissKind.model_switch": "モデル切替",
+"steps.cacheMissKind.prefix_changed": "静的プレフィックス変更",
+"steps.cacheMissKind.upstream_miss": "上流キャッシュミス",
+"steps.cacheDurSec": "{s}秒",
+"steps.cacheDurMin": "{m}分",
+"steps.cacheDurMinSec": "{m}分{s}秒",
+"steps.cacheDurHour": "{h}時間",
+"steps.cacheDurHourMin": "{h}時間{m}分",
+"steps.cacheCause.ttl_expired": "待機 {gap}（{ttl} 保持枠を超過）",
+"steps.cacheCause.ttl_expiredNoTtl": "待機 {gap}（キャッシュTTL超過）",
+"steps.cacheCause.ttl_expiredGeneric": "キャッシュTTLを超過",
+"steps.cacheCause.compaction": "コンテキスト圧縮後にプレフィックスを再構築",
+"steps.cacheCause.model_switch": "{from} から {to} へ切替",
+"steps.cacheCause.model_switchGeneric": "モデル切替によりキャッシュ失効",
+"steps.cacheCause.prefix_changed": "「{channel}」の静的プレフィックス変更",
+"steps.cacheCause.prefix_changedDelta": "「{channel}」が変動 ({delta})",
+"steps.cacheCause.prefix_changedGeneric": "静的プロンプトのプレフィックス変更",
+"steps.cacheCause.upstream_miss": "モデルとプレフィックスは同一（上流破棄またはノード切替）",
+"steps.cacheCause.upstream_missGap": "{gap} 以内でモデルとプレフィックス同一（上流ミス）",
+"steps.cacheDiagTitle": "ステップ #{step} キャッシュミス",
+"steps.cacheDiagCauseLabel": "主な原因",
+"steps.cacheDiagMissedLabel": "未ヒット分",
+"steps.cacheDiagHitDropLabel": "ヒット率変化",
+"steps.cacheDiagPenaltyLabel": "追加コスト",
 "steps.timingTtftLabel": "初回トークン待機 (TTFT)",
 "steps.timingStreamLabel": "ストリーミング",
 "steps.timingAfterTtftLabel": "初回トークン後",
@@ -9940,8 +10637,8 @@ const I18N_MESSAGES_JA_JP = Object.freeze({
 "steps.chipAll": "全て",
 "steps.chipAnomaly": "異常 {count}",
 "steps.chipCompaction": "圧縮 {count}",
-"steps.chipLowCache": "低キャッシュ {count}",
-"steps.chipLowCacheTip": "キャッシュヒット率 50% 未満のステップを絞り込み",
+"steps.chipCacheAnomaly": "キャッシュ異常 {count}",
+"steps.chipCacheAnomalyTip": "キャッシュミス帰因が発生したステップを絞り込み",
 "steps.chipSlowTtft": "高遅延 {count}",
 "steps.chipSlowTtftTip": "TTFT >= 30s の大幅遅延ステップを絞り込み",
 "steps.exportMenuAria": "エクスポートとレポート操作",
@@ -9953,6 +10650,24 @@ const I18N_MESSAGES_JA_JP = Object.freeze({
 "steps.exportMd": "Markdown レポートをコピー",
 "steps.exportMdTip": "現在のステップの Markdown 診断レポートをコピー",
 "steps.exportMdDone": "ステップ Markdown レポートをコピーしました",
+"steps.expandAllTurns": "すべて展開",
+"steps.collapseAllTurns": "すべて折りたたむ",
+"steps.turnsSummary": "{turns} ターン · {steps} ステップ",
+"steps.turnsEmpty": "現在の範囲に振り返り可能なターンがありません",
+"steps.turnStepCount": "{count} ステップ",
+"steps.turnOrphanBadge": "先行",
+"steps.turnOrphanPrompt": "最初のプロンプト以前のステップ",
+"steps.turnPromptEmpty": "プロンプト未記録",
+"steps.turnCompactionChip": "圧縮",
+"steps.turnCompactionCount": "圧縮×{count}",
+"steps.turnAnomalyChip": "異常 {count}",
+"steps.turnRevertedChip": "取り消し",
+"steps.turnColTurn": "ターン",
+"steps.turnColPrompt": "プロンプト",
+"steps.turnColSteps": "ステップ",
+"steps.turnCtxDeltaTip": "コンテキスト {start} → {end}（純増減 {delta}）",
+"steps.turnUnpricedTip": "未計算のステップ {count} 件を含む",
+"steps.turnModelsTip": "使用モデル：{models}",
 "export.savedLocal": "{file} を出力しました",
 "export.savedPicked": "{file} を保存しました",
 "export.savedBrowser": "{file} をダウンロードしました",
@@ -10089,6 +10804,18 @@ const I18N_MESSAGES_JA_JP = Object.freeze({
 "settings.smgr.sweepDone": "台帳プライバシー補完スキャン完了：削除済み {convs} セッション（プロンプト {steps} ステップ）を秘匿化しました。トークン・費用統計は保持されています。",
 "settings.smgr.sweepNone": "台帳内の過去の削除済みセッションはすべて秘匿化済みです。",
 "settings.smgr.sweepFailed": "台帳プライバシー補完スキャンに失敗しました：{error}",
+"settings.smgr.ftsToggle": "質問と成果物を含む",
+"settings.smgr.ftsToggleTitle": "ローカル SQLite FTS5 で過去のプロンプト本文と生成成果物名も検索します",
+"settings.smgr.ftsSearching": "プロンプトと成果物を検索中…",
+"settings.smgr.ftsMatchTitle": "タイトル",
+"settings.smgr.ftsMatchPrompt": "質問",
+"settings.smgr.ftsMatchPromptStep": "質問 #{step}",
+"settings.smgr.ftsMatchArtifact": "成果物",
+"settings.smgr.ftsMatchWorkspace": "ワークスペース",
+"settings.smgr.ftsOpenSteps": "明細",
+"settings.smgr.ftsOpenStepsTitle": "ステップ明細でこのセッションを開く",
+"settings.smgr.tagLedgerOnly": "台帳のみ",
+"settings.smgr.deleteLedgerOnlyTip": "ローカル統計台帳にのみ保持されており、実体ファイルは削除済みです",
 "settings.account.current": "現在のアカウント",
 "settings.account.signedOut": "未ログイン",
 "settings.account.unknown": "アカウント状態を取得できません",
@@ -10477,9 +11204,18 @@ const I18N_MESSAGES_JA_JP = Object.freeze({
 "settings.mock.turnPromptLatest": "並列リクエスト時のトークン更新競合を修正し単体テストを追加",
 "settings.mock.turnPromptPrev": "ルートガードと期限切れセッション削除ロジックを確認",
 "settings.oth.modelTitle": "モデル名表示形式",
-"settings.oth.modelShort": "短縮エイリアス (例: argon-4-high)",
+"settings.oth.modelModeLabel": "表示形式",
 "settings.oth.modelUpstream": "元のモデル ID (例: gemini-3.8-flash-n)",
-"settings.oth.modelUpstreamCompact": "接頭辞省略 ID (gemini- / claude- / gpt- を省略)",
+"settings.oth.modelLabel": "公式モデル名 (例: Gemini 4 Carbon (High))",
+"settings.oth.modelCodeLabel": "元のモデル番号",
+"settings.oth.modelCodeDesc": "ホスト短縮コード (例: M429) を表示、ホバーで完全な ID",
+"settings.oth.modelCodeOff": "オフ",
+"settings.oth.modelCodeAppend": "併記",
+"settings.oth.modelCodeOnly": "番号のみ",
+"settings.oth.modelHidePrefixLabel": "ベンダー接頭辞を隠す",
+"settings.oth.modelHidePrefixDesc": "先頭の gemini- / claude- / gpt- を省略",
+"settings.oth.modelHideEffortLabel": "推論レベルを隠す",
+"settings.oth.modelHideEffortDesc": "末尾の (High) / -low / (Thinking) を省略",
 "settings.oth.hostTitle": "実行設定",
 "settings.oth.autoLaunchLabel": "ホスト起動引数を自動管理",
 "settings.oth.autoLaunchDesc": "Antigravity Desktop と IDE のデバッグポート引数を自動管理します",
@@ -10955,6 +11691,7 @@ const I18N_MESSAGES_JA_JP = Object.freeze({
 'settings.str.ctxLegendDetailed': '2列',
 'settings.str.ctxLegendDetailedList': '1列',
 'settings.str.ctxHideZero': '0 Token 項目を隠す',
+'settings.str.ctxShowLegendPct': '凡例の割合を表示',
 'settings.str.ctxShowFree': '空き容量を表示',
 'settings.str.ctxColorTitle': 'チャネル色設定',
 'settings.str.quotaRateHelp': 'レート説明ボタン',
@@ -11229,6 +11966,59 @@ const I18N_MESSAGES_JA_JP = Object.freeze({
 "settings.dev.clearTrafficBtn": "クリア",
 "settings.dev.blockedTelemetryRow": "遮断したテレメトリ数",
 "settings.dev.promptSummaryMeta": "{chars} 文字 · {tools} ツール",
+"cons.exportShareCard": "使用量カードを書き出し (PNG)",
+"cons.exportShareCardTip": "プライバシー保護付きの使用量サマリーカードを PNG 保存",
+"steps.exportShareReceipt": "セッションカードを書き出し (PNG)",
+"steps.exportShareReceiptTip": "プライバシー保護付きのセッションサマリーカードを PNG 保存",
+"shareCard.modalRecapTitle": "使用量サマリー",
+"shareCard.modalReceiptTitle": "セッションサマリー",
+"shareCard.close": "閉じる",
+"shareCard.hidePrivate": "プロジェクトとタイトルを隠す",
+"shareCard.themeAria": "カードテーマ切替",
+"shareCard.themeDark": "ダーク",
+"shareCard.themeLight": "ライト",
+"shareCard.savePng": "PNG を保存",
+"shareCard.saveSvg": "SVG",
+"shareCard.saveSvgTip": "ベクター SVG ファイルを書き出す",
+"shareCard.copyImage": "画像をコピー",
+"shareCard.rendering": "生成中…",
+"shareCard.copiedImage": "画像をクリップボードにコピーしました",
+"shareCard.copiedSvgFallback": "SVG コードをコピーしました（画像クリップボード非対応）",
+"shareCard.savedSvgFallback": "PNG 変換に対応していないため SVG で保存しました",
+"shareCard.previewAlt": "カードプレビュー",
+"shareCard.privacyBadge": "匿名化済み",
+"shareCard.recapFilePrefix": "usage-summary-{range}",
+"shareCard.receiptFilePrefix": "session-summary-{tag}",
+"shareCard.totalTokens": "総消費トークン",
+"shareCard.equivCost": "相当 API コスト",
+"shareCard.cacheSaved": "キャッシュ節約",
+"shareCard.cacheHitLabel": "ヒット率 {pct}",
+"shareCard.topModels": "モデル内訳",
+"shareCard.noModels": "モデル使用履歴なし",
+"shareCard.activityTrend": "使用推移",
+"shareCard.peakLabel": "ピーク {val}",
+"shareCard.scopeSummary": "稼働サマリー",
+"shareCard.sessionsCount": "{count} セッション",
+"shareCard.projectsCount": "{count} プロジェクト",
+"shareCard.privateHiddenNote": "プロジェクト名は非表示",
+"shareCard.topProject": "主要プロジェクト: {name}",
+"shareCard.tokenSplitLine": "入力 {inTok} · キャッシュ {cacheTok} · 出力 {outTok}",
+"shareCard.protectedSession": "セッション #{id}",
+"shareCard.workspacePrefix": "プロジェクト: {name}",
+"shareCard.receiptSteps": "{count} ステップ",
+"shareCard.receiptCompactions": "圧縮 {count} 回",
+"shareCard.receiptSubagents": "サブエージェント {count}",
+"shareCard.peakSpeed": "最高速度",
+"shareCard.avgSpeed": "平均速度",
+"shareCard.avgTtft": "平均 TTFT",
+"shareCard.colModel": "モデル",
+"shareCard.colSteps": "回数",
+"shareCard.colTokens": "トークン",
+"shareCard.colCost": "コスト",
+"shareCard.otherModels": "その他 (+{count})",
+"shareCard.cacheHitRow": "キャッシュヒット率",
+"shareCard.cacheSavedRow": "節約",
+"shareCard.receiptTotal": "相当 API コスト",
 });
 return { I18N_MESSAGES_JA_JP };
 })();
@@ -11617,7 +12407,29 @@ const I18N_MESSAGES_KO_KR = Object.freeze({
 "cons.focusTtft": "TTFT {ttft}",
 "cons.focusSpeedMeta": "TTFT {ttft} · 캐시 {cache}% · 출력 {out}",
 "cons.focusCallsMeta": "호출당 평균 {avgTok} · 비용 {cost}",
+"bench.radarTitle": "혼잡 레이더",
+"bench.legendEmpty": "데이터 없음",
+"bench.legendSmooth": "원활",
+"bench.legendWarn": "지연",
+"bench.legendDanger": "혼잡",
+"bench.colModel": "모델",
+"bench.colBaseline": "기준",
+"bench.colBaselineTip": "모델별 응답 속도 차이를 반영하기 위한 해당 기간의 P50 첫 토큰 기준 시간",
+"bench.rowStripAria": "{model} 시간대별 혼잡 레이더",
+"bench.rowBaselineTip": "기준 P50 TTFT {p50} · {calls}회",
+"bench.rowBaselineTipP90": "기준 P50 TTFT {p50} · P90 {p90} · {calls}회",
+"bench.showMoreModels": "나머지 {count}개 모델 펼치기",
+"bench.showLessModels": "일부 모델 접기",
+"bench.tipNoCalls": "이 시간대에 호출 없음",
+"bench.tipScore": "혼잡 지수 {score}",
+"bench.tipInsufficient": "표본 부족 (<2회)",
+"bench.tipBaseline": "기준 {ttft}",
+"bench.tipTtftLabel": "TTFT P50 / P90",
+"bench.tipSpeedLabel": "평균 속도",
+"bench.tipAnomalyLabel": "오류 / 429",
+"bench.tipAnomalyWith429": "{pct}% (429 {rl}회)",
 "steps.title": "단계 기록",
+"steps.tabTurns": "턴별",
 "steps.tabSteps": "단계별 ({count})",
 "steps.tabStepsFiltered": "단계별 ({filtered}/{total})",
 "steps.tabModels": "전체 요약",
@@ -11675,6 +12487,7 @@ const I18N_MESSAGES_KO_KR = Object.freeze({
 "steps.anomalyTag.auth_or_model": "제한{n}",
 "steps.anomalyTag.error": "오류{n}",
 "steps.anomalyTag.mixed": "경고{n}",
+"steps.anomalyTag.cache_miss": "캐시 미스{n}",
 "steps.anomalyKind.timeout": "스트림 유휴 / 연결 시간 초과",
 "steps.anomalyKind.rate_limit": "429 요청 제한 / 할당량 소진",
 "steps.anomalyKind.capacity": "503 업스트림 용량 부족",
@@ -11685,6 +12498,7 @@ const I18N_MESSAGES_KO_KR = Object.freeze({
 "steps.anomalyKind.auth_or_model": "요청 거부 / 모델 사용 불가",
 "steps.anomalyKind.error": "호출 오류",
 "steps.anomalyKind.canceled": "사용자 취소",
+"steps.anomalyKind.cache_miss": "캐시 미스",
 "steps.anomalyStepTitle": "#{step} · 재시도/오류 {count}회",
 "steps.anomalyDelayPart": "백오프 {sec}s",
 "steps.compactionStepTitle": "#{step} · 자동 압축",
@@ -11726,6 +12540,34 @@ const I18N_MESSAGES_KO_KR = Object.freeze({
 "steps.revertedAlsoHint": "대화 실행 취소로 되돌려진 단계입니다 (사용량은 합계에 유지됨)",
 "steps.timingStepTitle": "#{step} · 소요 시간 분석",
 "steps.timingTotalSub": "총 {sec}",
+"steps.cacheSummaryTitle": "캐시 미스 원인 분석",
+"steps.cacheSummaryMeta": "{count}회 · 누락 {tokens}",
+"steps.cacheMissKind.ttl_expired": "유휴 만료",
+"steps.cacheMissKind.compaction": "압축 재구성",
+"steps.cacheMissKind.model_switch": "모델 전환",
+"steps.cacheMissKind.prefix_changed": "정적 접두사 변경",
+"steps.cacheMissKind.upstream_miss": "업스트림 미스",
+"steps.cacheDurSec": "{s}초",
+"steps.cacheDurMin": "{m}분",
+"steps.cacheDurMinSec": "{m}분 {s}초",
+"steps.cacheDurHour": "{h}시간",
+"steps.cacheDurHourMin": "{h}시간 {m}분",
+"steps.cacheCause.ttl_expired": "유휴 {gap}, {ttl} 캐시 창 초과",
+"steps.cacheCause.ttl_expiredNoTtl": "유휴 {gap}, 캐시 TTL 초과",
+"steps.cacheCause.ttl_expiredGeneric": "캐시 TTL 창 초과",
+"steps.cacheCause.compaction": "컨텍스트 압축 후 접두사 재구성",
+"steps.cacheCause.model_switch": "{from}에서 {to}(으)로 전환",
+"steps.cacheCause.model_switchGeneric": "모델 전환으로 캐시 접두사 무효화",
+"steps.cacheCause.prefix_changed": "'{channel}' 정적 접두사 변경",
+"steps.cacheCause.prefix_changedDelta": "'{channel}' 변동 ({delta})",
+"steps.cacheCause.prefix_changedGeneric": "정적 프롬프트 접두사 변경",
+"steps.cacheCause.upstream_miss": "모델·접두사 동일, 업스트림 만료 또는 노드 전환",
+"steps.cacheCause.upstream_missGap": "{gap} 내 모델·접두사 동일, 업스트림 캐시 미스",
+"steps.cacheDiagTitle": "단계 #{step} 캐시 미스",
+"steps.cacheDiagCauseLabel": "주요 원인",
+"steps.cacheDiagMissedLabel": "누락 접두사",
+"steps.cacheDiagHitDropLabel": "적중률 변화",
+"steps.cacheDiagPenaltyLabel": "추가 비용",
 "steps.timingTtftLabel": "첫 토큰 대기 (TTFT)",
 "steps.timingStreamLabel": "스트리밍 응답",
 "steps.timingAfterTtftLabel": "첫 토큰 이후 시간",
@@ -11749,8 +12591,8 @@ const I18N_MESSAGES_KO_KR = Object.freeze({
 "steps.chipAll": "전체",
 "steps.chipAnomaly": "이상 {count}",
 "steps.chipCompaction": "압축 {count}",
-"steps.chipLowCache": "저캐시 {count}",
-"steps.chipLowCacheTip": "캐시 적중률이 50% 미만인 단계 필터링",
+"steps.chipCacheAnomaly": "캐시 이상 {count}",
+"steps.chipCacheAnomalyTip": "캐시 미스 원인이 감지된 단계 필터링",
 "steps.chipSlowTtft": "느린 TTFT {count}",
 "steps.chipSlowTtftTip": "TTFT가 30초 이상인 심각한 지연 단계 필터링",
 "steps.exportMenuAria": "내보내기 및 보고서 작업",
@@ -11762,6 +12604,24 @@ const I18N_MESSAGES_KO_KR = Object.freeze({
 "steps.exportMd": "Markdown 보고서 복사",
 "steps.exportMdTip": "현재 단계의 Markdown 진단 보고서 복사",
 "steps.exportMdDone": "단계 Markdown 보고서를 복사했습니다",
+"steps.expandAllTurns": "모두 펼치기",
+"steps.collapseAllTurns": "모두 접기",
+"steps.turnsSummary": "{turns} 턴 · {steps} 스텝",
+"steps.turnsEmpty": "현재 범위에 검토할 턴이 없습니다",
+"steps.turnStepCount": "{count} 스텝",
+"steps.turnOrphanBadge": "선행",
+"steps.turnOrphanPrompt": "첫 프롬프트 이전 스텝",
+"steps.turnPromptEmpty": "기록된 프롬프트 없음",
+"steps.turnCompactionChip": "압축",
+"steps.turnCompactionCount": "압축×{count}",
+"steps.turnAnomalyChip": "이상 {count}",
+"steps.turnRevertedChip": "되돌림",
+"steps.turnColTurn": "턴",
+"steps.turnColPrompt": "프롬프트",
+"steps.turnColSteps": "스텝",
+"steps.turnCtxDeltaTip": "컨텍스트 {start} → {end} (순변화 {delta})",
+"steps.turnUnpricedTip": "미계산 스텝 {count}개 포함",
+"steps.turnModelsTip": "사용 모델: {models}",
 "export.savedLocal": "{file} 내보내기 완료",
 "export.savedPicked": "{file} 저장 완료",
 "export.savedBrowser": "{file} 다운로드 완료",
@@ -11898,6 +12758,18 @@ const I18N_MESSAGES_KO_KR = Object.freeze({
 "settings.smgr.sweepDone": "원장 개인정보 일괄 정리 완료: 삭제된 세션 {convs}개(프롬프트 {steps}단계)를 마스킹했으며 토큰 및 비용 합계는 유지되었습니다.",
 "settings.smgr.sweepNone": "원장에 기록된 모든 이전 삭제 로컬 세션이 이미 마스킹되어 있습니다.",
 "settings.smgr.sweepFailed": "원장 개인정보 정리 실패: {error}",
+"settings.smgr.ftsToggle": "프롬프트·산출물 포함",
+"settings.smgr.ftsToggleTitle": "로컬 SQLite FTS5로 이전 프롬프트 본문과 생성 산출물 파일명도 함께 검색합니다",
+"settings.smgr.ftsSearching": "프롬프트와 산출물을 검색하는 중…",
+"settings.smgr.ftsMatchTitle": "제목",
+"settings.smgr.ftsMatchPrompt": "프롬프트",
+"settings.smgr.ftsMatchPromptStep": "프롬프트 #{step}",
+"settings.smgr.ftsMatchArtifact": "산출물",
+"settings.smgr.ftsMatchWorkspace": "워크스페이스",
+"settings.smgr.ftsOpenSteps": "상세",
+"settings.smgr.ftsOpenStepsTitle": "호출 상세에서 이 세션 열기",
+"settings.smgr.tagLedgerOnly": "원장 전용",
+"settings.smgr.deleteLedgerOnlyTip": "로컬 통계 원장에만 남아 있으며 원본 세션 파일은 이미 정리되었습니다",
 "settings.account.current": "현재 계정",
 "settings.account.signedOut": "로그아웃됨",
 "settings.account.unknown": "계정 상태 확인 불가",
@@ -12286,9 +13158,18 @@ const I18N_MESSAGES_KO_KR = Object.freeze({
 "settings.mock.turnPromptLatest": "동시 요청 시 토큰 갱신 경쟁 상태(race condition) 수정 및 테스트 추가",
 "settings.mock.turnPromptPrev": "라우트 가드 및 만료 세션 정리 로직 점검",
 "settings.oth.modelTitle": "모델 식별자 표시",
-"settings.oth.modelShort": "짧은 별칭 (예: argon-4-high)",
+"settings.oth.modelModeLabel": "표시 형식",
 "settings.oth.modelUpstream": "원본 업스트림 ID (예: gemini-3.8-flash-n)",
-"settings.oth.modelUpstreamCompact": "접두사 생략 원본 ID (gemini- / claude- / gpt- 숨김)",
+"settings.oth.modelLabel": "공식 이름 (예: Gemini 4 Carbon (High))",
+"settings.oth.modelCodeLabel": "원본 모델 번호",
+"settings.oth.modelCodeDesc": "호스트 플레이스홀더 코드(예: M429) 표시, 호버 시 전체 ID",
+"settings.oth.modelCodeOff": "끄기",
+"settings.oth.modelCodeAppend": "함께",
+"settings.oth.modelCodeOnly": "번호만",
+"settings.oth.modelHidePrefixLabel": "제공사 접두사 숨기기",
+"settings.oth.modelHidePrefixDesc": "앞쪽의 gemini- / claude- / gpt- 접두사 생략",
+"settings.oth.modelHideEffortLabel": "추론 단계 숨기기",
+"settings.oth.modelHideEffortDesc": "끝의 (High) / -low / (Thinking) 접미사 생략",
 "settings.oth.hostTitle": "실행 설정",
 "settings.oth.autoLaunchLabel": "호스트 실행 플래그 자동 유지",
 "settings.oth.autoLaunchDesc": "Antigravity Desktop 및 IDE의 디버그 포트 플래그를 자동 유지",
@@ -12764,6 +13645,7 @@ const I18N_MESSAGES_KO_KR = Object.freeze({
 'settings.str.ctxLegendDetailed': '2열',
 'settings.str.ctxLegendDetailedList': '1열',
 'settings.str.ctxHideZero': '0 Token 항목 숨기기',
+'settings.str.ctxShowLegendPct': '범례 비율 표시',
 'settings.str.ctxShowFree': '남은 여유 표시',
 'settings.str.ctxColorTitle': '채널 사용자 지정 색상',
 'settings.str.quotaRateHelp': '요율 안내 버튼',
@@ -13038,6 +13920,59 @@ const I18N_MESSAGES_KO_KR = Object.freeze({
 "settings.dev.clearTrafficBtn": "비우기",
 "settings.dev.blockedTelemetryRow": "차단된 원격 측정 요청",
 "settings.dev.promptSummaryMeta": "{chars}자 · 도구 {tools}개",
+"cons.exportShareCard": "사용량 카드 내보내기 (PNG)",
+"cons.exportShareCardTip": "민감 정보를 가린 기간 사용량 요약 카드를 PNG로 저장",
+"steps.exportShareReceipt": "세션 카드 내보내기 (PNG)",
+"steps.exportShareReceiptTip": "민감 정보를 가린 세션 요약 카드를 PNG로 저장",
+"shareCard.modalRecapTitle": "사용량 요약",
+"shareCard.modalReceiptTitle": "세션 요약",
+"shareCard.close": "닫기",
+"shareCard.hidePrivate": "프로젝트·제목 숨기기",
+"shareCard.themeAria": "카드 테마 전환",
+"shareCard.themeDark": "다크",
+"shareCard.themeLight": "라이트",
+"shareCard.savePng": "PNG 저장",
+"shareCard.saveSvg": "SVG",
+"shareCard.saveSvgTip": "벡터 SVG 파일 내보내기",
+"shareCard.copyImage": "이미지 복사",
+"shareCard.rendering": "생성 중…",
+"shareCard.copiedImage": "이미지를 클립보드에 복사했습니다",
+"shareCard.copiedSvgFallback": "SVG 코드를 복사했습니다(이미지 클립보드 미지원)",
+"shareCard.savedSvgFallback": "PNG 렌더링을 지원하지 않아 SVG로 저장했습니다",
+"shareCard.previewAlt": "카드 미리보기",
+"shareCard.privacyBadge": "비식별화",
+"shareCard.recapFilePrefix": "usage-summary-{range}",
+"shareCard.receiptFilePrefix": "session-summary-{tag}",
+"shareCard.totalTokens": "총 토큰",
+"shareCard.equivCost": "환산 API 비용",
+"shareCard.cacheSaved": "캐시 절감",
+"shareCard.cacheHitLabel": "적중률 {pct}",
+"shareCard.topModels": "모델 분포",
+"shareCard.noModels": "모델 사용 기록 없음",
+"shareCard.activityTrend": "사용량 추이",
+"shareCard.peakLabel": "최고 {val}",
+"shareCard.scopeSummary": "활동 범위",
+"shareCard.sessionsCount": "세션 {count}개",
+"shareCard.projectsCount": "프로젝트 {count}개",
+"shareCard.privateHiddenNote": "프로젝트 이름 숨김",
+"shareCard.topProject": "주요 프로젝트: {name}",
+"shareCard.tokenSplitLine": "입력 {inTok} · 캐시 {cacheTok} · 출력 {outTok}",
+"shareCard.protectedSession": "세션 #{id}",
+"shareCard.workspacePrefix": "프로젝트: {name}",
+"shareCard.receiptSteps": "{count}단계",
+"shareCard.receiptCompactions": "압축 {count}회",
+"shareCard.receiptSubagents": "서브에이전트 {count}개",
+"shareCard.peakSpeed": "최고 속도",
+"shareCard.avgSpeed": "평균 속도",
+"shareCard.avgTtft": "평균 TTFT",
+"shareCard.colModel": "모델",
+"shareCard.colSteps": "단계",
+"shareCard.colTokens": "토큰",
+"shareCard.colCost": "비용",
+"shareCard.otherModels": "기타 모델 (+{count})",
+"shareCard.cacheHitRow": "캐시 적중률",
+"shareCard.cacheSavedRow": "절감",
+"shareCard.receiptTotal": "API 환산 비용",
 });
 return { I18N_MESSAGES_KO_KR };
 })();
@@ -13426,7 +14361,29 @@ const I18N_MESSAGES_DE_DE = Object.freeze({
 "cons.focusTtft": "TTFT {ttft}",
 "cons.focusSpeedMeta": "TTFT {ttft} · Cache {cache}% · Ausg. {out}",
 "cons.focusCallsMeta": "Ø {avgTok}/Aufruf · Kosten {cost}",
+"bench.radarTitle": "Auslastungsradar",
+"bench.legendEmpty": "Keine Daten",
+"bench.legendSmooth": "Flüssig",
+"bench.legendWarn": "Träge",
+"bench.legendDanger": "Überlastet",
+"bench.colModel": "Modell",
+"bench.colBaseline": "Basis",
+"bench.colBaselineTip": "Modellspezifische P50-TTFT-Basis in diesem Zeitraum zur fairen Bewertung je Modell",
+"bench.rowStripAria": "{model} stündliches Auslastungsradar",
+"bench.rowBaselineTip": "Basis P50 TTFT {p50} · {calls} Aufrufe",
+"bench.rowBaselineTipP90": "Basis P50 TTFT {p50} · P90 {p90} · {calls} Aufrufe",
+"bench.showMoreModels": "{count} weitere Modelle anzeigen",
+"bench.showLessModels": "Weniger Modelle anzeigen",
+"bench.tipNoCalls": "Keine Aufrufe in dieser Stunde",
+"bench.tipScore": "Auslastung {score}",
+"bench.tipInsufficient": "Zu wenig Daten (<2)",
+"bench.tipBaseline": "Basis {ttft}",
+"bench.tipTtftLabel": "TTFT P50 / P90",
+"bench.tipSpeedLabel": "Ø Tempo",
+"bench.tipAnomalyLabel": "Fehler / 429",
+"bench.tipAnomalyWith429": "{pct}% ({rl}× 429)",
 "steps.title": "Schrittprotokoll",
+"steps.tabTurns": "Runden",
 "steps.tabSteps": "Schritte ({count})",
 "steps.tabStepsFiltered": "Schritte ({filtered}/{total})",
 "steps.tabModels": "Analyse",
@@ -13484,6 +14441,7 @@ const I18N_MESSAGES_DE_DE = Object.freeze({
 "steps.anomalyTag.auth_or_model": "Fehl.{n}",
 "steps.anomalyTag.error": "Fehl.{n}",
 "steps.anomalyTag.mixed": "Warn.{n}",
+"steps.anomalyTag.cache_miss": "Cache-Miss×{n}",
 "steps.anomalyKind.timeout": "Stream-Leerlauf / Verbindungs-Timeout",
 "steps.anomalyKind.rate_limit": "429 Ratenlimit / Kontingent erschöpft",
 "steps.anomalyKind.capacity": "503 Keine Upstream-Kapazität",
@@ -13494,6 +14452,7 @@ const I18N_MESSAGES_DE_DE = Object.freeze({
 "steps.anomalyKind.auth_or_model": "Anfrage / Modell abgelehnt",
 "steps.anomalyKind.error": "Aufruffehler",
 "steps.anomalyKind.canceled": "Vom Benutzer abgebrochen",
+"steps.anomalyKind.cache_miss": "Cache-Miss",
 "steps.anomalyStepTitle": "#{step} · {count} Wiederholungen / Fehler",
 "steps.anomalyDelayPart": "Backoff {sec}s",
 "steps.compactionStepTitle": "#{step} · Auto-Komprimierung",
@@ -13535,6 +14494,34 @@ const I18N_MESSAGES_DE_DE = Object.freeze({
 "steps.revertedAlsoHint": "Im Verlauf rückgängig gemacht (Nutzung bleibt in den Summen)",
 "steps.timingStepTitle": "#{step} · Zeitaufschlüsselung",
 "steps.timingTotalSub": "Gesamt {sec}",
+"steps.cacheSummaryTitle": "Cache-Miss-Ursachen",
+"steps.cacheSummaryMeta": "{count}× · {tokens} verpasst",
+"steps.cacheMissKind.ttl_expired": "Leerlauf-TTL abgelaufen",
+"steps.cacheMissKind.compaction": "Komprimierung",
+"steps.cacheMissKind.model_switch": "Modellwechsel",
+"steps.cacheMissKind.prefix_changed": "Statisches Präfix geändert",
+"steps.cacheMissKind.upstream_miss": "Upstream-Miss",
+"steps.cacheDurSec": "{s}s",
+"steps.cacheDurMin": "{m}m",
+"steps.cacheDurMinSec": "{m}m {s}s",
+"steps.cacheDurHour": "{h}h",
+"steps.cacheDurHourMin": "{h}h {m}m",
+"steps.cacheCause.ttl_expired": "Leerlauf {gap}, über {ttl}-Cache-Fenster",
+"steps.cacheCause.ttl_expiredNoTtl": "Leerlauf {gap}, Cache-TTL überschritten",
+"steps.cacheCause.ttl_expiredGeneric": "Cache-TTL-Fenster überschritten",
+"steps.cacheCause.compaction": "Präfix nach Kontext-Komprimierung neu aufgebaut",
+"steps.cacheCause.model_switch": "Wechsel von {from} zu {to}",
+"steps.cacheCause.model_switchGeneric": "Cache-Präfix durch Modellwechsel ungültig",
+"steps.cacheCause.prefix_changed": "Statisches Präfix „{channel}“ geändert",
+"steps.cacheCause.prefix_changedDelta": "„{channel}“ geändert ({delta})",
+"steps.cacheCause.prefix_changedGeneric": "Statisches Prompt-Präfix geändert",
+"steps.cacheCause.upstream_miss": "Modell & Präfix gleich; Upstream-Verdrängung oder Knotenwechsel",
+"steps.cacheCause.upstream_missGap": "Modell & Präfix binnen {gap} gleich; Upstream-Miss",
+"steps.cacheDiagTitle": "Schritt #{step} Cache-Miss",
+"steps.cacheDiagCauseLabel": "Ursache",
+"steps.cacheDiagMissedLabel": "Verpasstes Präfix",
+"steps.cacheDiagHitDropLabel": "Trefferquote",
+"steps.cacheDiagPenaltyLabel": "Mehrkosten",
 "steps.timingTtftLabel": "Erstes Token (TTFT)",
 "steps.timingStreamLabel": "Streaming",
 "steps.timingAfterTtftLabel": "Nach erstem Token",
@@ -13558,8 +14545,8 @@ const I18N_MESSAGES_DE_DE = Object.freeze({
 "steps.chipAll": "Alle",
 "steps.chipAnomaly": "Anomalie {count}",
 "steps.chipCompaction": "Kompr. {count}",
-"steps.chipLowCache": "Wenig Cache {count}",
-"steps.chipLowCacheTip": "Schritte mit Cache-Trefferrate unter 50% filtern",
+"steps.chipCacheAnomaly": "Cache-Miss {count}",
+"steps.chipCacheAnomalyTip": "Schritte mit erkannter Cache-Miss-Ursache filtern",
 "steps.chipSlowTtft": "Hohe TTFT {count}",
 "steps.chipSlowTtftTip": "Stark verzögerte Schritte mit TTFT >= 30s filtern",
 "steps.exportMenuAria": "Export- und Berichtsaktionen",
@@ -13571,6 +14558,24 @@ const I18N_MESSAGES_DE_DE = Object.freeze({
 "steps.exportMd": "Markdown-Bericht kopieren",
 "steps.exportMdTip": "Markdown-Diagnosebericht für aktuelle Schritte kopieren",
 "steps.exportMdDone": "Schritt-Markdown-Bericht kopiert",
+"steps.expandAllTurns": "Alle aufklappen",
+"steps.collapseAllTurns": "Alle zuklappen",
+"steps.turnsSummary": "{turns} Runden · {steps} Schritte",
+"steps.turnsEmpty": "Keine Runden im aktuellen Bereich",
+"steps.turnStepCount": "{count} Schritte",
+"steps.turnOrphanBadge": "Vorlauf",
+"steps.turnOrphanPrompt": "Schritte vor dem ersten Prompt",
+"steps.turnPromptEmpty": "Kein Prompt aufgezeichnet",
+"steps.turnCompactionChip": "Komprimiert",
+"steps.turnCompactionCount": "Kompr.×{count}",
+"steps.turnAnomalyChip": "Störungen {count}",
+"steps.turnRevertedChip": "Verworfen",
+"steps.turnColTurn": "Runde",
+"steps.turnColPrompt": "Prompt",
+"steps.turnColSteps": "Schritte",
+"steps.turnCtxDeltaTip": "Kontext {start} → {end} (Netto {delta})",
+"steps.turnUnpricedTip": "Enthält {count} nicht berechnete Schritte",
+"steps.turnModelsTip": "Verwendete Modelle: {models}",
 "export.savedLocal": "{file} exportiert",
 "export.savedPicked": "{file} gespeichert",
 "export.savedBrowser": "{file} heruntergeladen",
@@ -13707,6 +14712,18 @@ const I18N_MESSAGES_DE_DE = Object.freeze({
 "settings.smgr.sweepDone": "Datenschutz-Nachprüfung des Journals abgeschlossen: {convs} gelöschte Sitzung(en) ({steps} Prompt-Schritt(e)) geschwärzt; Token- und Kostensummen erhalten.",
 "settings.smgr.sweepNone": "Alle zuvor gelöschten lokalen Sitzungen im Journal sind bereits geschwärzt.",
 "settings.smgr.sweepFailed": "Datenschutz-Nachprüfung des Journals fehlgeschlagen: {error}",
+"settings.smgr.ftsToggle": "Prompts & Artefakte",
+"settings.smgr.ftsToggleTitle": "Historische Prompts und Artefaktnamen per lokalem SQLite FTS5 mitdurchsuchen",
+"settings.smgr.ftsSearching": "Prompts und Artefakte werden durchsucht…",
+"settings.smgr.ftsMatchTitle": "Titel",
+"settings.smgr.ftsMatchPrompt": "Prompt",
+"settings.smgr.ftsMatchPromptStep": "Prompt #{step}",
+"settings.smgr.ftsMatchArtifact": "Artefakt",
+"settings.smgr.ftsMatchWorkspace": "Arbeitsbereich",
+"settings.smgr.ftsOpenSteps": "Details",
+"settings.smgr.ftsOpenStepsTitle": "Diese Sitzung in den Schrittdetails öffnen",
+"settings.smgr.tagLedgerOnly": "Nur Journal",
+"settings.smgr.deleteLedgerOnlyTip": "Nur im lokalen Statistikjournal gespeichert; Sitzungsdateien wurden bereits entfernt",
 "settings.account.current": "Aktuelles Konto",
 "settings.account.signedOut": "Abgemeldet",
 "settings.account.unknown": "Kontostatus nicht verfügbar",
@@ -14095,9 +15112,18 @@ const I18N_MESSAGES_DE_DE = Object.freeze({
 "settings.mock.turnPromptLatest": "Race-Condition beim Token-Refresh unter parallelen Requests beheben und Tests ergänzen",
 "settings.mock.turnPromptPrev": "Route-Guards und Bereinigung abgelaufener Sitzungen prüfen",
 "settings.oth.modelTitle": "Modell-ID-Anzeige",
-"settings.oth.modelShort": "Kurzer Alias (z. B. argon-4-high)",
+"settings.oth.modelModeLabel": "Anzeigeformat",
 "settings.oth.modelUpstream": "Originale Upstream-ID (z. B. gemini-3.8-flash-n)",
-"settings.oth.modelUpstreamCompact": "Gekürzte Roh-ID (ohne gemini- / claude- / gpt-)",
+"settings.oth.modelLabel": "Offizieller Name (z. B. Gemini 4 Carbon (High))",
+"settings.oth.modelCodeLabel": "Roher Modellcode",
+"settings.oth.modelCodeDesc": "Host-Code (z. B. M429) anzeigen; Hover zeigt volle ID",
+"settings.oth.modelCodeOff": "Aus",
+"settings.oth.modelCodeAppend": "Anhängen",
+"settings.oth.modelCodeOnly": "Nur Code",
+"settings.oth.modelHidePrefixLabel": "Anbieterpräfix ausblenden",
+"settings.oth.modelHidePrefixDesc": "Führende gemini- / claude- / gpt- Präfixe entfernen",
+"settings.oth.modelHideEffortLabel": "Denkstufe ausblenden",
+"settings.oth.modelHideEffortDesc": "Nachgestellte (High) / -low / (Thinking) Zusätze entfernen",
 "settings.oth.hostTitle": "Laufzeiteinstellungen",
 "settings.oth.autoLaunchLabel": "Host-Startflags automatisch pflegen",
 "settings.oth.autoLaunchDesc": "Debug-Port-Flags für Antigravity Desktop und IDE automatisch pflegen",
@@ -14573,6 +15599,7 @@ const I18N_MESSAGES_DE_DE = Object.freeze({
 'settings.str.ctxLegendDetailed': '2-Sp.',
 'settings.str.ctxLegendDetailedList': 'Liste',
 'settings.str.ctxHideZero': 'Leere Kanäle ausblenden',
+'settings.str.ctxShowLegendPct': 'Legendenanteil zeigen',
 'settings.str.ctxShowFree': 'Freien Platz zeigen',
 'settings.str.ctxColorTitle': 'Kanalfarbe',
 'settings.str.quotaRateHelp': 'Tarif-Info-Taste',
@@ -14847,6 +15874,59 @@ const I18N_MESSAGES_DE_DE = Object.freeze({
 "settings.dev.clearTrafficBtn": "Leeren",
 "settings.dev.blockedTelemetryRow": "Blockierte Telemetrie-Anfragen",
 "settings.dev.promptSummaryMeta": "{chars} Zeichen · {tools} Tools",
+"cons.exportShareCard": "Nutzungskarte exportieren (PNG)",
+"cons.exportShareCardTip": "Datenschutzfreundliche Nutzungsübersicht als PNG exportieren",
+"steps.exportShareReceipt": "Sitzungskarte exportieren (PNG)",
+"steps.exportShareReceiptTip": "Datenschutzfreundliche Sitzungsübersicht als PNG exportieren",
+"shareCard.modalRecapTitle": "Nutzungsübersicht",
+"shareCard.modalReceiptTitle": "Sitzungsübersicht",
+"shareCard.close": "Schließen",
+"shareCard.hidePrivate": "Projekt & Titel ausblenden",
+"shareCard.themeAria": "Kartendesign wechseln",
+"shareCard.themeDark": "Dunkel",
+"shareCard.themeLight": "Hell",
+"shareCard.savePng": "PNG speichern",
+"shareCard.saveSvg": "SVG",
+"shareCard.saveSvgTip": "Vektor-SVG-Datei exportieren",
+"shareCard.copyImage": "Bild kopieren",
+"shareCard.rendering": "Wird erzeugt…",
+"shareCard.copiedImage": "Bild in die Zwischenablage kopiert",
+"shareCard.copiedSvgFallback": "SVG-Code kopiert (Bild-Zwischenablage nicht verfügbar)",
+"shareCard.savedSvgFallback": "PNG-Rendering nicht verfügbar; stattdessen als SVG gespeichert",
+"shareCard.previewAlt": "Kartenvorschau",
+"shareCard.privacyBadge": "Anonymisiert",
+"shareCard.recapFilePrefix": "usage-summary-{range}",
+"shareCard.receiptFilePrefix": "session-summary-{tag}",
+"shareCard.totalTokens": "TOKENS GESAMT",
+"shareCard.equivCost": "API-ÄQUIVALENT",
+"shareCard.cacheSaved": "CACHE-ERSPARNIS",
+"shareCard.cacheHitLabel": "Treffer {pct}",
+"shareCard.topModels": "Modellverteilung",
+"shareCard.noModels": "Keine Modellnutzung",
+"shareCard.activityTrend": "Nutzungstrend",
+"shareCard.peakLabel": "Spitze {val}",
+"shareCard.scopeSummary": "AKTIVITÄTSUMFANG",
+"shareCard.sessionsCount": "{count} Sitzungen",
+"shareCard.projectsCount": "{count} Projekte",
+"shareCard.privateHiddenNote": "Projektnamen ausgeblendet",
+"shareCard.topProject": "Hauptprojekt: {name}",
+"shareCard.tokenSplitLine": "Ein {inTok} · Cache {cacheTok} · Aus {outTok}",
+"shareCard.protectedSession": "Sitzung #{id}",
+"shareCard.workspacePrefix": "Projekt: {name}",
+"shareCard.receiptSteps": "{count} Schritte",
+"shareCard.receiptCompactions": "{count} Komprimierungen",
+"shareCard.receiptSubagents": "{count} Subagenten",
+"shareCard.peakSpeed": "SPITZE",
+"shareCard.avgSpeed": "Ø TEMPO",
+"shareCard.avgTtft": "Ø TTFT",
+"shareCard.colModel": "MODELL",
+"shareCard.colSteps": "SCHRITTE",
+"shareCard.colTokens": "TOKENS",
+"shareCard.colCost": "KOSTEN",
+"shareCard.otherModels": "Weitere Modelle (+{count})",
+"shareCard.cacheHitRow": "Cache-Trefferquote",
+"shareCard.cacheSavedRow": "Gespart",
+"shareCard.receiptTotal": "API-Äquivalent",
 });
 return { I18N_MESSAGES_DE_DE };
 })();
@@ -15235,7 +16315,29 @@ const I18N_MESSAGES_FR_FR = Object.freeze({
 "cons.focusTtft": "TTFT {ttft}",
 "cons.focusSpeedMeta": "TTFT {ttft} · Cache {cache}% · Sortie {out}",
 "cons.focusCallsMeta": "Moy. {avgTok}/appel · Coût {cost}",
+"bench.radarTitle": "Radar de congestion",
+"bench.legendEmpty": "Aucune donnée",
+"bench.legendSmooth": "Fluide",
+"bench.legendWarn": "Lent",
+"bench.legendDanger": "Congestionné",
+"bench.colModel": "Modèle",
+"bench.colBaseline": "Base",
+"bench.colBaselineTip": "Référence TTFT P50 propre à chaque modèle sur la période pour comparer sa congestion",
+"bench.rowStripAria": "Radar de congestion horaire pour {model}",
+"bench.rowBaselineTip": "Base P50 TTFT {p50} · {calls} appels",
+"bench.rowBaselineTipP90": "Base P50 TTFT {p50} · P90 {p90} · {calls} appels",
+"bench.showMoreModels": "Afficher {count} autres modèles",
+"bench.showLessModels": "Afficher moins de modèles",
+"bench.tipNoCalls": "Aucun appel sur cette heure",
+"bench.tipScore": "Congestion {score}",
+"bench.tipInsufficient": "Échantillon insuffisant (<2)",
+"bench.tipBaseline": "Base {ttft}",
+"bench.tipTtftLabel": "TTFT P50 / P90",
+"bench.tipSpeedLabel": "Vitesse moy.",
+"bench.tipAnomalyLabel": "Erreurs / 429",
+"bench.tipAnomalyWith429": "{pct}% ({rl}× 429)",
 "steps.title": "Journal des étapes",
+"steps.tabTurns": "Tours",
 "steps.tabSteps": "Étapes ({count})",
 "steps.tabStepsFiltered": "Étapes ({filtered}/{total})",
 "steps.tabModels": "Analyse",
@@ -15293,6 +16395,7 @@ const I18N_MESSAGES_FR_FR = Object.freeze({
 "steps.anomalyTag.auth_or_model": "Err.{n}",
 "steps.anomalyTag.error": "Err.{n}",
 "steps.anomalyTag.mixed": "Avert.{n}",
+"steps.anomalyTag.cache_miss": "Cache manqué×{n}",
 "steps.anomalyKind.timeout": "Inactivité du flux / Délai de connexion dépassé",
 "steps.anomalyKind.rate_limit": "429 Limite de débit / Quota atteint",
 "steps.anomalyKind.capacity": "503 Capacité amont indisponible",
@@ -15303,6 +16406,7 @@ const I18N_MESSAGES_FR_FR = Object.freeze({
 "steps.anomalyKind.auth_or_model": "Requête / Modèle refusé",
 "steps.anomalyKind.error": "Erreur d'appel",
 "steps.anomalyKind.canceled": "Annulé par l'utilisateur",
+"steps.anomalyKind.cache_miss": "Cache manqué",
 "steps.anomalyStepTitle": "#{step} · {count} tentatives / erreurs",
 "steps.anomalyDelayPart": "Attente {sec}s",
 "steps.compactionStepTitle": "#{step} · Auto-compactage",
@@ -15344,6 +16448,34 @@ const I18N_MESSAGES_FR_FR = Object.freeze({
 "steps.revertedAlsoHint": "Étape annulée dans la conversation (consommation conservée dans les totaux)",
 "steps.timingStepTitle": "#{step} · Répartition des durées",
 "steps.timingTotalSub": "Total {sec}",
+"steps.cacheSummaryTitle": "Causes des échecs de cache",
+"steps.cacheSummaryMeta": "{count}× · {tokens} manqués",
+"steps.cacheMissKind.ttl_expired": "Expiration TTL",
+"steps.cacheMissKind.compaction": "Reconstruction après compaction",
+"steps.cacheMissKind.model_switch": "Changement de modèle",
+"steps.cacheMissKind.prefix_changed": "Préfixe statique modifié",
+"steps.cacheMissKind.upstream_miss": "Échec amont",
+"steps.cacheDurSec": "{s}s",
+"steps.cacheDurMin": "{m}min",
+"steps.cacheDurMinSec": "{m}min {s}s",
+"steps.cacheDurHour": "{h}h",
+"steps.cacheDurHourMin": "{h}h {m}min",
+"steps.cacheCause.ttl_expired": "Inactif {gap}, fenêtre de cache {ttl} dépassée",
+"steps.cacheCause.ttl_expiredNoTtl": "Inactif {gap}, TTL du cache dépassé",
+"steps.cacheCause.ttl_expiredGeneric": "Fenêtre TTL du cache dépassée",
+"steps.cacheCause.compaction": "Préfixe reconstruit après compaction du contexte",
+"steps.cacheCause.model_switch": "Passage de {from} vers {to}",
+"steps.cacheCause.model_switchGeneric": "Préfixe invalidé par changement de modèle",
+"steps.cacheCause.prefix_changed": "Préfixe statique « {channel} » modifié",
+"steps.cacheCause.prefix_changedDelta": "« {channel} » modifié ({delta})",
+"steps.cacheCause.prefix_changedGeneric": "Préfixe de prompt statique modifié",
+"steps.cacheCause.upstream_miss": "Modèle et préfixe identiques ; éviction amont ou changement de nœud",
+"steps.cacheCause.upstream_missGap": "Modèle et préfixe identiques en {gap} ; échec amont",
+"steps.cacheDiagTitle": "Étape #{step} Échec de cache",
+"steps.cacheDiagCauseLabel": "Cause principale",
+"steps.cacheDiagMissedLabel": "Préfixe manqué",
+"steps.cacheDiagHitDropLabel": "Baisse du taux",
+"steps.cacheDiagPenaltyLabel": "Surcoût",
 "steps.timingTtftLabel": "Premier token (TTFT)",
 "steps.timingStreamLabel": "Streaming",
 "steps.timingAfterTtftLabel": "Après premier token",
@@ -15367,8 +16499,8 @@ const I18N_MESSAGES_FR_FR = Object.freeze({
 "steps.chipAll": "Tous",
 "steps.chipAnomaly": "Anomalie {count}",
 "steps.chipCompaction": "Comp. {count}",
-"steps.chipLowCache": "Cache faible {count}",
-"steps.chipLowCacheTip": "Filtrer les étapes avec un taux de cache inférieur à 50 %",
+"steps.chipCacheAnomaly": "Cache manqué {count}",
+"steps.chipCacheAnomalyTip": "Filtrer les étapes avec attribution de cache manqué",
 "steps.chipSlowTtft": "TTFT lent {count}",
 "steps.chipSlowTtftTip": "Filtrer les étapes fortement retardées avec TTFT >= 30s",
 "steps.exportMenuAria": "Actions d'export et de rapport",
@@ -15380,6 +16512,24 @@ const I18N_MESSAGES_FR_FR = Object.freeze({
 "steps.exportMd": "Copier le rapport Markdown",
 "steps.exportMdTip": "Copier le rapport de diagnostic Markdown des étapes actuelles",
 "steps.exportMdDone": "Rapport Markdown des étapes copié",
+"steps.expandAllTurns": "Tout développer",
+"steps.collapseAllTurns": "Tout réduire",
+"steps.turnsSummary": "{turns} tours · {steps} étapes",
+"steps.turnsEmpty": "Aucun tour dans cette portée",
+"steps.turnStepCount": "{count} étapes",
+"steps.turnOrphanBadge": "Prél.",
+"steps.turnOrphanPrompt": "Étapes avant le premier prompt",
+"steps.turnPromptEmpty": "Aucun prompt enregistré",
+"steps.turnCompactionChip": "Compacté",
+"steps.turnCompactionCount": "Compacté×{count}",
+"steps.turnAnomalyChip": "Anomalies {count}",
+"steps.turnRevertedChip": "Annulé",
+"steps.turnColTurn": "Tour",
+"steps.turnColPrompt": "Prompt",
+"steps.turnColSteps": "Étapes",
+"steps.turnCtxDeltaTip": "Contexte {start} → {end} (net {delta})",
+"steps.turnUnpricedTip": "Inclut {count} étape(s) non tarifée(s)",
+"steps.turnModelsTip": "Modèles utilisés : {models}",
 "export.savedLocal": "{file} exporté",
 "export.savedPicked": "{file} enregistré",
 "export.savedBrowser": "{file} téléchargé",
@@ -15516,6 +16666,18 @@ const I18N_MESSAGES_FR_FR = Object.freeze({
 "settings.smgr.sweepDone": "Nettoyage de confidentialité terminé : {convs} session(s) supprimée(s) anonymisée(s) ({steps} étape(s)) ; totaux de tokens et coûts conservés.",
 "settings.smgr.sweepNone": "Toutes les sessions locales supprimées dans le registre sont déjà anonymisées.",
 "settings.smgr.sweepFailed": "Échec du nettoyage du registre : {error}",
+"settings.smgr.ftsToggle": "Prompts et artefacts",
+"settings.smgr.ftsToggleTitle": "Rechercher aussi dans les prompts historiques et noms d’artefacts via SQLite FTS5 local",
+"settings.smgr.ftsSearching": "Recherche dans les prompts et artefacts…",
+"settings.smgr.ftsMatchTitle": "Titre",
+"settings.smgr.ftsMatchPrompt": "Prompt",
+"settings.smgr.ftsMatchPromptStep": "Prompt #{step}",
+"settings.smgr.ftsMatchArtifact": "Artefact",
+"settings.smgr.ftsMatchWorkspace": "Espace",
+"settings.smgr.ftsOpenSteps": "Détails",
+"settings.smgr.ftsOpenStepsTitle": "Ouvrir cette session dans le détail des étapes",
+"settings.smgr.tagLedgerOnly": "Registre seul",
+"settings.smgr.deleteLedgerOnlyTip": "Conservée uniquement dans le registre local ; les fichiers bruts ont déjà été supprimés",
 "settings.account.current": "Compte actuel",
 "settings.account.signedOut": "Déconnecté",
 "settings.account.unknown": "Statut du compte indisponible",
@@ -15904,9 +17066,18 @@ const I18N_MESSAGES_FR_FR = Object.freeze({
 "settings.mock.turnPromptLatest": "Corriger la concurrence de rafraîchissement de token et ajouter des tests",
 "settings.mock.turnPromptPrev": "Auditer les gardes de route et le nettoyage des sessions expirées",
 "settings.oth.modelTitle": "Affichage identité modèle",
-"settings.oth.modelShort": "Alias court (ex. argon-4-high)",
+"settings.oth.modelModeLabel": "Format d'affichage",
 "settings.oth.modelUpstream": "ID amont brut (ex. gemini-3.8-flash-n)",
-"settings.oth.modelUpstreamCompact": "ID brut court (masquer gemini- / claude- / gpt-)",
+"settings.oth.modelLabel": "Nom officiel (ex. Gemini 4 Carbon (High))",
+"settings.oth.modelCodeLabel": "Code modèle brut",
+"settings.oth.modelCodeDesc": "Afficher le code hôte (ex. M429) ; survol pour l'ID complet",
+"settings.oth.modelCodeOff": "Désactivé",
+"settings.oth.modelCodeAppend": "Ajouter",
+"settings.oth.modelCodeOnly": "Code seul",
+"settings.oth.modelHidePrefixLabel": "Masquer le préfixe fournisseur",
+"settings.oth.modelHidePrefixDesc": "Retirer les préfixes gemini- / claude- / gpt-",
+"settings.oth.modelHideEffortLabel": "Masquer le niveau d'effort",
+"settings.oth.modelHideEffortDesc": "Retirer les suffixes (High) / -low / (Thinking)",
 "settings.oth.hostTitle": "Paramètres d'exécution",
 "settings.oth.autoLaunchLabel": "Maintien auto des options de lancement",
 "settings.oth.autoLaunchDesc": "Maintient automatiquement les options de port de débogage pour Antigravity Desktop et l'IDE",
@@ -16382,6 +17553,7 @@ const I18N_MESSAGES_FR_FR = Object.freeze({
 'settings.str.ctxLegendDetailed': 'Grille',
 'settings.str.ctxLegendDetailedList': 'Liste',
 'settings.str.ctxHideZero': 'Masquer les canaux à 0',
+'settings.str.ctxShowLegendPct': 'Afficher les pourcentages',
 'settings.str.ctxShowFree': 'Afficher l’espace libre',
 'settings.str.ctxColorTitle': 'Couleur du canal',
 'settings.str.quotaRateHelp': 'Bouton d’aide tarif',
@@ -16656,6 +17828,59 @@ const I18N_MESSAGES_FR_FR = Object.freeze({
 "settings.dev.clearTrafficBtn": "Effacer",
 "settings.dev.blockedTelemetryRow": "Requêtes télémétrie bloquées",
 "settings.dev.promptSummaryMeta": "{chars} car. · {tools} outils",
+"cons.exportShareCard": "Exporter la carte d'usage (PNG)",
+"cons.exportShareCardTip": "Exporter un résumé d'utilisation anonymisé en PNG",
+"steps.exportShareReceipt": "Exporter la carte de session (PNG)",
+"steps.exportShareReceiptTip": "Exporter un résumé de session anonymisé en PNG",
+"shareCard.modalRecapTitle": "Résumé d'utilisation",
+"shareCard.modalReceiptTitle": "Résumé de session",
+"shareCard.close": "Fermer",
+"shareCard.hidePrivate": "Masquer projet et titre",
+"shareCard.themeAria": "Changer le thème de la carte",
+"shareCard.themeDark": "Sombre",
+"shareCard.themeLight": "Clair",
+"shareCard.savePng": "Enregistrer PNG",
+"shareCard.saveSvg": "SVG",
+"shareCard.saveSvgTip": "Exporter le fichier SVG vectoriel",
+"shareCard.copyImage": "Copier l'image",
+"shareCard.rendering": "Rendu…",
+"shareCard.copiedImage": "Image copiée dans le presse-papiers",
+"shareCard.copiedSvgFallback": "Code SVG copié (presse-papiers image indisponible)",
+"shareCard.savedSvgFallback": "Rendu PNG indisponible ; enregistré en SVG",
+"shareCard.previewAlt": "Aperçu de la carte",
+"shareCard.privacyBadge": "Anonymisé",
+"shareCard.recapFilePrefix": "usage-summary-{range}",
+"shareCard.receiptFilePrefix": "session-summary-{tag}",
+"shareCard.totalTokens": "TOKENS TOTAUX",
+"shareCard.equivCost": "COÛT API ÉQUIV.",
+"shareCard.cacheSaved": "ÉCONOMIE CACHE",
+"shareCard.cacheHitLabel": "Succès {pct}",
+"shareCard.topModels": "Répartition des modèles",
+"shareCard.noModels": "Aucune utilisation de modèle",
+"shareCard.activityTrend": "Tendance d'usage",
+"shareCard.peakLabel": "Pic {val}",
+"shareCard.scopeSummary": "PÉRIMÈTRE ACTIF",
+"shareCard.sessionsCount": "{count} sessions",
+"shareCard.projectsCount": "{count} projets",
+"shareCard.privateHiddenNote": "Noms de projets masqués",
+"shareCard.topProject": "Projet principal : {name}",
+"shareCard.tokenSplitLine": "Entrée {inTok} · Cache {cacheTok} · Sortie {outTok}",
+"shareCard.protectedSession": "Session #{id}",
+"shareCard.workspacePrefix": "Projet : {name}",
+"shareCard.receiptSteps": "{count} étapes",
+"shareCard.receiptCompactions": "{count} compactages",
+"shareCard.receiptSubagents": "{count} sous-agents",
+"shareCard.peakSpeed": "VITESSE MAX",
+"shareCard.avgSpeed": "VITESSE MOY.",
+"shareCard.avgTtft": "TTFT MOY.",
+"shareCard.colModel": "MODÈLE",
+"shareCard.colSteps": "ÉTAPES",
+"shareCard.colTokens": "TOKENS",
+"shareCard.colCost": "COÛT",
+"shareCard.otherModels": "Autres modèles (+{count})",
+"shareCard.cacheHitRow": "Taux de cache",
+"shareCard.cacheSavedRow": "Économisé",
+"shareCard.receiptTotal": "Coût API estimé",
 });
 return { I18N_MESSAGES_FR_FR };
 })();
@@ -17056,8 +18281,30 @@ const I18N_MESSAGES_VI_VN = Object.freeze({
 'cons.focusTtft': 'TTFT {ttft}',
 'cons.focusSpeedMeta': 'TTFT {ttft} · Cache {cache}% · Ra {out}',
 'cons.focusCallsMeta': 'TB {avgTok}/lượt · Chi phí {cost}',
+'bench.radarTitle': 'Radar tắc nghẽn',
+'bench.legendEmpty': 'Chưa có dữ liệu',
+'bench.legendSmooth': 'Mượt',
+'bench.legendWarn': 'Chậm',
+'bench.legendDanger': 'Tắc nghẽn',
+'bench.colModel': 'Mô hình',
+'bench.colBaseline': 'Chuẩn',
+'bench.colBaselineTip': 'Mốc P50 TTFT riêng của mô hình trong khoảng thời gian này để so sánh công bằng giữa các mô hình',
+'bench.rowStripAria': 'Radar tắc nghẽn theo giờ của {model}',
+'bench.rowBaselineTip': 'Chuẩn P50 TTFT {p50} · {calls} lượt',
+'bench.rowBaselineTipP90': 'Chuẩn P50 TTFT {p50} · P90 {p90} · {calls} lượt',
+'bench.showMoreModels': 'Hiện thêm {count} mô hình',
+'bench.showLessModels': 'Thu gọn mô hình',
+'bench.tipNoCalls': 'Không có lượt gọi trong giờ này',
+'bench.tipScore': 'Mức tắc nghẽn {score}',
+'bench.tipInsufficient': 'Chưa đủ mẫu (<2 lượt)',
+'bench.tipBaseline': 'Chuẩn {ttft}',
+'bench.tipTtftLabel': 'TTFT P50 / P90',
+'bench.tipSpeedLabel': 'Tốc độ TB',
+'bench.tipAnomalyLabel': 'Lỗi / 429',
+'bench.tipAnomalyWith429': '{pct}% ({rl}× 429)',
 
 'steps.title': 'Nhật ký bước gọi',
+'steps.tabTurns': 'Lượt',
 'steps.tabSteps': 'Các bước ({count})',
 'steps.tabStepsFiltered': 'Các bước ({filtered}/{total})',
 'steps.tabModels': 'Phân tích',
@@ -17115,6 +18362,7 @@ const I18N_MESSAGES_VI_VN = Object.freeze({
 'steps.anomalyTag.auth_or_model': 'Err{n}',
 'steps.anomalyTag.error': 'Err{n}',
 'steps.anomalyTag.mixed': 'Warn{n}',
+'steps.anomalyTag.cache_miss': 'Trượt cache×{n}',
 'steps.anomalyKind.timeout': 'Hết thời gian chờ kết nối / luồng',
 'steps.anomalyKind.rate_limit': '429 Giới hạn tốc độ / Hết quota',
 'steps.anomalyKind.capacity': '503 Hết tài nguyên máy chủ',
@@ -17125,6 +18373,7 @@ const I18N_MESSAGES_VI_VN = Object.freeze({
 'steps.anomalyKind.auth_or_model': 'Yêu cầu / Model bị từ chối',
 'steps.anomalyKind.error': 'Lỗi gọi API',
 'steps.anomalyKind.canceled': 'Người dùng đã hủy',
+'steps.anomalyKind.cache_miss': 'Trượt cache',
 'steps.anomalyStepTitle': '#{step} · {count} Lần thử lại / Lỗi',
 'steps.anomalyDelayPart': 'Chờ {sec}s',
 'steps.compactionStepTitle': '#{step} · Tự động nén Context',
@@ -17166,6 +18415,34 @@ const I18N_MESSAGES_VI_VN = Object.freeze({
 'steps.revertedAlsoHint': 'Bước này đã được hoàn tác (vẫn giữ số liệu trong tổng)',
 'steps.timingStepTitle': '#{step} · Chi tiết thời gian',
 'steps.timingTotalSub': 'Tổng {sec}',
+'steps.cacheSummaryTitle': 'Nguyên nhân trượt bộ nhớ đệm',
+'steps.cacheSummaryMeta': '{count} lần · {tokens} trượt',
+'steps.cacheMissKind.ttl_expired': 'Hết hạn TTL',
+'steps.cacheMissKind.compaction': 'Tái tạo sau nén',
+'steps.cacheMissKind.model_switch': 'Đổi mô hình',
+'steps.cacheMissKind.prefix_changed': 'Tiền tố tĩnh thay đổi',
+'steps.cacheMissKind.upstream_miss': 'Trượt từ máy chủ nguồn',
+'steps.cacheDurSec': '{s}g',
+'steps.cacheDurMin': '{m}p',
+'steps.cacheDurMinSec': '{m}p {s}g',
+'steps.cacheDurHour': '{h}giờ',
+'steps.cacheDurHourMin': '{h}giờ {m}p',
+'steps.cacheCause.ttl_expired': 'Nhàn rỗi {gap}, vượt khung cache {ttl}',
+'steps.cacheCause.ttl_expiredNoTtl': 'Nhàn rỗi {gap}, vượt TTL bộ nhớ đệm',
+'steps.cacheCause.ttl_expiredGeneric': 'Vượt khung TTL bộ nhớ đệm',
+'steps.cacheCause.compaction': 'Tiền tố được dựng lại sau khi nén ngữ cảnh',
+'steps.cacheCause.model_switch': 'Chuyển từ {from} sang {to}',
+'steps.cacheCause.model_switchGeneric': 'Tiền tố cache bị hủy do đổi mô hình',
+'steps.cacheCause.prefix_changed': 'Tiền tố tĩnh "{channel}" đã thay đổi',
+'steps.cacheCause.prefix_changedDelta': '"{channel}" thay đổi ({delta})',
+'steps.cacheCause.prefix_changedGeneric': 'Tiền tố prompt tĩnh đã thay đổi',
+'steps.cacheCause.upstream_miss': 'Mô hình và tiền tố không đổi; cache nguồn bị xóa hoặc đổi nút',
+'steps.cacheCause.upstream_missGap': 'Mô hình và tiền tố không đổi trong {gap}; trượt cache nguồn',
+'steps.cacheDiagTitle': 'Bước #{step} Trượt cache',
+'steps.cacheDiagCauseLabel': 'Nguyên nhân',
+'steps.cacheDiagMissedLabel': 'Tiền tố bị trượt',
+'steps.cacheDiagHitDropLabel': 'Tỷ lệ trúng giảm',
+'steps.cacheDiagPenaltyLabel': 'Chi phí thêm',
 'steps.timingTtftLabel': 'Token đầu (TTFT)',
 'steps.timingStreamLabel': 'Truyền luồng',
 'steps.timingAfterTtftLabel': 'Sau token đầu',
@@ -17189,8 +18466,8 @@ const I18N_MESSAGES_VI_VN = Object.freeze({
 'steps.chipAll': 'Tất cả',
 'steps.chipAnomaly': 'Bất thường {count}',
 'steps.chipCompaction': 'Nén {count}',
-'steps.chipLowCache': 'Cache thấp {count}',
-'steps.chipLowCacheTip': 'Lọc các bước có tỉ lệ cache hit dưới 50%',
+'steps.chipCacheAnomaly': 'Lỗi cache {count}',
+'steps.chipCacheAnomalyTip': 'Lọc các bước có chẩn đoán trượt cache',
 'steps.chipSlowTtft': 'TTFT chậm {count}',
 'steps.chipSlowTtftTip': 'Lọc các bước trễ nặng có TTFT >= 30s',
 'steps.exportMenuAria': 'Xuất dữ liệu và báo cáo',
@@ -17202,6 +18479,24 @@ const I18N_MESSAGES_VI_VN = Object.freeze({
 'steps.exportMd': 'Sao chép báo cáo Markdown',
 'steps.exportMdTip': 'Sao chép báo cáo chẩn đoán Markdown cho các bước hiện tại',
 'steps.exportMdDone': 'Đã sao chép báo cáo bước Markdown',
+'steps.expandAllTurns': 'Mở rộng tất cả',
+'steps.collapseAllTurns': 'Thu gọn tất cả',
+'steps.turnsSummary': '{turns} lượt · {steps} bước',
+'steps.turnsEmpty': 'Không có lượt nào trong phạm vi hiện tại',
+'steps.turnStepCount': '{count} bước',
+'steps.turnOrphanBadge': 'Trước',
+'steps.turnOrphanPrompt': 'Các bước trước lượt hỏi đầu tiên',
+'steps.turnPromptEmpty': 'Chưa ghi nhận nội dung hỏi',
+'steps.turnCompactionChip': 'Đã nén',
+'steps.turnCompactionCount': 'Nén×{count}',
+'steps.turnAnomalyChip': 'Bất thường {count}',
+'steps.turnRevertedChip': 'Đã hoàn tác',
+'steps.turnColTurn': 'Lượt',
+'steps.turnColPrompt': 'Lời nhắc',
+'steps.turnColSteps': 'Bước',
+'steps.turnCtxDeltaTip': 'Ngữ cảnh {start} → {end} (ròng {delta})',
+'steps.turnUnpricedTip': 'Gồm {count} bước chưa tính giá',
+'steps.turnModelsTip': 'Mô hình đã dùng: {models}',
 
 'export.savedLocal': 'Đã xuất {file}',
 'export.savedPicked': 'Đã lưu {file}',
@@ -17342,6 +18637,18 @@ const I18N_MESSAGES_VI_VN = Object.freeze({
 'settings.smgr.sweepDone': 'Đã quét ẩn thông tin sổ ghi: xử lý {convs} phiên đã xóa ({steps} bước prompt); giữ nguyên tổng token và chi phí.',
 'settings.smgr.sweepNone': 'Tất cả các phiên cục bộ đã xóa trong sổ ghi đều đã được ẩn thông tin.',
 'settings.smgr.sweepFailed': 'Quét ẩn thông tin sổ ghi thất bại: {error}',
+'settings.smgr.ftsToggle': 'Gồm câu hỏi & tệp',
+'settings.smgr.ftsToggleTitle': 'Tìm thêm trong nội dung câu hỏi cũ và tên tệp sản phẩm qua SQLite FTS5 cục bộ',
+'settings.smgr.ftsSearching': 'Đang tìm trong câu hỏi và sản phẩm…',
+'settings.smgr.ftsMatchTitle': 'Tiêu đề',
+'settings.smgr.ftsMatchPrompt': 'Câu hỏi',
+'settings.smgr.ftsMatchPromptStep': 'Câu hỏi #{step}',
+'settings.smgr.ftsMatchArtifact': 'Sản phẩm',
+'settings.smgr.ftsMatchWorkspace': 'Dự án',
+'settings.smgr.ftsOpenSteps': 'Chi tiết',
+'settings.smgr.ftsOpenStepsTitle': 'Mở phiên này trong chi tiết bước gọi',
+'settings.smgr.tagLedgerOnly': 'Chỉ sổ ghi',
+'settings.smgr.deleteLedgerOnlyTip': 'Chỉ còn lưu trong sổ ghi thống kê cục bộ; tệp phiên gốc đã được dọn dẹp',
 'settings.account.current': 'Tài khoản hiện tại',
 'settings.account.signedOut': 'Đã đăng xuất',
 'settings.account.unknown': 'Không rõ trạng thái tài khoản',
@@ -17734,9 +19041,18 @@ const I18N_MESSAGES_VI_VN = Object.freeze({
 'settings.mock.turnPromptPrev': 'Kiểm tra route guard và logic dọn phiên hết hạn',
 
 'settings.oth.modelTitle': 'Hiển thị tên Model',
-'settings.oth.modelShort': 'Tên rút gọn (vd: argon-4-high)',
+'settings.oth.modelModeLabel': 'Định dạng',
 'settings.oth.modelUpstream': 'ID gốc đầy đủ (vd: gemini-3.8-flash-n)',
-'settings.oth.modelUpstreamCompact': 'ID gốc rút gọn (ẩn gemini- / claude- / gpt-)',
+'settings.oth.modelLabel': 'Tên chính thức (vd: Gemini 4 Carbon (High))',
+'settings.oth.modelCodeLabel': 'Mã model gốc',
+'settings.oth.modelCodeDesc': 'Hiện mã ngắn của host (vd: M429), di chuột xem ID đầy đủ',
+'settings.oth.modelCodeOff': 'Tắt',
+'settings.oth.modelCodeAppend': 'Kèm mã',
+'settings.oth.modelCodeOnly': 'Chỉ mã',
+'settings.oth.modelHidePrefixLabel': 'Ẩn tiền tố hãng',
+'settings.oth.modelHidePrefixDesc': 'Bỏ tiền tố gemini- / claude- / gpt- ở đầu',
+'settings.oth.modelHideEffortLabel': 'Ẩn mức suy luận',
+'settings.oth.modelHideEffortDesc': 'Bỏ hậu tố (High) / -low / (Thinking) ở cuối',
 'settings.oth.hostTitle': 'Cài đặt vận hành',
 'settings.oth.autoLaunchLabel': 'Tự động duy trì cờ khởi chạy Host',
 'settings.oth.autoLaunchDesc': 'Tự động duy trì cờ debug-port cho Antigravity Desktop và IDE',
@@ -18216,6 +19532,7 @@ const I18N_MESSAGES_VI_VN = Object.freeze({
 'settings.str.ctxLegendDetailed': '2 cột',
 'settings.str.ctxLegendDetailedList': '1 cột',
 'settings.str.ctxHideZero': 'Ẩn kênh 0 Token',
+'settings.str.ctxShowLegendPct': 'Hiện tỷ lệ chú giải',
 'settings.str.ctxShowFree': 'Hiện phần còn trống',
 'settings.str.ctxColorTitle': 'Màu kênh tùy chỉnh',
 'settings.str.quotaRateHelp': 'Nút xem tỷ lệ',
@@ -18490,6 +19807,59 @@ const I18N_MESSAGES_VI_VN = Object.freeze({
 "settings.dev.clearTrafficBtn": "Xóa",
 "settings.dev.blockedTelemetryRow": "Yêu cầu telemetry đã chặn",
 "settings.dev.promptSummaryMeta": "{chars} ký tự · {tools} công cụ",
+"cons.exportShareCard": "Xuất thẻ mức dùng (PNG)",
+"cons.exportShareCardTip": "Xuất thẻ tóm tắt mức dùng đã ẩn thông tin riêng tư dưới dạng PNG",
+"steps.exportShareReceipt": "Xuất thẻ phiên (PNG)",
+"steps.exportShareReceiptTip": "Xuất thẻ tóm tắt phiên đã ẩn thông tin riêng tư dưới dạng PNG",
+"shareCard.modalRecapTitle": "Tóm tắt mức dùng",
+"shareCard.modalReceiptTitle": "Tóm tắt phiên",
+"shareCard.close": "Đóng",
+"shareCard.hidePrivate": "Ẩn dự án và tiêu đề",
+"shareCard.themeAria": "Đổi giao diện thẻ",
+"shareCard.themeDark": "Tối",
+"shareCard.themeLight": "Sáng",
+"shareCard.savePng": "Lưu PNG",
+"shareCard.saveSvg": "SVG",
+"shareCard.saveSvgTip": "Xuất tệp SVG vector",
+"shareCard.copyImage": "Sao chép ảnh",
+"shareCard.rendering": "Đang tạo…",
+"shareCard.copiedImage": "Đã sao chép ảnh vào bộ nhớ tạm",
+"shareCard.copiedSvgFallback": "Đã sao chép mã SVG (môi trường không hỗ trợ chép ảnh)",
+"shareCard.savedSvgFallback": "Không thể kết xuất PNG; đã tự động lưu dưới dạng SVG",
+"shareCard.previewAlt": "Xem trước thẻ",
+"shareCard.privacyBadge": "ĐÃ ẨN DANH",
+"shareCard.recapFilePrefix": "usage-summary-{range}",
+"shareCard.receiptFilePrefix": "session-summary-{tag}",
+"shareCard.totalTokens": "TỔNG TOKEN",
+"shareCard.equivCost": "CHI PHÍ API TƯƠNG ĐƯƠNG",
+"shareCard.cacheSaved": "TIẾT KIỆM CACHE",
+"shareCard.cacheHitLabel": "Trúng {pct}",
+"shareCard.topModels": "Phân bổ mô hình",
+"shareCard.noModels": "Chưa có dữ liệu mô hình",
+"shareCard.activityTrend": "Xu hướng dùng",
+"shareCard.peakLabel": "Đỉnh {val}",
+"shareCard.scopeSummary": "PHẠM VI HOẠT ĐỘNG",
+"shareCard.sessionsCount": "{count} phiên",
+"shareCard.projectsCount": "{count} dự án",
+"shareCard.privateHiddenNote": "Đã ẩn tên dự án",
+"shareCard.topProject": "Dự án chính: {name}",
+"shareCard.tokenSplitLine": "Vào {inTok} · Cache {cacheTok} · Ra {outTok}",
+"shareCard.protectedSession": "Phiên #{id}",
+"shareCard.workspacePrefix": "Dự án: {name}",
+"shareCard.receiptSteps": "{count} bước",
+"shareCard.receiptCompactions": "{count} lần nén",
+"shareCard.receiptSubagents": "{count} tác nhân phụ",
+"shareCard.peakSpeed": "TỐC ĐỘ ĐỈNH",
+"shareCard.avgSpeed": "TỐC ĐỘ TB",
+"shareCard.avgTtft": "TTFT TB",
+"shareCard.colModel": "MÔ HÌNH",
+"shareCard.colSteps": "BƯỚC",
+"shareCard.colTokens": "TOKEN",
+"shareCard.colCost": "CHI PHÍ",
+"shareCard.otherModels": "Mô hình khác (+{count})",
+"shareCard.cacheHitRow": "Tỷ lệ trúng cache",
+"shareCard.cacheSavedRow": "Tiết kiệm",
+"shareCard.receiptTotal": "Chi phí API ước tính",
 });
 return { I18N_MESSAGES_VI_VN };
 })();
@@ -18890,8 +20260,30 @@ const I18N_MESSAGES_RU_RU = Object.freeze({
 'cons.focusTtft': 'TTFT {ttft}',
 'cons.focusSpeedMeta': 'TTFT {ttft} · Кэш {cache}% · Вых {out}',
 'cons.focusCallsMeta': 'Ср. {avgTok}/выз. · Стоим. {cost}',
+'bench.radarTitle': 'Радар нагрузки',
+'bench.legendEmpty': 'Нет данных',
+'bench.legendSmooth': 'Плавно',
+'bench.legendWarn': 'Медленно',
+'bench.legendDanger': 'Перегрузка',
+'bench.colModel': 'Модель',
+'bench.colBaseline': 'База',
+'bench.colBaselineTip': 'Базовый P50 TTFT конкретной модели за период для учёта разницы скорости моделей',
+'bench.rowStripAria': 'Почасовой радар нагрузки {model}',
+'bench.rowBaselineTip': 'База P50 TTFT {p50} · {calls} вызовов',
+'bench.rowBaselineTipP90': 'База P50 TTFT {p50} · P90 {p90} · {calls} вызовов',
+'bench.showMoreModels': 'Показать ещё {count} моделей',
+'bench.showLessModels': 'Свернуть модели',
+'bench.tipNoCalls': 'Нет вызовов в этот час',
+'bench.tipScore': 'Нагрузка {score}',
+'bench.tipInsufficient': 'Мало данных (<2)',
+'bench.tipBaseline': 'База {ttft}',
+'bench.tipTtftLabel': 'TTFT P50 / P90',
+'bench.tipSpeedLabel': 'Средн. скорость',
+'bench.tipAnomalyLabel': 'Ошибки / 429',
+'bench.tipAnomalyWith429': '{pct}% ({rl}× 429)',
 
 'steps.title': 'Журнал шагов',
+'steps.tabTurns': 'Раунды',
 'steps.tabSteps': 'Шаги ({count})',
 'steps.tabStepsFiltered': 'Шаги ({filtered}/{total})',
 'steps.tabModels': 'Аналитика',
@@ -18949,6 +20341,7 @@ const I18N_MESSAGES_RU_RU = Object.freeze({
 'steps.anomalyTag.auth_or_model': 'Err{n}',
 'steps.anomalyTag.error': 'Err{n}',
 'steps.anomalyTag.mixed': 'Warn{n}',
+'steps.anomalyTag.cache_miss': 'Промах кэша×{n}',
 'steps.anomalyKind.timeout': 'Тайм-аут потока или подключения',
 'steps.anomalyKind.rate_limit': '429 Превышен лимит запросов / квота',
 'steps.anomalyKind.capacity': '503 Нет доступных мощностей',
@@ -18959,6 +20352,7 @@ const I18N_MESSAGES_RU_RU = Object.freeze({
 'steps.anomalyKind.auth_or_model': 'Запрос или модель отклонены',
 'steps.anomalyKind.error': 'Ошибка вызова',
 'steps.anomalyKind.canceled': 'Отменено пользователем',
+'steps.anomalyKind.cache_miss': 'Промах кэша',
 'steps.anomalyStepTitle': '#{step} · Повторы / ошибки: {count}',
 'steps.anomalyDelayPart': 'Задержка {sec}с',
 'steps.compactionStepTitle': '#{step} · Автосжатие контекста',
@@ -19000,6 +20394,34 @@ const I18N_MESSAGES_RU_RU = Object.freeze({
 'steps.revertedAlsoHint': 'Этот шаг отменён откатом диалога (расход учтён в итогах)',
 'steps.timingStepTitle': '#{step} · Разбивка времени',
 'steps.timingTotalSub': 'Всего {sec}',
+'steps.cacheSummaryTitle': 'Причины промахов кэша',
+'steps.cacheSummaryMeta': '{count}× · {tokens} мимо',
+'steps.cacheMissKind.ttl_expired': 'Истёк TTL простоя',
+'steps.cacheMissKind.compaction': 'Сжатие контекста',
+'steps.cacheMissKind.model_switch': 'Смена модели',
+'steps.cacheMissKind.prefix_changed': 'Изменён стат. префикс',
+'steps.cacheMissKind.upstream_miss': 'Промах на стороне API',
+'steps.cacheDurSec': '{s}с',
+'steps.cacheDurMin': '{m}м',
+'steps.cacheDurMinSec': '{m}м {s}с',
+'steps.cacheDurHour': '{h}ч',
+'steps.cacheDurHourMin': '{h}ч {m}м',
+'steps.cacheCause.ttl_expired': 'Простой {gap}, превышено окно {ttl}',
+'steps.cacheCause.ttl_expiredNoTtl': 'Простой {gap}, превышен TTL кэша',
+'steps.cacheCause.ttl_expiredGeneric': 'Превышено окно TTL кэша',
+'steps.cacheCause.compaction': 'Префикс пересобран после сжатия контекста',
+'steps.cacheCause.model_switch': 'Переключение с {from} на {to}',
+'steps.cacheCause.model_switchGeneric': 'Префикс сброшен из-за смены модели',
+'steps.cacheCause.prefix_changed': 'Изменён статический префикс «{channel}»',
+'steps.cacheCause.prefix_changedDelta': '«{channel}» изменён ({delta})',
+'steps.cacheCause.prefix_changedGeneric': 'Изменён статический префикс промпта',
+'steps.cacheCause.upstream_miss': 'Модель и префикс те же; вытеснение кэша или смена узла',
+'steps.cacheCause.upstream_missGap': 'Модель и префикс те же за {gap}; промах на стороне API',
+'steps.cacheDiagTitle': 'Шаг #{step} Промах кэша',
+'steps.cacheDiagCauseLabel': 'Причина',
+'steps.cacheDiagMissedLabel': 'Потерянный префикс',
+'steps.cacheDiagHitDropLabel': 'Падение кэша',
+'steps.cacheDiagPenaltyLabel': 'Переплата',
 'steps.timingTtftLabel': 'Первый токен (TTFT)',
 'steps.timingStreamLabel': 'Поток ответа',
 'steps.timingAfterTtftLabel': 'После первого токена',
@@ -19023,8 +20445,8 @@ const I18N_MESSAGES_RU_RU = Object.freeze({
 'steps.chipAll': 'Все',
 'steps.chipAnomaly': 'Аномалии {count}',
 'steps.chipCompaction': 'Сжатие {count}',
-'steps.chipLowCache': 'Низкий кэш {count}',
-'steps.chipLowCacheTip': 'Фильтровать шаги с кэш-хитом ниже 50%',
+'steps.chipCacheAnomaly': 'Сбой кэша {count}',
+'steps.chipCacheAnomalyTip': 'Фильтровать шаги с диагностикой промаха кэша',
 'steps.chipSlowTtft': 'Медл. TTFT {count}',
 'steps.chipSlowTtftTip': 'Фильтровать шаги с задержкой TTFT >= 30с',
 'steps.exportMenuAria': 'Экспорт и отчёты',
@@ -19036,6 +20458,24 @@ const I18N_MESSAGES_RU_RU = Object.freeze({
 'steps.exportMd': 'Копировать отчёт Markdown',
 'steps.exportMdTip': 'Скопировать диагностический Markdown-отчёт по текущим шагам',
 'steps.exportMdDone': 'Markdown-отчёт по шагам скопирован',
+'steps.expandAllTurns': 'Развернуть все',
+'steps.collapseAllTurns': 'Свернуть все',
+'steps.turnsSummary': '{turns} раунд. · {steps} шаг.',
+'steps.turnsEmpty': 'В текущем диапазоне нет раундов',
+'steps.turnStepCount': '{count} шаг.',
+'steps.turnOrphanBadge': 'Пред.',
+'steps.turnOrphanPrompt': 'Шаги до первого запроса',
+'steps.turnPromptEmpty': 'Текст запроса не записан',
+'steps.turnCompactionChip': 'Сжатие',
+'steps.turnCompactionCount': 'Сжатие×{count}',
+'steps.turnAnomalyChip': 'Сбои {count}',
+'steps.turnRevertedChip': 'Отменено',
+'steps.turnColTurn': 'Раунд',
+'steps.turnColPrompt': 'Запрос',
+'steps.turnColSteps': 'Шаги',
+'steps.turnCtxDeltaTip': 'Контекст {start} → {end} (итого {delta})',
+'steps.turnUnpricedTip': 'Включая {count} шаг. без оценки',
+'steps.turnModelsTip': 'Модели: {models}',
 
 'export.savedLocal': 'Экспортировано: {file}',
 'export.savedPicked': 'Сохранено: {file}',
@@ -19176,6 +20616,18 @@ const I18N_MESSAGES_RU_RU = Object.freeze({
 'settings.smgr.sweepDone': 'Очистка приватности завершена: обезличено {convs} удалённых сессий ({steps} шагов промптов); итоги токенов и затрат сохранены.',
 'settings.smgr.sweepNone': 'Все ранее удалённые локальные сессии в реестре уже обезличены.',
 'settings.smgr.sweepFailed': 'Ошибка очистки приватности реестра: {error}',
+'settings.smgr.ftsToggle': 'Запросы и артефакты',
+'settings.smgr.ftsToggleTitle': 'Также искать по прошлым запросам и именам артефактов через локальный SQLite FTS5',
+'settings.smgr.ftsSearching': 'Поиск по запросам и артефактам…',
+'settings.smgr.ftsMatchTitle': 'Заголовок',
+'settings.smgr.ftsMatchPrompt': 'Запрос',
+'settings.smgr.ftsMatchPromptStep': 'Запрос #{step}',
+'settings.smgr.ftsMatchArtifact': 'Артефакт',
+'settings.smgr.ftsMatchWorkspace': 'Проект',
+'settings.smgr.ftsOpenSteps': 'Шаги',
+'settings.smgr.ftsOpenStepsTitle': 'Открыть сессию в деталях шагов',
+'settings.smgr.tagLedgerOnly': 'Только журнал',
+'settings.smgr.deleteLedgerOnlyTip': 'Хранится только в локальном журнале статистики; файлы сессии уже удалены',
 'settings.account.current': 'Текущий аккаунт',
 'settings.account.signedOut': 'Выход выполнен',
 'settings.account.unknown': 'Статус аккаунта недоступен',
@@ -19568,9 +21020,18 @@ const I18N_MESSAGES_RU_RU = Object.freeze({
 'settings.mock.turnPromptPrev': 'Проверить защиту маршрутов и очистку истёкших сессий',
 
 'settings.oth.modelTitle': 'Отображение имён моделей',
-'settings.oth.modelShort': 'Короткий псевдоним (напр. argon-4-high)',
+'settings.oth.modelModeLabel': 'Формат',
 'settings.oth.modelUpstream': 'Исходный Upstream ID (напр. gemini-3.8-flash-n)',
-'settings.oth.modelUpstreamCompact': 'Сокращённый Raw ID (скрыть gemini- / claude- / gpt-)',
+'settings.oth.modelLabel': 'Официальное название (напр. Gemini 4 Carbon (High))',
+'settings.oth.modelCodeLabel': 'Исходный код модели',
+'settings.oth.modelCodeDesc': 'Короткий код хоста (напр. M429); при наведении полный ID',
+'settings.oth.modelCodeOff': 'Выкл.',
+'settings.oth.modelCodeAppend': 'Добавить',
+'settings.oth.modelCodeOnly': 'Только код',
+'settings.oth.modelHidePrefixLabel': 'Скрыть префикс провайдера',
+'settings.oth.modelHidePrefixDesc': 'Убирать префиксы gemini- / claude- / gpt- в начале',
+'settings.oth.modelHideEffortLabel': 'Скрыть уровень рассуждения',
+'settings.oth.modelHideEffortDesc': 'Убирать суффиксы (High) / -low / (Thinking) в конце',
 'settings.oth.hostTitle': 'Параметры среды выполнения',
 'settings.oth.autoLaunchLabel': 'Автоподдержка флагов запуска хоста',
 'settings.oth.autoLaunchDesc': 'Автоматически поддерживать флаги порта отладки для Antigravity Desktop и IDE',
@@ -20050,6 +21511,7 @@ const I18N_MESSAGES_RU_RU = Object.freeze({
 'settings.str.ctxLegendDetailed': '2 кол.',
 'settings.str.ctxLegendDetailedList': 'Список',
 'settings.str.ctxHideZero': 'Скрыть нулевые каналы',
+'settings.str.ctxShowLegendPct': 'Показать доли в легенде',
 'settings.str.ctxShowFree': 'Показать свободное место',
 'settings.str.ctxColorTitle': 'Цвет канала',
 'settings.str.quotaRateHelp': 'Справка по тарифу',
@@ -20324,6 +21786,59 @@ const I18N_MESSAGES_RU_RU = Object.freeze({
 "settings.dev.clearTrafficBtn": "Очистить",
 "settings.dev.blockedTelemetryRow": "Заблокировано запросов телеметрии",
 "settings.dev.promptSummaryMeta": "{chars} симв. · {tools} инстр.",
+"cons.exportShareCard": "Экспорт карточки расхода (PNG)",
+"cons.exportShareCardTip": "Экспортировать обезличенную сводку расхода в PNG",
+"steps.exportShareReceipt": "Экспорт карточки сессии (PNG)",
+"steps.exportShareReceiptTip": "Экспортировать обезличенную сводку сессии в PNG",
+"shareCard.modalRecapTitle": "Сводка расхода",
+"shareCard.modalReceiptTitle": "Сводка сессии",
+"shareCard.close": "Закрыть",
+"shareCard.hidePrivate": "Скрыть проект и название",
+"shareCard.themeAria": "Переключить тему карточки",
+"shareCard.themeDark": "Тёмная",
+"shareCard.themeLight": "Светлая",
+"shareCard.savePng": "Сохранить PNG",
+"shareCard.saveSvg": "SVG",
+"shareCard.saveSvgTip": "Экспортировать векторный файл SVG",
+"shareCard.copyImage": "Копировать",
+"shareCard.rendering": "Создание…",
+"shareCard.copiedImage": "Изображение скопировано в буфер",
+"shareCard.copiedSvgFallback": "Код SVG скопирован (буфер изображений недоступен)",
+"shareCard.savedSvgFallback": "Рендеринг PNG недоступен; сохранено как SVG",
+"shareCard.previewAlt": "Предпросмотр карточки",
+"shareCard.privacyBadge": "СКРЫТО",
+"shareCard.recapFilePrefix": "usage-summary-{range}",
+"shareCard.receiptFilePrefix": "session-summary-{tag}",
+"shareCard.totalTokens": "ВСЕГО ТОКЕНОВ",
+"shareCard.equivCost": "ЭКВИВ. API",
+"shareCard.cacheSaved": "ЭКОНОМИЯ КЭША",
+"shareCard.cacheHitLabel": "Кэш {pct}",
+"shareCard.topModels": "Модели",
+"shareCard.noModels": "Нет данных по моделям",
+"shareCard.activityTrend": "Динамика расхода",
+"shareCard.peakLabel": "Пик {val}",
+"shareCard.scopeSummary": "ОХВАТ",
+"shareCard.sessionsCount": "Сессий: {count}",
+"shareCard.projectsCount": "Проектов: {count}",
+"shareCard.privateHiddenNote": "Названия проектов скрыты",
+"shareCard.topProject": "Главный проект: {name}",
+"shareCard.tokenSplitLine": "Вход {inTok} · Кэш {cacheTok} · Выход {outTok}",
+"shareCard.protectedSession": "Сессия #{id}",
+"shareCard.workspacePrefix": "Проект: {name}",
+"shareCard.receiptSteps": "{count} шаг.",
+"shareCard.receiptCompactions": "Сжатий: {count}",
+"shareCard.receiptSubagents": "Субагентов: {count}",
+"shareCard.peakSpeed": "ПИК",
+"shareCard.avgSpeed": "СРЕДНЯЯ",
+"shareCard.avgTtft": "СР. TTFT",
+"shareCard.colModel": "МОДЕЛЬ",
+"shareCard.colSteps": "ШАГИ",
+"shareCard.colTokens": "ТОКЕНЫ",
+"shareCard.colCost": "ЦЕНА",
+"shareCard.otherModels": "Прочие модели (+{count})",
+"shareCard.cacheHitRow": "Попадание в кэш",
+"shareCard.cacheSavedRow": "Экономия",
+"shareCard.receiptTotal": "Оценка API",
 });
 return { I18N_MESSAGES_RU_RU };
 })();
@@ -20724,8 +22239,30 @@ const I18N_MESSAGES_IT_IT = Object.freeze({
 'cons.focusTtft': 'TTFT {ttft}',
 'cons.focusSpeedMeta': 'TTFT {ttft} · Cache {cache}% · Out {out}',
 'cons.focusCallsMeta': 'Media {avgTok}/chiam. · Costo {cost}',
+'bench.radarTitle': 'Radar congestione',
+'bench.legendEmpty': 'Nessun dato',
+'bench.legendSmooth': 'Fluido',
+'bench.legendWarn': 'Lento',
+'bench.legendDanger': 'Congestionato',
+'bench.colModel': 'Modello',
+'bench.colBaseline': 'Base',
+'bench.colBaselineTip': 'TTFT P50 di riferimento del modello nel periodo, per normalizzare modelli veloci e lenti',
+'bench.rowStripAria': 'Radar congestione oraria per {model}',
+'bench.rowBaselineTip': 'Base P50 TTFT {p50} · {calls} chiamate',
+'bench.rowBaselineTipP90': 'Base P50 TTFT {p50} · P90 {p90} · {calls} chiamate',
+'bench.showMoreModels': 'Mostra altri {count} modelli',
+'bench.showLessModels': 'Mostra meno modelli',
+'bench.tipNoCalls': 'Nessuna chiamata in questa ora',
+'bench.tipScore': 'Congestione {score}',
+'bench.tipInsufficient': 'Campioni insufficienti (<2)',
+'bench.tipBaseline': 'Base {ttft}',
+'bench.tipTtftLabel': 'TTFT P50 / P90',
+'bench.tipSpeedLabel': 'Velocità media',
+'bench.tipAnomalyLabel': 'Errori / 429',
+'bench.tipAnomalyWith429': '{pct}% ({rl}× 429)',
 
 'steps.title': 'Registro passi',
+'steps.tabTurns': 'Turni',
 'steps.tabSteps': 'Passi ({count})',
 'steps.tabStepsFiltered': 'Passi ({filtered}/{total})',
 'steps.tabModels': 'Analisi',
@@ -20783,6 +22320,7 @@ const I18N_MESSAGES_IT_IT = Object.freeze({
 'steps.anomalyTag.auth_or_model': 'Err{n}',
 'steps.anomalyTag.error': 'Err{n}',
 'steps.anomalyTag.mixed': 'Warn{n}',
+'steps.anomalyTag.cache_miss': 'Cache miss×{n}',
 'steps.anomalyKind.timeout': 'Timeout inattività stream / connessione',
 'steps.anomalyKind.rate_limit': '429 Limite velocità / quota raggiunta',
 'steps.anomalyKind.capacity': '503 Nessuna capacità disponibile',
@@ -20793,6 +22331,7 @@ const I18N_MESSAGES_IT_IT = Object.freeze({
 'steps.anomalyKind.auth_or_model': 'Richiesta / modello rifiutati',
 'steps.anomalyKind.error': 'Errore chiamata',
 'steps.anomalyKind.canceled': 'Annullato dall’utente',
+'steps.anomalyKind.cache_miss': 'Cache miss',
 'steps.anomalyStepTitle': '#{step} · {count} tentativi / errori',
 'steps.anomalyDelayPart': 'Attesa {sec}s',
 'steps.compactionStepTitle': '#{step} · Auto-compattazione',
@@ -20834,6 +22373,34 @@ const I18N_MESSAGES_IT_IT = Object.freeze({
 'steps.revertedAlsoHint': 'Questo passo è stato annullato tramite undo (utilizzo mantenuto nei totali)',
 'steps.timingStepTitle': '#{step} · Dettaglio tempi',
 'steps.timingTotalSub': 'Totale {sec}',
+'steps.cacheSummaryTitle': 'Cause dei cache miss',
+'steps.cacheSummaryMeta': '{count}× · {tokens} mancati',
+'steps.cacheMissKind.ttl_expired': 'Scadenza TTL',
+'steps.cacheMissKind.compaction': 'Ricostruzione da compressione',
+'steps.cacheMissKind.model_switch': 'Cambio modello',
+'steps.cacheMissKind.prefix_changed': 'Prefisso statico modificato',
+'steps.cacheMissKind.upstream_miss': 'Miss upstream',
+'steps.cacheDurSec': '{s}s',
+'steps.cacheDurMin': '{m}m',
+'steps.cacheDurMinSec': '{m}m {s}s',
+'steps.cacheDurHour': '{h}h',
+'steps.cacheDurHourMin': '{h}h {m}m',
+'steps.cacheCause.ttl_expired': 'Inattivo {gap}, finestra cache {ttl} superata',
+'steps.cacheCause.ttl_expiredNoTtl': 'Inattivo {gap}, TTL cache superato',
+'steps.cacheCause.ttl_expiredGeneric': 'Finestra TTL cache superata',
+'steps.cacheCause.compaction': 'Prefisso ricostruito dopo compressione del contesto',
+'steps.cacheCause.model_switch': 'Passaggio da {from} a {to}',
+'steps.cacheCause.model_switchGeneric': 'Prefisso cache invalidato dal cambio modello',
+'steps.cacheCause.prefix_changed': 'Prefisso statico "{channel}" modificato',
+'steps.cacheCause.prefix_changedDelta': '"{channel}" variato ({delta})',
+'steps.cacheCause.prefix_changedGeneric': 'Prefisso prompt statico modificato',
+'steps.cacheCause.upstream_miss': 'Modello e prefisso invariati; rimozione upstream o cambio nodo',
+'steps.cacheCause.upstream_missGap': 'Modello e prefisso invariati in {gap}; miss upstream',
+'steps.cacheDiagTitle': 'Passo #{step} Cache miss',
+'steps.cacheDiagCauseLabel': 'Causa principale',
+'steps.cacheDiagMissedLabel': 'Prefisso mancato',
+'steps.cacheDiagHitDropLabel': 'Calo hit rate',
+'steps.cacheDiagPenaltyLabel': 'Costo extra',
 'steps.timingTtftLabel': 'Primo token (TTFT)',
 'steps.timingStreamLabel': 'Streaming',
 'steps.timingAfterTtftLabel': 'Dopo il primo token',
@@ -20857,8 +22424,8 @@ const I18N_MESSAGES_IT_IT = Object.freeze({
 'steps.chipAll': 'Tutti',
 'steps.chipAnomaly': 'Anomalie {count}',
 'steps.chipCompaction': 'Compatt. {count}',
-'steps.chipLowCache': 'Cache bassa {count}',
-'steps.chipLowCacheTip': 'Filtra i passi con tasso hit cache inferiore al 50%',
+'steps.chipCacheAnomaly': 'Cache miss {count}',
+'steps.chipCacheAnomalyTip': 'Filtra i passi con attribuzione di cache miss',
 'steps.chipSlowTtft': 'TTFT lento {count}',
 'steps.chipSlowTtftTip': 'Filtra i passi molto lenti con TTFT >= 30s',
 'steps.exportMenuAria': 'Azioni di esportazione e report',
@@ -20870,6 +22437,24 @@ const I18N_MESSAGES_IT_IT = Object.freeze({
 'steps.exportMd': 'Copia report Markdown',
 'steps.exportMdTip': 'Copia il report diagnostico Markdown dei passi correnti',
 'steps.exportMdDone': 'Report Markdown passi copiato',
+'steps.expandAllTurns': 'Espandi tutto',
+'steps.collapseAllTurns': 'Comprimi tutto',
+'steps.turnsSummary': '{turns} turni · {steps} passaggi',
+'steps.turnsEmpty': 'Nessun turno disponibile nell’ambito attuale',
+'steps.turnStepCount': '{count} passaggi',
+'steps.turnOrphanBadge': 'Prec.',
+'steps.turnOrphanPrompt': 'Passaggi prima del primo prompt',
+'steps.turnPromptEmpty': 'Nessun prompt registrato',
+'steps.turnCompactionChip': 'Compattato',
+'steps.turnCompactionCount': 'Compatt.×{count}',
+'steps.turnAnomalyChip': 'Anomalie {count}',
+'steps.turnRevertedChip': 'Annullato',
+'steps.turnColTurn': 'Turno',
+'steps.turnColPrompt': 'Prompt',
+'steps.turnColSteps': 'Passi',
+'steps.turnCtxDeltaTip': 'Contesto {start} → {end} (netto {delta})',
+'steps.turnUnpricedTip': 'Include {count} passaggi non tariffati',
+'steps.turnModelsTip': 'Modelli usati: {models}',
 
 'export.savedLocal': 'Esportato {file}',
 'export.savedPicked': 'Salvato {file}',
@@ -21010,6 +22595,18 @@ const I18N_MESSAGES_IT_IT = Object.freeze({
 'settings.smgr.sweepDone': 'Pulizia privacy del registro completata: oscurate {convs} sessioni eliminate ({steps} passi prompt); totali token e costi preservati.',
 'settings.smgr.sweepNone': 'Tutte le sessioni locali eliminate in precedenza nel registro sono già oscurate.',
 'settings.smgr.sweepFailed': 'Pulizia privacy del registro non riuscita: {error}',
+'settings.smgr.ftsToggle': 'Prompt e artefatti',
+'settings.smgr.ftsToggleTitle': 'Cerca anche nei prompt storici e nei nomi degli artefatti tramite SQLite FTS5 locale',
+'settings.smgr.ftsSearching': 'Ricerca in prompt e artefatti…',
+'settings.smgr.ftsMatchTitle': 'Titolo',
+'settings.smgr.ftsMatchPrompt': 'Prompt',
+'settings.smgr.ftsMatchPromptStep': 'Prompt #{step}',
+'settings.smgr.ftsMatchArtifact': 'Artefatto',
+'settings.smgr.ftsMatchWorkspace': 'Progetto',
+'settings.smgr.ftsOpenSteps': 'Dettagli',
+'settings.smgr.ftsOpenStepsTitle': 'Apri questa sessione nei dettagli dei passaggi',
+'settings.smgr.tagLedgerOnly': 'Solo registro',
+'settings.smgr.deleteLedgerOnlyTip': 'Conservata solo nel registro locale; i file della sessione sono già stati rimossi',
 'settings.account.current': 'Account attuale',
 'settings.account.signedOut': 'Disconnesso',
 'settings.account.unknown': 'Stato account non disponibile',
@@ -21402,9 +22999,18 @@ const I18N_MESSAGES_IT_IT = Object.freeze({
 'settings.mock.turnPromptPrev': 'Verifica guardie di rotta e pulizia delle sessioni scadute',
 
 'settings.oth.modelTitle': 'Visualizzazione nome modello',
-'settings.oth.modelShort': 'Alias breve (es. argon-4-high)',
+'settings.oth.modelModeLabel': 'Formato',
 'settings.oth.modelUpstream': 'ID upstream grezzo (es. gemini-3.8-flash-n)',
-'settings.oth.modelUpstreamCompact': 'ID compatto (nascondi gemini- / claude- / gpt-)',
+'settings.oth.modelLabel': 'Nome ufficiale (es. Gemini 4 Carbon (High))',
+'settings.oth.modelCodeLabel': 'Codice modello grezzo',
+'settings.oth.modelCodeDesc': 'Mostra il codice host (es. M429); passaggio per ID completo',
+'settings.oth.modelCodeOff': 'Off',
+'settings.oth.modelCodeAppend': 'Aggiungi',
+'settings.oth.modelCodeOnly': 'Solo codice',
+'settings.oth.modelHidePrefixLabel': 'Nascondi prefisso fornitore',
+'settings.oth.modelHidePrefixDesc': 'Rimuove i prefissi gemini- / claude- / gpt-',
+'settings.oth.modelHideEffortLabel': 'Nascondi livello ragionamento',
+'settings.oth.modelHideEffortDesc': 'Rimuove i suffissi (High) / -low / (Thinking)',
 'settings.oth.hostTitle': 'Impostazioni di esecuzione',
 'settings.oth.autoLaunchLabel': 'Mantieni flag di avvio host',
 'settings.oth.autoLaunchDesc': 'Mantiene automaticamente i flag porta di debug per Antigravity Desktop e IDE',
@@ -21823,6 +23429,7 @@ const I18N_MESSAGES_IT_IT = Object.freeze({
 'settings.str.ctxLegendDetailed': 'Griglia',
 'settings.str.ctxLegendDetailedList': 'Elenco',
 'settings.str.ctxHideZero': 'Nascondi canali a zero',
+'settings.str.ctxShowLegendPct': 'Mostra percentuali legenda',
 'settings.str.ctxShowFree': 'Mostra spazio libero',
 'settings.str.ctxColorTitle': 'Colore canale',
 'settings.str.quotaRateHelp': 'Pulsante info tassi',
@@ -22157,6 +23764,59 @@ const I18N_MESSAGES_IT_IT = Object.freeze({
 "settings.dev.clearTrafficBtn": "Svuota",
 "settings.dev.blockedTelemetryRow": "Richieste telemetria bloccate",
 "settings.dev.promptSummaryMeta": "{chars} car. · {tools} strumenti",
+"cons.exportShareCard": "Esporta scheda utilizzo (PNG)",
+"cons.exportShareCardTip": "Esporta un riepilogo utilizzo anonimizzato in formato PNG",
+"steps.exportShareReceipt": "Esporta scheda sessione (PNG)",
+"steps.exportShareReceiptTip": "Esporta un riepilogo sessione anonimizzato in formato PNG",
+"shareCard.modalRecapTitle": "Riepilogo utilizzo",
+"shareCard.modalReceiptTitle": "Riepilogo sessione",
+"shareCard.close": "Chiudi",
+"shareCard.hidePrivate": "Nascondi progetto e titolo",
+"shareCard.themeAria": "Cambia tema della scheda",
+"shareCard.themeDark": "Scuro",
+"shareCard.themeLight": "Chiaro",
+"shareCard.savePng": "Salva PNG",
+"shareCard.saveSvg": "SVG",
+"shareCard.saveSvgTip": "Esporta file vettoriale SVG",
+"shareCard.copyImage": "Copia immagine",
+"shareCard.rendering": "Generazione…",
+"shareCard.copiedImage": "Immagine copiata negli appunti",
+"shareCard.copiedSvgFallback": "Codice SVG copiato (appunti immagine non disponibili)",
+"shareCard.savedSvgFallback": "Rendering PNG non disponibile; salvato come SVG",
+"shareCard.previewAlt": "Anteprima scheda",
+"shareCard.privacyBadge": "ANONIMIZZATA",
+"shareCard.recapFilePrefix": "usage-summary-{range}",
+"shareCard.receiptFilePrefix": "session-summary-{tag}",
+"shareCard.totalTokens": "TOKEN TOTALI",
+"shareCard.equivCost": "COSTO API EQUIV.",
+"shareCard.cacheSaved": "RISPARMIO CACHE",
+"shareCard.cacheHitLabel": "Hit {pct}",
+"shareCard.topModels": "Distribuzione modelli",
+"shareCard.noModels": "Nessun utilizzo modelli",
+"shareCard.activityTrend": "Andamento utilizzo",
+"shareCard.peakLabel": "Picco {val}",
+"shareCard.scopeSummary": "AMBITO ATTIVO",
+"shareCard.sessionsCount": "{count} sessioni",
+"shareCard.projectsCount": "{count} progetti",
+"shareCard.privateHiddenNote": "Nomi progetti nascosti",
+"shareCard.topProject": "Progetto principale: {name}",
+"shareCard.tokenSplitLine": "In {inTok} · Cache {cacheTok} · Out {outTok}",
+"shareCard.protectedSession": "Sessione #{id}",
+"shareCard.workspacePrefix": "Progetto: {name}",
+"shareCard.receiptSteps": "{count} passaggi",
+"shareCard.receiptCompactions": "{count} compattazioni",
+"shareCard.receiptSubagents": "{count} subagenti",
+"shareCard.peakSpeed": "PICCO",
+"shareCard.avgSpeed": "MEDIA",
+"shareCard.avgTtft": "TTFT MEDIO",
+"shareCard.colModel": "MODELLO",
+"shareCard.colSteps": "PASSI",
+"shareCard.colTokens": "TOKEN",
+"shareCard.colCost": "COSTO",
+"shareCard.otherModels": "Altri modelli (+{count})",
+"shareCard.cacheHitRow": "Tasso cache hit",
+"shareCard.cacheSavedRow": "Risparmio",
+"shareCard.receiptTotal": "Costo API stimato",
 });
 return { I18N_MESSAGES_IT_IT };
 })();
@@ -23142,7 +24802,7 @@ return { h, patchText, patchAttr, patchClasses, patchStyleVar, applyStageColorVa
 })();
 
 // --- src/core/geometry.js ---
-const { getElementContentWidth, getVisualTransformScale, resolvePopupBoundaryRect, positionAnchoredPopup, positionFloatingPopup } = (() => {
+const { POPOVER_WIDTH_SETTLED_EVENT, findWidthMorphingPopover, resolvePopoverMorphWidthDelta, getElementContentWidth, getVisualTransformScale, resolvePopupBoundaryRect, positionAnchoredPopup, positionFloatingPopup } = (() => {
 function parseCssTransformScale(transformStr){
 const raw = String(transformStr || '').trim();
 if(!raw || raw === 'none')return null;
@@ -23174,6 +24834,33 @@ return{scaleX,scaleY};
 }
 }
 return null;
+}
+const POPOVER_WIDTH_SETTLED_EVENT = 'wm:popover-width-settled';
+
+function findWidthMorphingPopover(el){
+let cur = el;
+for(let depth = 0;cur && depth < 24;depth += 1){
+if(cur.classList?.contains?.('wm-popover-panel')){
+return cur.classList.contains('is-width-morphing')? cur : null;
+}
+cur =
+cur.parentElement ||
+(cur.parentNode && cur.parentNode.nodeType === 1 ? cur.parentNode : null);
+}
+return null;
+}
+
+function resolvePopoverMorphWidthDelta(el){
+const popEl = findWidthMorphingPopover(el);
+if(!popEl)return 0;
+const targetW = Number(popEl.getAttribute?.('data-target-popover-w')|| 0);
+const currentW = Number(
+popEl.offsetWidth || popEl.getBoundingClientRect?.()?.width || 0
+);
+if(targetW > 0 && currentW > 0){
+return targetW - currentW;
+}
+return 0;
 }
 
 function getElementContentWidth(el){
@@ -23528,7 +25215,7 @@ const targetTop = shouldOpenAbove
 : anchorRect.bottom + gap;
 popupEl.style.top = `${Math.round(targetTop - hostRect.top)}px`;
 }
-return { getElementContentWidth, getVisualTransformScale, resolvePopupBoundaryRect, positionAnchoredPopup, positionFloatingPopup };
+return { POPOVER_WIDTH_SETTLED_EVENT, findWidthMorphingPopover, resolvePopoverMorphWidthDelta, getElementContentWidth, getVisualTransformScale, resolvePopupBoundaryRect, positionAnchoredPopup, positionFloatingPopup };
 })();
 
 // --- src/core/drag.js ---
@@ -24730,11 +26417,114 @@ return { formatShortMonthName, formatShortWeekdayName, resolveFormatterLocale, f
 })();
 
 // --- src/domain/modelPresentation.js ---
-const { stripVendorModelPrefix, resolveModelDisplayInfo, mergeModelsByDisplayName, getCanonicalModelColorSeed, resolveDeterministicModelColor, buildDeterministicModelColorMap } = (() => {
+const { stripVendorModelPrefix, stripModelVendorPrefix, stripModelEffortSuffix, extractModelPlaceholderCodeInfo, resolveModelDisplayInfo, mergeModelsByDisplayName, getCanonicalModelColorSeed, resolveDeterministicModelColor, buildDeterministicModelColorMap } = (() => {
 function stripVendorModelPrefix(rawText){
 return String(rawText || '')
 .trim()
 .replace(/^(?:gemini|claude|gpt)-(?=.+)/i,'');
+}
+
+function stripModelVendorPrefix(rawText){
+const s = String(rawText || '').trim();
+if(!s)return '';
+const slugStripped = s.replace(/^(?:gemini|claude|gpt|openai|anthropic)-(?=.+)/i,'');
+if(slugStripped !== s && slugStripped.trim())return slugStripped.trim();
+const labelMatch = s.match(/^(?:google\s+gemini|gemini\s+pro(?=\s+orchestrator\b)|gemini|claude|openai|anthropic|google)\s+(.+)$/i);
+if(labelMatch){
+const rest = labelMatch[1].trim();
+if(rest && /[a-z]/i.test(rest))return rest;
+}
+const gptLabelMatch = s.match(/^gpt[-\s]+(.+)$/i);
+if(gptLabelMatch){
+const rest = gptLabelMatch[1].trim();
+if(rest && /[a-z]/i.test(rest))return rest;
+}
+return s;
+}
+
+function stripModelEffortSuffix(rawText){
+let s = String(rawText || '').trim();
+if(!s)return '';
+for(let i = 0;i < 3;i += 1){
+const nextParen = s
+.replace(
+/\s*\(\s*(?:extra[\s_-]*low|extra[\s_-]*high|xlow|xhigh|high|medium|low|thinking|max)\s*\)\s*$/i,
+''
+)
+.trim();
+if(nextParen && nextParen !== s){
+s = nextParen;
+continue;
+}
+const nextSlug = s
+.replace(/-(?:extra-low|extra-high|xlow|xhigh|high|medium|low|thinking|max)$/i,'')
+.trim();
+if(nextSlug && nextSlug !== s){
+s = nextSlug;
+continue;
+}
+break;
+}
+return s;
+}
+const PLACEHOLDER_MODEL_CODE_RE = /^(?:MODEL_PLACEHOLDER_)?(M\d+)$/i;
+
+function extractModelPlaceholderCodeInfo(target){
+if(!target || typeof target !== 'object'){
+return{primaryCode: '',shortCodes:[],rawKeys:[],badgeText: ''};
+}
+const candidates =[];
+if(Array.isArray(target.modelKeys)){
+for(const k of target.modelKeys)candidates.push(k);
+}
+candidates.push(
+target.activeModelKey,
+target.latestModelKey,
+target.modelKey,
+target.rawModel,
+target.latestRawModel,
+target.baseItem?.modelKey,
+target.baseItem?.rawModel
+);
+if(Array.isArray(target.baseItem?.modelKeys)){
+for(const k of target.baseItem.modelKeys)candidates.push(k);
+}
+const seenShort = new Set();
+const shortCodes =[];
+const rawKeys =[];
+for(const cand of candidates){
+const raw = String(cand || '').trim();
+if(!raw)continue;
+const match = raw.match(PLACEHOLDER_MODEL_CODE_RE);
+if(!match)continue;
+const shortCode = match[1].toUpperCase();
+if(seenShort.has(shortCode))continue;
+seenShort.add(shortCode);
+shortCodes.push(shortCode);
+rawKeys.push(/^MODEL_PLACEHOLDER_/i.test(raw)? `MODEL_PLACEHOLDER_${shortCode}` : shortCode);
+}
+const primaryCode = shortCodes[0]|| '';
+const badgeText =
+shortCodes.length > 1 ? `${primaryCode} +${shortCodes.length - 1}` : primaryCode;
+return{primaryCode,shortCodes,rawKeys,badgeText};
+}
+function applyPlaceholderCodeToText(coreBase,codeInfo,placeholderCodeMode){
+if(placeholderCodeMode === 'off' || !codeInfo?.badgeText)return coreBase;
+if(placeholderCodeMode === 'only')return codeInfo.badgeText;
+const escapedPrimary = codeInfo.primaryCode.replace(/[.*+?^${}()|[\]\\]/g,'\\$&');
+if(escapedPrimary && new RegExp(`(?:^|[^a-z0-9])${escapedPrimary}(?:$|[^a-z0-9])`,'i').test(coreBase)){
+return coreBase;
+}
+return `${coreBase} [${codeInfo.badgeText}]`;
+}
+function enrichTitleWithPlaceholderCodes(baseTitle,codeInfo,placeholderCodeMode){
+if(placeholderCodeMode === 'off' || !codeInfo?.rawKeys?.length)return baseTitle;
+const safeBase = String(baseTitle || '').trim();
+const missing = codeInfo.rawKeys.filter(
+(rk)=> !safeBase.toLowerCase().includes(rk.toLowerCase())
+);
+if(!missing.length)return safeBase;
+return safeBase ? `${safeBase} · ${missing.join(' / ')}` : missing.join(' / ');
 }
 function stripCompactionMarker(rawText){
 return String(rawText || '')
@@ -24830,14 +26620,14 @@ return '';
 }
 
 function resolveModelDisplayInfo(target,settings ={},options ={}){
-const modelDisplayMode =
-typeof settings === 'boolean'
-? settings
-? 'upstream'
-: 'short'
-: normalizeModelDisplayMode(settings?.modelDisplayMode,settings?.showUpstreamModel);
-const showUpstream = modelDisplayMode !== 'short';
-const preferLabelInShort = Boolean(options?.preferLabelInShort);
+const effDisplay = resolveEffectiveModelDisplaySettings(settings);
+const{
+baseMode,
+showUpstreamModel: showUpstream,
+modelHideVendorPrefix: hideVendorPrefix,
+modelPlaceholderCodeMode: placeholderCodeMode,
+modelHideEffortSuffix: hideEffortSuffix,
+} = effDisplay;
 const explicitLocale = typeof options?.locale === 'string' && options.locale.trim().length > 0;
 const resolvedLocale = explicitLocale
 ? resolveFormatterLocale(options.locale)
@@ -24849,12 +26639,17 @@ if(!target || typeof target !== 'object'){
 return{
 text: fallback,
 baseText: fallback,
+coreText: fallback,
+placeholderCode: '',
+placeholderCodes:[],
+rawPlaceholderKeys:[],
 compactionSuffix: '',
 isCompaction: false,
 title: fallback,
 isOrchestratorSeries: false,
 };
 }
+const codeInfo = extractModelPlaceholderCodeInfo(target);
 const shortText = String(
 target.activeBaseModelShort ??
 target.baseModelShort ??
@@ -24982,16 +26777,34 @@ fullId = isNonGeminiOrch
 }
 }
 if(compactId){
-const baseText = modelDisplayMode === 'upstream' ? fullId : compactId;
+let coreBase =
+baseMode === 'upstream'
+? hideVendorPrefix
+? compactId
+: fullId
+: stripCompactionMarker(labelText)|| compactId;
+if(hideVendorPrefix && baseMode !== 'upstream'){
+coreBase = stripModelVendorPrefix(coreBase)|| coreBase;
+}
+if(hideEffortSuffix){
+coreBase = stripModelEffortSuffix(coreBase)|| coreBase;
+}
+const baseText = applyPlaceholderCodeToText(coreBase,codeInfo,placeholderCodeMode);
+const coreText = `${coreBase}${compactionSuffix}`;
 const text = `${baseText}${compactionSuffix}`;
 const multiUpstream =
 Array.isArray(target.upstreamModels)&& target.upstreamModels.length > 1
 ? target.upstreamModels.join(' / ')
 : '';
-const title = multiUpstream || `${fullId}${compactionSuffix}`;
+const rawTitle = multiUpstream || `${fullId}${compactionSuffix}`;
+const title = enrichTitleWithPlaceholderCodes(rawTitle,codeInfo,placeholderCodeMode);
 return{
 text,
 baseText,
+coreText,
+placeholderCode: codeInfo.primaryCode,
+placeholderCodes: codeInfo.shortCodes,
+rawPlaceholderKeys: codeInfo.rawKeys,
 compactionSuffix,
 isCompaction,
 title,
@@ -25000,27 +26813,39 @@ isOrchestratorSeries: true,
 }
 }
 const rawSelected =
-(showUpstream
-? upstreamText || responseText || shortText || labelText
-: preferLabelInShort
-? labelText || shortText
-: shortText || labelText)|| fallback;
+(baseMode === 'upstream'
+? upstreamText || responseText || labelText || shortText
+: labelText || shortText || upstreamText)|| fallback;
 const cleanRawBase = stripCompactionMarker(rawSelected)|| fallback;
-const baseText =
-modelDisplayMode === 'upstream_compact'
-? stripVendorModelPrefix(cleanRawBase)|| cleanRawBase
-: cleanRawBase;
+let coreBase = cleanRawBase;
+if(hideVendorPrefix){
+coreBase = stripModelVendorPrefix(coreBase)|| coreBase;
+}
+if(hideEffortSuffix){
+coreBase = stripModelEffortSuffix(coreBase)|| coreBase;
+}
+const baseText = applyPlaceholderCodeToText(coreBase,codeInfo,placeholderCodeMode);
+const coreText = `${coreBase}${compactionSuffix}`;
 const text = `${baseText}${compactionSuffix}`;
-const fullUpstreamWithSuffix = `${cleanRawBase}${compactionSuffix}`;
-const standardTitle =
+const fullUnstrippedWithSuffix = `${cleanRawBase}${compactionSuffix}`;
+const rawStandardTitle =
 showUpstream && Array.isArray(target.upstreamModels)&& target.upstreamModels.length > 1
 ? target.upstreamModels.join(' / ')
-: showUpstream
-? fullUpstreamWithSuffix
+: showUpstream || hideVendorPrefix || hideEffortSuffix || placeholderCodeMode !== 'off'
+? fullUnstrippedWithSuffix
 : text;
+const standardTitle = enrichTitleWithPlaceholderCodes(
+rawStandardTitle,
+codeInfo,
+placeholderCodeMode
+);
 return{
 text,
 baseText,
+coreText,
+placeholderCode: codeInfo.primaryCode,
+placeholderCodes: codeInfo.shortCodes,
+rawPlaceholderKeys: codeInfo.rawKeys,
 compactionSuffix,
 isCompaction,
 title: standardTitle,
@@ -25030,15 +26855,14 @@ isOrchestratorSeries: false,
 
 function mergeModelsByDisplayName(models =[],settings ={},options ={}){
 if(!Array.isArray(models)|| models.length === 0)return[];
-const showUpstream =
-typeof settings === 'boolean'
-? settings
-: normalizeModelDisplayMode(settings?.modelDisplayMode,settings?.showUpstreamModel)!== 'short';
+const effDisplay = resolveEffectiveModelDisplaySettings(settings);
+const showUpstream = effDisplay.showUpstreamModel;
+const placeholderCodeMode = effDisplay.modelPlaceholderCodeMode;
 const byDisplay = new Map();
 for(const m of models){
 if(!m || typeof m !== 'object')continue;
 const disp = resolveModelDisplayInfo(m,settings,options);
-const key = String(disp.text || options?.fallback || '—').trim()|| '—';
+const coreKey = String(disp.coreText || disp.text || options?.fallback || '—').trim()|| '—';
 const calls = Math.max(0,Number(m.calls || 0));
 const inTok = Math.max(0,Number(m.inputTokens || 0));
 const cacheTok = Math.max(0,Number(m.cacheReadTokens || 0));
@@ -25067,7 +26891,7 @@ const ttftSampleCount = Math.max(0,Number(m.ttftSampleCount || 0));
 const ttftWeight = ttftSampleCount > 0 ? ttftSampleCount : Math.max(1,calls || 1);
 const hasTtft =
 m.avgTtftSec != null && Number.isFinite(Number(m.avgTtftSec))&& Number(m.avgTtftSec)>= 0;
-let acc = byDisplay.get(key);
+let acc = byDisplay.get(coreKey);
 if(!acc){
 const initExcludedReasons ={};
 if(m.speedSummary?.excludedReasons && typeof m.speedSummary.excludedReasons === 'object'){
@@ -25076,15 +26900,25 @@ const cnt = Math.max(0,Number(rv || 0));
 if(cnt > 0)initExcludedReasons[rk]= cnt;
 }
 }
+const initModelKeys = new Set();
+if(Array.isArray(m.modelKeys)){
+for(const k of m.modelKeys){
+if(k)initModelKeys.add(k);
+}
+}
+if(m.modelKey)initModelKeys.add(m.modelKey);
+if(m.rawModel)initModelKeys.add(m.rawModel);
 acc ={
 baseItem: m,
 mergedCount: 1,
-displayText: key,
-firstTitle: disp.title || key,
+coreKey,
+displayText: disp.text || coreKey,
+firstTitle: disp.title || disp.text || coreKey,
 titleSet: new Set(disp.title ?[disp.title]:[]),
 upstreamSet: new Set(
 Array.isArray(m.upstreamModels)? m.upstreamModels.filter(Boolean):[]
 ),
+modelKeySet: initModelKeys,
 sourceLabels: m.label ?[m.label]:[],
 calls,
 inputTokens: inTok,
@@ -25122,7 +26956,7 @@ estOutputTokensLower: Math.max(0,Number(m.estOutputTokensLower || 0)),
 estOutputTokensUpper: Math.max(0,Number(m.estOutputTokensUpper || 0)),
 };
 if(m.upstreamName)acc.upstreamSet.add(m.upstreamName);
-byDisplay.set(key,acc);
+byDisplay.set(coreKey,acc);
 continue;
 }
 acc.mergedCount += 1;
@@ -25132,6 +26966,13 @@ for(const u of m.upstreamModels){
 if(u)acc.upstreamSet.add(u);
 }
 }
+if(Array.isArray(m.modelKeys)){
+for(const k of m.modelKeys){
+if(k)acc.modelKeySet.add(k);
+}
+}
+if(m.modelKey)acc.modelKeySet.add(m.modelKey);
+if(m.rawModel)acc.modelKeySet.add(m.rawModel);
 if(m.upstreamName)acc.upstreamSet.add(m.upstreamName);
 if(m.label && !acc.sourceLabels.includes(m.label)){
 acc.sourceLabels.push(m.label);
@@ -25190,6 +27031,7 @@ return Array.from(byDisplay.values()).map((acc)=>{
 if(acc.mergedCount === 1){
 return{
 ...acc.baseItem,
+coreDisplayText: acc.coreKey,
 displayText: acc.displayText,
 displayTitle: acc.firstTitle,
 sourceLabels: acc.sourceLabels,
@@ -25211,10 +27053,22 @@ const avgTokPerSec = rawAvgTps !== null ? +rawAvgTps.toFixed(1): null;
 const avgTtftSec =
 acc.ttftWeight > 0 ? +(acc.ttftWeightedSum / acc.ttftWeight).toFixed(1): null;
 const upstreamModels = Array.from(acc.upstreamSet);
-const displayTitle =
+const mergedModelKeys = Array.from(acc.modelKeySet);
+const mergedCodeInfo = extractModelPlaceholderCodeInfo({modelKeys: mergedModelKeys});
+const mergedDisplayText = applyPlaceholderCodeToText(
+acc.coreKey,
+mergedCodeInfo,
+placeholderCodeMode
+);
+const rawMergedTitle =
 showUpstream && upstreamModels.length > 1
 ? upstreamModels.join(' / ')
-: Array.from(acc.titleSet).join(' / ')|| acc.displayText;
+: Array.from(acc.titleSet).join(' / ')|| acc.coreKey;
+const displayTitle = enrichTitleWithPlaceholderCodes(
+rawMergedTitle,
+mergedCodeInfo,
+placeholderCodeMode
+);
 return{
 ...acc.baseItem,
 calls: acc.calls,
@@ -25263,7 +27117,11 @@ avgTokPerSec: rawAvgTps,
 }
 : undefined,
 upstreamModels,
-displayText: acc.displayText,
+...(mergedModelKeys.length > 0
+?{modelKey: mergedModelKeys[0],modelKeys: mergedModelKeys}
+:{}),
+coreDisplayText: acc.coreKey,
+displayText: mergedDisplayText,
 displayTitle,
 sourceLabels: acc.sourceLabels,
 };
@@ -25307,6 +27165,7 @@ model.sourceLabels[0]
 return String(model.sourceLabels[0]).trim().toLowerCase().replace(/\s+/g,' ');
 }
 const raw =
+model.coreDisplayText ||
 model.displayText ||
 model.label ||
 model.modelId ||
@@ -25393,7 +27252,7 @@ colorMap.set(seed,formatRingSlotHsl(nat,shift));
 }
 return colorMap;
 }
-return { stripVendorModelPrefix, resolveModelDisplayInfo, mergeModelsByDisplayName, getCanonicalModelColorSeed, resolveDeterministicModelColor, buildDeterministicModelColorMap };
+return { stripVendorModelPrefix, stripModelVendorPrefix, stripModelEffortSuffix, extractModelPlaceholderCodeInfo, resolveModelDisplayInfo, mergeModelsByDisplayName, getCanonicalModelColorSeed, resolveDeterministicModelColor, buildDeterministicModelColorMap };
 })();
 
 // --- src/domain/agentPresentation.js ---
@@ -25572,7 +27431,7 @@ return { getAgentBadgeClass, formatAgentBadgeText, formatAgentLabel, formatConve
 })();
 
 // --- src/domain/stepDiagnostics.js ---
-const { speedReasonText, formatStreamSpeedHoverTip, formatAnomalyKindLabel, formatAnomalyTagText, resolveModelAnomalySummary, formatStepAnomalyInlineSummary, buildStepAnomalyDiagnostic, buildStepCompactionDiagnostic, buildStepRevertedDiagnostic, hasStepSafetyReview, buildStepSafetyReviewDiagnostic, buildStepSafetyReviewInlineRow, formatTimingDetailSec, hasStepTimingData, buildStepTimingDiagnostic, buildModelAnomalyDiagnostic, sampleSummary } = (() => {
+const { speedReasonText, formatStreamSpeedHoverTip, formatAnomalyKindLabel, formatAnomalyTagText, resolveModelAnomalySummary, formatStepAnomalyInlineSummary, buildStepAnomalyDiagnostic, buildStepCompactionDiagnostic, buildStepRevertedDiagnostic, hasStepSafetyReview, buildStepSafetyReviewDiagnostic, buildStepSafetyReviewInlineRow, formatTimingDetailSec, hasStepTimingData, buildStepTimingDiagnostic, buildModelAnomalyDiagnostic, sampleSummary, CACHE_MISS_REASON_ORDER, hasStepCacheDiagnosis, formatCacheMissKindLabel, formatCacheMissDuration, formatCacheStaticChannelLabel, formatCachePenaltyCost, formatCacheDiagnosisReasonDetail, buildStepCacheDiagnostic, summarizeStepListCacheMisses, buildCacheMissSummaryDiagnostic } = (() => {
 const SPEED_REASON_LABELS ={
 __proto__: null,
 incomplete_or_invalid_timing: 'fmt.speedIncomplete',
@@ -26123,11 +27982,275 @@ const valid = summary?.sampleCount || 0;
 const excluded = summary?.excludedCount || 0;
 return t('fmt.sampleSteps',{valid,total: valid + excluded});
 }
-return { speedReasonText, formatStreamSpeedHoverTip, formatAnomalyKindLabel, formatAnomalyTagText, resolveModelAnomalySummary, formatStepAnomalyInlineSummary, buildStepAnomalyDiagnostic, buildStepCompactionDiagnostic, buildStepRevertedDiagnostic, hasStepSafetyReview, buildStepSafetyReviewDiagnostic, buildStepSafetyReviewInlineRow, formatTimingDetailSec, hasStepTimingData, buildStepTimingDiagnostic, buildModelAnomalyDiagnostic, sampleSummary };
+const CACHE_MISS_REASON_ORDER = Object.freeze([
+'ttl_expired',
+'compaction',
+'model_switch',
+'prefix_changed',
+'upstream_miss',
+]);
+function hasStepCacheDiagnosis(st){
+return Boolean(
+st &&
+typeof st === 'object' &&
+st.cacheDiagnosis &&
+typeof st.cacheDiagnosis === 'object' &&
+st.cacheDiagnosis.kind
+);
+}
+function formatCacheMissKindLabel(kind){
+const k = String(kind || 'upstream_miss');
+const key = `steps.cacheMissKind.${k}`;
+const text = t(key);
+return text === key ? t('steps.cacheMissKind.upstream_miss'): text;
+}
+function formatCacheMissDuration(seconds){
+const totalSec = Math.max(0,Math.round(Number(seconds)|| 0));
+if(totalSec < 60){
+return t('steps.cacheDurSec',{s: totalSec});
+}
+if(totalSec < 3600){
+const m = Math.floor(totalSec / 60);
+const s = totalSec % 60;
+return s > 0 ? t('steps.cacheDurMinSec',{m,s}): t('steps.cacheDurMin',{m});
+}
+const h = Math.floor(totalSec / 3600);
+const m = Math.floor((totalSec % 3600)/ 60);
+return m > 0 ? t('steps.cacheDurHourMin',{h,m}): t('steps.cacheDurHour',{h});
+}
+function formatCacheStaticChannelLabel(channel){
+const clean = String(channel || '').trim();
+if(!clean)return '';
+const key = `ctx.ch.${clean}`;
+const text = t(key);
+return text === key ? clean : text;
+}
+function formatCachePenaltyCost(
+penaltyUsd,
+currencyOpts = null,
+{includeSecondary = true} ={}
+){
+if(penaltyUsd == null || !Number.isFinite(Number(penaltyUsd)))return '';
+const val = Number(penaltyUsd);
+if(!(val > 0))return '';
+const usdText = formatUsd(val,{precise: val < 0.1});
+const primary = `+${usdText}`;
+if(includeSecondary && currencyOpts && typeof currencyOpts === 'object'){
+const sec = formatSecondaryCostApprox(val,currencyOpts);
+if(sec)return `${primary} (${sec})`;
+}
+return primary;
+}
+function formatCacheDiagnosisReasonDetail(diag){
+if(!diag || typeof diag !== 'object')return '';
+const kind = String(diag.kind || 'upstream_miss');
+if(kind === 'ttl_expired'){
+const hasGap = diag.idleGapSec != null && Number.isFinite(Number(diag.idleGapSec));
+const hasTtl = Number(diag.ttlSec)> 0;
+if(hasGap && hasTtl){
+return t('steps.cacheCause.ttl_expired',{
+gap: formatCacheMissDuration(diag.idleGapSec),
+ttl: formatCacheMissDuration(diag.ttlSec),
+});
+}
+if(hasGap){
+return t('steps.cacheCause.ttl_expiredNoTtl',{
+gap: formatCacheMissDuration(diag.idleGapSec),
+});
+}
+return t('steps.cacheCause.ttl_expiredGeneric');
+}
+if(kind === 'compaction'){
+return t('steps.cacheCause.compaction');
+}
+if(kind === 'model_switch'){
+const from = String(diag.fromModel || '').trim();
+const to = String(diag.toModel || '').trim();
+if(from && to){
+return t('steps.cacheCause.model_switch',{from,to});
+}
+return t('steps.cacheCause.model_switchGeneric');
+}
+if(kind === 'prefix_changed'){
+const chLabel = formatCacheStaticChannelLabel(diag.changedStaticChannel);
+const deltaNum = Number(diag.staticDeltaTokens || 0);
+if(chLabel && Number.isFinite(deltaNum)&& deltaNum !== 0){
+const sign = deltaNum > 0 ? '+' : '-';
+return t('steps.cacheCause.prefix_changedDelta',{
+channel: chLabel,
+delta: `${sign}${formatTokens(Math.abs(deltaNum))}`,
+});
+}
+if(chLabel){
+return t('steps.cacheCause.prefix_changed',{channel: chLabel});
+}
+return t('steps.cacheCause.prefix_changedGeneric');
+}
+if(diag.idleGapSec != null && Number.isFinite(Number(diag.idleGapSec))&& Number(diag.idleGapSec)>= 0){
+return t('steps.cacheCause.upstream_missGap',{
+gap: formatCacheMissDuration(diag.idleGapSec),
+});
+}
+return t('steps.cacheCause.upstream_miss');
+}
+function buildStepCacheDiagnostic(st,currencyOpts = null){
+if(!hasStepCacheDiagnosis(st))return null;
+const diag = st.cacheDiagnosis;
+const kindLabel = formatCacheMissKindLabel(diag.kind);
+const penaltyNum =
+diag.penaltyUsd != null && Number.isFinite(Number(diag.penaltyUsd))
+? Number(diag.penaltyUsd)
+: null;
+const hasPenalty = penaltyNum !== null && penaltyNum > 0;
+const sub = hasPenalty
+? formatCachePenaltyCost(penaltyNum,null,{includeSecondary: false})
+: kindLabel;
+const rows =[
+{
+text: t('steps.cacheDiagCauseLabel'),
+value: kindLabel,
+detail: formatCacheDiagnosisReasonDetail(diag),
+mono: false,
+expanded: true,
+},
+{
+text: t('steps.cacheDiagMissedLabel'),
+value: formatTokensPrecise(diag.missedTokens || 0),
+},
+];
+if(
+diag.prevHitPct != null &&
+Number.isFinite(Number(diag.prevHitPct))&&
+st.cacheHitPct != null &&
+Number.isFinite(Number(st.cacheHitPct))
+){
+rows.push({
+text: t('steps.cacheDiagHitDropLabel'),
+value: `${formatPctNumber(diag.prevHitPct,{withSymbol: true})} → ${formatPctNumber(
+st.cacheHitPct,
+{withSymbol: true}
+)}`,
+});
+}
+rows.push({
+text: t('steps.cacheDiagPenaltyLabel'),
+value: hasPenalty
+? formatCachePenaltyCost(penaltyNum,currencyOpts,{includeSecondary: true})
+: t('fmt.pending'),
+danger: hasPenalty,
+});
+return{
+title: t('steps.cacheDiagTitle',{step: Number(st.stepIndex ?? 0)}),
+sub,
+rows,
+hint: '',
+severity: 'cache-miss',
+};
+}
+function summarizeStepListCacheMisses(steps =[]){
+const byKind = new Map();
+let totalCount = 0;
+let totalPenaltyUsd = 0;
+let totalMissedTokens = 0;
+if(Array.isArray(steps)){
+for(let i = 0;i < steps.length;i += 1){
+const diag = steps[i]?.cacheDiagnosis;
+if(!diag || typeof diag !== 'object' || !diag.kind)continue;
+const kind = CACHE_MISS_REASON_ORDER.includes(diag.kind)? diag.kind : 'upstream_miss';
+const missed = Math.max(0,Math.floor(Number(diag.missedTokens)|| 0));
+const pen =
+diag.penaltyUsd != null && Number.isFinite(Number(diag.penaltyUsd))
+? Math.max(0,Number(diag.penaltyUsd))
+: 0;
+totalCount += 1;
+totalMissedTokens += missed;
+totalPenaltyUsd += pen;
+let acc = byKind.get(kind);
+if(!acc){
+acc ={kind,count: 0,penaltyUsd: 0,missedTokens: 0};
+byKind.set(kind,acc);
+}
+acc.count += 1;
+acc.missedTokens += missed;
+acc.penaltyUsd += pen;
+}
+}
+if(totalCount === 0){
+return{totalCount: 0,totalPenaltyUsd: 0,totalMissedTokens: 0,byReason:[]};
+}
+const byReason = Array.from(byKind.values())
+.sort((a,b)=>{
+if(b.penaltyUsd !== a.penaltyUsd)return b.penaltyUsd - a.penaltyUsd;
+if(b.missedTokens !== a.missedTokens)return b.missedTokens - a.missedTokens;
+if(b.count !== a.count)return b.count - a.count;
+return CACHE_MISS_REASON_ORDER.indexOf(a.kind)- CACHE_MISS_REASON_ORDER.indexOf(b.kind);
+})
+.map((item)=>{
+const share =
+totalPenaltyUsd > 0
+?(item.penaltyUsd / totalPenaltyUsd)* 100
+: totalMissedTokens > 0
+?(item.missedTokens / totalMissedTokens)* 100
+:(item.count / totalCount)* 100;
+return{
+kind: item.kind,
+count: item.count,
+penaltyUsd: +item.penaltyUsd.toFixed(4),
+missedTokens: item.missedTokens,
+sharePct: +Math.max(0,Math.min(100,share)).toFixed(1),
+};
+});
+return{
+totalCount,
+totalPenaltyUsd: +totalPenaltyUsd.toFixed(4),
+totalMissedTokens,
+byReason,
+};
+}
+function buildCacheMissSummaryDiagnostic(summary,currencyOpts = null){
+if(!summary || !(Number(summary.totalCount)> 0))return null;
+const totalCount = Math.max(0,Math.floor(Number(summary.totalCount)|| 0));
+const totalPenaltyUsd = Math.max(0,Number(summary.totalPenaltyUsd)|| 0);
+const totalMissedTokens = Math.max(0,Math.floor(Number(summary.totalMissedTokens)|| 0));
+const reasons = Array.isArray(summary.byReason)? summary.byReason :[];
+const rows =[];
+if(totalPenaltyUsd > 0){
+rows.push({
+text: t('steps.cacheDiagPenaltyLabel'),
+value: formatCachePenaltyCost(totalPenaltyUsd,currencyOpts,{includeSecondary: true}),
+danger: true,
+});
+}
+for(let i = 0;i < reasons.length;i += 1){
+const item = reasons[i];
+if(!item || !(Number(item.count)> 0))continue;
+const itemPen = Math.max(0,Number(item.penaltyUsd)|| 0);
+const shareText = formatPctNumber(item.sharePct ?? 0,{withSymbol: true});
+const valPart =
+itemPen > 0
+? `${formatCachePenaltyCost(itemPen,null,{includeSecondary: false})} · ${shareText}`
+: `${formatTokensPrecise(item.missedTokens || 0)} · ${shareText}`;
+rows.push({
+text: `${formatCacheMissKindLabel(item.kind)} (×${item.count})`,
+value: valPart,
+});
+}
+return{
+title: t('steps.cacheSummaryTitle'),
+sub: t('steps.cacheSummaryMeta',{
+count: totalCount,
+tokens: formatTokensPrecise(totalMissedTokens),
+}),
+rows,
+hint: t('steps.anomalyModelClickHint'),
+severity: 'cache-miss',
+};
+}
+return { speedReasonText, formatStreamSpeedHoverTip, formatAnomalyKindLabel, formatAnomalyTagText, resolveModelAnomalySummary, formatStepAnomalyInlineSummary, buildStepAnomalyDiagnostic, buildStepCompactionDiagnostic, buildStepRevertedDiagnostic, hasStepSafetyReview, buildStepSafetyReviewDiagnostic, buildStepSafetyReviewInlineRow, formatTimingDetailSec, hasStepTimingData, buildStepTimingDiagnostic, buildModelAnomalyDiagnostic, sampleSummary, CACHE_MISS_REASON_ORDER, hasStepCacheDiagnosis, formatCacheMissKindLabel, formatCacheMissDuration, formatCacheStaticChannelLabel, formatCachePenaltyCost, formatCacheDiagnosisReasonDetail, buildStepCacheDiagnostic, summarizeStepListCacheMisses, buildCacheMissSummaryDiagnostic };
 })();
 
 // --- src/core/browserIO.js ---
-const { triggerBlobDownload, triggerTextFileDownload, copyPlainTextToClipboard } = (() => {
+const { triggerBlobDownload, triggerTextFileDownload, copyPlainTextToClipboard, copyImageBlobToClipboard } = (() => {
 function triggerBlobDownload(
 filename,
 blobPart,
@@ -26226,11 +28349,38 @@ else throw cleanupError;
 }
 }
 }
-return { triggerBlobDownload, triggerTextFileDownload, copyPlainTextToClipboard };
+
+async function copyImageBlobToClipboard(blob,mimeType = 'image/png'){
+if(
+!blob ||
+typeof navigator === 'undefined' ||
+typeof navigator.clipboard?.write !== 'function' ||
+typeof ClipboardItem !== 'function'
+){
+return false;
+}
+try{
+const item = new ClipboardItem({[mimeType]: blob});
+await navigator.clipboard.write([item]);
+return true;
+} catch(error){
+if(
+error?.name === 'NotAllowedError' ||
+error?.name === 'SecurityError' ||
+error?.name === 'TypeError' ||
+error?.name === 'DataError'
+){
+return false;
+}
+console.error('Clipboard image write failed',error);
+return false;
+}
+}
+return { triggerBlobDownload, triggerTextFileDownload, copyPlainTextToClipboard, copyImageBlobToClipboard };
 })();
 
 // --- src/core/stepInspector.js ---
-const { STEP_LOW_CACHE_MIN_PROMPT_TOKENS, STEP_LOW_CACHE_MAX_PCT, STEP_SLOW_TTFT_MIN_SEC, getStepSelectionKey, isLowCacheStep, isSlowTtftStep, computeStepQuickChipCounts, filterStepsBySearchAndChip, findPrevAgentContextTokens, computeStepTimingWaterfall, buildStepDiagnosticMarkdown } = (() => {
+const { STEP_LOW_CACHE_MIN_PROMPT_TOKENS, STEP_LOW_CACHE_MAX_PCT, STEP_SLOW_TTFT_MIN_SEC, getStepSelectionKey, isLowCacheStep, isSlowTtftStep, isCacheAnomalyStep, computeStepQuickChipCounts, filterStepsBySearchAndChip, findPrevAgentContextTokens, computeStepTimingWaterfall, buildStepDiagnosticMarkdown } = (() => {
 const STEP_LOW_CACHE_MIN_PROMPT_TOKENS = 2000;
 const STEP_LOW_CACHE_MAX_PCT = 50;
 const STEP_SLOW_TTFT_MIN_SEC = 30;
@@ -26268,11 +28418,33 @@ return stg.tier === 'danger';
 }
 return classifyTtftTier(st.ttftSec)=== 'danger';
 }
+function isCacheAnomalyStep(st){
+return hasStepCacheDiagnosis(st);
+}
 
+const chipCountsMemo = new WeakMap();
+let lastFilterMemo = null;
+function buildInspectorSettingsSig(displaySettings){
+if(!displaySettings || typeof displaySettings !== 'object')return '';
+const rules = displaySettings.metricStageRules;
+const rulesSig = rules ? JSON.stringify(rules): '';
+return[
+displaySettings.modelDisplayMode || '',
+displaySettings.showUpstreamModel ? 1 : 0,
+rulesSig,
+].join('|');
+}
 function computeStepQuickChipCounts(steps,displaySettings = null){
+const settingsSig = buildInspectorSettingsSig(displaySettings);
+if(Array.isArray(steps)){
+const prev = chipCountsMemo.get(steps);
+if(prev && prev.len === steps.length && prev.settingsSig === settingsSig){
+return prev.counts;
+}
+}
 let anomaly = 0;
 let compaction = 0;
-let lowCache = 0;
+let cacheMiss = 0;
 let slowTtft = 0;
 if(Array.isArray(steps)){
 for(let i = 0;i < steps.length;i += 1){
@@ -26280,16 +28452,20 @@ const st = steps[i];
 if(!st)continue;
 if(st.anomaly && Number(st.anomaly.count)> 0)anomaly += 1;
 if(st.isCompactionStep)compaction += 1;
-if(isLowCacheStep(st,displaySettings))lowCache += 1;
+if(isCacheAnomalyStep(st))cacheMiss += 1;
 if(isSlowTtftStep(st,displaySettings))slowTtft += 1;
 }
 }
-return{
+const counts ={
 anomaly,
 compaction,
-low_cache: lowCache,
+cache_miss: cacheMiss,
 slow_ttft: slowTtft,
 };
+if(Array.isArray(steps)){
+chipCountsMemo.set(steps,{len: steps.length,settingsSig,counts});
+}
+return counts;
 }
 
 function filterStepsBySearchAndChip(
@@ -26307,11 +28483,26 @@ const kind = String(anomalyKindFilter || '').trim();
 if(!chip && !kind && rawTerms.length === 0){
 return steps;
 }
+const normalizedQuery = rawTerms.join(' ');
+const settingsSig = buildInspectorSettingsSig(displaySettings);
+if(
+lastFilterMemo &&
+lastFilterMemo.steps === steps &&
+lastFilterMemo.len === steps.length &&
+lastFilterMemo.query === normalizedQuery &&
+lastFilterMemo.chip === chip &&
+lastFilterMemo.kind === kind &&
+lastFilterMemo.settingsSig === settingsSig
+){
+return lastFilterMemo.out;
+}
 const out =[];
 for(let i = 0;i < steps.length;i += 1){
 const st = steps[i];
 if(!st)continue;
-if(chip === 'anomaly' || kind){
+if(kind === 'cache_miss' || chip === 'cache_miss'){
+if(!isCacheAnomalyStep(st))continue;
+} else if(chip === 'anomaly' || kind){
 const a = st.anomaly;
 if(!a || !(Number(a.count)> 0))continue;
 if(kind && !(Number(a.kinds?.[kind]|| 0)> 0))continue;
@@ -26348,11 +28539,15 @@ st.responseModel || '',
 st.rawModelId || '',
 st.upstreamName || '',
 st.turnPrompt || '',
+st.turnPromptClean || '',
 st.rootTurnPrompt || '',
+st.rootTurnPromptClean || '',
 st.agentLabel || '',
 st.agentRole || '',
 st.agentBadge || '',
 st.isCompactionStep ? 'compaction 压缩' : '',
+st.cacheDiagnosis?.kind || '',
+st.cacheDiagnosis?.changedStaticChannel || '',
 anomalyKinds,
 anomalyEventsText,
 anomalyItemsText,
@@ -26370,6 +28565,15 @@ if(!matchedAll)continue;
 }
 out.push(st);
 }
+lastFilterMemo ={
+steps,
+len: steps.length,
+query: normalizedQuery,
+chip,
+kind,
+settingsSig,
+out,
+};
 return out;
 }
 
@@ -26490,6 +28694,18 @@ const kinds = Object.entries(st.anomaly.kinds ||{})
 .join(', ');
 lines.push(`- **Anomalies (${st.anomaly.count})**: ${kinds || st.anomaly.primaryKind || 'error'}`);
 }
+if(st.cacheDiagnosis && st.cacheDiagnosis.kind){
+const cd = st.cacheDiagnosis;
+const pen = formatCachePenaltyCost(cd.penaltyUsd,null,{includeSecondary: false});
+const detail = formatCacheDiagnosisReasonDetail(cd);
+const parts =[
+formatCacheMissKindLabel(cd.kind),
+...(detail ?[detail]:[]),
+...(Number(cd.missedTokens)> 0 ?[`Missed ${formatTokensPrecise(cd.missedTokens)}`]:[]),
+...(pen ?[pen]:[]),
+];
+lines.push(`- **Cache Miss**: ${parts.join(' | ')}`);
+}
 const sr = st.safetyReview;
 if(sr &&(Number(sr.lightCalls)> 0 || Number(sr.heavyCalls)> 0)){
 const srParts =[
@@ -26523,7 +28739,7 @@ lines.push('','> ' + promptText.replace(/\r?\n/g,'\n> '));
 }
 return lines.join('\n');
 }
-return { STEP_LOW_CACHE_MIN_PROMPT_TOKENS, STEP_LOW_CACHE_MAX_PCT, STEP_SLOW_TTFT_MIN_SEC, getStepSelectionKey, isLowCacheStep, isSlowTtftStep, computeStepQuickChipCounts, filterStepsBySearchAndChip, findPrevAgentContextTokens, computeStepTimingWaterfall, buildStepDiagnosticMarkdown };
+return { STEP_LOW_CACHE_MIN_PROMPT_TOKENS, STEP_LOW_CACHE_MAX_PCT, STEP_SLOW_TTFT_MIN_SEC, getStepSelectionKey, isLowCacheStep, isSlowTtftStep, isCacheAnomalyStep, computeStepQuickChipCounts, filterStepsBySearchAndChip, findPrevAgentContextTokens, computeStepTimingWaterfall, buildStepDiagnosticMarkdown };
 })();
 
 // --- src/core/settingsBackup.js ---
@@ -26581,13 +28797,29 @@ positiveBudgetField('weeklyCostBudget',100),
 exportTo:(src,out)=>{
 const mode = normalizeModelDisplayMode(src.modelDisplayMode,src.showUpstreamModel);
 out.modelDisplayMode = mode;
-out.showUpstreamModel = mode !== 'short';
+out.showUpstreamModel = mode === 'upstream' || mode === 'upstream_compact';
+out.modelHideVendorPrefix = normalizeModelHideVendorPrefix(src.modelHideVendorPrefix,mode);
+out.modelPlaceholderCodeMode = normalizeModelPlaceholderCodeMode(src.modelPlaceholderCodeMode);
+out.modelHideEffortSuffix = normalizeModelHideEffortSuffix(src.modelHideEffortSuffix);
 },
 importTo:(src,hasKey,patch)=>{
 if(hasKey('modelDisplayMode')|| hasKey('showUpstreamModel')){
 const mode = normalizeModelDisplayMode(src.modelDisplayMode,src.showUpstreamModel);
 patch.modelDisplayMode = mode;
-patch.showUpstreamModel = mode !== 'short';
+patch.showUpstreamModel = mode === 'upstream' || mode === 'upstream_compact';
+if(hasKey('modelHideVendorPrefix')){
+patch.modelHideVendorPrefix = normalizeModelHideVendorPrefix(src.modelHideVendorPrefix,mode);
+} else if(mode === 'upstream_compact'){
+patch.modelHideVendorPrefix = true;
+}
+} else if(hasKey('modelHideVendorPrefix')){
+patch.modelHideVendorPrefix = normalizeModelHideVendorPrefix(src.modelHideVendorPrefix);
+}
+if(hasKey('modelPlaceholderCodeMode')){
+patch.modelPlaceholderCodeMode = normalizeModelPlaceholderCodeMode(src.modelPlaceholderCodeMode);
+}
+if(hasKey('modelHideEffortSuffix')){
+patch.modelHideEffortSuffix = normalizeModelHideEffortSuffix(src.modelHideEffortSuffix);
 }
 },
 },
@@ -29573,7 +31805,7 @@ return { postSettingsPatch, postSettingsReset, postModelContextWindow, cacheHost
 })();
 
 // --- src/api/sessionApi.js ---
-const { requestMigrationCatalog, requestSessionMigration, requestLocalSessionsList, requestLocalSessionsPage, requestSessionCleanupPreview, requestLocalSessionsDelete, requestLocalLedgerRedaction } = (() => {
+const { requestMigrationCatalog, requestSessionMigration, requestLocalSessionsList, requestLocalSessionsPage, requestSessionCleanupPreview, requestLocalSessionsDelete, requestLocalLedgerRedaction, requestLocalSessionsSearch } = (() => {
 function requestMigrationCatalog(context){
 return callSidecarApiWithCompatibility('/api/session-migration/catalog',{
 method: 'GET',
@@ -29647,7 +31879,36 @@ context,
 businessResult: true,
 });
 }
-return { requestMigrationCatalog, requestSessionMigration, requestLocalSessionsList, requestLocalSessionsPage, requestSessionCleanupPreview, requestLocalSessionsDelete, requestLocalLedgerRedaction };
+function requestLocalSessionsSearch(params ={},context){
+const qs = new URLSearchParams();
+const q = String(params?.q ?? params?.query ?? '').trim();
+if(q)qs.set('q',q);
+const rawLimit = params?.limit;
+let safeLimit;
+if(rawLimit !== undefined && rawLimit !== null && Number.isFinite(Number(rawLimit))){
+safeLimit = Math.max(1,Math.min(100,Math.floor(Number(rawLimit))));
+qs.set('limit',String(safeLimit));
+}
+const source = String(params?.source || '').trim();
+if(source && source !== 'all')qs.set('source',source);
+const queryString = qs.toString();
+const path = queryString ? `/api/sessions/search?${queryString}` : '/api/sessions/search';
+return callSidecarApiWithCompatibility(path,{
+method: 'GET',
+abortKey: 'sessions-search',
+compatibilityBody:{
+__sessionManagerAction: 'search',
+payload:{
+q,
+...(safeLimit !== undefined ?{limit: safeLimit} :{}),
+...(source && source !== 'all' ?{source} :{}),
+},
+},
+context,
+businessResult: true,
+});
+}
+return { requestMigrationCatalog, requestSessionMigration, requestLocalSessionsList, requestLocalSessionsPage, requestSessionCleanupPreview, requestLocalSessionsDelete, requestLocalLedgerRedaction, requestLocalSessionsSearch };
 })();
 
 // --- src/api/accountApi.js ---
@@ -29970,6 +32231,12 @@ accept:{
 },
 },
 ];
+}
+if(lower.endsWith('.png')|| String(mimeType || '').includes('image/png')){
+return[{description: 'PNG Image',accept:{'image/png':['.png']}}];
+}
+if(lower.endsWith('.svg')|| String(mimeType || '').includes('svg')){
+return[{description: 'SVG Image',accept:{'image/svg+xml':['.svg']}}];
 }
 if(lower.endsWith('.csv')|| String(mimeType || '').includes('csv')){
 return[{description: 'CSV',accept:{'text/csv':['.csv']}}];
@@ -30500,7 +32767,7 @@ const ep = payload.endpoint ||{};
 const acct = payload.account ||{};
 const set = payload.settings ||{};
 const cloud = payload.cloudStatus ||{};
-return `${String(ep.id || LOCAL_ENDPOINT_ID)}|${String(acct.status || '')}|${String(acct.email || acct.name || '').toLowerCase()}|${String(set.weeklyLimitMode || '')}|${String(cloud.catalogVersion || '')}`;
+return `${String(ep.id || LOCAL_ENDPOINT_ID)}|${String(acct.status || '')}|${String(acct.email || acct.name || '').toLowerCase()}|${String(set.weeklyLimitMode || '')}|${String(cloud.catalogVersion || '')}|${JSON.stringify(set.promptCacheFamilyTtlSec || null)}|${JSON.stringify(set.promptCacheModelTtlSec || null)}`;
 }
 function recordConversationViewToCache(payload){
 const active = payload?.activeConversation;
@@ -30609,6 +32876,7 @@ trendSeries: Array.isArray(cons.trendSeries)? cons.trendSeries :[],
 sourcesBreakdown: Array.isArray(cons.sourcesBreakdown)? cons.sourcesBreakdown :[],
 topConversations: Array.isArray(cons.topConversations)? cons.topConversations :[],
 topWorkspaces: Array.isArray(cons.topWorkspaces)? cons.topWorkspaces :[],
+modelCongestion: Array.isArray(cons.modelCongestion)? cons.modelCongestion :[],
 safetyRange: cons.safetyRange ?? null,
 modelBreakdown: Array.isArray(modelBreakdown)? modelBreakdown :[],
 });
@@ -30683,6 +32951,34 @@ if(!Array.isArray(a)|| !Array.isArray(b))return false;
 if(a.length !== b.length)return false;
 for(let i = 0;i < a.length;i += 1){
 if(a[i]!== b[i])return false;
+}
+return true;
+};
+const sameCacheMissSummary =(a,b)=>{
+if(a === b)return true;
+const ac = Number(a?.totalCount || 0);
+const bc = Number(b?.totalCount || 0);
+if(ac === 0 && bc === 0)return true;
+if(
+ac !== bc ||
+Number(a?.totalPenaltyUsd || 0)!== Number(b?.totalPenaltyUsd || 0)||
+Number(a?.totalMissedTokens || 0)!== Number(b?.totalMissedTokens || 0)
+){
+return false;
+}
+const ar = Array.isArray(a?.byReason)? a.byReason :[];
+const br = Array.isArray(b?.byReason)? b.byReason :[];
+if(ar.length !== br.length)return false;
+for(let i = 0;i < ar.length;i += 1){
+if(
+ar[i]?.kind !== br[i]?.kind ||
+Number(ar[i]?.count || 0)!== Number(br[i]?.count || 0)||
+Number(ar[i]?.penaltyUsd || 0)!== Number(br[i]?.penaltyUsd || 0)||
+Number(ar[i]?.missedTokens || 0)!== Number(br[i]?.missedTokens || 0)||
+Number(ar[i]?.sharePct || 0)!== Number(br[i]?.sharePct || 0)
+){
+return false;
+}
 }
 return true;
 };
@@ -30779,7 +33075,8 @@ return false;
 }
 if(
 normalizeModelDisplayMode(pSet?.modelDisplayMode,pSet?.showUpstreamModel)!==
-normalizeModelDisplayMode(nSet?.modelDisplayMode,nSet?.showUpstreamModel)
+normalizeModelDisplayMode(nSet?.modelDisplayMode,nSet?.showUpstreamModel)||
+buildModelDisplaySettingsSig(pSet)!== buildModelDisplaySettingsSig(nSet)
 ){
 return false;
 }
@@ -31015,7 +33312,9 @@ if(
 !sameJsonField(pSet?.overviewModuleConfigs,nSet?.overviewModuleConfigs)||
 !sameJsonField(pSet?.hoverModuleConfigs,nSet?.hoverModuleConfigs)||
 !sameJsonField(pSet?.stepColumnConfigs,nSet?.stepColumnConfigs)||
-!sameJsonField(pSet?.structurePresets,nSet?.structurePresets)
+!sameJsonField(pSet?.structurePresets,nSet?.structurePresets)||
+!sameJsonField(pSet?.promptCacheFamilyTtlSec,nSet?.promptCacheFamilyTtlSec)||
+!sameJsonField(pSet?.promptCacheModelTtlSec,nSet?.promptCacheModelTtlSec)
 ){
 return false;
 }
@@ -31210,10 +33509,14 @@ if(pAct?.aggregated?.latestStepCostUsd !== nAct?.aggregated?.latestStepCostUsd)r
 if(pAct?.aggregated?.sessionCostUsd !== nAct?.aggregated?.sessionCostUsd)return false;
 if(pAct?.aggregated?.sessionUnpricedCalls !== nAct?.aggregated?.sessionUnpricedCalls)return false;
 if(pAct?.aggregated?.sessionCacheHitPct !== nAct?.aggregated?.sessionCacheHitPct)return false;
+if(pAct?.aggregated?.activeModelKey !== nAct?.aggregated?.activeModelKey)return false;
 if(pAct?.aggregated?.activeModelShort !== nAct?.aggregated?.activeModelShort)return false;
 if(pAct?.aggregated?.activeModelUpstream !== nAct?.aggregated?.activeModelUpstream)return false;
 if(pAct?.aggregated?.latestCacheHitPct !== nAct?.aggregated?.latestCacheHitPct)return false;
 if(pAct?.aggregated?.latestSpeedReason !== nAct?.aggregated?.latestSpeedReason)return false;
+if(!sameCacheMissSummary(pAct?.aggregated?.cacheMissSummary,nAct?.aggregated?.cacheMissSummary)){
+return false;
+}
 if(pAct?.latestTokPerSec !== nAct?.latestTokPerSec)return false;
 if(pAct?.latestStreamTokPerSec !== nAct?.latestStreamTokPerSec)return false;
 if(pAct?.latestStreamSec !== nAct?.latestStreamSec)return false;
@@ -31230,6 +33533,7 @@ if(pAct?.latestSpeedReason !== nAct?.latestSpeedReason)return false;
 if(pAct?.ttftSummary?.avgSec !== nAct?.ttftSummary?.avgSec)return false;
 if(pAct?.speedSummary?.sampleCount !== nAct?.speedSummary?.sampleCount)return false;
 if(
+pAct?.activeModelKey !== nAct?.activeModelKey ||
 pAct?.activeModelShort !== nAct?.activeModelShort ||
 pAct?.activeModelLabel !== nAct?.activeModelLabel ||
 pAct?.activeModelUpstream !== nAct?.activeModelUpstream
@@ -31239,7 +33543,8 @@ return false;
 if(
 pAct?.latestStepCostUsd !== nAct?.latestStepCostUsd ||
 pAct?.sessionCostUsd !== nAct?.sessionCostUsd ||
-pAct?.sessionUnpricedCalls !== nAct?.sessionUnpricedCalls
+pAct?.sessionUnpricedCalls !== nAct?.sessionUnpricedCalls ||
+!sameCacheMissSummary(pAct?.cacheMissSummary,nAct?.cacheMissSummary)
 ){
 return false;
 }
@@ -31276,6 +33581,7 @@ pa?.latestSpeedReason !== na?.latestSpeedReason ||
 pa?.latestStepCostUsd !== na?.latestStepCostUsd ||
 pa?.sessionCostUsd !== na?.sessionCostUsd ||
 pa?.sessionUnpricedCalls !== na?.sessionUnpricedCalls ||
+pa?.activeModelKey !== na?.activeModelKey ||
 pa?.activeModelShort !== na?.activeModelShort ||
 pa?.activeModelUpstream !== na?.activeModelUpstream ||
 pa?.context?.totalTokens !== na?.context?.totalTokens ||
@@ -31292,7 +33598,8 @@ pa?.context?.mcpToolsTokens !== na?.context?.mcpToolsTokens ||
 pa?.context?.skillsTokens !== na?.context?.skillsTokens ||
 pa?.context?.systemPromptTokens !== na?.context?.systemPromptTokens ||
 pa?.context?.userRulesTokens !== na?.context?.userRulesTokens ||
-!sameChannelDetails(pa?.context?.channelDetails,na?.context?.channelDetails)
+!sameChannelDetails(pa?.context?.channelDetails,na?.context?.channelDetails)||
+!sameCacheMissSummary(pa?.cacheMissSummary,na?.cacheMissSummary)
 ){
 return false;
 }
@@ -31333,6 +33640,7 @@ bs?.cacheHitPct !== as?.cacheHitPct ||
 bs?.selectedSpeedReason !== as?.selectedSpeedReason ||
 bs?.anomalySig !== as?.anomalySig ||
 bs?.safetyReviewSig !== as?.safetyReviewSig ||
+bs?.cacheDiagnosisSig !== as?.cacheDiagnosisSig ||
 bs?.turnIndex !== as?.turnIndex ||
 bs?.rootTurnIndex !== as?.rootTurnIndex ||
 bs?.isTurnStart !== as?.isTurnStart ||
@@ -31397,6 +33705,7 @@ before.cacheHitPct !== after.cacheHitPct ||
 before.selectedSpeedReason !== after.selectedSpeedReason ||
 before.anomalySig !== after.anomalySig ||
 before.safetyReviewSig !== after.safetyReviewSig ||
+before.cacheDiagnosisSig !== after.cacheDiagnosisSig ||
 before.turnIndex !== after.turnIndex ||
 before.rootTurnIndex !== after.rootTurnIndex ||
 before.isTurnStart !== after.isTurnStart ||
@@ -31457,14 +33766,19 @@ if(pAcct?.cacheHitPct !== nAcct?.cacheHitPct)return false;
 if(pAcct?.unpricedCalls !== nAcct?.unpricedCalls)return false;
 
 const areModelSlicesEqual =(pList,nList)=>{
+if(pList === nList)return true;
 const a = pList ||[];
 const b = nList ||[];
 if(a.length !== b.length)return false;
 for(let k = 0;k < a.length;k++){
+const pKeys = Array.isArray(a[k]?.modelKeys)? a[k].modelKeys.join(','): '';
+const nKeys = Array.isArray(b[k]?.modelKeys)? b[k].modelKeys.join(','): '';
 if(
 a[k]?.label !== b[k]?.label ||
 a[k]?.shortName !== b[k]?.shortName ||
 a[k]?.upstreamName !== b[k]?.upstreamName ||
+(a[k]?.modelKey || '')!==(b[k]?.modelKey || '')||
+pKeys !== nKeys ||
 a[k]?.costUsd !== b[k]?.costUsd ||
 a[k]?.unpricedCalls !== b[k]?.unpricedCalls ||
 a[k]?.totalTokens !== b[k]?.totalTokens ||
@@ -31490,6 +33804,7 @@ return true;
 };
 const pTrend = prev.consumption?.trendSeries ||[];
 const nTrend = next.consumption?.trendSeries ||[];
+if(pTrend !== nTrend){
 if(pTrend.length !== nTrend.length)return false;
 for(let i = 0;i < pTrend.length;i++){
 if(
@@ -31508,9 +33823,11 @@ pTrend[i]?.fullLabel !== nTrend[i]?.fullLabel ||
 return false;
 }
 }
+}
 if(prev.consumption?.monthlyYear !== next.consumption?.monthlyYear)return false;
 const pMonthly = prev.consumption?.monthlySeries ||[];
 const nMonthly = next.consumption?.monthlySeries ||[];
+if(pMonthly !== nMonthly){
 if(pMonthly.length !== nMonthly.length)return false;
 for(let i = 0;i < pMonthly.length;i++){
 if(
@@ -31522,6 +33839,7 @@ pMonthly[i]?.calls !== nMonthly[i]?.calls ||
 return false;
 }
 }
+}
 
 if(!areModelSlicesEqual(pAct?.modelBreakdown,nAct?.modelBreakdown)){
 return false;
@@ -31531,6 +33849,7 @@ return false;
 }
 const pSources = prev.consumption?.sourcesBreakdown ||[];
 const nSources = next.consumption?.sourcesBreakdown ||[];
+if(pSources !== nSources){
 if(pSources.length !== nSources.length)return false;
 for(let i = 0;i < pSources.length;i++){
 if(
@@ -31544,8 +33863,10 @@ pSources[i]?.calls !== nSources[i]?.calls ||
 return false;
 }
 }
+}
 const pTopConvs = prev.consumption?.topConversations ||[];
 const nTopConvs = next.consumption?.topConversations ||[];
+if(pTopConvs !== nTopConvs){
 if(pTopConvs.length !== nTopConvs.length)return false;
 for(let i = 0;i < pTopConvs.length;i++){
 if(
@@ -31559,8 +33880,10 @@ pTopConvs[i]?.calls !== nTopConvs[i]?.calls ||
 return false;
 }
 }
+}
 const pTopWs = prev.consumption?.topWorkspaces ||[];
 const nTopWs = next.consumption?.topWorkspaces ||[];
+if(pTopWs !== nTopWs){
 if(pTopWs.length !== nTopWs.length)return false;
 for(let i = 0;i < pTopWs.length;i++){
 if(
@@ -31573,6 +33896,50 @@ pTopWs[i]?.calls !== nTopWs[i]?.calls ||
 !areModelSlicesEqual(pTopWs[i]?.models,nTopWs[i]?.models)
 ){
 return false;
+}
+}
+}
+const pCong = prev.consumption?.modelCongestion ||[];
+const nCong = next.consumption?.modelCongestion ||[];
+if(pCong.length !== nCong.length)return false;
+for(let i = 0;pCong !== nCong && i < pCong.length;i++){
+const a = pCong[i];
+const b = nCong[i];
+if(
+a?.label !== b?.label ||
+a?.baseLabel !== b?.baseLabel ||
+a?.shortName !== b?.shortName ||
+a?.upstreamName !== b?.upstreamName ||
+a?.modelKey !== b?.modelKey ||
+a?.calls !== b?.calls ||
+(a?.baselineTtftSec ?? null)!==(b?.baselineTtftSec ?? null)||
+(a?.baselineP90TtftSec ?? null)!==(b?.baselineP90TtftSec ?? null)||
+Number(a?.baselineSamples || 0)!== Number(b?.baselineSamples || 0)||
+Number(a?.rateLimitCount || 0)!== Number(b?.rateLimitCount || 0)||
+Number(a?.severeAnomalyCount || 0)!== Number(b?.severeAnomalyCount || 0)
+){
+return false;
+}
+const ah = Array.isArray(a?.hourly)? a.hourly :[];
+const bh = Array.isArray(b?.hourly)? b.hourly :[];
+if(ah.length !== bh.length)return false;
+for(let j = 0;ah !== bh && j < ah.length;j++){
+const ha = ah[j];
+const hb = bh[j];
+if(
+ha?.hour !== hb?.hour ||
+ha?.calls !== hb?.calls ||
+Number(ha?.ttftSamples || 0)!== Number(hb?.ttftSamples || 0)||
+(ha?.p50TtftSec ?? null)!==(hb?.p50TtftSec ?? null)||
+(ha?.p90TtftSec ?? null)!==(hb?.p90TtftSec ?? null)||
+(ha?.avgTtftSec ?? null)!==(hb?.avgTtftSec ?? null)||
+(ha?.avgTps ?? null)!==(hb?.avgTps ?? null)||
+Number(ha?.rateLimitCount || 0)!== Number(hb?.rateLimitCount || 0)||
+Number(ha?.severeAnomalyCount || 0)!== Number(hb?.severeAnomalyCount || 0)||
+(ha?.congestionScore ?? null)!==(hb?.congestionScore ?? null)
+){
+return false;
+}
 }
 }
 
@@ -31653,6 +34020,7 @@ return false;
 }
 const pConvs = prev.conversations ||[];
 const nConvs = next.conversations ||[];
+if(pConvs !== nConvs){
 if(pConvs.length !== nConvs.length)return false;
 for(let i = 0;i < pConvs.length;i++){
 if(
@@ -31667,6 +34035,7 @@ pConvs[i]?.subagentCount !== nConvs[i]?.subagentCount ||
 pConvs[i]?.totalStepCount !== nConvs[i]?.totalStepCount
 ){
 return false;
+}
 }
 }
 const pRunning = prev.runningConversations ||[];
@@ -31793,6 +34162,9 @@ topConversations: Array.isArray(cachedEntry.topConversations)
 ? cachedEntry.topConversations
 :[],
 topWorkspaces: Array.isArray(cachedEntry.topWorkspaces)? cachedEntry.topWorkspaces :[],
+modelCongestion: Array.isArray(cachedEntry.modelCongestion)
+? cachedEntry.modelCongestion
+:[],
 ...(cachedEntry.safetyRange !== undefined
 ?{safetyRange: cachedEntry.safetyRange}
 : prevCons.safetyRange !== undefined
@@ -31868,6 +34240,7 @@ return null;
 }
 
 const scopedStepProjectionMemo = new WeakMap();
+let lastMergedMultiAgentSteps = null;
 function resolveScopedConversation(
 telemetry,
 selectedAgentScope = 'all',
@@ -31899,10 +34272,23 @@ const hasAnyRecentSteps =
 Array.isArray(active.recentSteps)||
 nextAgents.some((ag)=> Array.isArray(ag?.recentSteps));
 if(hasAnyRecentSteps){
-const combined =[];
+const stepRefs =[];
 for(const ag of nextAgents){
-const steps = ag.isMain ? ag.recentSteps || active.recentSteps ||[]: ag.recentSteps ||[];
-for(const step of steps)combined.push(step);
+stepRefs.push(ag.isMain ? ag.recentSteps || active.recentSteps || null : ag.recentSteps || null);
+}
+let combined = null;
+if(
+lastMergedMultiAgentSteps &&
+lastMergedMultiAgentSteps.refs.length === stepRefs.length &&
+lastMergedMultiAgentSteps.refs.every((r,i)=> r === stepRefs[i]&&(r ? r.length : 0)=== lastMergedMultiAgentSteps.lens[i])
+){
+combined = lastMergedMultiAgentSteps.combined;
+} else{
+combined =[];
+for(let i = 0;i < stepRefs.length;i += 1){
+const steps = stepRefs[i];
+if(!steps)continue;
+for(let j = 0;j < steps.length;j += 1)combined.push(steps[j]);
 }
 combined.sort(
 (a,b)=>
@@ -31910,6 +34296,12 @@ combined.sort(
 (b.agentIndex || 0)-(a.agentIndex || 0)||
 (b.stepIndex || 0)-(a.stepIndex || 0)
 );
+lastMergedMultiAgentSteps ={
+refs: stepRefs,
+lens: stepRefs.map((r)=>(r ? r.length : 0)),
+combined,
+};
+}
 nextAgg ={...aggregated,recentSteps: combined};
 } else if(Array.isArray(active.sparklineSteps)&& !Array.isArray(aggregated.sparklineSteps)){
 nextAgg ={...aggregated,sparklineSteps: active.sparklineSteps};
@@ -32126,6 +34518,7 @@ let inFlightPresetsPrefetch = null;
 let lastPrefetchedUsageRevision = 0;
 let lastReceivedSteps = null;
 let lastReceivedConversationList = null;
+let lastReceivedUsageDisplay = null;
 function reconcileSelectedCyclePool(payload){
 const curPool = telemetryStore.getState().selectedCyclePool || 'all';
 if(curPool === 'all')return;
@@ -32152,6 +34545,7 @@ latestConversationSwitchSeq += 1;
 activeForceCount = 0;
 lastReceivedSteps = null;
 lastReceivedConversationList = null;
+lastReceivedUsageDisplay = null;
 inFlightTelemetryPoll = null;
 consecutivePollFailures = 0;
 for(const[timer,resolve]of forceDelays){
@@ -32275,6 +34669,8 @@ params.set('stepRevision',previousSteps?.revision || '');
 }
 const previousList = force ? null : lastReceivedConversationList;
 params.set('conversationsRevision',previousList?.revision || '');
+const previousUsageDisplay = force ? null : lastReceivedUsageDisplay;
+params.set('usageDisplayRevision',previousUsageDisplay?.revision || '');
 const cdpTimeoutMs = force ? 20000 : 10000;
 let payload = await queryTelemetry(params,force ? 'telemetry-force' : 'telemetry-poll',context,{
 cdpTimeoutMs,
@@ -32286,12 +34682,17 @@ Boolean(payload?.stepsUnchanged)&&
 const listMismatch =
 Boolean(payload?.conversationsUnchanged)&&
 (!previousList || payload.conversationsRevision !== previousList.revision);
-if(stepsMismatch || listMismatch){
+const usageDisplayMismatch =
+Boolean(payload?.usageDisplayUnchanged)&&
+(!payload.consumption || !previousUsageDisplay || payload.usageDisplayRevision !== previousUsageDisplay.revision);
+if(stepsMismatch || listMismatch || usageDisplayMismatch){
 if(stepsMismatch && reqSeq === latestRequestSeq)lastReceivedSteps = null;
 if(listMismatch && reqSeq === latestRequestSeq)lastReceivedConversationList = null;
+if(usageDisplayMismatch && reqSeq === latestRequestSeq)lastReceivedUsageDisplay = null;
 const fullParams = new URLSearchParams(params);
 if(stepsMismatch)fullParams.set('stepRevision','');
 if(listMismatch)fullParams.set('conversationsRevision','');
+if(usageDisplayMismatch)fullParams.set('usageDisplayRevision','');
 payload = await queryTelemetry(fullParams,force ? 'telemetry-force' : 'telemetry-poll',context,{
 cdpTimeoutMs,
 });
@@ -32323,12 +34724,29 @@ throw new Error('Telemetry conversations revision mismatch');
 }
 payload.conversations = previousList.conversations;
 }
+if(payload?.usageDisplayUnchanged){
+if(!payload.consumption || !previousUsageDisplay || payload.usageDisplayRevision !== previousUsageDisplay.revision){
+if(reqSeq === latestRequestSeq)lastReceivedUsageDisplay = null;
+throw new Error('Telemetry usage display revision mismatch');
+}
+if(previousUsageDisplay.trendSeries !== null)payload.consumption.trendSeries = previousUsageDisplay.trendSeries;
+if(previousUsageDisplay.monthlySeries !== null)payload.consumption.monthlySeries = previousUsageDisplay.monthlySeries;
+if(previousUsageDisplay.sourcesBreakdown !== null)payload.consumption.sourcesBreakdown = previousUsageDisplay.sourcesBreakdown;
+}
 if(reqSeq !== latestRequestSeq){
 return payload;
 }
 lastReceivedSteps = payload?.stepsOmitted ? null : readDisplaySteps(payload);
 lastReceivedConversationList = payload?.conversationsRevision && Array.isArray(payload.conversations)
 ?{revision: payload.conversationsRevision,conversations: payload.conversations}
+: null;
+lastReceivedUsageDisplay = payload?.usageDisplayRevision && payload?.consumption
+?{
+revision: payload.usageDisplayRevision,
+trendSeries: Array.isArray(payload.consumption.trendSeries)? payload.consumption.trendSeries : null,
+monthlySeries: Array.isArray(payload.consumption.monthlySeries)? payload.consumption.monthlySeries : null,
+sourcesBreakdown: Array.isArray(payload.consumption.sourcesBreakdown)? payload.consumption.sourcesBreakdown : null,
+}
 : null;
 if(payload?.uiBundleVersion){
 if(activeBundleVersion && activeBundleVersion !== payload.uiBundleVersion){
@@ -32397,6 +34815,7 @@ trendSeries: latestSt.telemetry.consumption.trendSeries,
 sourcesBreakdown: latestSt.telemetry.consumption.sourcesBreakdown,
 topConversations: latestSt.telemetry.consumption.topConversations,
 topWorkspaces: latestSt.telemetry.consumption.topWorkspaces,
+modelCongestion: latestSt.telemetry.consumption.modelCongestion,
 ...(latestSt.telemetry.consumption.safetyRange !== undefined
 ?{safetyRange: latestSt.telemetry.consumption.safetyRange}
 :{}),
@@ -33024,16 +35443,24 @@ clearTimeout(pendingBatchTimer);
 pendingBatchTimer = null;
 }
 }
+function flushSoonOnUnload(){
+void flushPendingSettingsWrites();
+}
 function ensureUnloadFlushHook(){
 if(unloadFlushBound || typeof window === 'undefined' || typeof window.addEventListener !== 'function'){
 return;
 }
 unloadFlushBound = true;
-const flushSoon =()=>{
-void flushPendingSettingsWrites();
-};
-window.addEventListener('pagehide',flushSoon);
-window.addEventListener('beforeunload',flushSoon);
+window.addEventListener('pagehide',flushSoonOnUnload);
+window.addEventListener('beforeunload',flushSoonOnUnload);
+}
+function releaseUnloadFlushHookIfIdle(){
+if(!unloadFlushBound || activeSettingsWrite || pendingSettingsBatch)return;
+unloadFlushBound = false;
+if(typeof window !== 'undefined' && typeof window.removeEventListener === 'function'){
+window.removeEventListener('pagehide',flushSoonOnUnload);
+window.removeEventListener('beforeunload',flushSoonOnUnload);
+}
 }
 function rollbackBatchTransactions(batch){
 const rollbackTargets = new Map();
@@ -33137,6 +35564,8 @@ activeSettingsWrite = null;
 }
 if(pendingSettingsBatch && pendingBatchTimer === null){
 pumpSettingsWriteQueue();
+} else{
+releaseUnloadFlushHookIfIdle();
 }
 });
 activeSettingsWrite = tracked;
@@ -33435,10 +35864,26 @@ safePatch.modelDisplayMode,
 safePatch.showUpstreamModel
 );
 safePatch.modelDisplayMode = normDisp;
-safePatch.showUpstreamModel = normDisp !== 'short';
+safePatch.showUpstreamModel = normDisp === 'upstream' || normDisp === 'upstream_compact';
 } else if(Object.prototype.hasOwnProperty.call(safePatch,'showUpstreamModel')){
 safePatch.showUpstreamModel = Boolean(safePatch.showUpstreamModel);
-safePatch.modelDisplayMode = safePatch.showUpstreamModel ? 'upstream' : 'short';
+safePatch.modelDisplayMode = safePatch.showUpstreamModel ? 'upstream' : 'label';
+}
+if(Object.prototype.hasOwnProperty.call(safePatch,'modelHideVendorPrefix')){
+safePatch.modelHideVendorPrefix = normalizeModelHideVendorPrefix(
+safePatch.modelHideVendorPrefix,
+safePatch.modelDisplayMode
+);
+}
+if(Object.prototype.hasOwnProperty.call(safePatch,'modelPlaceholderCodeMode')){
+safePatch.modelPlaceholderCodeMode = normalizeModelPlaceholderCodeMode(
+safePatch.modelPlaceholderCodeMode
+);
+}
+if(Object.prototype.hasOwnProperty.call(safePatch,'modelHideEffortSuffix')){
+safePatch.modelHideEffortSuffix = normalizeModelHideEffortSuffix(
+safePatch.modelHideEffortSuffix
+);
 }
 if(Object.prototype.hasOwnProperty.call(safePatch,'popoverWidthMode')){
 safePatch.popoverWidthMode = normalizePopoverWidthMode(safePatch.popoverWidthMode);
@@ -33618,7 +36063,7 @@ return { flushPendingSettingsWrites, saveSettingsPatch, saveModelContextWindow, 
 })();
 
 // --- src/store/sessionActions.js ---
-const { fetchSessionMigrationCatalog, fetchQuotaReservationLog, executeSessionMigration, fetchLocalSessionsList, fetchSessionCleanupPreview, deleteLocalSessionsAction, redactLocalLedgerPrivacy } = (() => {
+const { fetchSessionMigrationCatalog, fetchQuotaReservationLog, executeSessionMigration, fetchLocalSessionsList, fetchSessionCleanupPreview, deleteLocalSessionsAction, redactLocalLedgerPrivacy, searchLocalSessionsAction } = (() => {
 function fetchSessionMigrationCatalog(context = captureEndpointContext()){
 return requestMigrationCatalog(context);
 }
@@ -33726,7 +36171,10 @@ void fetchTelemetry({force: true});
 }
 return res;
 }
-return { fetchSessionMigrationCatalog, fetchQuotaReservationLog, executeSessionMigration, fetchLocalSessionsList, fetchSessionCleanupPreview, deleteLocalSessionsAction, redactLocalLedgerPrivacy };
+function searchLocalSessionsAction(params ={},context = captureEndpointContext()){
+return requestLocalSessionsSearch(params ||{},context);
+}
+return { fetchSessionMigrationCatalog, fetchQuotaReservationLog, executeSessionMigration, fetchLocalSessionsList, fetchSessionCleanupPreview, deleteLocalSessionsAction, redactLocalLedgerPrivacy, searchLocalSessionsAction };
 })();
 
 // --- src/store/maintenanceActions.js ---
@@ -34201,7 +36649,10 @@ contentEl.addEventListener('scroll',onContentScroll,{passive: true});
 hostEl.addEventListener('mouseenter',syncThumb);
 let resizeObserver = null;
 if(typeof ResizeObserver !== 'undefined'){
-resizeObserver = new ResizeObserver(()=> syncThumb());
+resizeObserver = new ResizeObserver(()=>{
+if(findWidthMorphingPopover(hostEl))return;
+syncThumb();
+});
 resizeObserver.observe(hostEl);
 resizeObserver.observe(contentEl);
 }
@@ -36461,14 +38912,19 @@ return { CustomDateTimePicker };
 
 // --- src/components/ui/SessionVirtualList.js ---
 const { createSessionVirtualList } = (() => {
-function createSessionVirtualList(listEl,pitch,createRow,refresh){
+function createSessionVirtualList(listEl,defaultPitch,createRow,refresh){
+let pitch = defaultPitch;
 const mounted = new Map();
 let windowRows =[];
 let virtual = false;
 let windowFrame = 0;
 const rowCanvas = h('div',{className: 'session-row-canvas'});
 rowCanvas.style.setProperty('--session-row-height',`${pitch - 2}px`);
-function setRows(filtered,empty){
+function setRows(filtered,empty,nextPitch = defaultPitch){
+if(Number.isFinite(nextPitch)&& nextPitch > 0 && nextPitch !== pitch){
+pitch = nextPitch;
+rowCanvas.style.setProperty('--session-row-height',`${pitch - 2}px`);
+}
 windowRows = filtered;
 mounted.clear();
 rowCanvas.textContent = '';
@@ -38128,6 +40584,7 @@ tooltipEl.classList.add('is-floating-tip');
 }
 let cachedWrapRect = null;
 let cachedClipRect = undefined;
+let boundScrollEl = null;
 let cachedTipW = 0;
 let cachedTipH = 0;
 let lastSizeKey = null;
@@ -38149,6 +40606,13 @@ cachedClipRect = undefined;
 cachedTipW = 0;
 cachedTipH = 0;
 lastSizeKey = null;
+}
+function ensureScrollBinding(){
+if(boundScrollEl)return;
+const scrollEl = containerEl.closest?.('.custom-scroll-content')|| null;
+if(!scrollEl || typeof scrollEl.addEventListener !== 'function')return;
+boundScrollEl = scrollEl;
+boundScrollEl.addEventListener('scroll',invalidateRects,{passive: true});
 }
 function getWrapRect(){
 if(!cachedWrapRect){
@@ -38271,6 +40735,7 @@ viewWidth = defaultViewWidth,
 viewHeight = defaultViewHeight,
 sizeKey = '',
 }){
+ensureScrollBinding();
 const wasHidden = tooltipEl.hasAttribute('hidden');
 if(wasHidden){
 patchAttr(tooltipEl,'hidden',false);
@@ -38304,6 +40769,10 @@ patchClasses(activeTrackedDots[i],{'is-tracking': false});
 activeTrackedDots =[];
 }
 function destroy(){
+if(boundScrollEl && typeof boundScrollEl.removeEventListener === 'function'){
+boundScrollEl.removeEventListener('scroll',invalidateRects);
+}
+boundScrollEl = null;
 cancelTrackRaf();
 invalidateRects();
 activeTrackedDots =[];
@@ -40702,12 +43171,17 @@ let hoveredIdx = -1;
 let lastPointer = null;
 let tickElsByIdx = new Map();
 let lastSig = '';
-let lastPreSig = '';
+let lastDataPreSig = '';
+let lastLegendDataSig = '';
+let cachedPrepared = null;
+let lastRenderedViewW = 0;
 let lastSummaryBadge = '';
 let lastUpdateParams = null;
 let cachedPlotSvgRect = null;
 let lastLineMode = '';
 let lastSingleLineKey = '';
+let morphPopoverEl = null;
+let morphPendingResize = false;
 const multiSeriesNodesByKey = new Map();
 const anomalyDotElsByKey = new Map();
 const singleCurveMorphCtrl = createCubicCurveMorphController();
@@ -40725,13 +43199,20 @@ function invalidatePlotSvgRect(){
 cachedPlotSvgRect = null;
 lineTooltipCtrl.invalidateRects();
 }
-function syncViewWidth(){
-const measured = Math.round(
+function syncViewWidth({preferTargetMorphWidth = false} ={}){
+const rawMeasured = Math.round(
 plotStage.clientWidth ||
 svg.clientWidth ||
 plotStage.getBoundingClientRect?.()?.width ||
 0
 );
+let measured = rawMeasured;
+if(preferTargetMorphWidth && rawMeasured >= 160){
+const delta = resolvePopoverMorphWidthDelta(plotStage);
+if(delta !== 0){
+measured = Math.max(160,Math.round(rawMeasured + delta));
+}
+}
 if(measured >= 160 && measured !== viewW){
 viewW = measured;
 svg.setAttribute('viewBox',`0 0 ${viewW} ${VIEW_H}`);
@@ -40742,6 +43223,105 @@ line.setAttribute('x2',String(viewW));
 return true;
 }
 return false;
+}
+function clearMorphStretch(){
+if(svg.hasAttribute('preserveAspectRatio')){
+svg.removeAttribute('preserveAspectRatio');
+}
+if(morphPopoverEl){
+morphPopoverEl.removeEventListener?.(POPOVER_WIDTH_SETTLED_EVENT,onPopoverWidthSettled);
+morphPopoverEl = null;
+}
+morphPendingResize = false;
+}
+function onPopoverWidthSettled(){
+const hadPending = morphPendingResize;
+clearMorphStretch();
+invalidatePlotSvgRect();
+const widthChanged = syncViewWidth();
+if((widthChanged || hadPending)&& cachedPrepared && lastRenderedViewW !== viewW){
+renderProjectedFromPrepared(cachedPrepared,{skipMorph: true});
+} else if(widthChanged && lastUpdateParams){
+lastSig = '';
+lastDataPreSig = '';
+update({...lastUpdateParams,_skipMorph: true});
+}
+}
+function bindPopoverWidthMorph(popEl){
+if(!popEl)return;
+if(morphPopoverEl !== popEl){
+if(morphPopoverEl){
+morphPopoverEl.removeEventListener?.(POPOVER_WIDTH_SETTLED_EVENT,onPopoverWidthSettled);
+}
+morphPopoverEl = popEl;
+popEl.addEventListener?.(POPOVER_WIDTH_SETTLED_EVENT,onPopoverWidthSettled);
+}
+patchAttr(svg,'preserveAspectRatio','none');
+}
+function ensurePointTooltipFields(pt){
+if(pt._tipReady)return;
+pt._tipReady = true;
+const st = pt.st;
+const metric = pt._metric;
+let secondaryRight = '';
+let subDetail = '';
+let ioParts = null;
+if(metric === 'totalTokens'){
+secondaryRight = t('chart.step.stepAdd',{tokens: formatTokens(pt._stepTotalTok)});
+ioParts ={
+inTok: formatTokens(pt._inTok),
+cacheTok: formatTokens(pt._cacheTok),
+outTok: formatTokens(pt._outTok),
+};
+subDetail = t('chart.step.ioSplit',ioParts);
+} else if(metric === 'context'){
+if(pt._hasPrevCtx){
+const sign = pt._ctxDelta >= 0 ? '+' : '-';
+secondaryRight = `${sign}${formatTokens(Math.abs(pt._ctxDelta))}`;
+} else{
+secondaryRight = t('chart.step.cacheShort',{pct: Number(st.cacheHitPct ?? 0)});
+}
+subDetail = st.isCompactionStep
+? t('chart.step.compactionCheckpoint')
+: t('chart.step.cacheHitOut',{
+pct: Number(st.cacheHitPct ?? 0),
+outTok: formatTokens(pt._outTok),
+});
+} else if(metric === 'tps'){
+secondaryRight = Number.isFinite(st.ttftSec)
+? t('chart.step.ttftShort',{sec: formatMetric(st.ttftSec,'')})
+: '';
+subDetail = pt.valid
+? t('chart.step.outAndCtx',{
+outTok: formatTokens(pt._outTok),
+ctxTok: formatTokens(pt._ctxTok),
+})
+: speedReasonText(st.selectedSpeedReason)||
+(st.isCompactionStep ? t('chart.step.compactionStep'): t('chart.step.noSpeedSample'));
+} else if(metric === 'ttft'){
+secondaryRight = Number.isFinite(st.tokPerSec)? formatSpeedMetric(st.tokPerSec,' tok/s'): '';
+subDetail = pt.valid
+? t('chart.step.ctxAndCache',{
+ctxTok: formatTokens(pt._ctxTok),
+pct: Number(st.cacheHitPct ?? 0),
+})
+: st.isCompactionStep
+? t('chart.step.compactionStep')
+: t('chart.step.noTtftSample');
+} else if(metric === 'cost'){
+secondaryRight = t('chart.step.cumCost',{
+cost: formatUsd(pt._shownCumCost,{
+precise: pt._shownCumCost > 0 && pt._shownCumCost < 0.1,
+}),
+});
+subDetail = t('chart.step.cacheAndStepTok',{
+pct: Number(st.cacheHitPct ?? 0),
+tokens: formatTokens(pt._stepTotalTok),
+});
+}
+pt.secondaryRight = secondaryRight;
+pt.subDetail = subDetail;
+pt.ioParts = ioParts;
 }
 function showHoverAt(idx,pointer = null,{forceRefresh = false} ={}){
 if(idx < 0 || idx >= currentPoints.length){
@@ -40755,6 +43335,7 @@ if(pointer){
 lastPointer = pointer;
 }
 const pt = currentPoints[idx];
+ensurePointTooltipFields(pt);
 const hasIoParts = Boolean(pt.ioParts);
 if(changedIdx){
 patchAttr(hoverLine,'hidden',false);
@@ -40862,29 +43443,51 @@ let onWinResize = null;
 if(typeof ResizeObserver === 'function'){
 resizeObs = new ResizeObserver(()=>{
 invalidatePlotSvgRect();
-if(syncViewWidth()&& lastUpdateParams){
+const morphPop = findWidthMorphingPopover(plotStage);
+if(morphPop){
+bindPopoverWidthMorph(morphPop);
+morphPendingResize = true;
+return;
+}
+if(syncViewWidth()){
+if(cachedPrepared){
+renderProjectedFromPrepared(cachedPrepared,{skipMorph: true});
+} else if(lastUpdateParams){
 lastSig = '';
-lastPreSig = '';
+lastDataPreSig = '';
 update({...lastUpdateParams,_skipMorph: true});
+}
 }
 });
 resizeObs.observe(plotStage);
 } else if(typeof window !== 'undefined' && typeof window.addEventListener === 'function'){
 onWinResize =()=>{
-if(syncViewWidth()&& lastUpdateParams){
+const morphPop = findWidthMorphingPopover(plotStage);
+if(morphPop){
+bindPopoverWidthMorph(morphPop);
+morphPendingResize = true;
+return;
+}
+if(syncViewWidth()){
+if(cachedPrepared){
+renderProjectedFromPrepared(cachedPrepared,{skipMorph: true});
+} else if(lastUpdateParams){
 lastSig = '';
 update({...lastUpdateParams,_skipMorph: true});
+}
 }
 };
 window.addEventListener('resize',onWinResize);
 }
 function destroy(){
+clearMorphStretch();
 singleCurveMorphCtrl.cancel();
 multiCurveMorphCtrl.cancel();
 peakReadyArmer.cancel();
 lineTooltipCtrl.destroy();
 resizeObs?.disconnect();
 resizeObs = null;
+cachedPrepared = null;
 if(onWinResize && typeof window !== 'undefined' && typeof window.removeEventListener === 'function'){
 window.removeEventListener('resize',onWinResize);
 onWinResize = null;
@@ -40911,7 +43514,13 @@ showAgentPrefix,
 displaySettings,
 };
 currentMetric = metric;
-syncViewWidth();
+const morphPop = findWidthMorphingPopover(plotStage);
+if(morphPop){
+bindPopoverWidthMorph(morphPop);
+} else{
+clearMorphStretch();
+}
+syncViewWidth({preferTargetMorphWidth: Boolean(morphPop)});
 const accentColor = 'var(--ctx-cached)';
 patchAttr(stop1,'stop-color',accentColor);
 patchAttr(stop2,'stop-color',accentColor);
@@ -40935,9 +43544,12 @@ st &&
 patchText(emptyHintEl,t('chart.step.empty'));
 if(!matchedSteps.length){
 currentPoints =[];
+cachedPrepared = null;
+lastRenderedViewW = 0;
 patchClasses(rootEl,{'is-dense': false});
 lastSig = 'empty';
-lastPreSig = '';
+lastDataPreSig = '';
+lastLegendDataSig = '';
 lastLineMode = '';
 lastSingleLineKey = '';
 singleCurveMorphCtrl.reset();
@@ -40969,9 +43581,12 @@ for(let i = 0;i < matchedSteps.length;i += 1){
 const s = matchedSteps[i];
 preStepParts += `${s.stepIndex ?? i},${s.agentIndex ?? 0},${s.modelKey || s.modelShort || ''},${s.inputTokens || 0},${s.cacheReadTokens || 0},${s.outputTokens || 0},${s.contextTokens || 0},${s.tokPerSec ?? ''},${s.ttftSec ?? ''},${s.costUsd ?? ''},${s.anomalySig || ''};`;
 }
-const preSig = `${locale}|${viewW}|${metric}|${showAgentPrefix}|${displaySettings?.modelDisplayMode || ''}|${Boolean(displaySettings?.showUpstreamModel)}|${targetKeys.join(',')}|${extColorSig}|${preStepParts}`;
-if(preSig === lastPreSig && lastSummaryBadge){
-return{summaryBadge: lastSummaryBadge};
+const dataPreSig = `${locale}|${metric}|${showAgentPrefix}|${buildModelDisplaySettingsSig(displaySettings)}|${targetKeys.join(',')}|${extColorSig}|${preStepParts}`;
+if(dataPreSig === lastDataPreSig && cachedPrepared){
+if(lastRenderedViewW !== viewW){
+renderProjectedFromPrepared(cachedPrepared,{skipMorph: _skipMorph});
+}
+return{summaryBadge: cachedPrepared.summaryBadge};
 }
 const modelColorMap = new Map();
 const modelLabelByGroup = new Map();
@@ -41008,6 +43623,7 @@ const perModelRunningTokens = new Map();
 const perModelRunningCost = new Map();
 const perModelPrevCtx = new Map();
 const perModelStats = new Map();
+const modelDispCache = new Map();
 const rawItems = matchedSteps.map((st,idx)=>{
 const gk = getStepModelGroupKey(st);
 const inTok = Math.max(0,Number(st.inputTokens || 0));
@@ -41041,72 +43657,29 @@ Number(matchedSteps[idx - 1].outputTokens || 0)
 : ctxTok;
 const hasPrevCtx = isMultiCompare ? hasPrevModelCtx : idx > 0;
 const ctxDelta = isMultiCompare ? ctxTok - prevSameModelCtx : idx > 0 ? ctxTok - prevGlobalCtx : 0;
-const disp = resolveModelDisplayInfo(st,displaySettings,{fallback: '—'});
+const dispKey = `${st.modelKey || ''}|${st.baseModelShort || st.modelShort || ''}|${st.baseModelLabel || st.modelLabel || ''}|${st.baseModelUpstream || st.modelUpstream || st.upstreamModel || ''}|${st.responseModel || ''}|${st.isCompactionStep ? 1 : 0}`;
+let disp = modelDispCache.get(dispKey);
+if(!disp){
+disp = resolveModelDisplayInfo(st,displaySettings,{fallback: '—'});
+modelDispCache.set(dispKey,disp);
+}
 const stepTag = formatStepAxisTag(st,showAgentPrefix);
 let valid = true;
 let value = 0;
-let secondaryRight = '';
-let subDetail = '';
-let ioParts = null;
+const shownCumCost = isMultiCompare ? modelCumCost : runningCost;
 if(metric === 'totalTokens'){
 value = isMultiCompare ? modelCumTok : runningTokens;
-secondaryRight = t('chart.step.stepAdd',{tokens: formatTokens(stepTotalTok)});
-ioParts ={
-inTok: formatTokens(inTok),
-cacheTok: formatTokens(cacheTok),
-outTok: formatTokens(outTok),
-};
-subDetail = t('chart.step.ioSplit',ioParts);
 } else if(metric === 'context'){
 value = ctxTok;
-if(hasPrevCtx){
-const sign = ctxDelta >= 0 ? '+' : '-';
-secondaryRight = `${sign}${formatTokens(Math.abs(ctxDelta))}`;
-} else{
-secondaryRight = t('chart.step.cacheShort',{pct: Number(st.cacheHitPct ?? 0)});
-}
-subDetail = st.isCompactionStep
-? t('chart.step.compactionCheckpoint')
-: t('chart.step.cacheHitOut',{
-pct: Number(st.cacheHitPct ?? 0),
-outTok: formatTokens(outTok),
-});
 } else if(metric === 'tps'){
 valid = !st.isCompactionStep && Number.isFinite(st.tokPerSec)&& st.tokPerSec > 0;
 value = valid ? Number(st.tokPerSec): 0;
-secondaryRight = Number.isFinite(st.ttftSec)
-? t('chart.step.ttftShort',{sec: formatMetric(st.ttftSec,'')})
-: '';
-subDetail = valid
-? t('chart.step.outAndCtx',{
-outTok: formatTokens(outTok),
-ctxTok: formatTokens(ctxTok),
-})
-: speedReasonText(st.selectedSpeedReason)||
-(st.isCompactionStep ? t('chart.step.compactionStep'): t('chart.step.noSpeedSample'));
 } else if(metric === 'ttft'){
 valid = !st.isCompactionStep && Number.isFinite(st.ttftSec)&& st.ttftSec >= 0;
 value = valid ? Number(st.ttftSec): 0;
-secondaryRight = Number.isFinite(st.tokPerSec)? formatSpeedMetric(st.tokPerSec,' tok/s'): '';
-subDetail = valid
-? t('chart.step.ctxAndCache',{
-ctxTok: formatTokens(ctxTok),
-pct: Number(st.cacheHitPct ?? 0),
-})
-: st.isCompactionStep
-? t('chart.step.compactionStep')
-: t('chart.step.noTtftSample');
 } else if(metric === 'cost'){
 valid = stepCost !== null;
 value = valid ? stepCost : 0;
-const shownCumCost = isMultiCompare ? modelCumCost : runningCost;
-secondaryRight = t('chart.step.cumCost',{
-cost: formatUsd(shownCumCost,{precise: shownCumCost > 0 && shownCumCost < 0.1}),
-});
-subDetail = t('chart.step.cacheAndStepTok',{
-pct: Number(st.cacheHitPct ?? 0),
-tokens: formatTokens(stepTotalTok),
-});
 }
 if(valid){
 validSum += value;
@@ -41124,7 +43697,7 @@ stStat.cumTok = modelCumTok;
 stStat.cumCost = modelCumCost;
 }
 const dotColor = modelColorMap.get(gk)|| accentColor;
-const anomalySummary = formatStepAnomalyInlineSummary(st.anomaly);
+const anomalySummary = st.anomaly ? formatStepAnomalyInlineSummary(st.anomaly): '';
 return{
 idx,
 st,
@@ -41135,9 +43708,19 @@ dotColor,
 hoverColor: isMultiCompare ? dotColor : accentColor,
 valid,
 value,
-secondaryRight,
-subDetail,
-ioParts,
+secondaryRight: '',
+subDetail: '',
+ioParts: null,
+_tipReady: false,
+_metric: metric,
+_inTok: inTok,
+_cacheTok: cacheTok,
+_outTok: outTok,
+_stepTotalTok: stepTotalTok,
+_ctxTok: ctxTok,
+_hasPrevCtx: hasPrevCtx,
+_ctxDelta: ctxDelta,
+_shownCumCost: shownCumCost,
 anomalySummary,
 anomalySeverity: st.anomaly?.severity || '',
 };
@@ -41150,20 +43733,107 @@ maxVal = rawItems[i].value;
 peakIdx = i;
 }
 }
+const denom = maxVal > 0 ? maxVal : 1;
+for(let i = 0;i < rawItems.length;i += 1){
+const item = rawItems[i];
+const ratio = item.valid && maxVal > 0 ? item.value / denom : 0;
+item.y = item.valid ? BOTTOM_Y - ratio * SPAN_Y : BOTTOM_Y;
+}
+const colorSig = Array.from(modelColorMap.entries())
+.map(([k,v])=> `${k}=${v}`)
+.join(',');
+const dataSig =
+`${locale}|${metric}|${showAgentPrefix}|${isMultiCompare ? 'multi' : 'single'}:${targetKeys.join(',')}|${colorSig}|` +
+rawItems
+.map(
+(p)=>
+`${p.stepTag}:${p.modelText}:${p.valid ? p.value.toFixed(4): 'x'}:${p.st?.anomalySig || ''}`
+)
+.join('|');
+let summaryBadge = t('chart.step.stepsCount',{count: matchedSteps.length});
+const activeCompareCount = isMultiCompare ? targetKeys.length : 1;
+const multiPrefix = isMultiCompare
+? t('chart.step.multiPrefix',{count: activeCompareCount})
+: '';
+if(metric === 'totalTokens'){
+summaryBadge = t('chart.step.sumTokens',{
+prefix: multiPrefix,
+tokens: formatTokens(runningTokens),
+});
+} else if(metric === 'context'){
+const lastCtx = rawItems[rawItems.length - 1]?.value || 0;
+summaryBadge = isMultiCompare
+? t('chart.step.peakTokens',{prefix: multiPrefix,tokens: formatTokens(maxVal)})
+: t('chart.step.currentCtx',{tokens: formatTokens(lastCtx)});
+} else if(metric === 'tps'){
+summaryBadge =
+validCount > 0
+? t('chart.step.meanTps',{
+prefix: multiPrefix,
+val:(validSum / validCount).toFixed(1),
+})
+: t('chart.step.noValidSamples');
+} else if(metric === 'ttft'){
+summaryBadge =
+validCount > 0
+? t('chart.step.meanSec',{
+prefix: multiPrefix,
+val:(validSum / validCount).toFixed(1),
+})
+: t('chart.step.noValidSamples');
+} else if(metric === 'cost'){
+summaryBadge = t('chart.step.sumCost',{
+prefix: multiPrefix,
+cost: formatUsd(runningCost,{precise: runningCost > 0 && runningCost < 0.1}),
+});
+}
+cachedPrepared ={
+rawItems,
+maxVal,
+peakIdx,
+isMultiCompare,
+isPooledAll,
+targetKeys,
+modelColorMap,
+modelLabelByGroup,
+perModelStats,
+metric,
+accentColor,
+dataSig,
+summaryBadge,
+};
+lastDataPreSig = dataPreSig;
+lastSummaryBadge = summaryBadge;
+renderProjectedFromPrepared(cachedPrepared,{skipMorph: _skipMorph});
+return{summaryBadge};
+}
+function renderProjectedFromPrepared(prepared,{skipMorph = false} ={}){
+const{
+rawItems,
+maxVal,
+peakIdx,
+isMultiCompare,
+isPooledAll,
+targetKeys,
+modelColorMap,
+modelLabelByGroup,
+perModelStats,
+metric,
+accentColor,
+dataSig,
+} = prepared;
 currentMaxVal = maxVal;
 const{leftX,rightX,spanX} = resolvePlotBounds(viewW);
 const maxPlotPoints = Math.max(128,Math.min(256,Math.floor(spanX / 2.1)));
-const denom = maxVal > 0 ? maxVal : 1;
 const isSingle = rawItems.length === 1;
-const points = rawItems.map((item,i)=>{
-const x = isSingle
-?(leftX + rightX)/ 2
-: leftX +(i / Math.max(1,rawItems.length - 1))* spanX;
-const ratio = item.valid && maxVal > 0 ? item.value / denom : 0;
-const y = item.valid ? BOTTOM_Y - ratio * SPAN_Y : BOTTOM_Y;
-return{...item,x,y};
-});
-const validPoints = points.filter((p)=> p.valid);
+const xStep = rawItems.length > 1 ? spanX /(rawItems.length - 1): 0;
+const validPoints =[];
+for(let i = 0;i < rawItems.length;i += 1){
+const item = rawItems[i];
+item.x = isSingle ?(leftX + rightX)/ 2 : leftX + i * xStep;
+if(item.valid)validPoints.push(item);
+}
+const points = rawItems;
 let hoverPoints = points;
 if(isMultiCompare){
 if(points.length > maxPlotPoints * targetKeys.length){
@@ -41185,17 +43855,7 @@ patchClasses(rootEl,{
 : hoverPoints.length > 120,
 });
 patchAttr(emptyHintEl,'hidden',validPoints.length > 0);
-const colorSig = Array.from(modelColorMap.entries())
-.map(([k,v])=> `${k}=${v}`)
-.join(',');
-const sig =
-`${locale}|${viewW}|${metric}|${showAgentPrefix}|${isMultiCompare ? 'multi' : 'single'}:${targetKeys.join(',')}|${colorSig}|` +
-points
-.map(
-(p)=>
-`${p.stepTag}:${p.modelText}:${p.valid ? p.value.toFixed(4): 'x'}:${p.st?.anomalySig || ''}`
-)
-.join('|');
+const sig = `${viewW}|${dataSig}`;
 if(sig !== lastSig){
 lastSig = sig;
 while(dotsGroup.firstChild)dotsGroup.removeChild(dotsGroup.firstChild);
@@ -41288,7 +43948,7 @@ items: morphItems,
 leftX,
 spanX,
 bottomY: BOTTOM_Y,
-skipMorph: _skipMorph,
+skipMorph,
 allowBaselineEntry: true,
 });
 } else{
@@ -41332,7 +43992,7 @@ linePath,
 areaPath,
 finalLineD: lineD,
 finalAreaD: areaD,
-skipMorph: _skipMorph,
+skipMorph,
 });
 } else{
 const lineD = buildSplinePath(plotValidPoints);
@@ -41348,7 +44008,7 @@ linePath,
 areaPath,
 finalLineD: lineD,
 finalAreaD: areaD,
-skipMorph: _skipMorph,
+skipMorph,
 });
 }
 }
@@ -41433,6 +44093,8 @@ showHoverAt(tIdx,null);
 xAxisEl.appendChild(tickEl);
 tickElsByIdx.set(tIdx,tickEl);
 }
+if(dataSig !== lastLegendDataSig){
+lastLegendDataSig = dataSig;
 while(modelLegendEl.firstChild)modelLegendEl.removeChild(modelLegendEl.firstChild);
 if(isMultiCompare){
 patchAttr(modelLegendEl,'hidden',false);
@@ -41480,6 +44142,7 @@ h('span',{text: modelLabelByGroup.get(gk)|| gk}),
 }
 }
 }
+}
 if(peakIdx >= 0 && validPoints.length > 0 && maxVal > 0){
 const peakPt = points[peakIdx];
 patchText(
@@ -41502,46 +44165,7 @@ clearHover();
 } else if(hoveredIdx >= 0){
 showHoverAt(hoveredIdx,lastPointer,{forceRefresh: true});
 }
-let summaryBadge = t('chart.step.stepsCount',{count: matchedSteps.length});
-const activeCompareCount = isMultiCompare ? targetKeys.length : 1;
-const multiPrefix = isMultiCompare
-? t('chart.step.multiPrefix',{count: activeCompareCount})
-: '';
-if(metric === 'totalTokens'){
-summaryBadge = t('chart.step.sumTokens',{
-prefix: multiPrefix,
-tokens: formatTokens(runningTokens),
-});
-} else if(metric === 'context'){
-const lastCtx = points[points.length - 1]?.value || 0;
-summaryBadge = isMultiCompare
-? t('chart.step.peakTokens',{prefix: multiPrefix,tokens: formatTokens(maxVal)})
-: t('chart.step.currentCtx',{tokens: formatTokens(lastCtx)});
-} else if(metric === 'tps'){
-summaryBadge =
-validCount > 0
-? t('chart.step.meanTps',{
-prefix: multiPrefix,
-val:(validSum / validCount).toFixed(1),
-})
-: t('chart.step.noValidSamples');
-} else if(metric === 'ttft'){
-summaryBadge =
-validCount > 0
-? t('chart.step.meanSec',{
-prefix: multiPrefix,
-val:(validSum / validCount).toFixed(1),
-})
-: t('chart.step.noValidSamples');
-} else if(metric === 'cost'){
-summaryBadge = t('chart.step.sumCost',{
-prefix: multiPrefix,
-cost: formatUsd(runningCost,{precise: runningCost > 0 && runningCost < 0.1}),
-});
-}
-lastPreSig = preSig;
-lastSummaryBadge = summaryBadge;
-return{summaryBadge};
+lastRenderedViewW = viewW;
 }
 return{el: rootEl,update,destroy};
 }
@@ -41655,10 +44279,18 @@ let currentMetric = 'tps';
 let hoveredIdx = -1;
 let lastFitPointer = null;
 let lastSig = '';
+let lastDataPreSig = '';
+let lastLegendDataSig = '';
+let cachedPrepared = null;
+let lastRenderedViewW = 0;
 let lastUpdateParams = null;
 let fitCacheMetric = '';
+let morphPopoverEl = null;
+let morphPendingResize = false;
 const fitCache = new Map();
 const multiFitNodesByKey = new Map();
+const scatterDotPool =[];
+let activeScatterDotCount = 0;
 const fitMorphCtrl = createFitGridMorphController();
 let lastFitMode = '';
 let lastSingleFitKey = '';
@@ -41687,19 +44319,143 @@ span: 0.5,
 fitCache.set(key,{xs,ys,result});
 return result;
 }
-function syncViewWidth(){
-const measured = Math.round(
+function clearScatterCircles(){
+for(let i = 0;i < activeScatterDotCount;i += 1){
+const dot = scatterDotPool[i];
+if(dot.parentNode === scatterGroup){
+scatterGroup.removeChild(dot);
+}
+}
+activeScatterDotCount = 0;
+while(scatterGroup.firstChild){
+scatterGroup.removeChild(scatterGroup.firstChild);
+}
+}
+function syncScatterCircles(specs,dotRadius){
+const needed = specs.length;
+const frag =
+needed > activeScatterDotCount && typeof document.createDocumentFragment === 'function'
+? document.createDocumentFragment()
+: null;
+let appendedToFrag = 0;
+for(let i = 0;i < needed;i += 1){
+const spec = specs[i];
+let dot = scatterDotPool[i];
+if(!dot){
+dot = document.createElementNS(SVG_NS,'circle');
+scatterDotPool.push(dot);
+}
+patchAttr(dot,'cx',spec.cx);
+patchAttr(dot,'cy',spec.cy);
+patchAttr(dot,'r',dotRadius);
+patchAttr(dot,'class',spec.className);
+if(spec.colorVar){
+patchStyleVar(dot,'--sstep-fit-accent',spec.colorVar);
+} else if(dot.style?.getPropertyValue?.('--sstep-fit-accent')){
+dot.style.removeProperty?.('--sstep-fit-accent');
+}
+if(dot.parentNode !== scatterGroup){
+if(frag){
+frag.appendChild(dot);
+appendedToFrag += 1;
+} else{
+scatterGroup.appendChild(dot);
+}
+}
+}
+if(frag && appendedToFrag > 0){
+scatterGroup.appendChild(frag);
+}
+for(let i = needed;i < activeScatterDotCount;i += 1){
+const extra = scatterDotPool[i];
+if(extra.parentNode === scatterGroup){
+scatterGroup.removeChild(extra);
+}
+}
+activeScatterDotCount = needed;
+const maxRetained = Math.max(256,needed * 2);
+if(scatterDotPool.length > maxRetained){
+scatterDotPool.length = maxRetained;
+}
+}
+function syncViewWidth({preferTargetMorphWidth = false} ={}){
+const rawMeasured = Math.round(
 plotStage.clientWidth ||
 svg.clientWidth ||
 plotStage.getBoundingClientRect?.()?.width ||
 0
 );
+let measured = rawMeasured;
+if(preferTargetMorphWidth && rawMeasured >= 160){
+const delta = resolvePopoverMorphWidthDelta(plotStage);
+if(delta !== 0){
+measured = Math.max(160,Math.round(rawMeasured + delta));
+}
+}
 if(measured >= 160 && measured !== viewW){
 viewW = measured;
 svg.setAttribute('viewBox',`0 0 ${viewW} ${VIEW_H}`);
 return true;
 }
 return false;
+}
+function clearMorphStretch(){
+if(svg.hasAttribute('preserveAspectRatio')){
+svg.removeAttribute('preserveAspectRatio');
+}
+if(morphPopoverEl){
+morphPopoverEl.removeEventListener?.(POPOVER_WIDTH_SETTLED_EVENT,onPopoverWidthSettled);
+morphPopoverEl = null;
+}
+morphPendingResize = false;
+}
+function onPopoverWidthSettled(){
+const hadPending = morphPendingResize;
+clearMorphStretch();
+cachedFitSvgRect = null;
+fitTooltipCtrl.invalidateRects();
+const widthChanged = syncViewWidth();
+if((widthChanged || hadPending)&& cachedPrepared && lastRenderedViewW !== viewW){
+renderProjectedFromPrepared(cachedPrepared,{skipMorph: true});
+} else if(widthChanged && lastUpdateParams){
+lastSig = '';
+lastDataPreSig = '';
+update({...lastUpdateParams,_skipMorph: true});
+}
+}
+function bindPopoverWidthMorph(popEl){
+if(!popEl)return;
+if(morphPopoverEl !== popEl){
+if(morphPopoverEl){
+morphPopoverEl.removeEventListener?.(POPOVER_WIDTH_SETTLED_EVENT,onPopoverWidthSettled);
+}
+morphPopoverEl = popEl;
+popEl.addEventListener?.(POPOVER_WIDTH_SETTLED_EVENT,onPopoverWidthSettled);
+}
+patchAttr(svg,'preserveAspectRatio','none');
+}
+function ensureSampleCompareHint(sp){
+if(sp._compareHintReady)return;
+sp._compareHintReady = true;
+const seriesList = sp._peerSeriesList;
+if(!seriesList || seriesList.length < 2)return;
+const peerParts =[];
+for(const other of seriesList){
+if(other.key === sp._seriesKey)continue;
+const interp = interpolateSeriesGridFit(other.pubFit.grid,sp.xVal);
+if(interp !== null){
+peerParts.push(`${other.label} ${formatChartMetricCompact(sp._metric,interp)}`);
+} else{
+peerParts.push(
+t('chart.fit.peerMean',{
+label: other.label,
+val: formatChartMetricCompact(sp._metric,other.pubFit.mean),
+})
+);
+}
+}
+sp.compareHint =
+peerParts.length > 0 ? t('chart.fit.peerCompare',{peers: peerParts.join(' · ')}): '';
 }
 function showHoverAt(idx,pointer = null,{forceRefresh = false} ={}){
 if(idx < 0 || idx >= currentSamples.length){
@@ -41713,6 +44469,7 @@ if(pointer){
 lastFitPointer = pointer;
 }
 const sp = currentSamples[idx];
+ensureSampleCompareHint(sp);
 if(changedIdx){
 patchAttr(hoverLine,'hidden',false);
 patchAttr(hoverLine,'x1',sp.x.toFixed(1));
@@ -41832,26 +44589,51 @@ if(typeof ResizeObserver === 'function'){
 resizeObs = new ResizeObserver(()=>{
 cachedFitSvgRect = null;
 fitTooltipCtrl.invalidateRects();
-if(syncViewWidth()&& lastUpdateParams){
+const morphPop = findWidthMorphingPopover(plotStage);
+if(morphPop){
+bindPopoverWidthMorph(morphPop);
+morphPendingResize = true;
+return;
+}
+if(syncViewWidth()){
+if(cachedPrepared){
+renderProjectedFromPrepared(cachedPrepared,{skipMorph: true});
+} else if(lastUpdateParams){
 lastSig = '';
+lastDataPreSig = '';
 update({...lastUpdateParams,_skipMorph: true});
+}
 }
 });
 resizeObs.observe(plotStage);
 } else if(typeof window !== 'undefined' && typeof window.addEventListener === 'function'){
 onWinResize =()=>{
-if(syncViewWidth()&& lastUpdateParams){
+const morphPop = findWidthMorphingPopover(plotStage);
+if(morphPop){
+bindPopoverWidthMorph(morphPop);
+morphPendingResize = true;
+return;
+}
+if(syncViewWidth()){
+if(cachedPrepared){
+renderProjectedFromPrepared(cachedPrepared,{skipMorph: true});
+} else if(lastUpdateParams){
 lastSig = '';
 update({...lastUpdateParams,_skipMorph: true});
+}
 }
 };
 window.addEventListener('resize',onWinResize);
 }
 function destroy(){
+clearMorphStretch();
 fitMorphCtrl.cancel();
 fitTooltipCtrl.destroy();
 resizeObs?.disconnect();
 resizeObs = null;
+cachedPrepared = null;
+scatterDotPool.length = 0;
+activeScatterDotCount = 0;
 if(onWinResize && typeof window !== 'undefined' && typeof window.removeEventListener === 'function'){
 window.removeEventListener('resize',onWinResize);
 onWinResize = null;
@@ -41982,7 +44764,13 @@ showAgentPrefix,
 displaySettings,
 };
 currentMetric = metric;
-syncViewWidth();
+const morphPop = findWidthMorphingPopover(plotStage);
+if(morphPop){
+bindPopoverWidthMorph(morphPop);
+} else{
+clearMorphStretch();
+}
+syncViewWidth({preferTargetMorphWidth: Boolean(morphPop)});
 patchStyleVar(rootEl,'--sstep-fit-accent','var(--ctx-cached)');
 const rawKeys =
 Array.isArray(modelGroupKeys)&& modelGroupKeys.length > 0
@@ -41994,7 +44782,41 @@ const targetKeys = isPooledAll
 : Array.from(new Set(rawKeys.map((k)=> String(k || '')).filter(Boolean)));
 const targetKeySet = new Set(targetKeys);
 const isMultiCompare = !isPooledAll && targetKeys.length >= 2;
+const locale = getEffectiveLocale();
+patchText(emptyHintEl,t('chart.fit.empty'));
+patchText(obsLegendTextEl,t('chart.fit.observed'));
+patchText(olsLegendTextEl,t('chart.fit.olsLinear'));
+const extColorSig = modelColorByGroup
+? Array.from(modelColorByGroup.entries())
+.map(([k,v])=> `${k}=${v}`)
+.join(',')
+: '';
+let preStepParts = `${steps.length}:`;
+for(let i = 0;i < steps.length;i += 1){
+const s = steps[i];
+if(!s || typeof s !== 'object')continue;
+const metricRaw =
+metric === 'tps'
+? s.tokPerSec ?? ''
+: metric === 'ttft'
+? s.ttftSec ?? ''
+: metric === 'cache'
+? s.cacheHitPct ?? ''
+: s.costUsd ?? '';
+preStepParts += `${s.stepIndex ?? i},${s.agentIndex ?? 0},${s.isFailedAttemptStep ? 1 : 0},${s.isCompactionStep ? 1 : 0},${s.modelKey || s.modelShort || s.modelLabel || ''},${metricRaw},${s.contextTokens || 0},${s.cacheHitPct ?? ''},${s.anomalySig || ''};`;
+}
+const dataPreSig = `${locale}|${metric}|${showAgentPrefix}|${buildModelDisplaySettingsSig(displaySettings)}|${targetKeys.join(',')}|${extColorSig}|${preStepParts}`;
+if(dataPreSig === lastDataPreSig && cachedPrepared){
+if(lastRenderedViewW !== viewW){
+renderProjectedFromPrepared(cachedPrepared,{skipMorph: _skipMorph});
+}
+return{
+sampleCount: cachedPrepared.sampleCount,
+summaryBadge: cachedPrepared.summaryBadge,
+};
+}
 const matchedItems =[];
+const modelDispCache = new Map();
 let prevXVal = -Infinity;
 for(let idx = 0;idx < steps.length;idx++){
 const st = steps[idx];
@@ -42024,7 +44846,12 @@ valid = Number.isFinite(Number(st.costUsd))&& Number(st.costUsd)>= 0;
 rawVal = valid ? Number(st.costUsd): 0;
 }
 if(valid){
-const disp = resolveModelDisplayInfo(st,displaySettings,{fallback: '—'});
+const dispKey = `${st.modelKey || ''}|${st.baseModelShort || st.modelShort || ''}|${st.baseModelLabel || st.modelLabel || ''}|${st.baseModelUpstream || st.modelUpstream || st.upstreamModel || ''}|${st.responseModel || ''}|${st.isCompactionStep ? 1 : 0}`;
+let disp = modelDispCache.get(dispKey);
+if(!disp){
+disp = resolveModelDisplayInfo(st,displaySettings,{fallback: '—'});
+modelDispCache.set(dispKey,disp);
+}
 matchedItems.push({
 st,
 gk,
@@ -42032,15 +44859,11 @@ xVal: globalX,
 rawVal,
 stepTag: formatStepAxisTag(st,showAgentPrefix),
 modelText: disp.baseText || disp.text,
-anomalySummary: formatStepAnomalyInlineSummary(st.anomaly),
+anomalySummary: st.anomaly ? formatStepAnomalyInlineSummary(st.anomaly): '',
 anomalySeverity: st.anomaly?.severity || '',
 });
 }
 }
-const locale = getEffectiveLocale();
-patchText(emptyHintEl,t('chart.fit.empty'));
-patchText(obsLegendTextEl,t('chart.fit.observed'));
-patchText(olsLegendTextEl,t('chart.fit.olsLinear'));
 if(fitCacheMetric !== metric){
 fitCache.clear();
 fitCacheMetric = metric;
@@ -42051,6 +44874,10 @@ if(isMultiCompare ? !targetKeySet.has(key): key !== null)fitCache.delete(key);
 if(matchedItems.length === 0){
 fitCache.clear();
 fitMorphCtrl.reset();
+cachedPrepared = null;
+lastDataPreSig = '';
+lastLegendDataSig = '';
+lastRenderedViewW = 0;
 lastFitMode = '';
 lastSingleFitKey = '';
 currentSamples =[];
@@ -42064,7 +44891,7 @@ nodes.curveEl.remove();
 }
 while(gridGroup.firstChild)gridGroup.removeChild(gridGroup.firstChild);
 while(axesGroup.firstChild)axesGroup.removeChild(axesGroup.firstChild);
-while(scatterGroup.firstChild)scatterGroup.removeChild(scatterGroup.firstChild);
+clearScatterCircles();
 patchAttr(singleLegendEl,'hidden',false);
 patchAttr(multiLegendEl,'hidden',true);
 patchAttr(emptyHintEl,'hidden',false);
@@ -42098,11 +44925,6 @@ rawYs,
 pubFit,
 });
 }
-patchAttr(singleLegendEl,'hidden',true);
-patchAttr(multiLegendEl,'hidden',false);
-patchAttr(ciBandPath,'d','');
-patchAttr(fitPath,'d','');
-patchAttr(olsLine,'hidden',true);
 const allXs = matchedItems.map((d)=> d.xVal);
 let dataMin = Infinity;
 let dataMax = -Infinity;
@@ -42124,39 +44946,18 @@ tickCount: 4,
 const yRange = Math.max(1e-9,yScale.max - yScale.min);
 const mapY =(v)=>
 BOTTOM_Y -((clampValue(v,yScale.min,yScale.max)- yScale.min)/ yRange)* SPAN_Y;
-const{plotLeft,plotRight,plotSpanX} = resolveFitBounds(viewW);
 const xMin = allXs[0];
 const xMax = allXs[allXs.length - 1];
 const isSingle = matchedItems.length === 1 || xMax - xMin <= 1e-9;
-const mapX =(xv)=>
-isSingle
-?(plotLeft + plotRight)/ 2
-: plotLeft +((xv - xMin)/(xMax - xMin))* plotSpanX;
-const combinedSamples =[];
+let totalSampleCount = 0;
 for(const s of seriesList){
-const sSamples = s.items.map((item,i)=>{
-const x = mapX(item.xVal);
+const baseSamples = s.items.map((item,i)=>{
 const rawY = mapY(item.rawVal);
 const fitVal = s.pubFit.sampleFits[i];
 const fitY = mapY(fitVal);
-const peerParts =[];
-for(const other of seriesList){
-if(other.key === s.key)continue;
-const interp = interpolateSeriesGridFit(other.pubFit.grid,item.xVal);
-if(interp !== null){
-peerParts.push(`${other.label} ${formatChartMetricCompact(metric,interp)}`);
-} else{
-peerParts.push(
-t('chart.fit.peerMean',{
-label: other.label,
-val: formatChartMetricCompact(metric,other.pubFit.mean),
-})
-);
-}
-}
 return{
 ...item,
-x,
+x: 0,
 rawY,
 fitVal,
 fitY,
@@ -42164,24 +44965,23 @@ ciLow: s.pubFit.sampleCiLow[i],
 ciHigh: s.pubFit.sampleCiHigh[i],
 ciHalf: s.pubFit.sampleCiHalf[i],
 seriesColor: s.colorVar,
-compareHint:
-peerParts.length > 0
-? t('chart.fit.peerCompare',{peers: peerParts.join(' · ')})
-: '',
+compareHint: '',
+_compareHintReady: false,
+_peerSeriesList: seriesList,
+_seriesKey: s.key,
+_metric: metric,
 };
 });
-s.samples = sSamples;
-combinedSamples.push(...sSamples);
+s.baseSamples = baseSamples;
+totalSampleCount += baseSamples.length;
 }
-combinedSamples.sort((a,b)=> a.x - b.x || a.xVal - b.xVal);
-currentSamples = combinedSamples;
-const sig =
-`multi|${locale}|${viewW}|${targetKeys.join(',')}|${metric}|${showAgentPrefix}|${yScale.min.toFixed(4)}|${yScale.max.toFixed(4)}|` +
+const dataSig =
+`multi|${locale}|${targetKeys.join(',')}|${metric}|${showAgentPrefix}|${yScale.min.toFixed(4)}|${yScale.max.toFixed(4)}|` +
 seriesList
 .map(
 (s)=>
 `${s.key}:${s.colorVar}:` +
-s.samples
+s.baseSamples
 .map(
 (p)=>
 `${p.xVal}:${p.rawVal.toFixed(3)}:${p.fitVal.toFixed(3)}:${p.st?.anomalySig || ''}`
@@ -42189,6 +44989,181 @@ s.samples
 .join(',')
 )
 .join('||');
+const fitStatsTitle = seriesList
+.map((s)=>{
+const rSign = s.pubFit.r >= 0 ? '+' : '';
+return `${s.label}: n=${s.baseSamples.length}, r=${rSign}${s.pubFit.r.toFixed(2)}, R²=${s.pubFit.r2.toFixed(2)}`;
+})
+.join(' | ');
+const fitStatsText =
+seriesList.length <= 2
+? seriesList.map((s)=> `R²=${s.pubFit.r2.toFixed(2)}`).join(' · ')
+: t('chart.fit.curvesCount',{count: seriesList.length});
+const summaryBadge = t('chart.fit.multiBadge',{
+steps: totalSampleCount,
+models: seriesList.length,
+});
+cachedPrepared ={
+isMultiCompare: true,
+locale,
+metric,
+showAgentPrefix,
+minBound,
+maxBound,
+yScale,
+yRange,
+allXs,
+xMin,
+xMax,
+isSingle,
+seriesList,
+dataSig,
+fitStatsText,
+fitStatsTitle,
+sampleCount: totalSampleCount,
+summaryBadge,
+};
+lastDataPreSig = dataPreSig;
+renderProjectedFromPrepared(cachedPrepared,{skipMorph: _skipMorph});
+return{sampleCount: totalSampleCount,summaryBadge};
+}
+
+const nextSingleFitKey = isPooledAll ? '__all__' : targetKeys[0]|| '__all__';
+const filtered = matchedItems;
+const xs = filtered.map((d)=> d.xVal);
+const rawYs = filtered.map((d)=> d.rawVal);
+const pubFit = reusePublicationFit(null,xs,rawYs,maxBound,false);
+let dataMin = Infinity;
+let dataMax = -Infinity;
+for(let i = 0;i < filtered.length;i++){
+if(rawYs[i]< dataMin)dataMin = rawYs[i];
+if(rawYs[i]> dataMax)dataMax = rawYs[i];
+}
+for(const g of pubFit.grid){
+if(g.ciLow < dataMin)dataMin = g.ciLow;
+if(g.ciHigh > dataMax)dataMax = g.ciHigh;
+}
+const yScale = computeNiceYScale(dataMin,dataMax,{
+minBound,
+maxBound,
+tickCount: 4,
+});
+const yRange = Math.max(1e-9,yScale.max - yScale.min);
+const mapY =(v)=>
+BOTTOM_Y -((clampValue(v,yScale.min,yScale.max)- yScale.min)/ yRange)* SPAN_Y;
+const xMin = xs[0];
+const xMax = xs[xs.length - 1];
+const isSingle = filtered.length === 1 || xMax - xMin <= 1e-9;
+const baseSamples = filtered.map((item,i)=>{
+const rawY = mapY(item.rawVal);
+const fitVal = pubFit.sampleFits[i];
+const fitY = mapY(fitVal);
+return{
+...item,
+x: 0,
+rawY,
+fitVal,
+fitY,
+ciLow: pubFit.sampleCiLow[i],
+ciHigh: pubFit.sampleCiHigh[i],
+ciHalf: pubFit.sampleCiHalf[i],
+seriesColor: 'var(--accent-primary)',
+compareHint: '',
+};
+});
+const dataSig =
+`single|${locale}|${targetKeys[0]}|${metric}|${showAgentPrefix}|${yScale.min.toFixed(4)}|${yScale.max.toFixed(4)}|` +
+baseSamples
+.map(
+(s)=> `${s.xVal}:${s.rawVal.toFixed(4)}:${s.fitVal.toFixed(4)}:${s.st?.anomalySig || ''}`
+)
+.join('|');
+const summaryBadge = t('chart.fit.singleBadge',{
+steps: baseSamples.length,
+mean: formatChartMetricCompact(metric,pubFit.mean),
+});
+let fitStatsText = `n = ${baseSamples.length}`;
+let fitStatsTitle = '';
+if(baseSamples.length >= 2){
+const rSign = pubFit.r >= 0 ? '+' : '';
+const slopeSign = pubFit.slope >= 0 ? '+' : '';
+fitStatsText = `r = ${rSign}${pubFit.r.toFixed(2)} · R² = ${pubFit.r2.toFixed(2)}`;
+fitStatsTitle = t('chart.fit.olsTitle',{
+slope: `${slopeSign}${pubFit.slope.toFixed(3)}`,
+intercept: pubFit.intercept.toFixed(2),
+sd: pubFit.sd.toFixed(2),
+});
+}
+cachedPrepared ={
+isMultiCompare: false,
+locale,
+metric,
+showAgentPrefix,
+minBound,
+maxBound,
+yScale,
+yRange,
+allXs: xs,
+xMin,
+xMax,
+isSingle,
+nextSingleFitKey,
+pubFit,
+baseSamples,
+fitMethodLabel: pubFit.method === 'LOESS' ? t('chart.fit.loess'): t('chart.fit.olsReg'),
+hideOlsLegend: filtered.length < 6,
+dataSig,
+fitStatsText,
+fitStatsTitle,
+sampleCount: baseSamples.length,
+summaryBadge,
+};
+lastDataPreSig = dataPreSig;
+renderProjectedFromPrepared(cachedPrepared,{skipMorph: _skipMorph});
+return{sampleCount: baseSamples.length,summaryBadge};
+}
+function renderProjectedFromPrepared(prepared,{skipMorph = false} ={}){
+const{
+isMultiCompare,
+metric,
+showAgentPrefix,
+minBound,
+maxBound,
+yScale,
+yRange,
+allXs,
+xMin,
+xMax,
+isSingle,
+dataSig,
+fitStatsText,
+fitStatsTitle,
+} = prepared;
+const mapY =(v)=>
+BOTTOM_Y -((clampValue(v,yScale.min,yScale.max)- yScale.min)/ yRange)* SPAN_Y;
+const{plotLeft,plotRight,plotSpanX} = resolveFitBounds(viewW);
+const xSpan = xMax - xMin;
+const mapX =(xv)=>
+isSingle ?(plotLeft + plotRight)/ 2 : plotLeft +((xv - xMin)/ xSpan)* plotSpanX;
+if(isMultiCompare){
+const{seriesList} = prepared;
+patchAttr(singleLegendEl,'hidden',true);
+patchAttr(multiLegendEl,'hidden',false);
+patchAttr(ciBandPath,'d','');
+patchAttr(fitPath,'d','');
+patchAttr(olsLine,'hidden',true);
+const combinedSamples =[];
+for(const s of seriesList){
+const sSamples = s.baseSamples;
+for(let i = 0;i < sSamples.length;i += 1){
+const sp = sSamples[i];
+sp.x = mapX(sp.xVal);
+combinedSamples.push(sp);
+}
+}
+combinedSamples.sort((a,b)=> a.x - b.x || a.xVal - b.xVal);
+currentSamples = combinedSamples;
+const sig = `${viewW}|${dataSig}`;
 if(sig !== lastSig){
 lastSig = sig;
 renderFitAxesAndGrid({
@@ -42202,20 +45177,16 @@ plotRight,
 metric,
 showAgentPrefix,
 });
-while(scatterGroup.firstChild)scatterGroup.removeChild(scatterGroup.firstChild);
 const dotRadius =
 combinedSamples.length > 80 ? '1.8' : combinedSamples.length > 36 ? '2.1' : '2.4';
 const dedupOverdraw = combinedSamples.length > 200;
-const scatterTarget =
-typeof document.createDocumentFragment === 'function'
-? document.createDocumentFragment()
-: scatterGroup;
+const scatterSpecs =[];
 const anomalyOverlayDots =[];
 const activeFitKeys = new Set();
 const fitMorphItems =[];
 for(const s of seriesList){
 const binCounts = dedupOverdraw ? new Map(): null;
-for(const sp of s.samples){
+for(const sp of s.baseSamples){
 if(sp.anomalySummary){
 anomalyOverlayDots.push(sp);
 continue;
@@ -42226,13 +45197,12 @@ const prevCnt = binCounts.get(binKey)|| 0;
 if(prevCnt >= 6)continue;
 binCounts.set(binKey,prevCnt + 1);
 }
-const dot = document.createElementNS(SVG_NS,'circle');
-dot.setAttribute('cx',sp.x.toFixed(1));
-dot.setAttribute('cy',sp.rawY.toFixed(1));
-dot.setAttribute('r',dotRadius);
-dot.setAttribute('class','sstep-scatter-dot is-multi');
-patchStyleVar(dot,'--sstep-fit-accent',s.colorVar);
-scatterTarget.appendChild(dot);
+scatterSpecs.push({
+cx: sp.x.toFixed(1),
+cy: sp.rawY.toFixed(1),
+className: 'sstep-scatter-dot is-multi',
+colorVar: s.colorVar,
+});
 }
 activeFitKeys.add(s.key);
 let nodes = multiFitNodesByKey.get(s.key);
@@ -42247,8 +45217,8 @@ multiFitNodesByKey.set(s.key,nodes);
 }
 patchStyleVar(nodes.bandEl,'--sstep-fit-accent',s.colorVar);
 patchStyleVar(nodes.curveEl,'--sstep-fit-accent',s.colorVar);
-if(s.samples.length === 1){
-const sp = s.samples[0];
+if(s.baseSamples.length === 1){
+const sp = s.baseSamples[0];
 const segHalf = Math.min(12,plotSpanX * 0.04);
 const x1 = Math.max(plotLeft,sp.x - segHalf);
 const x2 = Math.min(plotRight,sp.x + segHalf);
@@ -42278,7 +45248,7 @@ lowY: mapY(g.ciLow),
 highY: mapY(g.ciHigh),
 }));
 let bandD = '';
-if(s.samples.length >= 3){
+if(s.baseSamples.length >= 3){
 bandD = `M ${gridPts[0].x.toFixed(1)} ${gridPts[0].highY.toFixed(1)}`;
 for(let i = 1;i < gridPts.length;i++){
 bandD += ` L ${gridPts[i].x.toFixed(1)} ${gridPts[i].highY.toFixed(1)}`;
@@ -42328,7 +45298,7 @@ lastFitMode = 'multi';
 lastSingleFitKey = '';
 fitMorphCtrl.morphFits({
 items: fitMorphItems,
-skipMorph: _skipMorph,
+skipMorph,
 allowBaselineEntry: true,
 bottomY: BOTTOM_Y,
 });
@@ -42336,19 +45306,16 @@ anomalyOverlayDots.sort((a,b)=>
 a.anomalySeverity === 'danger' ? 1 : b.anomalySeverity === 'danger' ? -1 : 0
 );
 for(const sp of anomalyOverlayDots){
-const aDot = document.createElementNS(SVG_NS,'circle');
-aDot.setAttribute('cx',sp.x.toFixed(1));
-aDot.setAttribute('cy',sp.rawY.toFixed(1));
-aDot.setAttribute('r',dotRadius);
-aDot.setAttribute(
-'class',
-`sstep-scatter-dot is-anomaly${sp.anomalySeverity === 'danger' ? ' is-danger' : ''}`
-);
-scatterTarget.appendChild(aDot);
+scatterSpecs.push({
+cx: sp.x.toFixed(1),
+cy: sp.rawY.toFixed(1),
+className: `sstep-scatter-dot is-anomaly${sp.anomalySeverity === 'danger' ? ' is-danger' : ''}`,
+colorVar: '',
+});
 }
-if(scatterTarget !== scatterGroup){
-scatterGroup.appendChild(scatterTarget);
-}
+syncScatterCircles(scatterSpecs,dotRadius);
+if(dataSig !== lastLegendDataSig){
+lastLegendDataSig = dataSig;
 while(multiLegendEl.firstChild)multiLegendEl.removeChild(multiLegendEl.firstChild);
 for(const s of seriesList){
 const swatch = h('span',{className: 'sstep-legend-line'});
@@ -42363,34 +45330,18 @@ text: `${s.label} (${formatChartMetricCompact(metric,s.pubFit.mean)})`,
 );
 }
 }
-const r2SummaryTitle = seriesList
-.map((s)=>{
-const rSign = s.pubFit.r >= 0 ? '+' : '';
-return `${s.label}: n=${s.samples.length}, r=${rSign}${s.pubFit.r.toFixed(2)}, R²=${s.pubFit.r2.toFixed(2)}`;
-})
-.join(' | ');
-patchText(
-fitStatsEl,
-seriesList.length <= 2
-? seriesList.map((s)=> `R²=${s.pubFit.r2.toFixed(2)}`).join(' · ')
-: t('chart.fit.curvesCount',{count: seriesList.length})
-);
-patchAttr(fitStatsEl,'title',r2SummaryTitle);
+}
+patchText(fitStatsEl,fitStatsText);
+patchAttr(fitStatsEl,'title',fitStatsTitle);
 if(hoveredIdx >= currentSamples.length){
 clearHover();
 } else if(hoveredIdx >= 0){
 showHoverAt(hoveredIdx,lastFitPointer,{forceRefresh: true});
 }
-return{
-sampleCount: combinedSamples.length,
-summaryBadge: t('chart.fit.multiBadge',{
-steps: combinedSamples.length,
-models: seriesList.length,
-}),
-};
+lastRenderedViewW = viewW;
+return;
 }
-
-const nextSingleFitKey = isPooledAll ? '__all__' : targetKeys[0]|| '__all__';
+const{nextSingleFitKey,pubFit,baseSamples,fitMethodLabel,hideOlsLegend} = prepared;
 if(lastFitMode === 'multi'){
 const seedGrid =
 fitMorphCtrl.getGrid(`multi:${nextSingleFitKey}`)|| fitMorphCtrl.getFirstGrid();
@@ -42406,74 +45357,21 @@ nodes.curveEl.remove();
 }
 patchAttr(singleLegendEl,'hidden',false);
 patchAttr(multiLegendEl,'hidden',true);
-const filtered = matchedItems;
-const xs = filtered.map((d)=> d.xVal);
-const rawYs = filtered.map((d)=> d.rawVal);
-const pubFit = reusePublicationFit(null,xs,rawYs,maxBound,false);
-patchText(
-fitMethodLabelEl,
-pubFit.method === 'LOESS' ? t('chart.fit.loess'): t('chart.fit.olsReg')
-);
-patchAttr(olsLegendWrapEl,'hidden',filtered.length < 6);
-let dataMin = Infinity;
-let dataMax = -Infinity;
-for(let i = 0;i < filtered.length;i++){
-if(rawYs[i]< dataMin)dataMin = rawYs[i];
-if(rawYs[i]> dataMax)dataMax = rawYs[i];
+patchText(fitMethodLabelEl,fitMethodLabel);
+patchAttr(olsLegendWrapEl,'hidden',hideOlsLegend);
+for(let i = 0;i < baseSamples.length;i += 1){
+baseSamples[i].x = mapX(baseSamples[i].xVal);
 }
-for(const g of pubFit.grid){
-if(g.ciLow < dataMin)dataMin = g.ciLow;
-if(g.ciHigh > dataMax)dataMax = g.ciHigh;
-}
-const yScale = computeNiceYScale(dataMin,dataMax,{
-minBound,
-maxBound,
-tickCount: 4,
-});
-const yRange = Math.max(1e-9,yScale.max - yScale.min);
-const mapY =(v)=>
-BOTTOM_Y -((clampValue(v,yScale.min,yScale.max)- yScale.min)/ yRange)* SPAN_Y;
-const{plotLeft,plotRight,plotSpanX} = resolveFitBounds(viewW);
-const xMin = xs[0];
-const xMax = xs[xs.length - 1];
-const isSingle = filtered.length === 1 || xMax - xMin <= 1e-9;
-const mapX =(xv)=>
-isSingle
-?(plotLeft + plotRight)/ 2
-: plotLeft +((xv - xMin)/(xMax - xMin))* plotSpanX;
-const samples = filtered.map((item,i)=>{
-const x = mapX(item.xVal);
-const rawY = mapY(item.rawVal);
-const fitVal = pubFit.sampleFits[i];
-const fitY = mapY(fitVal);
-return{
-...item,
-x,
-rawY,
-fitVal,
-fitY,
-ciLow: pubFit.sampleCiLow[i],
-ciHigh: pubFit.sampleCiHigh[i],
-ciHalf: pubFit.sampleCiHalf[i],
-seriesColor: 'var(--accent-primary)',
-compareHint: '',
-};
-});
+const samples = baseSamples;
 currentSamples = samples;
-const sig =
-`single|${locale}|${viewW}|${targetKeys[0]}|${metric}|${showAgentPrefix}|${yScale.min.toFixed(4)}|${yScale.max.toFixed(4)}|` +
-samples
-.map(
-(s)=> `${s.xVal}:${s.rawVal.toFixed(4)}:${s.fitVal.toFixed(4)}:${s.st?.anomalySig || ''}`
-)
-.join('|');
+const sig = `${viewW}|${dataSig}`;
 if(sig !== lastSig){
 lastSig = sig;
 renderFitAxesAndGrid({
 yScale,
 mapY,
 mapX,
-xs,
+xs: allXs,
 isSingle,
 plotLeft,
 plotRight,
@@ -42481,13 +45379,9 @@ metric,
 showAgentPrefix,
 });
 
-while(scatterGroup.firstChild)scatterGroup.removeChild(scatterGroup.firstChild);
 const dotRadius = samples.length > 80 ? '1.8' : samples.length > 36 ? '2.1' : '2.4';
 const binCounts = samples.length > 200 ? new Map(): null;
-const scatterTarget =
-typeof document.createDocumentFragment === 'function'
-? document.createDocumentFragment()
-: scatterGroup;
+const scatterSpecs =[];
 const singleAnomalyDots =[];
 for(const s of samples){
 if(s.anomalySummary){
@@ -42500,30 +45394,25 @@ const prevCnt = binCounts.get(binKey)|| 0;
 if(prevCnt >= 6)continue;
 binCounts.set(binKey,prevCnt + 1);
 }
-const dot = document.createElementNS(SVG_NS,'circle');
-dot.setAttribute('cx',s.x.toFixed(1));
-dot.setAttribute('cy',s.rawY.toFixed(1));
-dot.setAttribute('r',dotRadius);
-dot.setAttribute('class','sstep-scatter-dot');
-scatterTarget.appendChild(dot);
+scatterSpecs.push({
+cx: s.x.toFixed(1),
+cy: s.rawY.toFixed(1),
+className: 'sstep-scatter-dot',
+colorVar: '',
+});
 }
 singleAnomalyDots.sort((a,b)=>
 a.anomalySeverity === 'danger' ? 1 : b.anomalySeverity === 'danger' ? -1 : 0
 );
 for(const s of singleAnomalyDots){
-const aDot = document.createElementNS(SVG_NS,'circle');
-aDot.setAttribute('cx',s.x.toFixed(1));
-aDot.setAttribute('cy',s.rawY.toFixed(1));
-aDot.setAttribute('r',dotRadius);
-aDot.setAttribute(
-'class',
-`sstep-scatter-dot is-anomaly${s.anomalySeverity === 'danger' ? ' is-danger' : ''}`
-);
-scatterTarget.appendChild(aDot);
+scatterSpecs.push({
+cx: s.x.toFixed(1),
+cy: s.rawY.toFixed(1),
+className: `sstep-scatter-dot is-anomaly${s.anomalySeverity === 'danger' ? ' is-danger' : ''}`,
+colorVar: '',
+});
 }
-if(scatterTarget !== scatterGroup){
-scatterGroup.appendChild(scatterTarget);
-}
+syncScatterCircles(scatterSpecs,dotRadius);
 
 if(isSingle){
 const yVal = samples[0].fitY;
@@ -42550,7 +45439,7 @@ finalCurveD: flatCurveD,
 finalBandD: '',
 },
 ],
-skipMorph: _skipMorph,
+skipMorph,
 });
 } else{
 const gridPts = pubFit.grid.map((g)=>({
@@ -42599,37 +45488,18 @@ finalCurveD: curveD,
 finalBandD: bandD,
 },
 ],
-skipMorph: _skipMorph,
+skipMorph,
 });
 }
 }
-const summaryBadge = t('chart.fit.singleBadge',{
-steps: samples.length,
-mean: formatChartMetricCompact(metric,pubFit.mean),
-});
-if(samples.length >= 2){
-const rSign = pubFit.r >= 0 ? '+' : '';
-const slopeSign = pubFit.slope >= 0 ? '+' : '';
-patchText(fitStatsEl,`r = ${rSign}${pubFit.r.toFixed(2)} · R² = ${pubFit.r2.toFixed(2)}`);
-patchAttr(
-fitStatsEl,
-'title',
-t('chart.fit.olsTitle',{
-slope: `${slopeSign}${pubFit.slope.toFixed(3)}`,
-intercept: pubFit.intercept.toFixed(2),
-sd: pubFit.sd.toFixed(2),
-})
-);
-} else{
-patchText(fitStatsEl,`n = ${samples.length}`);
-patchAttr(fitStatsEl,'title','');
-}
+patchText(fitStatsEl,fitStatsText);
+patchAttr(fitStatsEl,'title',fitStatsTitle);
 if(hoveredIdx >= samples.length){
 clearHover();
 } else if(hoveredIdx >= 0){
 showHoverAt(hoveredIdx,lastFitPointer,{forceRefresh: true});
 }
-return{sampleCount: samples.length,summaryBadge};
+lastRenderedViewW = viewW;
 }
 return{el: rootEl,update,destroy};
 }
@@ -45541,7 +48411,7 @@ return { MetricMatrixWidget };
 })();
 
 // --- src/components/widgets/ContextWindowWidget.js ---
-const { CTX_CHANNEL_DEFS, ContextWindowWidget } = (() => {
+const { CTX_CHANNEL_DEFS, formatContextLegendPct, ContextWindowWidget } = (() => {
 const CTX_PILL_BASE_PAD_PX = 14;
 const CTX_CJK_CHAR_PX = 11;
 const CTX_ASCII_CHAR_PX = 6.1;
@@ -45687,6 +48557,19 @@ segClass: 'seg-user-rules',
 getValue:(c)=> Number(c.userRulesTokens || 0),
 },
 ];
+
+function formatContextLegendPct(val,total){
+const v = Number(val);
+const tot = Number(total);
+if(!Number.isFinite(v)|| !Number.isFinite(tot)|| v <= 0 || tot <= 0){
+return '';
+}
+const pct = Math.min(100,(v / tot)* 100);
+if(pct < 0.1){
+return '<0.1%';
+}
+return formatPctNumber(pct,{withSymbol: true});
+}
 function formatCtxDetailScopeTag(item){
 if(!item)return '';
 if(Number(item.toolCount)> 0){
@@ -46127,12 +49010,13 @@ const ctxInspectorBar = h(
 const ctxChannels = CTX_CHANNEL_DEFS.map((ch,idx)=>{
 const swatchEl = h('span',{className: `swatch ${ch.segClass}`});
 const labelEl = h('span',{className: 'legend-label',text: ch.label});
-const valEl = h('strong',{className: 'text-mono',text: '0'});
+const valEl = h('strong',{className: 'legend-val text-mono',text: '0'});
+const pctEl = h('span',{className: 'legend-pct text-mono',hidden: true});
 const itemEl = h('div',{className: 'legend-item','data-ch-key': ch.key},[
 h('span',{className: 'legend-left'},[swatchEl,labelEl]),
-valEl,
+h('span',{className: 'legend-right'},[valEl,pctEl]),
 ]);
-const entry ={ch,defaultOrder: idx,swatchEl,labelEl,valEl,itemEl};
+const entry ={ch,defaultOrder: idx,swatchEl,labelEl,valEl,pctEl,itemEl};
 bindSubEditable(itemEl,'legendItem',()=>({channelKey: ch.key,label: ch.label}));
 if(hoverPopover){
 
@@ -46160,11 +49044,15 @@ getValue:(c,lim)=> Math.max(0,Number(lim || 0)- Number(c?.totalTokens || 0)),
 };
 const freeSwatchEl = h('span',{className: 'swatch seg-free'});
 const freeLabelEl = h('span',{className: 'legend-label',text: t('ctx.ch.free')});
-const freeValEl = h('strong',{className: 'text-mono',text: '0'});
+const freeValEl = h('strong',{className: 'legend-val text-mono',text: '0'});
+const freePctEl = h('span',{className: 'legend-pct text-mono',hidden: true});
 const freeItemEl = h(
 'div',
 {className: 'legend-item is-free-item','data-ch-key': 'free',hidden: true},
-[h('span',{className: 'legend-left'},[freeSwatchEl,freeLabelEl]),freeValEl]
+[
+h('span',{className: 'legend-left'},[freeSwatchEl,freeLabelEl]),
+h('span',{className: 'legend-right'},[freeValEl,freePctEl]),
+]
 );
 bindSubEditable(freeItemEl,'legendItem',()=>({channelKey: 'free',label: t('ctx.ch.free')}));
 const ctxLegendGrid = h(
@@ -46635,10 +49523,12 @@ patchClasses(ctxLegendGrid,{
 'is-vertical-list': isVerticalList,
 });
 if(!hideLegend){
+const showLegendPct = Boolean(cfg.showLegendPct);
 const localeChanged = curLocale !== lastLocale;
 lastLocale = curLocale;
 const scored = ctxChannels.map((entry)=>{
 const val = entry.ch.getValue(ctx);
+const pctText = showLegendPct ? formatContextLegendPct(val,limitTokens): '';
 const hasDetails =
 enableRichHover &&
 val > 0 &&
@@ -46652,6 +49542,8 @@ patchText(entry.labelEl,entry.ch.label);
 patchAttr(entry.itemEl,'hidden',isChHidden);
 patchClasses(entry.labelEl,{'has-detail': hasDetails});
 patchText(entry.valEl,formatTokens(val));
+patchText(entry.pctEl,pctText);
+patchAttr(entry.pctEl,'hidden',!pctText);
 applyContextChannelColorVar(entry.swatchEl,channelColors[entry.ch.key]|| '');
 return{entry,val};
 });
@@ -46666,6 +49558,8 @@ ctxLegendGrid.appendChild(entry.itemEl);
 }
 }
 if(showFreeRow){
+const freeVal = freeDetailedCh.getValue(ctx,limitTokens);
+const freePctText = showLegendPct ? formatContextLegendPct(freeVal,limitTokens): '';
 patchAttr(freeItemEl,'hidden',false);
 if(freeItemEl.parentNode !== ctxLegendGrid){
 ctxLegendGrid.appendChild(freeItemEl);
@@ -46673,7 +49567,9 @@ ctxLegendGrid.appendChild(freeItemEl);
 ctxLegendGrid.appendChild(freeItemEl);
 }
 patchText(freeLabelEl,freeDetailedCh.label);
-patchText(freeValEl,formatTokens(freeDetailedCh.getValue(ctx,limitTokens)));
+patchText(freeValEl,formatTokens(freeVal));
+patchText(freePctEl,freePctText);
+patchAttr(freePctEl,'hidden',!freePctText);
 applyContextChannelColorVar(freeSwatchEl,channelColors.free || '');
 } else{
 patchAttr(freeItemEl,'hidden',true);
@@ -46810,7 +49706,7 @@ ctxCachePillEl,
 };
 },
 });
-return { CTX_CHANNEL_DEFS, ContextWindowWidget };
+return { CTX_CHANNEL_DEFS, formatContextLegendPct, ContextWindowWidget };
 })();
 
 // --- src/components/widgets/ForkOtherAccountsGrid.js ---
@@ -52083,16 +54979,17 @@ tip: `${t('steps.tokSeg.total.tip')} ${formatPartWithOptionalCost(parts.totalTok
 };
 }
 }
-function formatStepClockTime(createdAtMs){
+function formatStepClockTime(createdAtMs,{compact = false} ={}){
 const ms = Number(createdAtMs || 0);
 if(!(ms > 0)|| !Number.isFinite(ms)){
 return{text: '—',title: ''};
 }
 const d = new Date(ms);
 const pad =(n)=> String(n).padStart(2,'0');
-const hhmmss = `${pad(d.getHours())}:${pad(d.getMinutes())}:${pad(d.getSeconds())}`;
+const hhmm = `${pad(d.getHours())}:${pad(d.getMinutes())}`;
+const hhmmss = `${hhmm}:${pad(d.getSeconds())}`;
 const full = `${d.getFullYear()}-${pad(d.getMonth()+ 1)}-${pad(d.getDate())} ${hhmmss}`;
-return{text: hhmmss,title: full};
+return{text: compact ? hhmm : hhmmss,title: full};
 }
 function isCompactionStepItem(st){
 if(!st || typeof st !== 'object')return false;
@@ -52105,30 +55002,35 @@ step:{
 key: 'step',
 thLabel:()=> t('stepCol.step.th'),
 optLabel:()=> t('stepCol.step.opt'),
-sigPart:(st)=> `${st.stepIndex}`,
+sigPart:(st,ctx)=> `${st.stepIndex}:${buildStepColStageSig(ctx,'step','')}`,
 sortValue:(st)=> finiteSortNum(st?.stepIndex),
 createCell:()=>{
 const valEl = h('span');
 const td = h('td',{},[valEl]);
 return{td,refs:{td,valEl}};
 },
-updateCell:(refs,st)=>{
-patchText(refs.valEl,`#${Number(st.stepIndex)}`);
+updateCell:(refs,st,ctx)=>{
+const colCfg = ctx?.displaySettings?.stepColumnConfigs?.step;
+const stepNum = Number(st.stepIndex);
+patchText(refs.valEl,colCfg?.density === 'compact' ? `${stepNum}` : `#${stepNum}`);
 },
 },
 time:{
 key: 'time',
 thLabel:()=> t('stepCol.time.th'),
 optLabel:()=> t('stepCol.time.opt'),
-sigPart:(st)=> `${st.createdAtMs || 0}`,
+sigPart:(st,ctx)=> `${st.createdAtMs || 0}:${buildStepColStageSig(ctx,'time','')}`,
 sortValue:(st)=> finiteSortNum(st?.createdAtMs,{allowZero: false}),
 createCell:()=>{
 const valEl = h('span');
 const td = h('td',{className: 'text-muted'},[valEl]);
 return{td,refs:{td,valEl}};
 },
-updateCell:(refs,st)=>{
-const{text,title} = formatStepClockTime(st.createdAtMs);
+updateCell:(refs,st,ctx)=>{
+const colCfg = ctx?.displaySettings?.stepColumnConfigs?.time;
+const{text,title} = formatStepClockTime(st.createdAtMs,{
+compact: colCfg?.density === 'compact',
+});
 patchText(refs.valEl,text);
 patchAttr(refs.td,'title',title || null);
 },
@@ -52484,7 +55386,7 @@ key: 'cache',
 thLabel:()=> t('stepCol.cache.th'),
 optLabel:()=> t('stepCol.cache.opt'),
 sigPart:(st,ctx)=>
-`${st.isFailedAttemptStep ? 1 : 0}:${st.cacheHitPct ?? ''}:${(st.inputTokens || 0)+(st.cacheReadTokens || 0)> 0 ? 1 : 0}:${buildStepColStageSig(ctx,'cache','cache')}`,
+`${st.isFailedAttemptStep ? 1 : 0}:${st.cacheHitPct ?? ''}:${(st.inputTokens || 0)+(st.cacheReadTokens || 0)> 0 ? 1 : 0}:${st.cacheDiagnosisSig || ''}:${buildStepColStageSig(ctx,'cache','cache')}`,
 sortValue:(st)=>{
 if(st?.isFailedAttemptStep || st?.cacheHitPct == null)return null;
 const prompt = Number(st?.inputTokens || 0)+ Number(st?.cacheReadTokens || 0);
@@ -52502,6 +55404,7 @@ if(st?.isFailedAttemptStep || st?.cacheHitPct == null){
 patchText(refs.valEl,'—');
 patchAttr(refs.valEl,'class','cell-value step-cell-metric tone-muted');
 applyStageColorVars(refs.valEl,'');
+patchClasses(refs.td,{'has-cache-diag': false});
 return;
 }
 const colCfg = ctx?.displaySettings?.stepColumnConfigs?.cache;
@@ -52523,6 +55426,7 @@ refs.valEl,
 tone ? `cell-value step-cell-metric ${tone}` : 'cell-value step-cell-metric'
 );
 applyStageColorVars(refs.valEl,colorEnabled ? stage?.customHex || '' : '');
+patchClasses(refs.td,{'has-cache-diag': hasStepCacheDiagnosis(st)});
 },
 },
 cost:{
@@ -55009,7 +57913,7 @@ if(needTime && !bestTimeObj && Number(st.createdAtMs || 0)> 0){
 bestTimeObj = st;
 }
 if(modelCandidates){
-const mKey = `${st.baseModelShort || st.modelShort || ''}|${st.baseModelLabel || st.modelLabel || ''}|${st.rawModel || ''}|${st.isCompactionStep ? 1 : 0}`;
+const mKey = `${st.modelKey || ''}|${st.baseModelShort || st.modelShort || ''}|${st.baseModelLabel || st.modelLabel || ''}|${st.rawModel || ''}|${st.isCompactionStep ? 1 : 0}`;
 if(!modelCandidates.has(mKey)){
 modelCandidates.set(mKey,st);
 }
@@ -55475,6 +58379,7 @@ patchClasses(anomalyTipEl,{
 'is-compaction': diag.severity === 'compaction',
 'is-timing': diag.severity === 'timing',
 'is-reverted': diag.severity === 'reverted',
+'is-cache-miss': diag.severity === 'cache-miss',
 'is-rich': Boolean(diag.rich || rows.some((r)=> r?.expanded)),
 });
 patchText(anomalyTipTitleEl,diag.title);
@@ -55715,7 +58620,9 @@ const safetySig = hasStepSafetyReview(st,cellCtx.showStepSafetyReview === true)
 : '';
 const compactSig = isCompactionStepItem(st)? 'C' : '';
 const revertedSig = st.isReverted ? 'R' : '';
-return `${locale}:${colOrderSig}:${stripeSig}:${badgeSig}:${anomalySig}:${safetySig}:${compactSig}:${revertedSig}:${railActive}:${item.hasTurn}:${item.hasUp}:${item.hasDown}:${item.isStart}:${item.isLatest}:${item.prompt}:${parts}`;
+const cacheDiagSig = st.cacheDiagnosisSig || '';
+const cacheCurrencySig = cacheDiagSig ? cellCtx.currencySig || '' : '';
+return `${locale}:${colOrderSig}:${stripeSig}:${badgeSig}:${anomalySig}:${safetySig}:${compactSig}:${revertedSig}:${cacheDiagSig}:${cacheCurrencySig}:${railActive}:${item.hasTurn}:${item.hasUp}:${item.hasDown}:${item.isStart}:${item.isLatest}:${item.prompt}:${parts}`;
 },
 createRow:(item)=>{
 if(item.isSizer){
@@ -56003,7 +58910,16 @@ refs.railEl,
 }
 const hasTimingTip = hasStepTimingData(st);
 const timingDiagGetter = hasTimingTip ?()=> buildStepTimingDiagnostic(st): null;
+const hasCacheDiagTip = hasStepCacheDiagnosis(st);
+const cacheDiagGetter = hasCacheDiagTip
+?()=> buildStepCacheDiagnostic(st,cellCtx.currencyOpts)
+: null;
 const isFirstTimingCol = firstColKey === 'ttft' || firstColKey === 'duration';
+const firstCellDiagGetter = isFirstTimingCol
+? timingDiagGetter
+: firstColKey === 'cache'
+? cacheDiagGetter
+: null;
 const hoverTd = showRowRail && prompt ? firstTd : null;
 if(refs.hoverTd !== hoverTd)clearCellHover(refs.hoverTd);
 refs.hoverTd = hoverTd;
@@ -56013,7 +58929,7 @@ badge: refs.agentBadgeEl,
 prompt,
 rowAnchorEl: firstTd || tr,
 rowDiagGetter,
-timingDiagGetter: isFirstTimingCol ? timingDiagGetter : null,
+timingDiagGetter: firstCellDiagGetter,
 tr,
 },firstColKey === 'step' && !hasRowTip);
 }
@@ -56029,6 +58945,18 @@ tr,
 rowAnchorEl: firstTd || tr,
 rowDiagGetter,
 timingDiagGetter,
+});
+}
+}
+if(cacheDiagGetter){
+const cacheTd = refs.cellMap.get('cache')?.td || null;
+if(cacheTd && cacheTd !== hoverTd){
+nextTimingTds.add(cacheTd);
+bindTimingHover(cacheTd,{
+tr,
+rowAnchorEl: firstTd || tr,
+rowDiagGetter,
+timingDiagGetter: cacheDiagGetter,
 });
 }
 }
@@ -56106,6 +59034,8 @@ const StepTableWidget = defineComponent({
 name: 'StepTableWidget',
 setup({props,onCleanup}){
 const standalone = Boolean(props.standalone);
+const disableVirtualization = Boolean(props.disableVirtualization);
+const sharedInteractions = props.sharedInteractions || null;
 const interactiveBadges = props.interactiveBadges !== false;
 const onSelectAgentScopes =
 typeof props.onSelectAgentScopes === 'function' ? props.onSelectAgentScopes : null;
@@ -56253,7 +59183,14 @@ stepsThead,
 stepsTbody,
 ]);
 const stepsTablePane = h('div',{className: 'table-viewport is-step-table'},[stepsTableEl]);
-const interactions = createStepTableInteractions({getBoundsEl: typeof props.getBoundsEl === 'function' ? props.getBoundsEl :()=> standaloneHostEl || stepsTablePane});
+const interactions =
+sharedInteractions ||
+createStepTableInteractions({
+getBoundsEl:
+typeof props.getBoundsEl === 'function'
+? props.getBoundsEl
+:()=> standaloneHostEl || stepsTablePane,
+});
 const{turnTipEl,anomalyTipEl,hideTurnTip,hideAnomalyTip,showAnomalyTip,setBoundsElGetter} = interactions;
 const standaloneHostEl = standalone
 ? h('div',{className: 'step-table-preview-host'},[
@@ -56653,7 +59590,7 @@ stepsTbody.addEventListener('mouseleave',onTbodyLeave);
 let paneResizeObs = null;
 if(typeof ResizeObserver === 'function'){
 paneResizeObs = new ResizeObserver(()=>{
-if(!activeDataset?.isVirtualized)return;
+if(!activeDataset?.isVirtualized || findWidthMorphingPopover(stepsTablePane))return;
 refreshViewport();
 });
 paneResizeObs.observe(stepsTablePane);
@@ -56675,11 +59612,14 @@ stepTokenComboFormat = undefined,
 displaySettings ={},
 allConversationSteps = null,
 allowNewRowFade = false,
+disableNewRowFadeTracking = false,
 fontScale = '',
 sortKey = '',
 sortDir = '',
+currencyOpts = null,
 } ={}
 ){
+const skipFadeTracking = Boolean(standalone || disableNewRowFadeTracking);
 const callArgs =[
 tableSteps,
 cascadeId,
@@ -56695,11 +59635,13 @@ showStepSpeedColor,
 showStepSafetyReview,
 stepTokenComboFormat,
 displaySettings,
-allConversationSteps,
+allConversationSteps: skipFadeTracking ? null : allConversationSteps,
 allowNewRowFade,
+disableNewRowFadeTracking,
 fontScale,
 sortKey,
 sortDir,
+currencyOpts,
 },
 ];
 if(activeColDrag){
@@ -56709,7 +59651,12 @@ return;
 lastRenderCallArgs = callArgs;
 const normCascadeId = String(cascadeId || '');
 let enteringRowKeys = null;
-if(!normCascadeId || trackedCascadeId === null || normCascadeId !== trackedCascadeId){
+if(skipFadeTracking){
+if(seenStepKeys.size > 0)seenStepKeys.clear();
+if(maxSeenStepByAgent.size > 0)maxSeenStepByAgent.clear();
+lastAbsorbedAllSteps = null;
+trackedCascadeId = normCascadeId || null;
+} else if(!normCascadeId || trackedCascadeId === null || normCascadeId !== trackedCascadeId){
 trackedCascadeId = normCascadeId || null;
 lastAbsorbedAllSteps = null;
 seenStepKeys.clear();
@@ -56774,11 +59721,15 @@ const normSortDir = sortDir === 'asc' || sortDir === 'desc' ? sortDir : '';
 const isCustomSorted = Boolean(normSortKey && normSortDir);
 const effectiveTurnRail = Boolean(showStepTurnRail && !isCustomSorted);
 const normFontScale = fontScale ? normalizeClientFontScale(fontScale): '';
+const currencySig = currencyOpts
+? `${currencyOpts.displayCurrency || ''}|${currencyOpts.fxStatus?.source || ''}|${currencyOpts.fxStatus?.date || ''}|${Number(currencyOpts.fxStatus?.fetchedAtMs || 0)}`
+: '';
 const renderOptions = JSON.stringify([
 cascadeId,locale,colOrderSig,effectiveScopes,hasSubagents,isMergedMultiAgents,
 effectiveTurnRail,showStepAgentBadge,showStepSpeedColor,showStepSafetyReview,normTokenFmt,
-displaySettings.modelDisplayMode,displaySettings.showUpstreamModel,
-normFontScale,normSortKey,normSortDir,
+buildModelDisplaySettingsSig(displaySettings),
+displaySettings.stepColumnConfigs || null,displaySettings.metricStageRules || null,
+normFontScale,normSortKey,normSortDir,currencySig,
 ]);
 if(
 lastRenderOptions === renderOptions &&
@@ -56809,6 +59760,8 @@ stepTokenComboFormat: normTokenFmt,
 effectiveScopes,
 scopeSigKey: effectiveScopes.join(','),
 displaySettings,
+currencyOpts,
+currencySig,
 onSelectAgentScopes,
 };
 const useRootTurn = Boolean(hasSubagents && isMergedMultiAgents);
@@ -56826,7 +59779,7 @@ break;
 if(!railActive){
 hideTurnTip();
 }
-const isVirtualized = !standalone && tableSteps.length > VIRTUAL_ROW_THRESHOLD;
+const isVirtualized = !standalone && !disableVirtualization && tableSteps.length > VIRTUAL_ROW_THRESHOLD;
 patchClasses(stepsTableEl,{
 'has-turn-rail': railActive,
 'is-virtualized': isVirtualized,
@@ -56889,7 +59842,7 @@ calibrateRafId = 0;
 paneResizeObs?.disconnect();
 paneResizeObs = null;
 rowRenderer.destroy();
-interactions.destroy();
+if(!sharedInteractions)interactions.destroy();
 });
 return{
 el: standaloneHostEl || stepsTablePane,
@@ -56900,6 +59853,7 @@ stepsTheadRow,
 stepsTbody,
 turnTipEl,
 anomalyTipEl,
+interactions,
 syncTableHeaderColumns,
 renderStepTable,
 refreshViewport,
@@ -58268,6 +61222,754 @@ shareBarEl,
 },
 });
 return { resolveSafetyMonitorAlert, SafetyMonitorCard };
+})();
+
+// --- src/components/widgets/ModelCongestionCard.js ---
+const { DEFAULT_VISIBLE_RADAR_MODELS, formatHourRangeLabel, mergeModelCongestionForDisplay, ModelCongestionCard } = (() => {
+const DEFAULT_VISIBLE_RADAR_MODELS = 5;
+const RADAR_AXIS_HOURS =[0,6,12,18,23];
+function padHour2(hour){
+return String(Math.max(0,Math.min(23,Math.floor(Number(hour)|| 0)))).padStart(2,'0');
+}
+function formatHourRangeLabel(hour){
+const hStr = padHour2(hour);
+return `${hStr}:00–${hStr}:59`;
+}
+function toFiniteNonNeg(value){
+if(value === null || value === undefined || value === '')return null;
+const n = Number(value);
+return Number.isFinite(n)&& n >= 0 ? n : null;
+}
+function createEmptyHourEntry(hour){
+return{
+hour,
+calls: 0,
+ttftSamples: 0,
+p50TtftSec: null,
+p90TtftSec: null,
+avgTtftSec: null,
+avgTps: null,
+rateLimitCount: 0,
+severeAnomalyCount: 0,
+anomalyRatePct: 0,
+congestionScore: null,
+};
+}
+
+function mergeModelCongestionForDisplay(rawModels =[],displaySettings ={}){
+if(!Array.isArray(rawModels)|| rawModels.length === 0)return[];
+const byDisplay = new Map();
+for(let i = 0;i < rawModels.length;i += 1){
+const m = rawModels[i];
+if(!m || typeof m !== 'object' || !(Number(m.calls)> 0))continue;
+const rawHourly = Array.isArray(m.hourly)? m.hourly :[];
+if(rawHourly.length === 0)continue;
+const disp = resolveModelDisplayInfo(m,displaySettings,{preferLabelInShort: true});
+const key = String(disp.text || m.label || m.shortName || '—').trim()|| '—';
+const calls = Math.max(0,Math.floor(Number(m.calls || 0)));
+const baselineSamples = Math.max(0,Math.floor(Number(m.baselineSamples || 0)));
+const baseWeight = baselineSamples > 0 ? baselineSamples : calls;
+const baseTtft = toFiniteNonNeg(m.baselineTtftSec);
+const baseP90 = toFiniteNonNeg(m.baselineP90TtftSec);
+const rateLimitCount = Math.max(0,Math.floor(Number(m.rateLimitCount || 0)));
+const severeAnomalyCount = Math.max(0,Math.floor(Number(m.severeAnomalyCount || 0)));
+let acc = byDisplay.get(key);
+if(!acc){
+acc ={
+baseItem: m,
+mergedCount: 1,
+displayText: key,
+firstTitle: disp.title || key,
+titleSet: new Set(disp.title ?[disp.title]:[]),
+sourceLabels: m.label ?[m.label]:[],
+calls,
+baselineSamples,
+baseWeightedSum: baseTtft !== null ? baseTtft * baseWeight : 0,
+baseWeight: baseTtft !== null ? baseWeight : 0,
+baseP90WeightedSum: baseP90 !== null ? baseP90 * baseWeight : 0,
+baseP90Weight: baseP90 !== null ? baseWeight : 0,
+rateLimitCount,
+severeAnomalyCount,
+hourlyMap: new Map(),
+};
+byDisplay.set(key,acc);
+} else{
+acc.mergedCount += 1;
+if(disp.title)acc.titleSet.add(disp.title);
+if(m.label && !acc.sourceLabels.includes(m.label))acc.sourceLabels.push(m.label);
+acc.calls += calls;
+acc.baselineSamples += baselineSamples;
+if(baseTtft !== null){
+acc.baseWeightedSum += baseTtft * baseWeight;
+acc.baseWeight += baseWeight;
+}
+if(baseP90 !== null){
+acc.baseP90WeightedSum += baseP90 * baseWeight;
+acc.baseP90Weight += baseWeight;
+}
+acc.rateLimitCount += rateLimitCount;
+acc.severeAnomalyCount += severeAnomalyCount;
+}
+for(let j = 0;j < rawHourly.length;j += 1){
+const hItem = rawHourly[j];
+const hr = Number(hItem?.hour);
+if(!Number.isInteger(hr)|| hr < 0 || hr > 23)continue;
+const hCalls = Math.max(0,Math.floor(Number(hItem.calls || 0)));
+if(hCalls <= 0)continue;
+const ttftSamples = Math.max(0,Math.floor(Number(hItem.ttftSamples || 0)));
+const tWeight = ttftSamples > 0 ? ttftSamples : hCalls;
+const p50 = toFiniteNonNeg(hItem.p50TtftSec);
+const p90 = toFiniteNonNeg(hItem.p90TtftSec);
+const avg = toFiniteNonNeg(hItem.avgTtftSec);
+const speedTokens = Math.max(0,Number(hItem.speedTokens || 0));
+const speedSeconds = Math.max(0,Number(hItem.speedSeconds || 0));
+const hasExactSpeed = speedSeconds > 0 && speedTokens >= 0;
+const avgTps =
+hItem.avgTps !== null && hItem.avgTps !== undefined && Number(hItem.avgTps)> 0
+? Number(hItem.avgTps)
+: null;
+const hRl = Math.max(0,Math.floor(Number(hItem.rateLimitCount || 0)));
+const hSevere = Math.max(0,Math.floor(Number(hItem.severeAnomalyCount || 0)));
+let hb = acc.hourlyMap.get(hr);
+if(!hb){
+hb ={
+hour: hr,
+mergedParts: 1,
+rawItem: hItem,
+calls: hCalls,
+ttftSamples,
+p50Sum: p50 !== null ? p50 * tWeight : 0,
+p50Weight: p50 !== null ? tWeight : 0,
+p90Sum: p90 !== null ? p90 * tWeight : 0,
+p90Weight: p90 !== null ? tWeight : 0,
+avgSum: avg !== null ? avg * tWeight : 0,
+avgWeight: avg !== null ? tWeight : 0,
+allSpeedExact: avgTps === null || hasExactSpeed,
+speedTokens: hasExactSpeed ? speedTokens : 0,
+speedSeconds: hasExactSpeed ? speedSeconds : 0,
+tpsSum: avgTps !== null ? avgTps * hCalls : 0,
+tpsWeight: avgTps !== null ? hCalls : 0,
+rateLimitCount: hRl,
+severeAnomalyCount: hSevere,
+};
+acc.hourlyMap.set(hr,hb);
+} else{
+hb.mergedParts += 1;
+hb.calls += hCalls;
+hb.ttftSamples += ttftSamples;
+if(p50 !== null){
+hb.p50Sum += p50 * tWeight;
+hb.p50Weight += tWeight;
+}
+if(p90 !== null){
+hb.p90Sum += p90 * tWeight;
+hb.p90Weight += tWeight;
+}
+if(avg !== null){
+hb.avgSum += avg * tWeight;
+hb.avgWeight += tWeight;
+}
+if(avgTps !== null && !hasExactSpeed)hb.allSpeedExact = false;
+if(hasExactSpeed){
+hb.speedTokens += speedTokens;
+hb.speedSeconds += speedSeconds;
+}
+if(avgTps !== null){
+hb.tpsSum += avgTps * hCalls;
+hb.tpsWeight += hCalls;
+}
+hb.rateLimitCount += hRl;
+hb.severeAnomalyCount += hSevere;
+}
+}
+}
+return Array.from(byDisplay.values())
+.sort((a,b)=> b.calls - a.calls || a.displayText.localeCompare(b.displayText))
+.map((acc)=>{
+const baselineTtftSec =
+acc.mergedCount === 1
+? toFiniteNonNeg(acc.baseItem.baselineTtftSec)
+: acc.baseWeight > 0
+? +(acc.baseWeightedSum / acc.baseWeight).toFixed(2)
+: null;
+const baselineP90TtftSec =
+acc.mergedCount === 1
+? toFiniteNonNeg(acc.baseItem.baselineP90TtftSec)
+: acc.baseP90Weight > 0
+? +(acc.baseP90WeightedSum / acc.baseP90Weight).toFixed(2)
+: null;
+const hourly24 = Array.from({length: 24},(_,hour)=>{
+const hb = acc.hourlyMap.get(hour);
+if(!hb)return createEmptyHourEntry(hour);
+if(acc.mergedCount === 1 && hb.mergedParts === 1 && hb.rawItem){
+const r = hb.rawItem;
+return{
+hour,
+calls: hb.calls,
+ttftSamples: hb.ttftSamples,
+p50TtftSec: toFiniteNonNeg(r.p50TtftSec),
+p90TtftSec: toFiniteNonNeg(r.p90TtftSec),
+avgTtftSec: toFiniteNonNeg(r.avgTtftSec),
+avgTps:
+r.avgTps !== null && r.avgTps !== undefined && Number.isFinite(Number(r.avgTps))
+? Number(r.avgTps)
+: null,
+rateLimitCount: hb.rateLimitCount,
+severeAnomalyCount: hb.severeAnomalyCount,
+anomalyRatePct:
+hb.calls > 0 ? +((hb.severeAnomalyCount / hb.calls)* 100).toFixed(1): 0,
+congestionScore:
+r.congestionScore !== null &&
+r.congestionScore !== undefined &&
+Number.isFinite(Number(r.congestionScore))
+? Number(r.congestionScore)
+: null,
+};
+}
+const p50TtftSec = hb.p50Weight > 0 ? +(hb.p50Sum / hb.p50Weight).toFixed(2): null;
+const p90TtftSec = hb.p90Weight > 0 ? +(hb.p90Sum / hb.p90Weight).toFixed(2): null;
+const avgTtftSec = hb.avgWeight > 0 ? +(hb.avgSum / hb.avgWeight).toFixed(2): null;
+const rawTps =
+hb.allSpeedExact && hb.speedSeconds > 0
+? hb.speedTokens / hb.speedSeconds
+: hb.tpsWeight > 0
+? hb.tpsSum / hb.tpsWeight
+: null;
+const avgTps = rawTps !== null ? +rawTps.toFixed(1): null;
+const anomalyRatePct =
+hb.calls > 0 ? +((hb.severeAnomalyCount / hb.calls)* 100).toFixed(1): 0;
+const congestionScore = computeModelHourlyCongestionScore({
+calls: hb.calls,
+ttftSamples: hb.ttftSamples,
+p50TtftSec,
+avgTtftSec,
+p90TtftSec,
+baselineTtftSec,
+baselineSamples: acc.baselineSamples,
+rateLimitCount: hb.rateLimitCount,
+severeAnomalyCount: hb.severeAnomalyCount,
+});
+return{
+hour,
+calls: hb.calls,
+ttftSamples: hb.ttftSamples,
+p50TtftSec,
+p90TtftSec,
+avgTtftSec,
+avgTps,
+rateLimitCount: hb.rateLimitCount,
+severeAnomalyCount: hb.severeAnomalyCount,
+anomalyRatePct,
+congestionScore,
+};
+});
+return{
+key: acc.displayText,
+displayText: acc.displayText,
+displayTitle:
+acc.mergedCount === 1
+? acc.firstTitle
+: Array.from(acc.titleSet).join(' / ')|| acc.displayText,
+calls: acc.calls,
+baselineTtftSec,
+baselineP90TtftSec,
+baselineSamples: acc.baselineSamples,
+rateLimitCount: acc.rateLimitCount,
+severeAnomalyCount: acc.severeAnomalyCount,
+hourly24,
+};
+});
+}
+function createModelRadarRow(){
+const nameEl = h('span',{className: 'mcr-model-name'});
+const identityEl = h('div',{className: 'mcr-model-id'},[nameEl]);
+const cells =[];
+for(let hour = 0;hour < 24;hour += 1){
+const cell = h('span',{
+className: 'mcr-cell is-lv-empty',
+role: 'button',
+tabindex: '0',
+'data-hour': String(hour),
+});
+cells.push(cell);
+}
+const stripEl = h('div',{className: 'mcr-strip'},cells);
+const baselineEl = h('span',{className: 'mcr-baseline text-mono'});
+const rowEl = h('div',{className: 'mcr-row'},[identityEl,stripEl,baselineEl]);
+return{
+el: rowEl,
+refs:{
+rowEl,
+nameEl,
+identityEl,
+stripEl,
+cells,
+baselineEl,
+},
+};
+}
+function updateModelRadarRow(refs,item){
+patchAttr(refs.rowEl,'data-model-key',item.key);
+patchText(refs.nameEl,item.displayText || '—');
+patchAttr(
+refs.identityEl,
+'title',
+`${item.displayTitle || item.displayText} · ${t('cons.callsCount',{calls: item.calls})}`
+);
+patchAttr(
+refs.stripEl,
+'aria-label',
+t('bench.rowStripAria',{model: item.displayText || '—'})
+);
+const hasBase = item.baselineTtftSec !== null && Number.isFinite(Number(item.baselineTtftSec));
+const hasBaseP90 =
+item.baselineP90TtftSec !== null && Number.isFinite(Number(item.baselineP90TtftSec));
+patchText(refs.baselineEl,hasBase ? formatCompactCapsuleTtft(item.baselineTtftSec): '—');
+patchAttr(
+refs.baselineEl,
+'title',
+hasBase && hasBaseP90
+? t('bench.rowBaselineTipP90',{
+p50: formatCompactCapsuleTtft(item.baselineTtftSec),
+p90: formatCompactCapsuleTtft(item.baselineP90TtftSec),
+calls: item.calls,
+})
+: hasBase
+? t('bench.rowBaselineTip',{
+p50: formatCompactCapsuleTtft(item.baselineTtftSec),
+calls: item.calls,
+})
+: t('cons.callsCount',{calls: item.calls})
+);
+for(let hour = 0;hour < 24;hour += 1){
+const hItem = item.hourly24[hour];
+const tier = resolveCongestionTier(hItem.congestionScore);
+const hasAnyCalls = hItem.calls > 0;
+const cell = refs.cells[hour];
+patchClasses(cell,{
+'is-lv-empty': tier === 'empty',
+'is-lv-low': tier === 'low',
+'is-lv-moderate': tier === 'moderate',
+'is-lv-warn': tier === 'warn',
+'is-lv-danger': tier === 'danger',
+'has-calls': hasAnyCalls,
+});
+patchAttr(cell,'data-tier',tier);
+patchAttr(cell,'data-calls',String(hItem.calls));
+}
+}
+function buildRowSignature(item,localeSig){
+let hourlySig = '';
+for(let i = 0;i < 24;i += 1){
+const hItem = item.hourly24[i];
+if(hItem.calls > 0){
+hourlySig += `${i}:${hItem.calls}:${hItem.congestionScore ?? ''}:${hItem.p50TtftSec ?? ''}:${hItem.p90TtftSec ?? ''}:${hItem.rateLimitCount}|`;
+}
+}
+return `${localeSig}|${item.key}|${item.displayTitle}|${item.calls}|${item.baselineTtftSec ?? ''}|${item.baselineP90TtftSec ?? ''}|${hourlySig}`;
+}
+const ModelCongestionCard = defineComponent({
+name: 'ModelCongestionCard',
+setup({props,onCleanup}){
+let showAll = false;
+let hoveredModelKey = '';
+let hoveredHour = -1;
+let hoveredCellEl = null;
+let hoveredRowEl = null;
+let latestState ={
+modelCongestion:[],
+displaySettings:{},
+rangeLabel: '',
+dateSpan: '',
+};
+const modelByKey = new Map();
+
+const titleEl = h('span',{text: t('bench.radarTitle')});
+const rangeBadgeEl = h('span',{className: 'cons-badge',hidden: true});
+const legEmptyEl = h('span',{text: t('bench.legendEmpty')});
+const legSmoothEl = h('span',{text: t('bench.legendSmooth')});
+const legWarnEl = h('span',{text: t('bench.legendWarn')});
+const legDangerEl = h('span',{text: t('bench.legendDanger')});
+const legendEl = h('div',{className: 'mcr-legend'},[
+h('span',{className: 'mcr-legend-item'},[
+h('span',{className: 'mcr-swatch is-lv-empty'}),
+legEmptyEl,
+]),
+h('span',{className: 'mcr-legend-item'},[
+h('span',{className: 'mcr-swatch is-lv-low'}),
+legSmoothEl,
+]),
+h('span',{className: 'mcr-legend-item'},[
+h('span',{className: 'mcr-swatch is-lv-warn'}),
+legWarnEl,
+]),
+h('span',{className: 'mcr-legend-item'},[
+h('span',{className: 'mcr-swatch is-lv-danger'}),
+legDangerEl,
+]),
+]);
+
+const colModelEl = h('span',{className: 'mcr-col-label',text: t('bench.colModel')});
+const axisTicksEl = h(
+'div',
+{className: 'mcr-axis-ticks text-mono'},
+RADAR_AXIS_HOURS.map((hr)=> h('span',{text: padHour2(hr)}))
+);
+const colBaseEl = h('span',{
+className: 'mcr-col-label mcr-col-base',
+text: t('bench.colBaseline'),
+title: t('bench.colBaselineTip'),
+});
+const axisRowEl = h('div',{className: 'mcr-axis-row'},[colModelEl,axisTicksEl,colBaseEl]);
+
+const listEl = h('div',{className: 'mcr-list'});
+const tipModelEl = h('span',{className: 'mcr-tip-model'});
+const tipTimeEl = h('span',{className: 'trend-tip-time text-mono'});
+const tipCallsEl = h('span',{className: 'trend-tip-calls text-mono'});
+const tipScoreEl = h('span',{className: 'mcr-tip-score text-mono'});
+const tipBaseEl = h('span',{className: 'mcr-tip-base text-mono',hidden: true});
+const tipMetaRowEl = h('div',{className: 'mcr-tip-meta'},[tipScoreEl,tipBaseEl]);
+const tipTtftLblEl = h('span',{
+className: 'trend-tip-stat-label',
+text: t('bench.tipTtftLabel'),
+});
+const tipTtftValEl = h('strong',{className: 'trend-tip-stat-val text-mono'});
+const tipSpeedLblEl = h('span',{
+className: 'trend-tip-stat-label',
+text: t('bench.tipSpeedLabel'),
+});
+const tipSpeedValEl = h('strong',{className: 'trend-tip-stat-val text-mono'});
+const tipAnomLblEl = h('span',{
+className: 'trend-tip-stat-label',
+text: t('bench.tipAnomalyLabel'),
+});
+const tipAnomValEl = h('strong',{className: 'trend-tip-stat-val text-mono'});
+const tipStatsGridEl = h('div',{className: 'trend-tip-sub is-grid'},[
+h('div',{className: 'trend-tip-stat'},[tipTtftLblEl,tipTtftValEl]),
+h('div',{className: 'trend-tip-stat'},[tipSpeedLblEl,tipSpeedValEl]),
+h('div',{className: 'trend-tip-stat'},[tipAnomLblEl,tipAnomValEl]),
+]);
+const tipEmptyMsgEl = h('div',{className: 'mcr-tip-empty',hidden: true});
+const tooltipEl = h('div',{className: 'mcr-tooltip',hidden: true},[
+h('div',{className: 'trend-tip-head'},[
+h('span',{className: 'mcr-tip-title'},[tipModelEl,tipTimeEl]),
+tipCallsEl,
+]),
+tipMetaRowEl,
+tipStatsGridEl,
+tipEmptyMsgEl,
+]);
+const stageEl = h('div',{className: 'mcr-stage'},[axisRowEl,listEl,tooltipEl]);
+const tooltipCtrl = createFloatingChartTooltipController({
+containerEl: stageEl,
+tooltipEl,
+defaultTipWidth: 256,
+defaultTipHeight: 92,
+defaultViewWidth: 480,
+defaultViewHeight: 160,
+});
+
+const moreLabelEl = h('span');
+const moreIconEl = createSvgIcon('chevron-down',{size: 12});
+const moreBtnEl = h(
+'button',
+{
+type: 'button',
+className: 'mcr-more-btn',
+hidden: true,
+'aria-expanded': 'false',
+onClick:()=>{
+showAll = !showAll;
+render();
+props?.onLayoutChange?.();
+},
+},
+[moreLabelEl,moreIconEl]
+);
+const rootEl = h('section',{className: 'panel model-congestion-panel',hidden: true},[
+h('div',{className: 'panel-header mcr-head'},[
+h('span',{className: 'panel-title mcr-title'},[titleEl,rangeBadgeEl]),
+legendEl,
+]),
+stageEl,
+moreBtnEl,
+]);
+function clearHoverHighlight(){
+if(hoveredCellEl){
+patchClasses(hoveredCellEl,{'is-hovered': false});
+hoveredCellEl = null;
+}
+if(hoveredRowEl){
+patchClasses(hoveredRowEl,{'is-hovered-row': false});
+hoveredRowEl = null;
+}
+}
+function hideTooltip(){
+clearHoverHighlight();
+hoveredModelKey = '';
+hoveredHour = -1;
+tooltipCtrl.hide();
+}
+function showCellTooltip(modelKey,hour,cellEl,ev = null){
+const model = modelByKey.get(modelKey);
+if(!model){
+hideTooltip();
+return;
+}
+const hIdx = Math.max(0,Math.min(23,Math.floor(Number(hour)|| 0)));
+const rowEl = cellEl?.closest?.('.mcr-row')|| null;
+if(hoveredCellEl && hoveredCellEl !== cellEl){
+patchClasses(hoveredCellEl,{'is-hovered': false});
+}
+if(hoveredRowEl && hoveredRowEl !== rowEl){
+patchClasses(hoveredRowEl,{'is-hovered-row': false});
+}
+hoveredModelKey = modelKey;
+hoveredHour = hIdx;
+hoveredCellEl = cellEl || null;
+hoveredRowEl = rowEl;
+if(hoveredCellEl)patchClasses(hoveredCellEl,{'is-hovered': true});
+if(hoveredRowEl)patchClasses(hoveredRowEl,{'is-hovered-row': true});
+const item = model.hourly24[hIdx]|| createEmptyHourEntry(hIdx);
+const calls = item.calls;
+patchText(tipModelEl,model.displayText || '—');
+patchText(tipTimeEl,formatHourRangeLabel(hIdx));
+patchText(tipCallsEl,t('cons.callsCount',{calls}));
+const hasScore =
+item.congestionScore !== null && Number.isFinite(Number(item.congestionScore));
+const tier = resolveCongestionTier(item.congestionScore);
+patchClasses(tipScoreEl,{
+'is-lv-empty': tier === 'empty',
+'is-lv-low': tier === 'low',
+'is-lv-moderate': tier === 'moderate',
+'is-lv-warn': tier === 'warn',
+'is-lv-danger': tier === 'danger',
+});
+if(calls === 0){
+patchAttr(tipMetaRowEl,'hidden',true);
+patchAttr(tipStatsGridEl,'hidden',true);
+patchAttr(tipEmptyMsgEl,'hidden',false);
+patchText(tipEmptyMsgEl,t('bench.tipNoCalls'));
+} else{
+patchAttr(tipMetaRowEl,'hidden',false);
+patchAttr(tipStatsGridEl,'hidden',false);
+patchAttr(tipEmptyMsgEl,'hidden',true);
+patchText(
+tipScoreEl,
+hasScore
+? t('bench.tipScore',{score: Math.round(Number(item.congestionScore))})
+: t('bench.tipInsufficient')
+);
+const hasBase =
+model.baselineTtftSec !== null && Number.isFinite(Number(model.baselineTtftSec));
+patchAttr(tipBaseEl,'hidden',!hasBase);
+if(hasBase){
+patchText(
+tipBaseEl,
+t('bench.tipBaseline',{ttft: formatCompactCapsuleTtft(model.baselineTtftSec)})
+);
+}
+patchText(tipTtftLblEl,t('bench.tipTtftLabel'));
+const mainTtft = item.p50TtftSec ?? item.avgTtftSec;
+const mainStr =
+mainTtft !== null && Number.isFinite(Number(mainTtft))
+? formatCompactCapsuleTtft(mainTtft)
+: '—';
+const p90Str =
+item.p90TtftSec !== null && Number.isFinite(Number(item.p90TtftSec))
+? formatCompactCapsuleTtft(item.p90TtftSec)
+: '—';
+patchText(tipTtftValEl,mainStr === '—' && p90Str === '—' ? '—' : `${mainStr} / ${p90Str}`);
+patchText(tipSpeedLblEl,t('bench.tipSpeedLabel'));
+patchText(
+tipSpeedValEl,
+item.avgTps !== null && Number.isFinite(Number(item.avgTps))
+? formatSpeedMetric(Number(item.avgTps),' t/s')
+: '—'
+);
+patchText(tipAnomLblEl,t('bench.tipAnomalyLabel'));
+const pctStr = formatPctNumber(item.anomalyRatePct || 0);
+const rl = Math.max(0,Math.floor(Number(item.rateLimitCount || 0)));
+patchText(
+tipAnomValEl,
+rl > 0 ? t('bench.tipAnomalyWith429',{pct: pctStr,rl}): `${pctStr}%`
+);
+}
+const stageRect = tooltipCtrl.getWrapRect();
+const cellRect = cellEl?.getBoundingClientRect?.()|| null;
+let fallbackX =((hIdx + 0.5)/ 24)* Number(stageRect?.width || stageEl.clientWidth || 480);
+let fallbackY = 36;
+if(stageRect && cellRect && cellRect.width > 0 && stageRect.width > 0){
+fallbackX = cellRect.left - stageRect.left + cellRect.width / 2;
+fallbackY = cellRect.top - stageRect.top + cellRect.height / 2;
+}
+tooltipCtrl.show({
+fallbackX,
+fallbackY,
+pointer: ev,
+sizeKey: calls === 0 ? 'empty' : hasScore ? 'scored' : 'insufficient',
+});
+}
+function resolveCellTarget(ev){
+const target = ev?.target;
+if(!target || typeof target.closest !== 'function')return null;
+const cellEl = target.closest('.mcr-cell');
+if(!cellEl)return null;
+const rowEl = cellEl.closest('.mcr-row');
+const modelKey = rowEl?.getAttribute?.('data-model-key')|| '';
+const hourRaw = cellEl.getAttribute?.('data-hour');
+if(!modelKey || hourRaw === null || hourRaw === undefined)return null;
+return{cellEl,modelKey,hour: Number(hourRaw)};
+}
+function isInterCellGapTarget(target){
+if(!target)return false;
+if(target === listEl)return true;
+if(target.classList?.contains?.('mcr-row'))return true;
+if(typeof target.closest === 'function' && target.closest('.mcr-strip'))return true;
+return false;
+}
+const onStageMouseOver =(ev)=>{
+const hit = resolveCellTarget(ev);
+if(!hit)return;
+showCellTooltip(hit.modelKey,hit.hour,hit.cellEl,ev);
+};
+const onStageMouseMove =(ev)=>{
+const hit = resolveCellTarget(ev);
+if(hit){
+showCellTooltip(hit.modelKey,hit.hour,hit.cellEl,ev);
+return;
+}
+if(!tooltipEl.hasAttribute('hidden')&& !isInterCellGapTarget(ev?.target)){
+hideTooltip();
+}
+};
+const onStageFocusIn =(ev)=>{
+const hit = resolveCellTarget(ev);
+if(!hit)return;
+showCellTooltip(hit.modelKey,hit.hour,hit.cellEl,null);
+};
+const onStageFocusOut =(ev)=>{
+const next = ev?.relatedTarget || null;
+if(next && typeof stageEl.contains === 'function' && stageEl.contains(next)){
+const nextHit = resolveCellTarget({target: next});
+if(nextHit)return;
+}
+hideTooltip();
+};
+const onStageMouseLeave =()=>{
+hideTooltip();
+};
+stageEl.addEventListener('mouseover',onStageMouseOver);
+stageEl.addEventListener('mousemove',onStageMouseMove);
+stageEl.addEventListener('focusin',onStageFocusIn);
+stageEl.addEventListener('focusout',onStageFocusOut);
+stageEl.addEventListener('mouseleave',onStageMouseLeave);
+function render(){
+const{modelCongestion,displaySettings,rangeLabel,dateSpan} = latestState;
+const mergedModels = mergeModelCongestionForDisplay(modelCongestion,displaySettings);
+modelByKey.clear();
+for(let i = 0;i < mergedModels.length;i += 1){
+modelByKey.set(mergedModels[i].key,mergedModels[i]);
+}
+const shouldShow = mergedModels.length > 0;
+patchAttr(rootEl,'hidden',!shouldShow);
+if(!shouldShow){
+hideTooltip();
+return;
+}
+if(mergedModels.length <= DEFAULT_VISIBLE_RADAR_MODELS){
+showAll = false;
+}
+const localeSig = getEffectiveLocale();
+patchText(titleEl,t('bench.radarTitle'));
+const badgeText = String(rangeLabel || '').trim();
+patchAttr(rangeBadgeEl,'hidden',!badgeText);
+patchText(rangeBadgeEl,badgeText);
+patchAttr(rangeBadgeEl,'title',badgeText && dateSpan ? dateSpan : null);
+patchText(legEmptyEl,t('bench.legendEmpty'));
+patchText(legSmoothEl,t('bench.legendSmooth'));
+patchText(legWarnEl,t('bench.legendWarn'));
+patchText(legDangerEl,t('bench.legendDanger'));
+patchText(colModelEl,t('bench.colModel'));
+patchText(colBaseEl,t('bench.colBaseline'));
+patchAttr(colBaseEl,'title',t('bench.colBaselineTip'));
+const visibleModels = showAll
+? mergedModels
+: mergedModels.slice(0,DEFAULT_VISIBLE_RADAR_MODELS);
+const hiddenCount = Math.max(0,mergedModels.length - visibleModels.length);
+const hasOverflow = mergedModels.length > DEFAULT_VISIBLE_RADAR_MODELS;
+patchAttr(moreBtnEl,'hidden',!hasOverflow);
+if(hasOverflow){
+patchAttr(moreBtnEl,'aria-expanded',showAll ? 'true' : 'false');
+patchText(
+moreLabelEl,
+showAll ? t('bench.showLessModels'): t('bench.showMoreModels',{count: hiddenCount})
+);
+patchSvgIcon(moreIconEl,showAll ? 'chevron-up' : 'chevron-down');
+}
+patchKeyedList(listEl,visibleModels,{
+keyFn:(m)=> m.key,
+sigFn:(m)=> buildRowSignature(m,localeSig),
+createRow: createModelRadarRow,
+updateRow: updateModelRadarRow,
+});
+if(hoveredModelKey && hoveredHour >= 0 && !tooltipEl.hasAttribute('hidden')){
+const stillVisible = visibleModels.some((m)=> m.key === hoveredModelKey);
+if(stillVisible){
+tooltipCtrl.invalidateRects();
+showCellTooltip(hoveredModelKey,hoveredHour,hoveredCellEl,null);
+} else{
+hideTooltip();
+}
+}
+}
+function update({
+modelCongestion =[],
+displaySettings ={},
+rangeLabel = '',
+dateSpan = '',
+} ={}){
+latestState ={
+modelCongestion: Array.isArray(modelCongestion)? modelCongestion :[],
+displaySettings: displaySettings ||{},
+rangeLabel: String(rangeLabel || ''),
+dateSpan: String(dateSpan || ''),
+};
+render();
+}
+function refreshLabels(){
+render();
+}
+onCleanup(()=>{
+stageEl.removeEventListener('mouseover',onStageMouseOver);
+stageEl.removeEventListener('mousemove',onStageMouseMove);
+stageEl.removeEventListener('focusin',onStageFocusIn);
+stageEl.removeEventListener('focusout',onStageFocusOut);
+stageEl.removeEventListener('mouseleave',onStageMouseLeave);
+tooltipCtrl.destroy();
+});
+return{
+el: rootEl,
+refs:{
+update,
+refreshLabels,
+hideTooltip,
+showCellTooltip,
+setShowAll:(next)=>{
+showAll = Boolean(next);
+render();
+},
+isShowAll:()=> showAll,
+stageEl,
+listEl,
+tooltipEl,
+moreBtnEl,
+rangeBadgeEl,
+},
+};
+},
+});
+return { DEFAULT_VISIBLE_RADAR_MODELS, formatHourRangeLabel, mergeModelCongestionForDisplay, ModelCongestionCard };
 })();
 
 // --- src/components/widgets/CoverageForecastCalendar.js ---
@@ -61400,6 +65102,234 @@ actionsRowEl,
 return { BridgeStatusNotice };
 })();
 
+// --- src/components/settings/ModelDisplayCard.js ---
+const { ModelDisplayCard } = (() => {
+function splitSelectOptionLabel(rawText){
+const str = String(rawText || '').trim();
+const match = str.match(/^(.+?)\s*[(（](.+)[)）]$/);
+if(!match){
+return{label: str,shortLabel: str,subLabel: ''};
+}
+const title = match[1].trim();
+return{
+label: title,
+shortLabel: title,
+subLabel: match[2].trim(),
+};
+}
+function getStepModelDisplayOptions(){
+return[
+{value: 'label',...splitSelectOptionLabel(t('settings.oth.modelLabel'))},
+{value: 'upstream',...splitSelectOptionLabel(t('settings.oth.modelUpstream'))},
+];
+}
+function getModelCodeOptions(){
+return[
+{value: 'off',label: t('settings.oth.modelCodeOff')},
+{value: 'append',label: t('settings.oth.modelCodeAppend')},
+{value: 'only',label: t('settings.oth.modelCodeOnly')},
+];
+}
+const ModelDisplayCard = defineComponent({
+name: 'ModelDisplayCard',
+setup({props,onCleanup}){
+const onSavePatch = typeof props.onSavePatch === 'function' ? props.onSavePatch : null;
+const statusEl = props.statusEl || null;
+let draftBaseMode = 'label';
+let draftHideVendorPrefix = false;
+let draftPlaceholderCodeMode = DEFAULT_MODEL_PLACEHOLDER_CODE_MODE;
+let draftHideEffortSuffix = false;
+const titleEl = h('span',{text: t('settings.oth.modelTitle')});
+const modeLabelEl = h('span',{
+className: 'form-label',
+text: t('settings.oth.modelModeLabel'),
+});
+const stepModelSelect = CustomSelect({
+ariaLabel: t('settings.oth.modelModeLabel'),
+modelValue: 'label',
+options: getStepModelDisplayOptions(),
+onUpdateModelValue: async(val)=>{
+const norm = normalizeModelDisplayMode(val);
+draftBaseMode = norm === 'upstream_compact' ? 'upstream' : norm;
+if(norm === 'upstream_compact'){
+draftHideVendorPrefix = true;
+hidePrefixToggle.setProps({modelValue: 'on'});
+}
+stepModelSelect.setValue(draftBaseMode);
+await onSavePatch?.({
+modelDisplayMode: draftBaseMode,
+showUpstreamModel: draftBaseMode === 'upstream',
+modelHideVendorPrefix: draftHideVendorPrefix,
+});
+},
+});
+const codeLabelEl = h('span',{
+className: 'form-label',
+text: t('settings.oth.modelCodeLabel'),
+});
+const codeDescEl = h('span',{
+className: 'settings-action-desc',
+text: t('settings.oth.modelCodeDesc'),
+});
+const placeholderCodeSeg = SegmentedControl({
+ariaLabel: t('settings.oth.modelCodeLabel'),
+modelValue: DEFAULT_MODEL_PLACEHOLDER_CODE_MODE,
+options: getModelCodeOptions(),
+onUpdateModelValue: async(val)=>{
+draftPlaceholderCodeMode = normalizeModelPlaceholderCodeMode(val);
+placeholderCodeSeg.setProps({modelValue: draftPlaceholderCodeMode});
+await onSavePatch?.({modelPlaceholderCodeMode: draftPlaceholderCodeMode});
+},
+});
+const hidePrefixLabelEl = h('span',{
+className: 'form-label',
+text: t('settings.oth.modelHidePrefixLabel'),
+});
+const hidePrefixDescEl = h('span',{
+className: 'settings-action-desc',
+text: t('settings.oth.modelHidePrefixDesc'),
+});
+const hidePrefixToggle = ToggleSwitch({
+modelValue: 'off',
+ariaLabelKey: 'settings.oth.modelHidePrefixLabel',
+preset: 'enable',
+onUpdateModelValue: async(val)=>{
+draftHideVendorPrefix = val === 'on';
+hidePrefixToggle.setProps({modelValue: draftHideVendorPrefix ? 'on' : 'off'});
+await onSavePatch?.({
+modelDisplayMode: draftBaseMode,
+showUpstreamModel: draftBaseMode === 'upstream',
+modelHideVendorPrefix: draftHideVendorPrefix,
+});
+},
+});
+const hideEffortLabelEl = h('span',{
+className: 'form-label',
+text: t('settings.oth.modelHideEffortLabel'),
+});
+const hideEffortDescEl = h('span',{
+className: 'settings-action-desc',
+text: t('settings.oth.modelHideEffortDesc'),
+});
+const hideEffortToggle = ToggleSwitch({
+modelValue: 'off',
+ariaLabelKey: 'settings.oth.modelHideEffortLabel',
+preset: 'enable',
+onUpdateModelValue: async(val)=>{
+draftHideEffortSuffix = val === 'on';
+hideEffortToggle.setProps({modelValue: draftHideEffortSuffix ? 'on' : 'off'});
+await onSavePatch?.({modelHideEffortSuffix: draftHideEffortSuffix});
+},
+});
+const rootEl = Panel({
+headerClass: 'settings-panel-header',
+title:[createSvgIcon('sliders',{size: 13}),titleEl],
+actions: statusEl,
+content:[
+SettingRow({
+label: modeLabelEl,
+control: stepModelSelect.el,
+inline: true,
+wrapNarrow: true,
+}).el,
+SettingRow({
+label: codeLabelEl,
+subtitle: codeDescEl,
+control: placeholderCodeSeg.el,
+inline: true,
+wrapNarrow: true,
+className: 'model-display-option-row',
+}).el,
+SettingRow({
+label: hidePrefixLabelEl,
+subtitle: hidePrefixDescEl,
+control: hidePrefixToggle.el,
+inline: true,
+wrapNarrow: true,
+className: 'model-display-option-row',
+}).el,
+SettingRow({
+label: hideEffortLabelEl,
+subtitle: hideEffortDescEl,
+control: hideEffortToggle.el,
+inline: true,
+wrapNarrow: true,
+className: 'model-display-option-row',
+}).el,
+],
+}).el;
+function renderSettings(settings){
+if(!settings)return;
+const eff = resolveEffectiveModelDisplaySettings(settings);
+draftBaseMode = eff.baseMode;
+draftHideVendorPrefix = eff.modelHideVendorPrefix;
+draftPlaceholderCodeMode = eff.modelPlaceholderCodeMode;
+draftHideEffortSuffix = eff.modelHideEffortSuffix;
+stepModelSelect.setProps({
+ariaLabel: t('settings.oth.modelModeLabel'),
+modelValue: draftBaseMode,
+options: getStepModelDisplayOptions(),
+});
+placeholderCodeSeg.setProps({
+ariaLabel: t('settings.oth.modelCodeLabel'),
+modelValue: draftPlaceholderCodeMode,
+options: getModelCodeOptions(),
+});
+hidePrefixToggle.setProps({
+modelValue: draftHideVendorPrefix ? 'on' : 'off',
+});
+hideEffortToggle.setProps({
+modelValue: draftHideEffortSuffix ? 'on' : 'off',
+});
+}
+function refreshLabels(){
+patchText(titleEl,t('settings.oth.modelTitle'));
+patchText(modeLabelEl,t('settings.oth.modelModeLabel'));
+patchText(codeLabelEl,t('settings.oth.modelCodeLabel'));
+patchText(codeDescEl,t('settings.oth.modelCodeDesc'));
+patchText(hidePrefixLabelEl,t('settings.oth.modelHidePrefixLabel'));
+patchText(hidePrefixDescEl,t('settings.oth.modelHidePrefixDesc'));
+patchText(hideEffortLabelEl,t('settings.oth.modelHideEffortLabel'));
+patchText(hideEffortDescEl,t('settings.oth.modelHideEffortDesc'));
+stepModelSelect.setProps({
+ariaLabel: t('settings.oth.modelModeLabel'),
+modelValue: draftBaseMode,
+options: getStepModelDisplayOptions(),
+});
+placeholderCodeSeg.setProps({
+ariaLabel: t('settings.oth.modelCodeLabel'),
+modelValue: draftPlaceholderCodeMode,
+options: getModelCodeOptions(),
+});
+hidePrefixToggle.setProps({
+modelValue: draftHideVendorPrefix ? 'on' : 'off',
+});
+hideEffortToggle.setProps({
+modelValue: draftHideEffortSuffix ? 'on' : 'off',
+});
+}
+onCleanup(()=>{
+stepModelSelect.destroy();
+placeholderCodeSeg.destroy();
+hidePrefixToggle.destroy();
+hideEffortToggle.destroy();
+});
+return{
+el: rootEl,
+refs:{
+stepModelSelect,
+placeholderCodeSeg,
+hidePrefixToggle,
+hideEffortToggle,
+renderSettings,
+refreshLabels,
+},
+};
+},
+});
+return { ModelDisplayCard };
+})();
+
 // --- src/components/settings/NetworkProxyCard.js ---
 const { NetworkProxyCard } = (() => {
 function defaultPortForProtocol(proto){
@@ -62621,6 +66551,7 @@ const defaults ={
 redactLedger: true,
 clearBrowserCache: false,
 hideIndexOnly: true,
+ftsEnabled: true,
 sortBy: 'time_desc',
 };
 try{
@@ -62632,6 +66563,7 @@ return{
 redactLedger: parsed?.redactLedger !== false,
 clearBrowserCache: Boolean(parsed?.clearBrowserCache),
 hideIndexOnly: parsed?.hideIndexOnly !== false,
+ftsEnabled: parsed?.ftsEnabled !== false,
 sortBy: normalizeSessionSortKey(parsed?.sortBy),
 };
 } catch(error){
@@ -63048,6 +66980,57 @@ const { SessionManagerCard } = (() => {
 const normalizeSortKey = normalizeSessionSortKey;
 const SMGR_EXACT_UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 const SMGR_LARGE_SESSION_BYTES = 50 * 1024 * 1024;
+const SMGR_FTS_DEBOUNCE_MS = 200;
+const SMGR_FTS_MIN_QUERY_LEN = 2;
+const SMGR_FTS_RESULT_LIMIT = 50;
+const SMGR_ROW_PITCH_DEFAULT = 78;
+const SMGR_ROW_PITCH_FTS_EXCERPT = 96;
+function mapSmgrSourceFilterToApiSource(sourceFilter){
+if(sourceFilter === 'desktop')return 'app';
+if(sourceFilter === 'cli')return 'cli';
+if(sourceFilter === 'ide_legacy')return 'ide';
+return 'all';
+}
+function mapFtsAppSourceToClientId(appSource){
+const s = String(appSource || '').toLowerCase();
+if(s === 'cli')return 'cli';
+if(s === 'ide')return 'ide_legacy';
+return 'desktop';
+}
+function buildHighlightedSnippetNodes(snippet,matchRanges){
+const text = String(snippet || '');
+if(!text)return[];
+const ranges = Array.isArray(matchRanges)? matchRanges :[];
+if(ranges.length === 0)return[text];
+const nodes =[];
+let cursor = 0;
+for(const range of ranges){
+const start = Math.max(cursor,Math.min(text.length,Number(range?.start || 0)));
+const end = Math.max(start,Math.min(text.length,Number(range?.end || 0)));
+if(end <= start)continue;
+if(start > cursor){
+nodes.push(text.slice(cursor,start));
+}
+nodes.push(h('mark',{className: 'smgr-fts-mark',text: text.slice(start,end)}));
+cursor = end;
+}
+if(cursor < text.length){
+nodes.push(text.slice(cursor));
+}
+return nodes.length > 0 ? nodes :[text];
+}
+function getFtsMatchBadgeLabel(item){
+const kind = String(item?.matchedIn || 'prompt');
+if(kind === 'prompt'){
+if(item?.matchedStepIndex !== null && item?.matchedStepIndex !== undefined && Number.isInteger(Number(item.matchedStepIndex))){
+return t('settings.smgr.ftsMatchPromptStep',{step: item.matchedStepIndex});
+}
+return t('settings.smgr.ftsMatchPrompt');
+}
+if(kind === 'artifact')return t('settings.smgr.ftsMatchArtifact');
+if(kind === 'workspace')return t('settings.smgr.ftsMatchWorkspace');
+return t('settings.smgr.ftsMatchTitle');
+}
 function buildSessionSizeTooltip(session){
 const totalBytes = Math.max(0,Number(session?.sizeBytes || 0));
 const totalLine = t('settings.smgr.sizeTooltipTotal',{
@@ -63075,8 +67058,38 @@ if(!session || session.canDelete)return '';
 const reason = String(session.deleteBlockedReason || '').trim();
 if(reason === 'session_running')return t('settings.smgr.deleteSessionRunningTip');
 if(reason === 'index_only_online')return t('settings.smgr.deleteIndexOnlyOnlineTip');
+if(reason === 'ledger_only')return t('settings.smgr.deleteLedgerOnlyTip');
 if(reason === 'process_check_failed')return t('settings.smgr.guardCheckFailed');
 return t('settings.smgr.deleteRunningTip');
+}
+function doesRowShowFtsExcerpt(session,ftsHit){
+if(!ftsHit)return false;
+const kind = String(ftsHit.matchedIn || 'prompt');
+if(kind !== 'title')return true;
+const displayTitle = String(session?.title || session?.sessionId || '').trim();
+const snippet = String(ftsHit.snippet || '').trim();
+return Boolean(snippet && snippet !== displayTitle);
+}
+function buildLedgerOnlySessionFromHit(hit){
+const clientId = mapFtsAppSourceToClientId(hit?.appSource);
+const wsPath = String(hit?.workspacePath || '').trim();
+const wsName = wsPath ? wsPath.split(/[\\/]/).filter(Boolean).pop()|| wsPath : '';
+return{
+clientId,
+sessionId: hit.cascadeId,
+cascadeId: hit.cascadeId,
+title: hit.title || hit.cascadeId,
+preview: '',
+workspaceName: wsName,
+workspacePath: wsPath,
+lastModifiedMs: Number(hit?.updatedAtMs || 0),
+sizeBytes: 0,
+indexOnly: false,
+ledgerOnly: true,
+canDelete: false,
+deleteBlockedReason: 'ledger_only',
+telemetry: null,
+};
 }
 function getSortOptions(){
 return[
@@ -63133,7 +67146,11 @@ syncSourceSegments();
 renderList();
 },
 refreshCatalog:()=>{
-syncSourceSegments();syncGuardNotice();rebuildTopMoreMenu();renderList();
+syncSourceSegments();syncGuardNotice();rebuildTopMoreMenu();
+if(isFtsQueryActive()){
+scheduleFtsSearch({immediate: true,skipRender: true,preserveResultsWhileLoading: true});
+}
+renderList();
 getProps()?.onLayoutChange?.();
 },
 },
@@ -63143,6 +67160,19 @@ const{getAllSessions,dismissConfirmDrawer,openDeleteConfirm,executeConfirmedDele
 let sourceFilter = 'all';
 let searchQuery = '';
 let prefsExpanded = false;
+let ftsDisposed = false;
+let ftsReqSeq = 0;
+let ftsDebounceTimer = null;
+let ftsStatus = 'idle';
+let ftsResults =[];
+let ftsHitMap = new Map();
+function isFtsQueryActive(){
+return Boolean(
+state.prefs.ftsEnabled &&
+!state.remoteUnsupported &&
+Array.from(searchQuery).length >= SMGR_FTS_MIN_QUERY_LEN
+);
+}
 
 const titleTextEl = h('span',{text: t('settings.smgr.title')});
 const totalCountBadge = h('span',{className: 'smgr-title-count',text: '0'});
@@ -63188,6 +67218,7 @@ sourceFilter = val || 'all';
 listEl.scrollTop = 0;
 state.lastAnchorKey = '';
 dismissConfirmDrawer();
+scheduleFtsSearch({skipRender: true,immediate: true});
 renderList();
 },
 });
@@ -63254,6 +67285,7 @@ searchQuery = String(val || '').trim();
 listEl.scrollTop = 0;
 state.lastAnchorKey = '';
 dismissConfirmDrawer();
+scheduleFtsSearch({skipRender: true});
 renderList();
 },
 });
@@ -63307,6 +67339,45 @@ dismissConfirmDrawer();
 renderList();
 },
 });
+const ftsCheckBoxEl = h('span',{
+className: `select-checkbox smgr-checkbox smgr-inline-check${state.prefs.ftsEnabled ? ' is-checked' : ''}`,
+'aria-hidden': 'true',
+},state.prefs.ftsEnabled ?[createSvgIcon('check',{size: 9})]:[]);
+const ftsToggleTextEl = h('span',{text: t('settings.smgr.ftsToggle')});
+const ftsToggleBtn = h(
+'button',
+{
+type: 'button',
+className: `smgr-inline-toggle${state.prefs.ftsEnabled ? ' is-active' : ''}`,
+'aria-pressed': state.prefs.ftsEnabled ? 'true' : 'false',
+title: t('settings.smgr.ftsToggleTitle'),
+onClick:()=>{
+state.prefs.ftsEnabled = !state.prefs.ftsEnabled;
+controller.savePrefs();
+syncFtsToggleButton();
+listEl.scrollTop = 0;
+state.lastAnchorKey = '';
+dismissConfirmDrawer();
+if(!state.prefs.ftsEnabled){
+resetFtsSearch({skipRender: true});
+} else{
+scheduleFtsSearch({immediate: true,skipRender: true});
+}
+renderList();
+},
+},
+[ftsCheckBoxEl,ftsToggleTextEl]
+);
+function syncFtsToggleButton(){
+const active = Boolean(state.prefs.ftsEnabled);
+patchClasses(ftsToggleBtn,{'is-active': active});
+patchAttr(ftsToggleBtn,'aria-pressed',active ? 'true' : 'false');
+patchClasses(ftsCheckBoxEl,{'is-checked': active});
+ftsCheckBoxEl.textContent = '';
+if(active){
+ftsCheckBoxEl.appendChild(createSvgIcon('check',{size: 9}));
+}
+}
 const hideIdxBoxEl = h('span',{
 className: `select-checkbox smgr-checkbox smgr-inline-check${state.prefs.hideIndexOnly ? ' is-checked' : ''}`,
 'aria-hidden': 'true',
@@ -63362,7 +67433,7 @@ const selectedSizeEl = h(
 );
 const actionBarEl = h('div',{className: 'smgr-action-bar'},[
 h('div',{className: 'smgr-action-left'},[toggleAllBtn,clearSelBtn,selectedSizeEl]),
-h('div',{className: 'smgr-action-right'},[hideIdxBtn,batchDeleteBtn]),
+h('div',{className: 'smgr-action-right'},[ftsToggleBtn,hideIdxBtn,batchDeleteBtn]),
 ]);
 const toolbarEl = h('div',{className: 'smgr-toolbar'},[searchRowEl,actionBarEl]);
 
@@ -63389,18 +67460,37 @@ function getFilteredSessions(){
 const all = getAllSessions();
 const q = searchQuery.toLowerCase();
 const isExactUuid = SMGR_EXACT_UUID_RE.test(q);
+const ftsActive = isFtsQueryActive();
 const filtered = all.filter((s)=>{
 if(sourceFilter !== 'all' && s.clientId !== sourceFilter)return false;
 if(state.prefs.hideIndexOnly && s.indexOnly && !isExactUuid)return false;
 if(!q)return true;
-return(
+const localMatch =
 String(s.title || '').toLowerCase().includes(q)||
 String(s.preview || '').toLowerCase().includes(q)||
 String(s.workspaceName || '').toLowerCase().includes(q)||
 String(s.workspacePath || '').toLowerCase().includes(q)||
-String(s.sessionId || '').toLowerCase().includes(q)
-);
+String(s.sessionId || '').toLowerCase().includes(q);
+if(localMatch)return true;
+if(ftsActive && ftsHitMap.has(String(s.sessionId || '').toLowerCase())){
+return true;
+}
+return false;
 });
+if(q && ftsActive && ftsResults.length > 0){
+const catalogLowerIds = new Set(
+all.map((s)=> String(s?.sessionId || '').trim().toLowerCase()).filter(Boolean)
+);
+const addedLedgerIds = new Set();
+for(const hit of ftsResults){
+const lowerId = String(hit?.cascadeId || '').trim().toLowerCase();
+if(!lowerId || catalogLowerIds.has(lowerId)|| addedLedgerIds.has(lowerId))continue;
+const ledgerRow = buildLedgerOnlySessionFromHit(hit);
+if(sourceFilter !== 'all' && ledgerRow.clientId !== sourceFilter)continue;
+addedLedgerIds.add(lowerId);
+filtered.push(ledgerRow);
+}
+}
 if(state.prefs.sortBy !== 'time_desc' || filtered.length > 1){
 filtered.sort((a,b)=> compareSessionsBySort(a,b,state.prefs.sortBy));
 }
@@ -63858,7 +67948,12 @@ state.lastAnchorKey = key;
 dismissConfirmDrawer();
 renderList();
 }
-const virtualList = createSessionVirtualList(listEl,78,createRow,()=> listScrollbar.refresh());
+const virtualList = createSessionVirtualList(
+listEl,
+SMGR_ROW_PITCH_DEFAULT,
+createRow,
+()=> listScrollbar.refresh()
+);
 function renderList(){
 if(!state.catalog && state.loadError){
 virtualList.setRows([],()=> h('div',{className: 'smgr-empty',hidden: true}));
@@ -63869,17 +67964,38 @@ return;
 const filtered = getFilteredSessions();
 syncTotalSizeBadge(filtered);
 syncSelectionButtons(filtered);
-virtualList.setRows(filtered,()=>
+const ftsActive = isFtsQueryActive();
+const hasFtsExcerptRows =
+ftsActive &&
+ftsHitMap.size > 0 &&
+filtered.some((s)=>{
+const hit = ftsHitMap.get(String(s?.sessionId || '').toLowerCase());
+return doesRowShowFtsExcerpt(s,hit);
+});
+const emptyKey =
+state.isLoading &&(!state.catalog || state.partial)
+? 'settings.smgr.emptyLoading'
+: ftsActive && ftsStatus === 'loading'
+? 'settings.smgr.ftsSearching'
+: 'settings.smgr.emptyNone';
+virtualList.setRows(
+filtered,
+()=>
 h('div',{
 className: 'smgr-empty',
-text: t(state.isLoading &&(!state.catalog || state.partial)? 'settings.smgr.emptyLoading' : 'settings.smgr.emptyNone'),
-})
+text: t(emptyKey),
+}),
+hasFtsExcerptRows ? SMGR_ROW_PITCH_FTS_EXCERPT : SMGR_ROW_PITCH_DEFAULT
 );
 }
 function createRow(s,filtered){
 const key = sessionItemKey(s);
 const isChecked = s.canDelete && state.selectedKeys.has(key);
 const blockedTip = getSessionDeleteBlockedTip(s);
+const ftsHit = isFtsQueryActive()
+? ftsHitMap.get(String(s.sessionId || '').toLowerCase())|| null
+: null;
+const showFtsExcerpt = doesRowShowFtsExcerpt(s,ftsHit);
 const checkBtn = h(
 'button',
 {
@@ -63910,6 +68026,11 @@ h('span',{
 className: `smgr-badge is-client-${s.clientId}`,
 text: getClientDisplayName(s.clientId),
 }),
+];
+if(s.ledgerOnly){
+tags.push(h('span',{className: 'smgr-badge is-muted',text: t('settings.smgr.tagLedgerOnly')}));
+} else{
+tags.push(
 h(
 'span',
 {
@@ -63924,8 +68045,9 @@ text: s.sizePending
 :(s.sizeTruncated ? '≥ ' : '')+ formatCompactBytes(sessionSizeBytes),
 }),
 ]
-),
-];
+)
+);
+}
 if(s.indexOnly){
 tags.push(h('span',{className: 'smgr-badge is-muted',text: t('settings.smgr.tagIndexOnly')}));
 }
@@ -63948,6 +68070,27 @@ tags.push(h('span',{className: 'smgr-badge is-warn',text: t('settings.smgr.tagGe
 } else if(s.clientRunning && !s.canDelete){
 tags.push(h('span',{className: 'smgr-badge is-warn',text: t('settings.smgr.tagRunning')}));
 }
+const ftsOpenBtn = ftsHit
+? h(
+'button',
+{
+type: 'button',
+className: 'smgr-fts-open-btn',
+title: t('settings.smgr.ftsOpenStepsTitle'),
+onClick:(e)=>{
+e?.stopPropagation?.();
+openConversationInSteps(ftsHit);
+},
+},
+[
+h('span',{text: t('settings.smgr.ftsOpenSteps')}),
+createSvgIcon('arrow-right',{size: 10}),
+]
+)
+: null;
+if(ftsOpenBtn && !showFtsExcerpt){
+tags.push(ftsOpenBtn);
+}
 const rightMetaParts =[];
 if(s.lastModifiedMs > 0)rightMetaParts.push(formatCompactDateTime(s.lastModifiedMs));
 const telNodes =[];
@@ -63961,21 +68104,17 @@ h('span',{className: 'smgr-item-tel',text: tParts.join(' · ')})
 );
 }
 }
-const itemEl = h(
-'div',
-{
-className: `smgr-item${isChecked ? ' is-checked' : ''}${s.canDelete ? '' : ' is-blocked'}`,
-'data-session-key': key,
-title: blockedTip,
-onClick:(e)=>{
-handleToggleSessionSelection(s,filtered,e);
-},
-},
-[
-checkBtn,
-h('div',{className: 'smgr-item-body'},[
+const displayTitle = s.title || s.sessionId;
+const titleHighlightNodes =
+ftsHit && !showFtsExcerpt
+? buildHighlightedSnippetNodes(ftsHit.snippet || displayTitle,ftsHit.matchRanges)
+: null;
+const titleEl = titleHighlightNodes
+? h('span',{className: 'smgr-item-title'},titleHighlightNodes)
+: h('span',{className: 'smgr-item-title',text: displayTitle});
+const bodyChildren =[
 h('div',{className: 'smgr-item-top'},[
-h('span',{className: 'smgr-item-title',text: s.title || s.sessionId}),
+titleEl,
 h('span',{className: 'smgr-item-meta',text: rightMetaParts.join(' · ')}),
 ]),
 h('div',{className: 'smgr-item-sub'},[
@@ -63983,10 +68122,149 @@ h('span',{className: 'smgr-item-ws',text: s.workspaceName || s.sessionId.slice(0
 ...telNodes,
 ]),
 h('div',{className: 'smgr-item-tags'},tags),
-]),
+];
+if(ftsHit && showFtsExcerpt){
+const matchKind = String(ftsHit.matchedIn || 'prompt');
+const tagToneClass =
+matchKind === 'artifact'
+? ' is-artifact'
+: matchKind === 'prompt'
+? ' is-prompt'
+: ' is-meta';
+const snippetNodes = buildHighlightedSnippetNodes(
+ftsHit.snippet || ftsHit.workspacePath || ftsHit.cascadeId,
+ftsHit.matchRanges
+);
+bodyChildren.push(
+h('div',{className: 'smgr-fts-hit'},[
+h('span',{className: `smgr-fts-tag${tagToneClass}`,text: getFtsMatchBadgeLabel(ftsHit)}),
+h('span',{className: 'smgr-fts-snippet'},snippetNodes),
+ftsOpenBtn,
+])
+);
+}
+const itemEl = h(
+'div',
+{
+className: `smgr-item${isChecked ? ' is-checked' : ''}${s.canDelete ? '' : ' is-blocked'}`,
+'data-session-key': key,
+'data-session-id': s.sessionId,
+title: blockedTip,
+onClick:(e)=>{
+handleToggleSessionSelection(s,filtered,e);
+},
+},
+[
+checkBtn,
+h('div',{className: 'smgr-item-body'},bodyChildren),
 ]
 );
 return itemEl;
+}
+
+function openConversationInSteps(item){
+const cascadeId = String(item?.cascadeId || '').trim();
+if(!cascadeId)return;
+const customHandler = getProps()?.onOpenConversation;
+if(typeof customHandler === 'function'){
+customHandler(cascadeId,item);
+return;
+}
+void selectConversation(cascadeId);
+uiStore.setState({
+activeView: 'steps',
+stepsSubTab: 'steps',
+selectedAgentScope: 'all',
+ctxInspectorAgentId: getDefaultCtxInspectorAgentId(
+telemetryStore.getState().telemetry?.settings
+),
+});
+}
+function rebuildFtsHitMap(results){
+const nextMap = new Map();
+for(const item of results){
+const lowerId = String(item?.cascadeId || '').trim().toLowerCase();
+if(lowerId && !nextMap.has(lowerId)){
+nextMap.set(lowerId,item);
+}
+}
+ftsHitMap = nextMap;
+}
+function resetFtsSearch({skipRender = false} ={}){
+ftsReqSeq += 1;
+if(ftsDebounceTimer){
+clearTimeout(ftsDebounceTimer);
+ftsDebounceTimer = null;
+}
+const hadState = ftsStatus !== 'idle' || ftsResults.length > 0 || ftsHitMap.size > 0;
+ftsStatus = 'idle';
+ftsResults =[];
+ftsHitMap = new Map();
+if(!skipRender && hadState){
+renderList();
+}
+}
+function scheduleFtsSearch({
+immediate = false,
+skipRender = false,
+preserveResultsWhileLoading = false,
+} ={}){
+if(ftsDebounceTimer){
+clearTimeout(ftsDebounceTimer);
+ftsDebounceTimer = null;
+}
+if(!isFtsQueryActive()){
+resetFtsSearch({skipRender});
+return;
+}
+const seq = ++ftsReqSeq;
+const querySnapshot = searchQuery;
+const apiSource = mapSmgrSourceFilterToApiSource(sourceFilter);
+if(!preserveResultsWhileLoading){
+ftsResults =[];
+ftsHitMap = new Map();
+}
+ftsStatus = 'loading';
+if(!skipRender){
+renderList();
+}
+const execute = async()=>{
+ftsDebounceTimer = null;
+if(ftsDisposed || seq !== ftsReqSeq)return;
+const context = captureEndpointContext(()=> !ftsDisposed && seq === ftsReqSeq);
+const customSearch = getProps()?.searchSessions;
+const runner = typeof customSearch === 'function' ? customSearch : searchLocalSessionsAction;
+try{
+const res = await runner(
+{q: querySnapshot,source: apiSource,limit: SMGR_FTS_RESULT_LIMIT},
+context
+);
+if(ftsDisposed || seq !== ftsReqSeq || !context.isValid())return;
+if(res?.error === 'unsupported_remote'){
+ftsStatus = 'idle';
+ftsResults =[];
+ftsHitMap = new Map();
+} else{
+ftsResults = Array.isArray(res?.results)? res.results :[];
+rebuildFtsHitMap(ftsResults);
+ftsStatus = 'done';
+}
+renderList();
+} catch(err){
+if(err?.name === 'AbortError' || ftsDisposed || seq !== ftsReqSeq)return;
+ftsResults =[];
+ftsHitMap = new Map();
+ftsStatus = 'done';
+renderList();
+}
+};
+if(immediate){
+void execute();
+} else{
+ftsDebounceTimer = setTimeout(()=>{
+void execute();
+},SMGR_FTS_DEBOUNCE_MS);
+}
 }
 
 function handleToggleSelectAll(){
@@ -64013,6 +68291,8 @@ placeholder: t('settings.smgr.searchPlaceholder'),
 ariaLabel: t('settings.smgr.searchAria'),
 clearAriaLabel: t('settings.smgr.clearSearchAria'),
 });
+patchText(ftsToggleTextEl,t('settings.smgr.ftsToggle'));
+patchAttr(ftsToggleBtn,'title',t('settings.smgr.ftsToggleTitle'));
 sortSelect.setProps({
 ariaLabel: t('settings.smgr.sortAria'),
 modelValue: state.prefs.sortBy,
@@ -64033,6 +68313,12 @@ renderList();
 rebuildTopMoreMenu();
 syncSourceSegments();
 onCleanup(()=>{
+ftsDisposed = true;
+ftsReqSeq += 1;
+if(ftsDebounceTimer){
+clearTimeout(ftsDebounceTimer);
+ftsDebounceTimer = null;
+}
 controller.destroy();
 virtualList.destroy();
 moreMenu.destroy();
@@ -64049,6 +68335,7 @@ refreshBtn,
 totalSizeBadge,
 selectedSizeEl,
 searchInput: searchControl.inputEl,
+ftsToggleBtn,
 sortSelect,
 hideIdxBtn,
 toggleAllBtn,
@@ -64060,7 +68347,10 @@ listEl,
 isLoaded:()=> state.loadedOnce,
 ensureLoaded,
 reload,
-markStale,
+markStale:()=>{
+resetFtsSearch({skipRender: true});
+markStale();
+},
 refreshLabels,
 },
 };
@@ -66724,6 +71014,13 @@ Boolean(cfg.hideZeroChannels),
 disposers,
 'enable'
 ),
+buildToggleRow(
+t('settings.str.ctxShowLegendPct'),
+Boolean(cfg.showLegendPct),
+(on)=> patchModuleConfig('context',{showLegendPct: on}),
+disposers,
+'enable'
+),
 showFreeRowEl,
 ]);
 const checklist = h('div',{className: 'canvas-menu-check-list'},[
@@ -66997,6 +71294,13 @@ buildToggleRow(
 t('settings.str.ctxHideZero'),
 Boolean(cfg.hideZeroChannels),
 (on)=> patchModuleConfig('context',{hideZeroChannels: on}),
+disposers,
+'enable'
+),
+buildToggleRow(
+t('settings.str.ctxShowLegendPct'),
+Boolean(cfg.showLegendPct),
+(on)=> patchModuleConfig('context',{showLegendPct: on}),
 disposers,
 'enable'
 ),
@@ -67319,8 +71623,9 @@ const afterContent =[];
 const colCfg = draftStepColumnConfigs[colKey]||{};
 const canColor = STEP_COLORABLE_COLUMN_KEYS.includes(colKey);
 const canUnit = STEP_UNIT_COLUMN_KEYS.includes(colKey);
+const canDensity = STEP_DENSITY_COLUMN_KEYS.includes(colKey);
 const stageFamily = resolveMetricStageFamilyForKey(colKey);
-if(canColor || canUnit){
+if(canColor || canDensity){
 const styleRows =[];
 if(canColor){
 const isSpeedCol = colKey === 'tps' || colKey === 'stream_tps';
@@ -67347,9 +71652,12 @@ colorSw.el,
 ])
 );
 }
-if(canUnit){
+if(canDensity){
+const densityLabel = t(
+canUnit ? 'settings.str.stepColDensityLabel' : 'settings.str.slotDensityLabel'
+);
 const unitSeg = SegmentedControl({
-ariaLabel: t('settings.str.stepColDensityLabel'),
+ariaLabel: densityLabel,
 modelValue: colCfg.density === 'compact' ? 'compact' : 'full',
 options:[
 {value: 'full',label: t('settings.str.densityFull')},
@@ -67362,7 +71670,7 @@ styleRows.push(
 h('div',{className: 'canvas-menu-section-row'},[
 h('span',{
 className: 'canvas-menu-section-label',
-text: t('settings.str.stepColDensityLabel'),
+text: densityLabel,
 }),
 unitSeg.el,
 ])
@@ -77342,7 +81650,6 @@ const { SettingsOtherTab } = (() => {
 const normalizeClientAutoConfigureLaunch = normalizeAutoConfigureLaunch;
 const normalizeClientEnableRemoteSshTelemetry = normalizeEnableRemoteSshTelemetry;
 const normalizeClientExperimentalQuotaReservation = normalizeExperimentalQuotaReservation;
-const normalizeClientModelDisplayMode = normalizeModelDisplayMode;
 function formatQuotaReservationLogForClipboard(snapshot){
 const safe = snapshot && typeof snapshot === 'object' ? snapshot :{};
 const buckets = Array.isArray(safe.buckets)? safe.buckets :[];
@@ -77358,18 +81665,10 @@ return[
 '}',
 ].join('\n');
 }
-function getStepModelDisplayOptions(){
-return[
-{value: 'short',label: t('settings.oth.modelShort')},
-{value: 'upstream',label: t('settings.oth.modelUpstream')},
-{value: 'upstream_compact',label: t('settings.oth.modelUpstreamCompact')},
-];
-}
 const SettingsOtherTab = defineComponent({
 name: 'SettingsOtherTab',
 setup({onCleanup,getProps}){
 let disposed = false;
-let draftModelDisplayMode = 'short';
 let draftAutoConfigureLaunch = true;
 let draftEnableRemoteSshTelemetry = true;
 let draftDetectExternalQuotaUsage = false;
@@ -77454,29 +81753,12 @@ showFeedback(t('settings.saveFailed'),2500);
 }
 }
 
-const modelCardTitleEl = h('span',{text: t('settings.oth.modelTitle')});
-const stepModelSelect = CustomSelect({
-ariaLabel: t('settings.oth.modelTitle'),
-modelValue: 'short',
-icon: 'table',
-options: getStepModelDisplayOptions(),
-onUpdateModelValue: async(val)=>{
-const nextMode = normalizeClientModelDisplayMode(val);
-draftModelDisplayMode = nextMode;
-stepModelSelect.setValue(nextMode);
-await savePreferencePatch({
-modelDisplayMode: nextMode,
-showUpstreamModel: nextMode !== 'short',
-},showModelFeedback);
-},
+const modelDisplayCard = ModelDisplayCard({
+statusEl: modelStatusText,
+onSavePatch:(patch)=> savePreferencePatch(patch,showModelFeedback),
 });
-const modelPanel = Panel({
-title:[createSvgIcon('sliders',{size: 13}),modelCardTitleEl],
-actions: modelStatusText,
-content:[
-stepModelSelect.el,
-],
-}).el;
+const modelPanel = modelDisplayCard.el;
+const stepModelSelect = modelDisplayCard.refs.stepModelSelect;
 
 const hostPanelTitleEl = h('span',{text: t('settings.oth.hostTitle')});
 const autoLaunchLabelEl = h('span',{
@@ -78569,10 +82851,7 @@ if(networkProxy !== undefined)latestNetworkProxy = networkProxy;
 if(cliStatusLine !== undefined)latestCliStatusLine = cliStatusLine;
 if(cliUsageHook !== undefined)latestCliUsageHook = cliUsageHook;
 syncRebuildButtonState();
-draftModelDisplayMode = normalizeClientModelDisplayMode(
-settings.modelDisplayMode,
-settings.showUpstreamModel
-);
+modelDisplayCard.refs.renderSettings(settings);
 draftAutoConfigureLaunch = normalizeClientAutoConfigureLaunch(settings.autoConfigureLaunch);
 draftEnableRemoteSshTelemetry = normalizeClientEnableRemoteSshTelemetry(
 settings.enableRemoteSshTelemetry
@@ -78600,11 +82879,6 @@ draftDeveloperModeEnabled &&
 draftRiskyFeaturesEnabled &&
 settings.contextWindowSwarmEnabled === true;
 }
-stepModelSelect.setProps({
-ariaLabel: t('settings.oth.modelTitle'),
-modelValue: draftModelDisplayMode,
-options: getStepModelDisplayOptions(),
-});
 autoLaunchToggle.setProps({
 modelValue: draftAutoConfigureLaunch ? 'on' : 'off',
 });
@@ -78630,7 +82904,7 @@ networkProxy: latestNetworkProxy,
 });
 }
 function refreshLabels(){
-patchText(modelCardTitleEl,t('settings.oth.modelTitle'));
+modelDisplayCard.refs.refreshLabels();
 patchText(hostPanelTitleEl,t('settings.oth.hostTitle'));
 patchText(autoLaunchLabelEl,t('settings.oth.autoLaunchLabel'));
 patchText(autoLaunchDescEl,t('settings.oth.autoLaunchDesc'));
@@ -78690,16 +82964,11 @@ resetBtnText,
 resetConfirmArmed ? t('settings.oth.resetConfirmBtn'): t('settings.oth.resetAllBtn')
 );
 }
-stepModelSelect.setProps({
-ariaLabel: t('settings.oth.modelTitle'),
-modelValue: draftModelDisplayMode,
-options: getStepModelDisplayOptions(),
-});
 }
 onCleanup(()=>{
 disposed = true;
 if(resetConfirmTimer)clearTimeout(resetConfirmTimer);
-stepModelSelect.destroy();
+modelDisplayCard.destroy();
 autoLaunchToggle.destroy();
 remoteSshToggle.destroy();
 detectExternalQuotaToggle.destroy();
@@ -78719,6 +82988,7 @@ return{
 el: rootEl,
 refs:{
 stepModelSelect,
+modelDisplayCard,
 autoLaunchToggle,
 remoteSshToggle,
 detectExternalQuotaToggle,
@@ -79315,6 +83585,1541 @@ refs:{viewScrollbar,widgetHost},
 return { LiveOverviewView };
 })();
 
+// --- src/features/export/shareRecapCard.js ---
+const { escapeSvgXml, sanitizeSvgColor, truncateCardText, resolveComputedPanelAccent, resolveComputedPanelTheme, resolveShareCardPalette, buildPeriodRecapCardSvg, buildSessionReceiptCardSvg, svgToDataUri, renderSvgToPngBytes } = (() => {
+const FONT_SANS =
+'system-ui, -apple-system, BlinkMacSystemFont, Segoe UI, PingFang SC, Hiragino Sans GB, Microsoft YaHei, Roboto, sans-serif';
+const FONT_MONO =
+'ui-monospace, SFMono-Regular, SF Mono, Menlo, Monaco, Cascadia Mono, Consolas, monospace';
+const ACCENT_HEX_DARK = Object.freeze({
+blue: '#4d8eff',
+emerald: '#34d399',
+amber: '#fbbf24',
+violet: '#a78bfa',
+cyan: '#22d3ee',
+rose: '#fb7185',
+});
+const ACCENT_HEX_LIGHT = Object.freeze({
+blue: '#2563eb',
+emerald: '#059669',
+amber: '#d97706',
+violet: '#7c3aed',
+cyan: '#0891b2',
+rose: '#e11d48',
+});
+const CARD_MODEL_FALLBACK_DARK = Object.freeze([
+'#60a5fa',
+'#34d399',
+'#f59e0b',
+'#a78bfa',
+'#f472b6',
+]);
+const CARD_MODEL_FALLBACK_LIGHT = Object.freeze([
+'#2563eb',
+'#059669',
+'#d97706',
+'#7c3aed',
+'#db2777',
+]);
+const SAFE_SVG_COLOR_RE =
+/^(?:#[0-9a-fA-F]{3,8}|(?:rgb|rgba|hsl|hsla)\(\s*[0-9.%\s,/deg+-]+\))$/;
+
+function escapeSvgXml(value){
+return String(value ?? '')
+.replace(/[\x00-\x08\x0B\x0C\x0E-\x1F\x7F]/g,'')
+.replace(/&/g,'&amp;')
+.replace(/</g,'&lt;')
+.replace(/>/g,'&gt;')
+.replace(/"/g,'&quot;')
+.replace(/'/g,'&#39;');
+}
+
+function sanitizeSvgColor(rawColor,fallback = '#4d8eff'){
+const s = String(rawColor ?? '').trim();
+if(s && SAFE_SVG_COLOR_RE.test(s))return s;
+return fallback;
+}
+
+function truncateCardText(rawText,maxUnits = 28){
+const clean = String(rawText ?? '')
+.replace(/[\r\n\t]+/g,' ')
+.replace(/\s+/g,' ')
+.trim();
+if(!clean)return '';
+let units = 0;
+let out = '';
+for(const ch of clean){
+const cp = ch.codePointAt(0)|| 0;
+const w =
+(cp >= 0x2e80 && cp <= 0x9fff)||
+(cp >= 0xac00 && cp <= 0xd7af)||
+(cp >= 0xf900 && cp <= 0xfaff)||
+(cp >= 0xff01 && cp <= 0xff60)
+? 1.8
+: 1;
+if(units + w > maxUnits){
+return `${out.trimEnd()}…`;
+}
+out += ch;
+units += w;
+}
+return out;
+}
+function resolveCssTokenColor(hostEl,tokenName){
+if(
+!hostEl ||
+typeof window === 'undefined' ||
+typeof window.getComputedStyle !== 'function' ||
+typeof document === 'undefined' ||
+typeof document.createElement !== 'function'
+){
+return '';
+}
+try{
+const rawDirect = String(window.getComputedStyle(hostEl)?.getPropertyValue?.(tokenName)|| '').trim();
+if(rawDirect && SAFE_SVG_COLOR_RE.test(rawDirect)){
+return rawDirect;
+}
+const probe = document.createElement('span');
+probe.setAttribute('aria-hidden','true');
+probe.style.setProperty('position','absolute');
+probe.style.setProperty('visibility','hidden');
+probe.style.setProperty('pointer-events','none');
+probe.style.setProperty('color',`var(${tokenName})`);
+hostEl.appendChild(probe);
+const resolved = String(window.getComputedStyle(probe)?.color || '').trim();
+hostEl.removeChild(probe);
+if(resolved && resolved !== 'rgba(0, 0, 0, 0)' && SAFE_SVG_COLOR_RE.test(resolved)){
+return resolved;
+}
+} catch{
+
+}
+return '';
+}
+
+function resolveComputedPanelAccent(targetEl = null){
+const el = targetEl ||(typeof document !== 'undefined' ? document.documentElement : null);
+return resolveCssTokenColor(el,'--accent-primary');
+}
+
+function resolveComputedPanelTheme(targetEl = null){
+const el = targetEl ||(typeof document !== 'undefined' ? document.documentElement : null);
+if(!el)return null;
+const read =(token)=> resolveCssTokenColor(el,token);
+const canvasBg = read('--modern-canvas-bg');
+const cardBg = read('--modern-surface-card');
+const textPrimary = read('--text-primary');
+if(!canvasBg && !cardBg && !textPrimary)return null;
+return{
+canvasBg,
+cardBg,
+divider: read('--border-hairline'),
+trackBg: read('--modern-progress-track'),
+stripeBg: read('--modern-stripe-bg'),
+textPrimary,
+textSecondary: read('--text-secondary'),
+textMuted: read('--text-muted'),
+accent: read('--accent-primary'),
+positive: read('--metric-ok'),
+ctxInput: read('--ctx-input'),
+ctxThinking: read('--ctx-thinking'),
+ctxOutput: read('--ctx-output'),
+};
+}
+
+function resolveShareCardPalette({
+theme = 'dark',
+accentKey = 'host',
+accentColor = '',
+liveTheme = null,
+} ={}){
+const isLight = String(theme || '').toLowerCase()=== 'light';
+const normAccent = normalizeClientThemeAccent(accentKey);
+const presetFallback = isLight
+? ACCENT_HEX_LIGHT[normAccent]|| ACCENT_HEX_LIGHT.blue
+: ACCENT_HEX_DARK[normAccent]|| ACCENT_HEX_DARK.blue;
+const presetDef = THEME_ACCENT_PRESETS.find((p)=> p.key === normAccent);
+const explicitAccent =
+normAccent !== 'host'
+? presetFallback || presetDef?.cssColor || ''
+: accentColor || liveTheme?.accent || presetFallback;
+const accent = sanitizeSvgColor(explicitAccent,presetFallback);
+const pick =(liveVal,fallback)=> sanitizeSvgColor(liveVal || '',fallback);
+if(isLight){
+return{
+theme: 'light',
+canvasBg: pick(liveTheme?.canvasBg,'#f1f3f6'),
+cardBg: pick(liveTheme?.cardBg,'#ffffff'),
+cardEdge: 'rgba(15, 23, 42, 0.07)',
+divider: pick(liveTheme?.divider,'rgba(15, 23, 42, 0.08)'),
+trackBg: pick(liveTheme?.trackBg,'rgba(15, 23, 42, 0.08)'),
+stripeBg: pick(liveTheme?.stripeBg,'rgba(15, 23, 42, 0.024)'),
+barMuted: 'rgba(15, 23, 42, 0.16)',
+textPrimary: pick(liveTheme?.textPrimary,'#1d2430'),
+textSecondary: pick(liveTheme?.textSecondary,'#4b5565'),
+textMuted: pick(liveTheme?.textMuted,'#7a8599'),
+accent,
+positive: pick(liveTheme?.positive,'#1f9d5a'),
+ctxInput: pick(liveTheme?.ctxInput,'#d96318'),
+ctxThinking: pick(liveTheme?.ctxThinking,'#229456'),
+ctxOutput: pick(liveTheme?.ctxOutput,'#138ba3'),
+modelFallback: CARD_MODEL_FALLBACK_LIGHT,
+};
+}
+return{
+theme: 'dark',
+canvasBg: pick(liveTheme?.canvasBg,'#14171f'),
+cardBg: pick(liveTheme?.cardBg,'#1c202a'),
+cardEdge: 'rgba(255, 255, 255, 0.06)',
+divider: pick(liveTheme?.divider,'rgba(255, 255, 255, 0.075)'),
+trackBg: pick(liveTheme?.trackBg,'rgba(255, 255, 255, 0.085)'),
+stripeBg: pick(liveTheme?.stripeBg,'rgba(255, 255, 255, 0.025)'),
+barMuted: 'rgba(255, 255, 255, 0.16)',
+textPrimary: pick(liveTheme?.textPrimary,'#e7ecf5'),
+textSecondary: pick(liveTheme?.textSecondary,'#b5bfd2'),
+textMuted: pick(liveTheme?.textMuted,'#808b9f'),
+accent,
+positive: pick(liveTheme?.positive,'#34c77b'),
+ctxInput: pick(liveTheme?.ctxInput,'#ea762c'),
+ctxThinking: pick(liveTheme?.ctxThinking,'#2fa866'),
+ctxOutput: pick(liveTheme?.ctxOutput,'#199fb8'),
+modelFallback: CARD_MODEL_FALLBACK_DARK,
+};
+}
+function extractShortSessionId(cascadeId){
+const clean = String(cascadeId || '')
+.replace(/[^a-zA-Z0-9]/g,'')
+.toLowerCase();
+return clean ? clean.slice(0,8): 'session';
+}
+function extractWorkspaceDisplayName(workspaceName,workspacePath){
+const direct = String(workspaceName || '').trim();
+if(direct)return direct;
+const rawPath = String(workspacePath || '').trim();
+if(!rawPath)return '';
+const parts = rawPath.replace(/\\/g,'/').replace(/\/+$/,'').split('/').filter(Boolean);
+return parts.length > 0 ? parts[parts.length - 1]: '';
+}
+function downsampleSeries(values,maxPoints){
+if(values.length <= maxPoints)return values;
+const step = values.length / maxPoints;
+const out =[];
+for(let i = 0;i < maxPoints;i += 1){
+const start = Math.floor(i * step);
+const end = Math.max(start + 1,Math.min(values.length,Math.floor((i + 1)* step)));
+let peak = 0;
+for(let j = start;j < end;j += 1){
+if(values[j]> peak)peak = values[j];
+}
+out.push(peak);
+}
+return out;
+}
+function resolveHeroNumFontSize(text,base = 26){
+const len = String(text || '').length;
+if(len >= 11)return Math.max(18,base - 7);
+if(len >= 9)return Math.max(20,base - 4);
+return base;
+}
+
+function buildTokenSegmentBarSvg(
+{inputTokens = 0,cacheReadTokens = 0,outputTokens = 0},
+{x,y,width,height = 5,palette}
+){
+const total = Math.max(0,Number(inputTokens || 0))+
+Math.max(0,Number(cacheReadTokens || 0))+
+Math.max(0,Number(outputTokens || 0));
+const rx = +(height / 2).toFixed(1);
+const track = `<rect x="${x}" y="${y}" width="${width}" height="${height}" rx="${rx}" fill="${palette.trackBg}"/>`;
+if(total <= 0)return track;
+const rawSegs =[
+{val: Math.max(0,Number(cacheReadTokens || 0)),color: palette.accent},
+{val: Math.max(0,Number(inputTokens || 0)),color: palette.ctxInput},
+{val: Math.max(0,Number(outputTokens || 0)),color: palette.ctxOutput},
+].filter((s)=> s.val > 0);
+if(rawSegs.length === 0)return track;
+const gap = rawSegs.length > 1 ? 2 : 0;
+const usableW = Math.max(0,width - gap *(rawSegs.length - 1));
+let cursor = x;
+const segRects = rawSegs.map((seg,idx)=>{
+const isLast = idx === rawSegs.length - 1;
+const rawW =(seg.val / total)* usableW;
+const remaining = x + width - cursor;
+const drawW = isLast ? Math.max(2,remaining): Math.min(remaining,Math.max(3,rawW));
+const rect = `<rect x="${cursor.toFixed(1)}" y="${y}" width="${drawW.toFixed(1)}" height="${height}" rx="${rx}" fill="${sanitizeSvgColor(seg.color,palette.accent)}"/>`;
+cursor += drawW + gap;
+return rect;
+});
+return `${track}${segRects.join('')}`;
+}
+function buildTrendSparklineSvg(trendSeries,{x,y,width,height,palette,gradId}){
+const raw = Array.isArray(trendSeries)? trendSeries :[];
+const vals = raw.map((slot)=> Math.max(0,Number(slot?.tokens || 0)));
+const maxVal = vals.reduce((mx,v)=>(v > mx ? v : mx),0);
+const baselineY = y + height - 2;
+if(vals.length === 0 || maxVal <= 0){
+return{
+peakVal: 0,
+hasDenseArea: false,
+svg: `<line x1="${x}" y1="${baselineY}" x2="${x + width}" y2="${baselineY}" stroke="${palette.divider}" stroke-width="1"/>`,
+};
+}
+
+if(vals.length <= 16){
+const count = vals.length;
+const gap = count > 10 ? 3 : 6;
+const barW = Math.max(4,Math.min(22,(width - gap *(count - 1))/ count));
+const totalW = barW * count + gap *(count - 1);
+const offsetX = x + Math.max(0,(width - totalW)/ 2);
+let peakIdx = 0;
+for(let i = 1;i < count;i += 1){
+if(vals[i]>= vals[peakIdx])peakIdx = i;
+}
+const usableH = Math.max(10,height - 8);
+const rects = vals.map((v,idx)=>{
+const h = v > 0 ? Math.max(3,(v / maxVal)* usableH): 2;
+const bx = +(offsetX + idx *(barW + gap)).toFixed(1);
+const by = +(baselineY - h).toFixed(1);
+const fill = idx === peakIdx ? palette.accent : v > 0 ? palette.barMuted : palette.trackBg;
+return `<rect x="${bx}" y="${by}" width="${barW.toFixed(1)}" height="${h.toFixed(1)}" rx="2.5" fill="${fill}"/>`;
+});
+return{
+peakVal: maxVal,
+hasDenseArea: false,
+svg: `<line x1="${x}" y1="${baselineY + 1}" x2="${x + width}" y2="${baselineY + 1}" stroke="${palette.divider}" stroke-width="1"/>${rects.join('')}`,
+};
+}
+const sampled = downsampleSeries(vals,36);
+const usableH = Math.max(10,height - 10);
+let peakIdx = 0;
+for(let i = 1;i < sampled.length;i += 1){
+if(sampled[i]>= sampled[peakIdx])peakIdx = i;
+}
+const pts = sampled.map((v,idx)=>{
+const px = +(x +(sampled.length > 1 ?(idx /(sampled.length - 1))* width : width / 2)).toFixed(1);
+const py = +(baselineY -(v / maxVal)* usableH).toFixed(1);
+return{x: px,y: py};
+});
+const lineParts =[`M ${pts[0].x} ${pts[0].y}`];
+for(let i = 1;i < pts.length;i += 1){
+const prev = pts[i - 1];
+const curr = pts[i];
+const midX = +((prev.x + curr.x)/ 2).toFixed(1);
+lineParts.push(`C ${midX} ${prev.y} ${midX} ${curr.y} ${curr.x} ${curr.y}`);
+}
+const lineD = lineParts.join(' ');
+const areaD = `${lineD} L ${pts[pts.length - 1].x} ${baselineY} L ${pts[0].x} ${baselineY} Z`;
+const peakPt = pts[peakIdx];
+return{
+peakVal: maxVal,
+hasDenseArea: true,
+svg:[
+`<line x1="${x}" y1="${baselineY}" x2="${x + width}" y2="${baselineY}" stroke="${palette.divider}" stroke-width="1"/>`,
+`<path d="${areaD}" fill="url(#${gradId})"/>`,
+`<path d="${lineD}" fill="none" stroke="${palette.accent}" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"/>`,
+`<circle cx="${peakPt.x}" cy="${peakPt.y}" r="3" fill="${palette.accent}" stroke="${palette.cardBg}" stroke-width="1.5"/>`,
+].join(''),
+};
+}
+
+function buildPeriodRecapCardSvg(
+input ={},
+{
+redactPrivate = true,
+theme = 'dark',
+accentKey = 'host',
+accentColor = '',
+liveTheme = null,
+locale,
+nowMs = Date.now(),
+} ={}
+){
+const exportLocale = resolveExportLocale(locale);
+const tr =(key,vars)=> tForLocale(exportLocale,key,vars);
+const palette = resolveShareCardPalette({theme,accentKey,accentColor,liveTheme});
+const cons = input?.consumption ||{};
+const acc = cons.account ||{};
+const range = cons.selectedRange ||{key: input?.rangeKey || 'all'};
+const displaySettings = input?.displaySettings ||{};
+const displayCurrency = input?.displayCurrency || 'auto';
+const fxStatus = input?.fxStatus || null;
+const totalTokens = Math.max(0,Number(acc.totalTokens || 0));
+const inputTokens = Math.max(0,Number(acc.inputTokens || 0));
+const cacheReadTokens = Math.max(0,Number(acc.cacheReadTokens || 0));
+const outputTokens = Math.max(0,Number(acc.outputTokens || 0));
+const totalCalls = Math.max(0,Number(acc.calls || 0));
+const costUsd = Math.max(0,Number(acc.costUsd || 0));
+const savedCostUsd = Math.max(0,Number(acc.savedCostUsd || 0));
+const cacheHitPct = computeCacheHitRatio(inputTokens,cacheReadTokens,acc.cacheHitPct)* 100;
+const rangeLabel = resolveLocalizedRangeLabel(range,exportLocale);
+const dateSpan =
+Number(range.startMs)> 0 && Number(range.endMs)> 0 && Number.isFinite(Number(range.endMs))
+? formatDateSpanBadge(range.startMs,range.endMs,{locale: exportLocale})
+: resolveRangeSpanNote(range)|| formatExportDateTime(nowMs,false);
+const mergedModels = mergeModelsByDisplayName(input?.modelBreakdown ||[],displaySettings,{
+preferLabelInShort: true,
+locale: exportLocale,
+})
+.filter((m)=> Number(m.totalTokens || 0)> 0 || Number(m.calls || 0)> 0)
+.sort((a,b)=>(b.totalTokens || 0)-(a.totalTokens || 0)||(b.costUsd || 0)-(a.costUsd || 0));
+const topModels = mergedModels.slice(0,3);
+const modelColorMap = buildDeterministicModelColorMap(topModels);
+const denomTokens =
+totalTokens > 0
+? totalTokens
+: mergedModels.reduce((s,m)=> s + Math.max(0,Number(m.totalTokens || 0)),0);
+const workspaces = Array.isArray(cons.topWorkspaces)? cons.topWorkspaces :[];
+const conversations = Array.isArray(cons.topConversations)? cons.topConversations :[];
+const sessionsCount = Math.max(
+Number(acc.conversationsCount || 0),
+conversations.length
+);
+const projectsCount = workspaces.length;
+const topWorkspaceLabel =
+!redactPrivate && workspaces.length > 0
+? extractWorkspaceDisplayName(workspaces[0]?.label,workspaces[0]?.workspacePath)
+: '';
+const tokensPrimaryText = formatTokensPrecise(totalTokens);
+const costPrimaryText = formatUsd(costUsd,{precise: costUsd > 0 && costUsd < 0.01});
+const costSecondaryText = formatSecondaryCostApprox(costUsd,{
+displayCurrency,
+locale: exportLocale,
+fxStatus,
+});
+const cacheHitPrimaryText = formatPctNumber(cacheHitPct,{withSymbol: true});
+const cacheHitTokensSub = tr('cons.cacheHitTokens',{
+tokens: formatTokensPrecise(cacheReadTokens),
+});
+const width = 720;
+const height = 464;
+const cardPad = 16;
+const innerL = 44;
+const innerR = width - 44;
+const tokenBarSvg = buildTokenSegmentBarSvg(
+{inputTokens,cacheReadTokens,outputTokens},
+{x: innerL,y: 174,width: innerR - innerL,height: 5,palette}
+);
+const spark = buildTrendSparklineSvg(cons.trendSeries,{
+x: 448,
+y: 256,
+width: innerR - 448,
+height: 62,
+palette,
+gradId: 'recapSparkGrad',
+});
+const modelColRight = 408;
+const modelBarW = 224;
+const modelRowsSvg =
+topModels.length > 0
+? topModels
+.map((m,idx)=>{
+const rowY = 266 + idx * 45;
+const mTok = Math.max(0,Number(m.totalTokens || 0));
+const mCalls = Math.max(0,Number(m.calls || 0));
+const mCost = Math.max(0,Number(m.costUsd || 0));
+const sharePct = denomTokens > 0 ? Math.min(100,(mTok / denomTokens)* 100): 0;
+const seed = getCanonicalModelColorSeed(m);
+const fallbackCol = palette.modelFallback[idx % palette.modelFallback.length];
+const dotColor = sanitizeSvgColor(modelColorMap.get(seed)|| fallbackCol,palette.accent);
+const nameText = truncateCardText(m.displayText || m.label || m.shortName || '—',22);
+const tokStr = formatTokensPrecise(mTok);
+const costStr = formatUsd(mCost,{precise: mCost > 0 && mCost < 0.01});
+const pctStr = formatPctNumber(sharePct,{withSymbol: true});
+const barFillW = sharePct > 0 ? Math.max(4,(sharePct / 100)* modelBarW): 0;
+const metaStr = `${pctStr} · ${tr('cons.callsCount',{calls: mCalls})}`;
+return[
+`<g>`,
+`<circle cx="${innerL + 3}" cy="${rowY - 4}" r="3" fill="${dotColor}"/>`,
+`<text x="${innerL + 13}" y="${rowY}" font-family="${FONT_SANS}" font-size="12.5" font-weight="600" fill="${palette.textPrimary}">${escapeSvgXml(nameText)}</text>`,
+`<text x="${modelColRight}" y="${rowY}" text-anchor="end" font-family="${FONT_MONO}" font-size="12"><tspan fill="${palette.textSecondary}">${escapeSvgXml(tokStr)}</tspan><tspan fill="${palette.textMuted}">  </tspan><tspan font-weight="700" fill="${palette.textPrimary}">${escapeSvgXml(costStr)}</tspan></text>`,
+`<rect x="${innerL + 13}" y="${rowY + 11}" width="${modelBarW}" height="5" rx="2.5" fill="${palette.trackBg}"/>`,
+barFillW > 0
+? `<rect x="${innerL + 13}" y="${rowY + 11}" width="${barFillW.toFixed(1)}" height="5" rx="2.5" fill="${dotColor}"/>`
+: '',
+`<text x="${modelColRight}" y="${rowY + 16}" text-anchor="end" font-family="${FONT_MONO}" font-size="10.5" fill="${palette.textMuted}">${escapeSvgXml(metaStr)}</text>`,
+`</g>`,
+].join('');
+})
+.join('')
+: `<text x="${innerL}" y="272" font-family="${FONT_SANS}" font-size="12.5" fill="${palette.textMuted}">${escapeSvgXml(tr('shareCard.noModels'))}</text>`;
+const scopeParts =[];
+if(sessionsCount > 0)scopeParts.push(tr('shareCard.sessionsCount',{count: sessionsCount}));
+if(projectsCount > 0)scopeParts.push(tr('shareCard.projectsCount',{count: projectsCount}));
+const scopePrimaryLine =
+scopeParts.length > 0 ? scopeParts.join(' · '): tr('cons.callsCount',{calls: totalCalls});
+const scopeSecondaryLine =
+!redactPrivate && topWorkspaceLabel
+? tr('shareCard.topProject',{name: truncateCardText(topWorkspaceLabel,26)})
+: '';
+const tokenSplitCaption = tr('shareCard.tokenSplitLine',{
+inTok: formatTokensPrecise(inputTokens),
+cacheTok: formatTokensPrecise(cacheReadTokens),
+outTok: formatTokensPrecise(outputTokens),
+});
+const stampText = formatExportDateTime(nowMs,false);
+const headerRightText = truncateCardText(dateSpan,30);
+const defsSvg = spark.hasDenseArea
+?[
+`<defs>`,
+`<linearGradient id="recapSparkGrad" x1="0" y1="0" x2="0" y2="1">`,
+`<stop offset="0%" stop-color="${palette.accent}" stop-opacity="0.18"/>`,
+`<stop offset="100%" stop-color="${palette.accent}" stop-opacity="0"/>`,
+`</linearGradient>`,
+`</defs>`,
+].join('')
+: '';
+const svg =[
+`<svg xmlns="http://www.w3.org/2000/svg" width="${width}" height="${height}" viewBox="0 0 ${width} ${height}" role="img" aria-label="${escapeSvgXml(tr('shareCard.modalRecapTitle'))}">`,
+defsSvg,
+
+`<rect width="${width}" height="${height}" rx="14" fill="${palette.canvasBg}"/>`,
+`<rect x="${cardPad}" y="${cardPad}" width="${width - cardPad * 2}" height="${height - cardPad * 2}" rx="10" fill="${palette.cardBg}" stroke="${palette.cardEdge}" stroke-width="1"/>`,
+
+`<text x="${innerL}" y="54" font-family="${FONT_SANS}" font-size="15.5" font-weight="600" fill="${palette.textPrimary}">${escapeSvgXml(tr('shareCard.modalRecapTitle'))}<tspan font-weight="400" fill="${palette.textMuted}">  ·  </tspan><tspan font-size="13.5" font-weight="500" fill="${palette.textSecondary}">${escapeSvgXml(truncateCardText(rangeLabel,20))}</tspan></text>`,
+`<text x="${innerR}" y="53" text-anchor="end" font-family="${FONT_MONO}" font-size="11" fill="${palette.textMuted}">${escapeSvgXml(headerRightText)}</text>`,
+
+`<text x="${innerL}" y="92" font-family="${FONT_SANS}" font-size="11.5" font-weight="500" fill="${palette.textMuted}">${escapeSvgXml(tr('shareCard.totalTokens'))}</text>`,
+`<text x="${innerL}" y="128" font-family="${FONT_MONO}" font-size="${resolveHeroNumFontSize(tokensPrimaryText,27)}" font-weight="700" letter-spacing="-0.6" fill="${palette.textPrimary}">${escapeSvgXml(tokensPrimaryText)}</text>`,
+`<text x="${innerL}" y="150" font-family="${FONT_MONO}" font-size="11.5" fill="${palette.textSecondary}">${escapeSvgXml(tr('cons.callsCount',{calls: totalCalls}))}</text>`,
+`<text x="258" y="92" font-family="${FONT_SANS}" font-size="11.5" font-weight="500" fill="${palette.textMuted}">${escapeSvgXml(tr('shareCard.equivCost'))}</text>`,
+`<text x="258" y="128" font-family="${FONT_MONO}" font-size="${resolveHeroNumFontSize(costPrimaryText,27)}" font-weight="700" letter-spacing="-0.6" fill="${palette.accent}">${escapeSvgXml(costPrimaryText)}</text>`,
+`<text x="258" y="150" font-family="${FONT_MONO}" font-size="11.5" fill="${palette.textSecondary}">${escapeSvgXml(costSecondaryText || 'USD')}</text>`,
+`<text x="468" y="92" font-family="${FONT_SANS}" font-size="11.5" font-weight="500" fill="${palette.textMuted}">${escapeSvgXml(tr('cons.cacheHitRate'))}</text>`,
+`<text x="468" y="128" font-family="${FONT_MONO}" font-size="${resolveHeroNumFontSize(cacheHitPrimaryText,27)}" font-weight="700" letter-spacing="-0.6" fill="${palette.positive}">${escapeSvgXml(cacheHitPrimaryText)}</text>`,
+`<text x="468" y="150" font-family="${FONT_MONO}" font-size="11.5" fill="${palette.textSecondary}">${escapeSvgXml(cacheHitTokensSub)}</text>`,
+
+tokenBarSvg,
+`<text x="${innerL}" y="196" font-family="${FONT_MONO}" font-size="10.5" fill="${palette.textMuted}">${escapeSvgXml(tokenSplitCaption)}</text>`,
+`<line x1="${innerL}" y1="212" x2="${innerR}" y2="212" stroke="${palette.divider}" stroke-width="1"/>`,
+
+`<line x1="428" y1="226" x2="428" y2="394" stroke="${palette.divider}" stroke-width="1"/>`,
+`<text x="${innerL}" y="238" font-family="${FONT_SANS}" font-size="11.5" font-weight="600" fill="${palette.textMuted}">${escapeSvgXml(tr('shareCard.topModels'))}</text>`,
+modelRowsSvg,
+`<text x="448" y="238" font-family="${FONT_SANS}" font-size="11.5" font-weight="600" fill="${palette.textMuted}">${escapeSvgXml(tr('shareCard.activityTrend'))}</text>`,
+spark.peakVal > 0
+? `<text x="${innerR}" y="238" text-anchor="end" font-family="${FONT_MONO}" font-size="10.5" fill="${palette.textMuted}">${escapeSvgXml(tr('shareCard.peakLabel',{val: formatTokensPrecise(spark.peakVal)}))}</text>`
+: '',
+spark.svg,
+`<text x="448" y="354" font-family="${FONT_SANS}" font-size="11.5" font-weight="600" fill="${palette.textMuted}">${escapeSvgXml(tr('shareCard.scopeSummary'))}</text>`,
+`<text x="448" y="376" font-family="${FONT_SANS}" font-size="13" font-weight="500" fill="${palette.textPrimary}">${escapeSvgXml(truncateCardText(scopePrimaryLine,26))}</text>`,
+scopeSecondaryLine
+? `<text x="448" y="394" font-family="${FONT_MONO}" font-size="10.5" fill="${palette.textMuted}">${escapeSvgXml(truncateCardText(scopeSecondaryLine,36))}</text>`
+: '',
+
+`<line x1="${innerL}" y1="408" x2="${innerR}" y2="408" stroke="${palette.divider}" stroke-width="1"/>`,
+`<text x="${innerL}" y="431" font-family="${FONT_SANS}" font-size="11" font-weight="500" fill="${palette.textMuted}">Antigravity Usage Monitor</text>`,
+`<text x="${innerR}" y="431" text-anchor="end" font-family="${FONT_MONO}" font-size="10.5" fill="${palette.textMuted}">${escapeSvgXml(stampText)}</text>`,
+`</svg>`,
+].join('');
+const safeRangeSlug = String(range.key || input?.rangeKey || 'all').trim()|| 'all';
+const fileBaseName = tr('shareCard.recapFilePrefix',{
+range: exportLocale === 'en-US' ? safeRangeSlug : rangeLabel,
+});
+return{
+svg,
+width,
+height,
+fileBaseName,
+summary:{
+mode: 'period_recap',
+redactPrivate: Boolean(redactPrivate),
+theme: palette.theme,
+totalTokens,
+totalCalls,
+costUsd,
+savedCostUsd,
+cacheHitPct: +cacheHitPct.toFixed(1),
+sessionsCount,
+projectsCount,
+topModelsCount: topModels.length,
+},
+};
+}
+function summarizeSessionStepsForReceipt(steps,activeConv,displaySettings,exportLocale,explicitSavedUsd){
+const list = Array.isArray(steps)? steps.filter(Boolean):[];
+let sumIn = 0;
+let sumCache = 0;
+let sumOut = 0;
+let sumCost = 0;
+let tpsTokSum = 0;
+let tpsSecSum = 0;
+let peakTokPerSec = null;
+let fallbackPeakTps = null;
+let ttftSum = 0;
+let ttftCnt = 0;
+let compactionCount = 0;
+const subagentIds = new Set();
+const modelInRatePool = new Map();
+const byModel = new Map();
+
+for(let i = 0;i < list.length;i += 1){
+const st = list[i];
+if(st.isFailedAttemptStep)continue;
+const inTok = Math.max(0,Number(st.inputTokens || 0));
+const inCost = Number(st.inCostUsd);
+if(inTok > 0 && Number.isFinite(inCost)&& inCost > 0){
+const mDisp = resolveModelDisplayInfo(st,displaySettings,{locale: exportLocale});
+const mKey = mDisp.baseText || mDisp.text || '—';
+const entry = modelInRatePool.get(mKey)||{tok: 0,cost: 0};
+entry.tok += inTok;
+entry.cost += inCost;
+modelInRatePool.set(mKey,entry);
+}
+}
+let computedSavedCostUsd = 0;
+for(let i = 0;i < list.length;i += 1){
+const st = list[i];
+const inTok = Math.max(0,Number(st.inputTokens || 0));
+const cacheTok = Math.max(0,Number(st.cacheReadTokens || 0));
+const outTok = Math.max(0,Number(st.outputTokens || 0));
+const cost = Number(st.costUsd);
+sumIn += inTok;
+sumCache += cacheTok;
+sumOut += outTok;
+if(Number.isFinite(cost)&& cost > 0)sumCost += cost;
+if(st.isCompactionStep)compactionCount += 1;
+if(st.isSubagent || st.agentKind === 'subagent' || st.agentKind === 'swarm_worker'){
+subagentIds.add(String(st.agentCascadeId || st.agentId || `sub-${st.agentIndex || i}`));
+}
+const rawTps = Number(st.tokPerSec);
+const nonSpecial = !st.isCompactionStep && !st.isImageGenStep && !st.isFailedAttemptStep;
+if(nonSpecial && Number.isFinite(rawTps)&& rawTps > 0){
+if(fallbackPeakTps === null || rawTps > fallbackPeakTps)fallbackPeakTps = rawTps;
+}
+const validTps =
+nonSpecial &&
+outTok >= 50 &&
+!st.selectedSpeedReason &&
+Number.isFinite(rawTps)&&
+rawTps > 0;
+if(validTps){
+if(peakTokPerSec === null || rawTps > peakTokPerSec)peakTokPerSec = rawTps;
+const durSec =
+st.totalDurationSec != null && Number(st.totalDurationSec)>= 0.5
+? Number(st.totalDurationSec)
+: outTok / rawTps;
+if(durSec > 0){
+tpsTokSum += outTok;
+tpsSecSum += durSec;
+}
+}
+const rawTtft = st.ttftSec;
+if(nonSpecial && rawTtft != null && Number.isFinite(Number(rawTtft))&& Number(rawTtft)>= 0){
+ttftSum += Number(rawTtft);
+ttftCnt += 1;
+}
+const mInfo = resolveModelDisplayInfo(st,displaySettings,{locale: exportLocale});
+const mKey = mInfo.baseText || mInfo.text || tForLocale(exportLocale,'fmt.unknownModel');
+if(st.savedCostUsd != null && Number.isFinite(Number(st.savedCostUsd))){
+computedSavedCostUsd += Math.max(0,Number(st.savedCostUsd));
+} else if(!st.isFailedAttemptStep && cacheTok > 0 && st.cacheCostUsd != null && Number.isFinite(Number(st.cacheCostUsd))){
+let unitInRate = 0;
+if(inTok > 0 && st.inCostUsd != null && Number(st.inCostUsd)> 0){
+unitInRate = Number(st.inCostUsd)/ inTok;
+} else{
+const pool = modelInRatePool.get(mKey);
+if(pool && pool.tok > 0)unitInRate = pool.cost / pool.tok;
+}
+if(unitInRate > 0){
+computedSavedCostUsd += Math.max(0,cacheTok * unitInRate - Math.max(0,Number(st.cacheCostUsd)));
+}
+}
+let acc = byModel.get(mKey);
+if(!acc){
+acc ={
+label: mKey,
+shortName: st.modelShort || mKey,
+calls: 0,
+totalTokens: 0,
+costUsd: 0,
+};
+byModel.set(mKey,acc);
+}
+if(!st.isFailedAttemptStep)acc.calls += 1;
+acc.totalTokens += inTok + cacheTok + outTok;
+if(Number.isFinite(cost)&& cost > 0)acc.costUsd += cost;
+}
+const totalTokens =
+sumIn + sumCache + sumOut > 0
+? sumIn + sumCache + sumOut
+: Math.max(0,Number(activeConv?.totalTokens || 0));
+const effIn = sumIn > 0 || list.length > 0 ? sumIn : Math.max(0,Number(activeConv?.inputTokens || 0));
+const effCache =
+sumCache > 0 || list.length > 0 ? sumCache : Math.max(0,Number(activeConv?.cacheReadTokens || 0));
+const effOut =
+sumOut > 0 || list.length > 0 ? sumOut : Math.max(0,Number(activeConv?.outputTokens || 0));
+const totalCostUsd =
+sumCost > 0
+? sumCost
+: Math.max(0,Number(activeConv?.aggregated?.sessionCostUsd ?? activeConv?.sessionCostUsd ?? 0));
+const savedCostUsd =
+explicitSavedUsd != null && Number.isFinite(Number(explicitSavedUsd))
+? Math.max(0,Number(explicitSavedUsd))
+: computedSavedCostUsd;
+const avgTokPerSec =
+tpsSecSum > 0
+? tpsTokSum / tpsSecSum
+: Number(activeConv?.avgTokPerSec)> 0
+? Number(activeConv.avgTokPerSec)
+: null;
+const resolvedPeakTps = peakTokPerSec ?? fallbackPeakTps ?? avgTokPerSec;
+const avgTtftSec =
+ttftCnt > 0
+? ttftSum / ttftCnt
+: activeConv?.ttftSummary?.avgTtftSec != null && Number.isFinite(Number(activeConv.ttftSummary.avgTtftSec))
+? Number(activeConv.ttftSummary.avgTtftSec)
+: null;
+const subagentCount = Math.max(
+Number(activeConv?.subagentCount || 0),
+subagentIds.size
+);
+const sortedModels = Array.from(byModel.values()).sort(
+(a,b)=> b.costUsd - a.costUsd || b.totalTokens - a.totalTokens || b.calls - a.calls
+);
+let latestStepMs = 0;
+for(let i = 0;i < list.length;i += 1){
+const ts = Number(list[i]?.createdAtMs || 0);
+if(ts > latestStepMs)latestStepMs = ts;
+}
+return{
+stepsCount: list.length || Math.max(0,Number(activeConv?.stepCount || 0)),
+inputTokens: effIn,
+cacheReadTokens: effCache,
+outputTokens: effOut,
+totalTokens,
+cacheHitPct: computeCacheHitRatio(effIn,effCache,activeConv?.sessionCacheHitPct)* 100,
+costUsd: totalCostUsd,
+savedCostUsd,
+peakTokPerSec: resolvedPeakTps,
+avgTokPerSec,
+avgTtftSec,
+compactionCount,
+subagentCount,
+sortedModels,
+latestStepMs: latestStepMs || Number(activeConv?.lastModifiedMs || 0),
+};
+}
+
+function buildSessionReceiptCardSvg(
+input ={},
+{
+redactPrivate = true,
+theme = 'dark',
+accentKey = 'host',
+accentColor = '',
+liveTheme = null,
+locale,
+nowMs = Date.now(),
+} ={}
+){
+const exportLocale = resolveExportLocale(locale);
+const tr =(key,vars)=> tForLocale(exportLocale,key,vars);
+const palette = resolveShareCardPalette({theme,accentKey,accentColor,liveTheme});
+const activeConv = input?.activeConversation ||{};
+const steps = Array.isArray(input?.steps)
+? input.steps
+: Array.isArray(activeConv.recentSteps)
+? activeConv.recentSteps
+:[];
+const cascadeId = String(input?.cascadeId || activeConv.cascadeId || '').trim();
+const shortId = extractShortSessionId(cascadeId);
+const rawTitle = String(input?.title || activeConv.title || '').trim();
+const workspaceLabel = extractWorkspaceDisplayName(
+input?.workspaceName || activeConv.workspaceName,
+input?.workspacePath || activeConv.workspacePath
+);
+const displaySettings = input?.displaySettings ||{};
+const displayCurrency = input?.displayCurrency || 'auto';
+const fxStatus = input?.fxStatus || null;
+const agg = summarizeSessionStepsForReceipt(
+steps,
+activeConv,
+displaySettings,
+exportLocale,
+input?.savedCostUsd
+);
+
+const displayTitle = redactPrivate
+? tr('shareCard.protectedSession',{id: shortId})
+: truncateCardText(rawTitle || tr('shareCard.protectedSession',{id: shortId}),36);
+const showWorkspaceRow = !redactPrivate && Boolean(workspaceLabel);
+const workspaceRowText = showWorkspaceRow
+? tr('shareCard.workspacePrefix',{name: truncateCardText(workspaceLabel,36)})
+: '';
+
+let modelLines = agg.sortedModels.slice(0,5);
+if(agg.sortedModels.length > 5){
+const rest = agg.sortedModels.slice(4);
+const otherAcc = rest.reduce(
+(acc,m)=>({
+calls: acc.calls + m.calls,
+totalTokens: acc.totalTokens + m.totalTokens,
+costUsd: acc.costUsd + m.costUsd,
+}),
+{calls: 0,totalTokens: 0,costUsd: 0}
+);
+modelLines =[
+...agg.sortedModels.slice(0,4),
+{
+label: tr('shareCard.otherModels',{count: rest.length}),
+isOther: true,
+calls: otherAcc.calls,
+totalTokens: otherAcc.totalTokens,
+costUsd: otherAcc.costUsd,
+},
+];
+}
+const modelColorMap = buildDeterministicModelColorMap(modelLines.filter((m)=> !m.isOther));
+const width = 500;
+const cardPad = 16;
+const innerL = 40;
+const innerR = width - 40;
+let curY = 48;
+const kickerY = curY;
+curY += 26;
+const titleY = curY;
+curY += showWorkspaceRow ? 20 : 18;
+const wsY = curY;
+curY += showWorkspaceRow ? 18 : 0;
+const metaY = curY + 2;
+curY = metaY + 26;
+
+const heroLabelY = curY;
+const heroValY = heroLabelY + 28;
+const heroSubY = heroValY + 19;
+const tokenBarY = heroSubY + 15;
+const tokenSplitY = tokenBarY + 19;
+curY = tokenSplitY + 22;
+
+const perfY = curY;
+curY += 48;
+
+const divModelY = curY;
+curY += 22;
+const modelHeadY = curY;
+curY += 8;
+const modelRowsStartY = curY;
+const modelRowStep = 28;
+const modelRowsCount = Math.max(1,modelLines.length);
+curY += modelRowsCount * modelRowStep + 14;
+
+const divFooterY = curY;
+const footerY = divFooterY + 23;
+const height = footerY + 28;
+const metaParts =[tr('shareCard.receiptSteps',{count: agg.stepsCount})];
+if(agg.compactionCount > 0){
+metaParts.push(tr('shareCard.receiptCompactions',{count: agg.compactionCount}));
+}
+if(agg.subagentCount > 0){
+metaParts.push(tr('shareCard.receiptSubagents',{count: agg.subagentCount}));
+}
+const metaLineText = metaParts.join(' · ');
+const totalCostPrimary = formatUsd(agg.costUsd,{
+precise: agg.costUsd > 0 && agg.costUsd < 0.1,
+});
+const totalSecondaryText = formatSecondaryCostApprox(agg.costUsd,{
+displayCurrency,
+locale: exportLocale,
+fxStatus,
+});
+const tokensPrimaryText = formatTokensPrecise(agg.totalTokens);
+const cacheHitPrimary = formatPctNumber(agg.cacheHitPct,{withSymbol: true});
+const cacheHitTokensSub = tr('cons.cacheHitTokens',{
+tokens: formatTokensPrecise(agg.cacheReadTokens),
+});
+const tokenBarSvg = buildTokenSegmentBarSvg(
+{
+inputTokens: agg.inputTokens,
+cacheReadTokens: agg.cacheReadTokens,
+outputTokens: agg.outputTokens,
+},
+{x: innerL,y: tokenBarY,width: innerR - innerL,height: 5,palette}
+);
+const tokenSplitCaption = tr('shareCard.tokenSplitLine',{
+inTok: formatTokensPrecise(agg.inputTokens),
+cacheTok: formatTokensPrecise(agg.cacheReadTokens),
+outTok: formatTokensPrecise(agg.outputTokens),
+});
+const perfCols =[
+{
+x: innerL,
+label: tr('shareCard.peakSpeed'),
+value: agg.peakTokPerSec != null ? formatSpeedMetric(agg.peakTokPerSec,' tok/s'): '—',
+},
+{
+x: innerL + 148,
+label: tr('shareCard.avgSpeed'),
+value: agg.avgTokPerSec != null ? formatSpeedMetric(agg.avgTokPerSec,' tok/s'): '—',
+},
+{
+x: innerL + 296,
+label: tr('shareCard.avgTtft'),
+value: agg.avgTtftSec != null ? formatMetric(agg.avgTtftSec,'s'): '—',
+},
+];
+const perfStripSvg = perfCols
+.map((col)=>
+[
+`<text x="${col.x}" y="${perfY + 11}" font-family="${FONT_SANS}" font-size="11" font-weight="500" fill="${palette.textMuted}">${escapeSvgXml(col.label)}</text>`,
+`<text x="${col.x}" y="${perfY + 33}" font-family="${FONT_MONO}" font-size="14" font-weight="600" fill="${palette.textPrimary}">${escapeSvgXml(col.value)}</text>`,
+].join('')
+)
+.join('');
+const modelRowsSvg =
+modelLines.length > 0
+? modelLines
+.map((m,idx)=>{
+const topY = modelRowsStartY + idx * modelRowStep;
+const textY = topY + 18;
+const seed = m.isOther ? '' : getCanonicalModelColorSeed(m);
+const fallbackCol = palette.modelFallback[idx % palette.modelFallback.length];
+const dotColor = m.isOther
+? palette.textMuted
+: sanitizeSvgColor(modelColorMap.get(seed)|| fallbackCol,palette.accent);
+const costStr = formatUsd(m.costUsd,{precise: m.costUsd > 0 && m.costUsd < 0.1});
+const stripeRect =
+idx % 2 === 1
+? `<rect x="${innerL - 6}" y="${topY + 1}" width="${innerR - innerL + 12}" height="${modelRowStep - 2}" rx="5" fill="${palette.stripeBg}"/>`
+: '';
+return[
+stripeRect,
+`<circle cx="${innerL + 3}" cy="${textY - 4}" r="3" fill="${dotColor}"/>`,
+`<text x="${innerL + 13}" y="${textY}" font-family="${FONT_SANS}" font-size="12" font-weight="500" fill="${palette.textPrimary}">${escapeSvgXml(truncateCardText(m.label,22))}</text>`,
+`<text x="${innerR - 144}" y="${textY}" text-anchor="end" font-family="${FONT_MONO}" font-size="11.5" fill="${palette.textSecondary}">${escapeSvgXml(`${m.calls}x`)}</text>`,
+`<text x="${innerR - 74}" y="${textY}" text-anchor="end" font-family="${FONT_MONO}" font-size="11.5" fill="${palette.textSecondary}">${escapeSvgXml(formatTokensPrecise(m.totalTokens))}</text>`,
+`<text x="${innerR}" y="${textY}" text-anchor="end" font-family="${FONT_MONO}" font-size="12" font-weight="600" fill="${palette.textPrimary}">${escapeSvgXml(costStr)}</text>`,
+].join('');
+})
+.join('')
+: `<text x="${innerL}" y="${modelRowsStartY + 18}" font-family="${FONT_SANS}" font-size="12" fill="${palette.textMuted}">${escapeSvgXml(tr('shareCard.noModels'))}</text>`;
+const stampText = formatExportDateTime(agg.latestStepMs || nowMs,false);
+const kickerRightText = `#${shortId.slice(0,8)}`;
+const svg =[
+`<svg xmlns="http://www.w3.org/2000/svg" width="${width}" height="${height}" viewBox="0 0 ${width} ${height}" role="img" aria-label="${escapeSvgXml(tr('shareCard.modalReceiptTitle'))}">`,
+
+`<rect width="${width}" height="${height}" rx="14" fill="${palette.canvasBg}"/>`,
+`<rect x="${cardPad}" y="${cardPad}" width="${width - cardPad * 2}" height="${height - cardPad * 2}" rx="10" fill="${palette.cardBg}" stroke="${palette.cardEdge}" stroke-width="1"/>`,
+
+`<text x="${innerL}" y="${kickerY}" font-family="${FONT_SANS}" font-size="11.5" font-weight="600" fill="${palette.textMuted}">${escapeSvgXml(tr('shareCard.modalReceiptTitle'))}</text>`,
+`<text x="${innerR}" y="${kickerY}" text-anchor="end" font-family="${FONT_MONO}" font-size="11" fill="${palette.textMuted}">${escapeSvgXml(kickerRightText)}</text>`,
+`<text x="${innerL}" y="${titleY}" font-family="${FONT_SANS}" font-size="16" font-weight="600" fill="${palette.textPrimary}">${escapeSvgXml(displayTitle)}</text>`,
+showWorkspaceRow
+? `<text x="${innerL}" y="${wsY}" font-family="${FONT_SANS}" font-size="11.5" fill="${palette.textSecondary}">${escapeSvgXml(workspaceRowText)}</text>`
+: '',
+`<text x="${innerL}" y="${metaY}" font-family="${FONT_MONO}" font-size="11" fill="${palette.textMuted}">${escapeSvgXml(metaLineText)}</text>`,
+
+`<text x="${innerL}" y="${heroLabelY}" font-family="${FONT_SANS}" font-size="11" font-weight="500" fill="${palette.textMuted}">${escapeSvgXml(tr('shareCard.receiptTotal'))}</text>`,
+`<text x="${innerL}" y="${heroValY}" font-family="${FONT_MONO}" font-size="${resolveHeroNumFontSize(totalCostPrimary,21)}" font-weight="700" letter-spacing="-0.5" fill="${palette.accent}">${escapeSvgXml(totalCostPrimary)}</text>`,
+`<text x="${innerL}" y="${heroSubY}" font-family="${FONT_MONO}" font-size="11" fill="${palette.textSecondary}">${escapeSvgXml(totalSecondaryText || 'USD')}</text>`,
+`<text x="${innerL + 148}" y="${heroLabelY}" font-family="${FONT_SANS}" font-size="11" font-weight="500" fill="${palette.textMuted}">${escapeSvgXml(tr('shareCard.totalTokens'))}</text>`,
+`<text x="${innerL + 148}" y="${heroValY}" font-family="${FONT_MONO}" font-size="${resolveHeroNumFontSize(tokensPrimaryText,21)}" font-weight="700" letter-spacing="-0.5" fill="${palette.textPrimary}">${escapeSvgXml(tokensPrimaryText)}</text>`,
+`<text x="${innerL + 148}" y="${heroSubY}" font-family="${FONT_MONO}" font-size="11" fill="${palette.textSecondary}">${escapeSvgXml(tr('cons.callsCount',{calls: agg.stepsCount}))}</text>`,
+`<text x="${innerL + 296}" y="${heroLabelY}" font-family="${FONT_SANS}" font-size="11" font-weight="500" fill="${palette.textMuted}">${escapeSvgXml(tr('cons.cacheHitRate'))}</text>`,
+`<text x="${innerL + 296}" y="${heroValY}" font-family="${FONT_MONO}" font-size="${resolveHeroNumFontSize(cacheHitPrimary,21)}" font-weight="700" letter-spacing="-0.5" fill="${palette.positive}">${escapeSvgXml(cacheHitPrimary)}</text>`,
+`<text x="${innerL + 296}" y="${heroSubY}" font-family="${FONT_MONO}" font-size="11" fill="${palette.textSecondary}">${escapeSvgXml(cacheHitTokensSub)}</text>`,
+tokenBarSvg,
+`<text x="${innerL}" y="${tokenSplitY}" font-family="${FONT_MONO}" font-size="10.5" fill="${palette.textMuted}">${escapeSvgXml(tokenSplitCaption)}</text>`,
+
+perfStripSvg,
+
+`<line x1="${innerL}" y1="${divModelY}" x2="${innerR}" y2="${divModelY}" stroke="${palette.divider}" stroke-width="1"/>`,
+`<text x="${innerL}" y="${modelHeadY}" font-family="${FONT_SANS}" font-size="10.5" font-weight="500" fill="${palette.textMuted}">${escapeSvgXml(tr('shareCard.colModel'))}</text>`,
+`<text x="${innerR - 144}" y="${modelHeadY}" text-anchor="end" font-family="${FONT_SANS}" font-size="10.5" font-weight="500" fill="${palette.textMuted}">${escapeSvgXml(tr('shareCard.colSteps'))}</text>`,
+`<text x="${innerR - 74}" y="${modelHeadY}" text-anchor="end" font-family="${FONT_SANS}" font-size="10.5" font-weight="500" fill="${palette.textMuted}">${escapeSvgXml(tr('shareCard.colTokens'))}</text>`,
+`<text x="${innerR}" y="${modelHeadY}" text-anchor="end" font-family="${FONT_SANS}" font-size="10.5" font-weight="500" fill="${palette.textMuted}">${escapeSvgXml(tr('shareCard.colCost'))}</text>`,
+modelRowsSvg,
+
+`<line x1="${innerL}" y1="${divFooterY}" x2="${innerR}" y2="${divFooterY}" stroke="${palette.divider}" stroke-width="1"/>`,
+`<text x="${innerL}" y="${footerY}" font-family="${FONT_SANS}" font-size="11" font-weight="500" fill="${palette.textMuted}">Antigravity Usage Monitor</text>`,
+`<text x="${innerR}" y="${footerY}" text-anchor="end" font-family="${FONT_MONO}" font-size="10.5" fill="${palette.textMuted}">${escapeSvgXml(stampText)}</text>`,
+`</svg>`,
+].join('');
+const fileTag = redactPrivate ? shortId : truncateCardText(rawTitle || shortId,18);
+const fileBaseName = tr('shareCard.receiptFilePrefix',{tag: fileTag || shortId});
+return{
+svg,
+width,
+height,
+fileBaseName,
+summary:{
+mode: 'session_receipt',
+redactPrivate: Boolean(redactPrivate),
+theme: palette.theme,
+shortId,
+stepsCount: agg.stepsCount,
+totalTokens: agg.totalTokens,
+costUsd: agg.costUsd,
+savedCostUsd: agg.savedCostUsd,
+cacheHitPct: +agg.cacheHitPct.toFixed(1),
+peakTokPerSec: agg.peakTokPerSec,
+avgTokPerSec: agg.avgTokPerSec,
+avgTtftSec: agg.avgTtftSec,
+compactionCount: agg.compactionCount,
+subagentCount: agg.subagentCount,
+modelsCount: modelLines.length,
+},
+};
+}
+
+function svgToDataUri(svgString){
+return `data:image/svg+xml;charset=utf-8,${encodeURIComponent(String(svgString || ''))}`;
+}
+function decodeBase64ToUint8Array(base64Str){
+if(typeof atob !== 'function')return null;
+const bin = atob(base64Str);
+const out = new Uint8Array(bin.length);
+for(let i = 0;i < bin.length;i += 1){
+out[i]= bin.charCodeAt(i);
+}
+return out;
+}
+function loadSvgImageElement(svgString,timeoutMs){
+return new Promise((resolve)=>{
+if(typeof Image !== 'function'){
+resolve({ok: false,reason: 'image_unavailable'});
+return;
+}
+const img = new Image();
+let settled = false;
+let objectUrl = '';
+const timer = setTimeout(()=>{
+finish({ok: false,reason: 'image_timeout'});
+},Math.max(1000,Number(timeoutMs)|| 8000));
+function finish(res){
+if(settled)return;
+settled = true;
+clearTimeout(timer);
+img.onload = null;
+img.onerror = null;
+if(objectUrl && typeof URL?.revokeObjectURL === 'function'){
+try{
+URL.revokeObjectURL(objectUrl);
+} catch{
+
+}
+}
+resolve(res);
+}
+img.onload =()=> finish({ok: true,img});
+img.onerror =()=>{
+if(!objectUrl && typeof Blob === 'function' && typeof URL?.createObjectURL === 'function'){
+try{
+objectUrl = URL.createObjectURL(new Blob([svgString],{type: 'image/svg+xml;charset=utf-8'}));
+img.onerror =()=> finish({ok: false,reason: 'image_load_failed'});
+img.src = objectUrl;
+return;
+} catch{
+
+}
+}
+finish({ok: false,reason: 'image_load_failed'});
+};
+img.decoding = 'async';
+img.src = svgToDataUri(svgString);
+});
+}
+
+async function renderSvgToPngBytes(
+svgString,
+{width = 720,height = 464,scale = 2,timeoutMs = 8000} ={}
+){
+const markup = String(svgString || '').trim();
+if(!markup || typeof document === 'undefined' || typeof document.createElement !== 'function'){
+return{ok: false,reason: 'canvas_unavailable'};
+}
+const loaded = await loadSvgImageElement(markup,timeoutMs);
+if(!loaded.ok || !loaded.img){
+return{ok: false,reason: loaded.reason || 'image_load_failed'};
+}
+const w = Math.max(1,Math.round(Number(width)|| Number(loaded.img.naturalWidth)|| 720));
+const h = Math.max(1,Math.round(Number(height)|| Number(loaded.img.naturalHeight)|| 464));
+const pxScale = Math.max(1,Math.min(4,Number(scale)|| 2));
+try{
+const canvas = document.createElement('canvas');
+if(!canvas || typeof canvas.getContext !== 'function'){
+return{ok: false,reason: 'canvas_unavailable'};
+}
+canvas.width = Math.round(w * pxScale);
+canvas.height = Math.round(h * pxScale);
+const ctx = canvas.getContext('2d');
+if(!ctx){
+return{ok: false,reason: 'canvas_context_unavailable'};
+}
+ctx.clearRect(0,0,canvas.width,canvas.height);
+ctx.scale(pxScale,pxScale);
+ctx.drawImage(loaded.img,0,0,w,h);
+if(typeof canvas.toBlob === 'function'){
+const blob = await new Promise((resolve)=>{
+try{
+canvas.toBlob((b)=> resolve(b || null),'image/png');
+} catch{
+resolve(null);
+}
+});
+if(blob && typeof blob.arrayBuffer === 'function'){
+const ab = await blob.arrayBuffer();
+const bytes = new Uint8Array(ab);
+if(bytes.length > 0){
+return{ok: true,bytes,blob,width: canvas.width,height: canvas.height};
+}
+}
+}
+if(typeof canvas.toDataURL === 'function'){
+const dataUrl = canvas.toDataURL('image/png');
+const prefix = 'data:image/png;base64,';
+if(dataUrl && dataUrl.startsWith(prefix)){
+const bytes = decodeBase64ToUint8Array(dataUrl.slice(prefix.length));
+if(bytes && bytes.length > 0){
+const blob =
+typeof Blob === 'function' ? new Blob([bytes],{type: 'image/png'}): undefined;
+return{ok: true,bytes,blob,width: canvas.width,height: canvas.height};
+}
+}
+}
+return{ok: false,reason: 'png_encode_failed'};
+} catch(error){
+console.error('SVG to PNG rendering failed',error);
+return{ok: false,reason: 'canvas_render_error'};
+}
+}
+return { escapeSvgXml, sanitizeSvgColor, truncateCardText, resolveComputedPanelAccent, resolveComputedPanelTheme, resolveShareCardPalette, buildPeriodRecapCardSvg, buildSessionReceiptCardSvg, svgToDataUri, renderSvgToPngBytes };
+})();
+
+// --- src/components/modals/ShareRecapModal.js ---
+const { ShareRecapModal } = (() => {
+const ShareRecapModal = defineComponent({
+name: 'ShareRecapModal',
+setup({props,onCleanup}){
+const getHomeContainer =
+typeof props?.getHomeContainer === 'function' ? props.getHomeContainer : null;
+let openState = false;
+let currentSpec = null;
+let redactPrivate = true;
+let cardTheme = 'dark';
+let isBusy = false;
+let currentCard = null;
+const titleIconSlot = h('span',{className: 'share-recap-title-icon','aria-hidden': 'true'},[
+createSvgIcon('share-card',{size: 14}),
+]);
+const titleTextEl = h('span',{className: 'share-recap-title-text',text: t('shareCard.modalRecapTitle')});
+const closeBtn = Button({
+variant: 'icon',
+className: 'share-recap-close-btn',
+ariaLabel: t('shareCard.close'),
+title: t('shareCard.close'),
+content:[createSvgIcon('close',{size: 13})],
+onClick:()=> close(),
+});
+const headerEl = h('div',{className: 'panel-header share-recap-header'},[
+h('span',{className: 'panel-title share-recap-title'},[titleIconSlot,titleTextEl]),
+closeBtn.el,
+]);
+const privacyLabelEl = h('span',{
+className: 'share-recap-control-label',
+text: t('shareCard.hidePrivate'),
+});
+const privacyToggle = ToggleSwitch({
+preset: 'enable',
+modelValue: 'on',
+ariaLabel: t('shareCard.hidePrivate'),
+onUpdateModelValue:(val)=>{
+redactPrivate = val !== 'off';
+rerenderCard();
+},
+});
+function getThemeToggleOptions(){
+return[
+{value: 'dark',label: t('shareCard.themeDark')},
+{value: 'light',label: t('shareCard.themeLight')},
+];
+}
+const themeToggle = ToggleSwitch({
+options: getThemeToggleOptions(),
+modelValue: cardTheme,
+ariaLabel: t('shareCard.themeAria'),
+onUpdateModelValue:(val)=>{
+cardTheme = val === 'light' ? 'light' : 'dark';
+rerenderCard();
+},
+});
+const controlsBarEl = h('div',{className: 'share-recap-controls'},[
+h('div',{className: 'share-recap-control-group'},[
+privacyLabelEl,
+privacyToggle.el,
+]),
+h('div',{className: 'share-recap-control-group share-recap-theme-group'},[
+themeToggle.el,
+]),
+]);
+const previewImg = h('img',{
+className: 'share-recap-preview-img',
+alt: t('shareCard.previewAlt'),
+decoding: 'async',
+});
+const previewFallbackSlot = h('div',{
+className: 'share-recap-preview-fallback',
+hidden: true,
+});
+previewImg.addEventListener?.('error',()=>{
+if(!currentCard?.svg || typeof DOMParser !== 'function' || typeof document === 'undefined'){
+return;
+}
+try{
+const parsed = new DOMParser().parseFromString(currentCard.svg,'image/svg+xml');
+const svgRoot = parsed?.documentElement;
+if(svgRoot && String(svgRoot.nodeName || '').toLowerCase()=== 'svg'){
+previewFallbackSlot.textContent = '';
+const imported =
+typeof document.importNode === 'function'
+? document.importNode(svgRoot,true)
+: svgRoot.cloneNode?.(true);
+if(imported){
+previewFallbackSlot.appendChild(imported);
+patchAttr(previewImg,'hidden',true);
+patchAttr(previewFallbackSlot,'hidden',false);
+}
+}
+} catch{
+
+}
+});
+const previewContentEl = h('div',{className: 'share-recap-preview-inner'},[
+previewImg,
+previewFallbackSlot,
+]);
+const previewScroll = CustomScrollbar({
+contentEl: previewContentEl,
+className: 'share-recap-preview-scroll',
+});
+const savePngLabelEl = h('span',{text: t('shareCard.savePng')});
+const savePngBtn = h(
+'button',
+{
+type: 'button',
+className: 'btn-primary share-recap-save-btn',
+onClick:()=>{
+void handleSavePng();
+},
+},
+[createSvgIcon('download',{size: 13}),savePngLabelEl]
+);
+const copyBtnLabelEl = h('span',{text: t('shareCard.copyImage')});
+const copyBtn = h(
+'button',
+{
+type: 'button',
+className: 'btn-secondary share-recap-copy-btn',
+onClick:()=>{
+void handleCopyImage();
+},
+},
+[createSvgIcon('copy',{size: 13}),copyBtnLabelEl]
+);
+const saveSvgLabelEl = h('span',{text: t('shareCard.saveSvg')});
+const saveSvgBtn = Button({
+variant: 'ghost',
+className: 'share-recap-svg-btn',
+title: t('shareCard.saveSvgTip'),
+ariaLabel: t('shareCard.saveSvgTip'),
+content:[createSvgIcon('file-text',{size: 12}),saveSvgLabelEl],
+onClick:()=>{
+void handleSaveSvg();
+},
+});
+const actionsBarEl = h('div',{className: 'share-recap-actions'},[
+saveSvgBtn.el,
+h('div',{className: 'share-recap-actions-primary'},[copyBtn,savePngBtn]),
+]);
+const dialogEl = h('section',{className: 'panel share-recap-dialog'},[
+headerEl,
+controlsBarEl,
+previewScroll.el,
+actionsBarEl,
+]);
+const backdropEl = h(
+'div',
+{
+className: 'share-recap-backdrop',
+role: 'dialog',
+'aria-modal': 'true',
+'aria-label': t('shareCard.modalRecapTitle'),
+hidden: true,
+onClick:(e)=>{
+if(!openState)return;
+if(isEventInside(e,dialogEl))return;
+e?.stopPropagation?.();
+close();
+},
+},
+[dialogEl]
+);
+function syncBusyState(){
+patchAttr(savePngBtn,'disabled',isBusy);
+patchAttr(copyBtn,'disabled',isBusy);
+saveSvgBtn.setProps({disabled: isBusy});
+patchText(savePngLabelEl,isBusy ? t('shareCard.rendering'): t('shareCard.savePng'));
+}
+function syncHeaderForMode(){
+const isReceipt = currentSpec?.mode === 'session_receipt';
+const heading = isReceipt ? t('shareCard.modalReceiptTitle'): t('shareCard.modalRecapTitle');
+patchText(titleTextEl,heading);
+patchAttr(backdropEl,'aria-label',heading);
+titleIconSlot.textContent = '';
+titleIconSlot.appendChild(createSvgIcon('share-card',{size: 14}));
+patchClasses(dialogEl,{
+'is-receipt': isReceipt,
+'is-recap': !isReceipt,
+});
+}
+function rerenderCard(){
+if(!currentSpec)return;
+const mountHost = backdropEl.parentNode || getHomeContainer?.()|| null;
+const hostScheme = detectHostColorScheme(mountHost);
+const accentColor = resolveComputedPanelAccent(mountHost);
+const liveTheme = cardTheme === hostScheme ? resolveComputedPanelTheme(mountHost): null;
+const opts ={
+redactPrivate,
+theme: cardTheme,
+accentKey: currentSpec.accentKey || 'host',
+accentColor,
+liveTheme,
+locale: getEffectiveLocale(),
+...(currentSpec.nowMs != null ?{nowMs: currentSpec.nowMs} :{}),
+};
+currentCard =
+currentSpec.mode === 'session_receipt'
+? buildSessionReceiptCardSvg(currentSpec.input,opts)
+: buildPeriodRecapCardSvg(currentSpec.input,opts);
+patchAttr(backdropEl,'data-card-mode',currentSpec.mode || 'period_recap');
+patchAttr(backdropEl,'data-redact-private',redactPrivate ? 'true' : 'false');
+patchAttr(backdropEl,'data-card-theme',cardTheme);
+patchAttr(previewFallbackSlot,'hidden',true);
+patchAttr(previewImg,'hidden',false);
+patchAttr(previewImg,'src',svgToDataUri(currentCard.svg));
+patchAttr(previewImg,'width',String(currentCard.width));
+patchAttr(previewImg,'height',String(currentCard.height));
+previewScroll.refresh();
+}
+function mountIntoBestHost(){
+const home = getHomeContainer?.()|| null;
+const appShell = home?.closest?.('.app-shell')|| null;
+const targetHost = appShell || home;
+if(targetHost && backdropEl.parentNode !== targetHost){
+targetHost.appendChild(backdropEl);
+}
+}
+function restoreHomeHost(){
+const home = getHomeContainer?.()|| null;
+if(home && backdropEl.parentNode !== home){
+home.appendChild(backdropEl);
+}
+}
+function open(spec){
+if(!spec || typeof spec !== 'object')return;
+currentSpec ={
+mode: spec.mode === 'session_receipt' ? 'session_receipt' : 'period_recap',
+input: spec.input ||{},
+accentKey: spec.accentKey || 'host',
+...(spec.nowMs != null ?{nowMs: spec.nowMs} :{}),
+};
+
+redactPrivate = spec.redactPrivate !== undefined ? Boolean(spec.redactPrivate): true;
+const hostEl = getHomeContainer?.()|| backdropEl.parentNode || null;
+cardTheme =
+spec.theme === 'light' || spec.theme === 'dark'
+? spec.theme
+: detectHostColorScheme(hostEl);
+privacyToggle.setValue(redactPrivate ? 'on' : 'off');
+themeToggle.setProps({
+options: getThemeToggleOptions(),
+modelValue: cardTheme,
+});
+mountIntoBestHost();
+syncHeaderForMode();
+rerenderCard();
+openState = true;
+patchAttr(backdropEl,'hidden',false);
+previewScroll.refresh({sync: true});
+}
+function close(){
+if(!openState)return;
+openState = false;
+patchAttr(backdropEl,'hidden',true);
+restoreHomeHost();
+}
+async function handleSavePng(){
+if(isBusy || !currentCard)return;
+isBusy = true;
+syncBusyState();
+try{
+const rendered = await renderSvgToPngBytes(currentCard.svg,{
+width: currentCard.width,
+height: currentCard.height,
+scale: 2,
+});
+if(rendered.ok && rendered.bytes){
+const filename = sanitizeExportFilename(currentCard.fileBaseName,'png');
+await exportBinaryFileWithFeedback(filename,rendered.bytes,'image/png');
+return;
+}
+
+const svgName = sanitizeExportFilename(currentCard.fileBaseName,'svg');
+const res = await exportTextFileWithFeedback(
+svgName,
+currentCard.svg,
+'image/svg+xml;charset=utf-8'
+);
+if(res.ok){
+showUiToast({
+message: t('shareCard.savedSvgFallback'),
+detail: res.filePath || res.fileName || svgName,
+...(res.mode === 'local' && res.filePath
+?{
+actionLabel: t('export.openFolder'),
+onAction:()=>{
+void revealExportedFile(res.filePath);
+},
+}
+:{}),
+tone: 'info',
+durationMs: 5200,
+});
+}
+} finally{
+isBusy = false;
+syncBusyState();
+}
+}
+async function handleSaveSvg(){
+if(isBusy || !currentCard)return;
+const svgName = sanitizeExportFilename(currentCard.fileBaseName,'svg');
+await exportTextFileWithFeedback(svgName,currentCard.svg,'image/svg+xml;charset=utf-8');
+}
+async function handleCopyImage(){
+if(isBusy || !currentCard)return;
+isBusy = true;
+syncBusyState();
+try{
+const rendered = await renderSvgToPngBytes(currentCard.svg,{
+width: currentCard.width,
+height: currentCard.height,
+scale: 2,
+});
+if(rendered.ok && rendered.blob){
+const copiedImg = await copyImageBlobToClipboard(rendered.blob,'image/png');
+if(copiedImg){
+showUiToast({
+message: t('shareCard.copiedImage'),
+tone: 'ok',
+durationMs: 2600,
+});
+return;
+}
+}
+
+await copyTextWithFeedback(currentCard.svg,t('shareCard.copiedSvgFallback'));
+} finally{
+isBusy = false;
+syncBusyState();
+}
+}
+function refreshLocale(){
+patchText(privacyLabelEl,t('shareCard.hidePrivate'));
+privacyToggle.setProps({ariaLabel: t('shareCard.hidePrivate')});
+themeToggle.setProps({
+ariaLabel: t('shareCard.themeAria'),
+options: getThemeToggleOptions(),
+modelValue: cardTheme,
+});
+closeBtn.setProps({
+ariaLabel: t('shareCard.close'),
+title: t('shareCard.close'),
+});
+patchAttr(previewImg,'alt',t('shareCard.previewAlt'));
+patchText(savePngLabelEl,isBusy ? t('shareCard.rendering'): t('shareCard.savePng'));
+patchText(copyBtnLabelEl,t('shareCard.copyImage'));
+patchText(saveSvgLabelEl,t('shareCard.saveSvg'));
+saveSvgBtn.setProps({
+title: t('shareCard.saveSvgTip'),
+ariaLabel: t('shareCard.saveSvgTip'),
+});
+syncHeaderForMode();
+if(openState && currentSpec){
+rerenderCard();
+}
+}
+function onDocKeyDown(e){
+if(!openState)return;
+if(e?.key === 'Escape'){
+e.preventDefault?.();
+e.stopPropagation?.();
+close();
+}
+}
+if(typeof document !== 'undefined'){
+document.addEventListener?.('keydown',onDocKeyDown,true);
+}
+const unsubI18n = i18nStore.subscribe(
+(st)=> st.locale,
+()=> refreshLocale(),
+{immediate: false}
+);
+onCleanup(()=>{
+openState = false;
+unsubI18n();
+if(typeof document !== 'undefined'){
+document.removeEventListener?.('keydown',onDocKeyDown,true);
+}
+if(backdropEl.parentNode?.removeChild){
+backdropEl.parentNode.removeChild(backdropEl);
+}
+privacyToggle.destroy();
+themeToggle.destroy();
+closeBtn.destroy();
+saveSvgBtn.destroy();
+previewScroll.destroy();
+});
+return{
+el: backdropEl,
+refs:{
+dialogEl,
+previewImg,
+privacyToggle,
+themeToggle,
+closeBtn,
+savePngBtn,
+copyBtn,
+saveSvgBtn,
+open,
+close,
+isOpen:()=> openState,
+setRedactPrivate:(next)=>{
+redactPrivate = Boolean(next);
+privacyToggle.setValue(redactPrivate ? 'on' : 'off');
+rerenderCard();
+},
+setCardTheme:(next)=>{
+cardTheme = next === 'light' ? 'light' : 'dark';
+themeToggle.setValue(cardTheme);
+rerenderCard();
+},
+getState:()=>({
+open: openState,
+mode: currentSpec?.mode || null,
+redactPrivate,
+cardTheme,
+isBusy,
+}),
+getCurrentCard:()=> currentCard,
+refreshLocale,
+},
+};
+},
+});
+return { ShareRecapModal };
+})();
+
 // --- src/features/consumption/consumptionViewModel.js ---
 const { floorToStartOfMinuteMs, ceilToEndOfMinuteMs, buildCyclePoolSelectOptions, formatCycleMinuteSpanTip, createConsumptionViewModel } = (() => {
 function floorToStartOfMinuteMs(ms){
@@ -79420,6 +85225,12 @@ slice.modelDisplayMode,
 slice.showUpstreamModel
 ),
 showUpstreamModel: Boolean(slice.showUpstreamModel),
+modelHideVendorPrefix: normalizeModelHideVendorPrefix(
+slice.modelHideVendorPrefix,
+slice.modelDisplayMode
+),
+modelPlaceholderCodeMode: normalizeModelPlaceholderCodeMode(slice.modelPlaceholderCodeMode),
+modelHideEffortSuffix: normalizeModelHideEffortSuffix(slice.modelHideEffortSuffix),
 };
 const mergeAndSortBucketModels =(rawList)=>
 mergeModelsByDisplayName(rawList ||[],displaySettings,{
@@ -79492,7 +85303,7 @@ allSourceMergedModels.push(m);
 return{...s,mergedModels};
 });
 const monthlySeries = cons.monthlySeries ||[];
-const monthlyDisplayKey = `${displaySettings.modelDisplayMode}|${displaySettings.showUpstreamModel ? 1 : 0}`;
+const monthlyDisplayKey = buildModelDisplaySettingsSig(displaySettings);
 let monthsMergedModels;
 let allMonthMergedModels;
 if(
@@ -79543,12 +85354,14 @@ return { floorToStartOfMinuteMs, ceilToEndOfMinuteMs, buildCyclePoolSelectOption
 })();
 
 // --- src/features/consumption/ConsumptionRankingPanel.js ---
-const { createConsumptionRankingPanel } = (() => {
+const { DEFAULT_VISIBLE_RANKING_MODELS, createConsumptionRankingPanel } = (() => {
+const DEFAULT_VISIBLE_RANKING_MODELS = 5;
 function createConsumptionRankingPanel({onChange,onInitialDraw,conversationRows}){
 const{createTopConversationRow,updateTopConversationRow} = conversationRows;
 let activeRankingTab = 'models';
 let modelsSortBy = 'tokens';
 let topConvsSortBy = 'cost';
+let modelsShowAll = false;
 let lastModelsCount = 0;
 let lastWorkspacesCount = 0;
 let lastConvsCount = 0;
@@ -79675,6 +85488,22 @@ modelsSortSwitch.el,
 topConvsSortSwitch.el,
 ]);
 const modelsListEl = h('div',{className: 'cons-item-list'});
+const modelsMoreLabelEl = h('span');
+const modelsMoreIconEl = createSvgIcon('chevron-down',{size: 12});
+const modelsMoreBtnEl = h(
+'button',
+{
+type: 'button',
+className: 'cons-more-btn',
+hidden: true,
+'aria-expanded': 'false',
+onClick:()=>{
+modelsShowAll = !modelsShowAll;
+onChange();
+},
+},
+[modelsMoreLabelEl,modelsMoreIconEl]
+);
 const topConvsListEl = h('div',{className: 'cons-item-list',hidden: true});
 const workspacesListEl = h('div',{className: 'cons-item-list',hidden: true});
 const topConvsEmptyEl = h('div',{
@@ -79688,11 +85517,14 @@ rankingTabSwitch.el,
 rankingSortWrap,
 ]),
 modelsListEl,
+modelsMoreBtnEl,
 topConvsListEl,
 workspacesListEl,
 topConvsEmptyEl,
 ]);
-function getSelection(){return{activeRankingTab,modelsSortBy,topConvsSortBy};}
+function getSelection(){
+return{activeRankingTab,modelsSortBy,topConvsSortBy,modelsShowAll};
+}
 function render(model,{slice,activePoolFilter,totalTokens,costUsd}){
 const{models,modelsTotalTok,modelsTotalCost,modelsTotalCalls,modelsMaxAvgTps,modelsTotalsCtx,modelsCurrencySig,topConvsWithModels,topWorkspacesWithModels,localeSig,modelColorMap} = model;
 
@@ -79733,10 +85565,40 @@ showModelsTab ||
 (showWorkspacesTab && sortedTopWorkspaces.length === 0)
 );
 patchAttr(modelsListEl,'hidden',!showModelsTab);
+if(models.length <= DEFAULT_VISIBLE_RANKING_MODELS){
+modelsShowAll = false;
+}
+const visibleModels = modelsShowAll
+? models
+: models.slice(0,DEFAULT_VISIBLE_RANKING_MODELS);
+const hiddenModelsCount = Math.max(0,models.length - visibleModels.length);
+const hasModelsOverflow = showModelsTab && models.length > DEFAULT_VISIBLE_RANKING_MODELS;
+patchAttr(modelsMoreBtnEl,'hidden',!hasModelsOverflow);
+if(hasModelsOverflow){
+patchAttr(modelsMoreBtnEl,'aria-expanded',modelsShowAll ? 'true' : 'false');
+patchText(
+modelsMoreLabelEl,
+modelsShowAll
+? t('bench.showLessModels')
+: t('bench.showMoreModels',{count: hiddenModelsCount})
+);
+patchSvgIcon(modelsMoreIconEl,modelsShowAll ? 'chevron-up' : 'chevron-down');
+}
 patchAttr(topConvsListEl,'hidden',!showSessionsTab || sortedTopConvs.length === 0);
 patchAttr(workspacesListEl,'hidden',!showWorkspacesTab);
 patchAttr(topConvsEmptyEl,'hidden',!showSessionsTab || sortedTopConvs.length > 0);
 patchText(topConvsEmptyEl,t('cons.topConvsEmpty'));
+if(lastModelsCount > DEFAULT_VISIBLE_RANKING_MODELS){
+const hiddenCount = modelsShowAll
+? 0
+: Math.max(0,lastModelsCount - DEFAULT_VISIBLE_RANKING_MODELS);
+patchText(
+modelsMoreLabelEl,
+modelsShowAll
+? t('bench.showLessModels')
+: t('bench.showMoreModels',{count: hiddenCount})
+);
+}
 const nextRangeSig = `${slice.range || ''}:${activePoolFilter || 'all'}:${slice.customStartMs || 0}:${slice.customEndMs || 0}`;
 const nextRankingKey = showWorkspacesTab
 ? 'workspaces'
@@ -79759,7 +85621,7 @@ hasCompletedInitialDraw &&
 !rangeSwitched &&
 !tabSwitched &&
 nextSortSig !== lastAnimatedSortSig;
-patchKeyedList(modelsListEl,models,{
+patchKeyedList(modelsListEl,visibleModels,{
 keyFn:(m)=> m.displayText || m.label || m.shortName,
 sigFn:(m)=>
 `${localeSig}:${modelsCurrencySig}:${modelsSortBy}:${m.displayText}:${m.displayTitle}:${m.totalTokens}:${m.inputTokens}:${m.cacheReadTokens}:${m.responseTokens}:${m.thinkingTokens}:${m.costUsd}:${m.unpricedCalls}:${m.calls}:${m.avgTokPerSec ?? ''}:${m.avgTtftSec ?? ''}:${m.cacheHitPct ?? ''}:${m.isSafetyMonitor ? 1 : 0}:${m.safetyBlockedMs || 0}:${m.estInputTokensUpper || 0}:${m.estOutputTokensUpper || 0}:${modelsTotalTok}:${modelsTotalCost.toFixed(4)}:${modelsTotalCalls}:${modelsMaxAvgTps}`,
@@ -79847,6 +85709,17 @@ ariaLabel: t('cons.topConvsSortAria'),
 options: getTopConvsSortOptions(),
 });
 patchText(topConvsEmptyEl,t('cons.topConvsEmpty'));
+if(lastModelsCount > DEFAULT_VISIBLE_RANKING_MODELS){
+const hiddenCount = modelsShowAll
+? 0
+: Math.max(0,lastModelsCount - DEFAULT_VISIBLE_RANKING_MODELS);
+patchText(
+modelsMoreLabelEl,
+modelsShowAll
+? t('bench.showLessModels')
+: t('bench.showMoreModels',{count: hiddenCount})
+);
+}
 }
 function destroy(){
 clearConsAnimTimers();
@@ -79856,7 +85729,7 @@ topConvsSortSwitch.destroy();
 }
 return{el: rankingPanel,render,getSelection,refreshLocale,destroy};
 }
-return { createConsumptionRankingPanel };
+return { DEFAULT_VISIBLE_RANKING_MODELS, createConsumptionRankingPanel };
 })();
 
 // --- src/features/consumption/ConsumptionBreakdownPanel.js ---
@@ -80462,10 +86335,39 @@ const cacheMainTokens = h('strong',{className: 'cons-hero-num text-mono',text: '
 const outputSharePct = h('span',{className: 'text-muted text-mono cons-matrix-text',text: '0%'});
 const outputMainTokens = h('strong',{className: 'cons-hero-num text-mono',text: '0'});
 const overviewSegBar = createFourSegmentBar();
+const shareRecapModal = ShareRecapModal({
+getHomeContainer:()=> rootEl,
+});
 const consExportMenu = ActionMenu({
 ariaLabel: t('cons.exportMenuAria'),
 className: 'cons-export-menu',
 items:[
+{
+key: 'share_card',
+icon: 'share-card',
+label: t('cons.exportShareCard'),
+title: t('cons.exportShareCardTip'),
+onSelect:()=>{
+const cons = latestSlice?.consumption;
+if(!cons)return;
+const telSettings = telemetryStore.getState().telemetry?.settings;
+shareRecapModal.refs.open({
+mode: 'period_recap',
+accentKey: telSettings?.themeAccent || 'host',
+input:{
+consumption: cons,
+modelBreakdown: latestSlice?.modelBreakdown ||[],
+rangeKey: latestSlice?.range || 'all',
+displaySettings:{
+modelDisplayMode: latestSlice?.modelDisplayMode,
+showUpstreamModel: latestSlice?.showUpstreamModel,
+},
+displayCurrency: latestSlice?.displayCurrency || 'auto',
+fxStatus: latestSlice?.fxStatus || null,
+},
+});
+},
+},
 {
 key: 'xlsx',
 icon: 'download',
@@ -80477,6 +86379,9 @@ if(!cons)return;
 const displaySettings ={
 modelDisplayMode: latestSlice?.modelDisplayMode,
 showUpstreamModel: latestSlice?.showUpstreamModel,
+modelHideVendorPrefix: latestSlice?.modelHideVendorPrefix,
+modelPlaceholderCodeMode: latestSlice?.modelPlaceholderCodeMode,
+modelHideEffortSuffix: latestSlice?.modelHideEffortSuffix,
 };
 const bytes = buildConsumptionXlsx(cons,latestSlice?.modelBreakdown ||[],{
 displaySettings,
@@ -80502,6 +86407,9 @@ if(!cons)return;
 const displaySettings ={
 modelDisplayMode: latestSlice?.modelDisplayMode,
 showUpstreamModel: latestSlice?.showUpstreamModel,
+modelHideVendorPrefix: latestSlice?.modelHideVendorPrefix,
+modelPlaceholderCodeMode: latestSlice?.modelPlaceholderCodeMode,
+modelHideEffortSuffix: latestSlice?.modelHideEffortSuffix,
 };
 const md = buildConsumptionMarkdownReport(cons,latestSlice?.modelBreakdown ||[],{
 displaySettings,
@@ -80659,6 +86567,11 @@ const rankingPanel = ranking.el;
 const consumptionViewModel = createConsumptionViewModel();
 const coverageForecastCard = CoverageForecastCalendar();
 const safetyMonitorCard = SafetyMonitorCard();
+const modelCongestionCard = ModelCongestionCard({
+onLayoutChange:()=>{
+viewScrollbar.refresh();
+},
+});
 const scrollInner = h(
 'div',
 {
@@ -80669,6 +86582,7 @@ overviewPanel,
 trendPanel,
 coverageForecastCard.el,
 rankingPanel,
+modelCongestionCard.el,
 sourcesPanel,
 monthlyPanel,
 safetyMonitorCard.el,
@@ -80678,10 +86592,16 @@ const viewScrollbar = CustomScrollbar({
 contentEl: scrollInner,
 className: 'view-pane',
 });
-viewScrollbar.el.addEventListener?.('scroll',hideBreakdownPopover,{passive: true});
+const onViewScroll =()=>{
+hideBreakdownPopover();
+modelCongestionCard.refs.hideTooltip();
+};
+scrollInner.addEventListener?.('scroll',onViewScroll,{passive: true});
+viewScrollbar.el.addEventListener?.('scroll',onViewScroll,{passive: true});
 const rootEl = h('div',{className: 'cons-view-stage'},[
 viewScrollbar.el,
 breakdownPopoverEl,
+shareRecapModal.el,
 ]);
 let latestSlice = null;
 let isDirty = false;
@@ -80805,8 +86725,7 @@ cycleOptionsSig,
 Boolean(rangeInfo.isFallbackWeek),
 slice.customStartMs,
 slice.customEndMs,
-slice.modelDisplayMode,
-slice.showUpstreamModel,
+buildModelDisplaySettingsSig(slice),
 dateSpan,
 preset?.label || rangeInfo.label,
 acct,
@@ -80814,9 +86733,12 @@ cons.trendSeries,
 slice.modelBreakdown,
 selection.activeRankingTab,
 selection.modelsSortBy,
+selection.modelsShowAll,
 cons.topConversations,
+cons.topWorkspaces,
 selection.topConvsSortBy,
 cons.sourcesBreakdown,
+cons.modelCongestion,
 monthlyYear,
 currentMonthIdx,
 cons.monthlySeries,
@@ -80967,6 +86889,12 @@ heatmapMode: heatmapViewMode,
 buildModelSegments: buildTrendModelSegments,
 });
 ranking.render(model,{slice,activePoolFilter,totalTokens,costUsd});
+modelCongestionCard.refs.update({
+modelCongestion: cons.modelCongestion ||[],
+displaySettings: model.displaySettings,
+rangeLabel: rangeBadgeText,
+dateSpan,
+});
 breakdown.render(model,{monthlyYear,currentMonthIdx});
 viewScrollbar.refresh();
 }
@@ -80988,15 +86916,27 @@ st.telemetry?.settings?.modelDisplayMode,
 st.telemetry?.settings?.showUpstreamModel
 ),
 showUpstreamModel: Boolean(st.telemetry?.settings?.showUpstreamModel),
+modelHideVendorPrefix: normalizeModelHideVendorPrefix(
+st.telemetry?.settings?.modelHideVendorPrefix,
+st.telemetry?.settings?.modelDisplayMode
+),
+modelPlaceholderCodeMode: normalizeModelPlaceholderCodeMode(
+st.telemetry?.settings?.modelPlaceholderCodeMode
+),
+modelHideEffortSuffix: normalizeModelHideEffortSuffix(
+st.telemetry?.settings?.modelHideEffortSuffix
+),
 displayCurrency: normalizeDisplayCurrency(st.telemetry?.settings?.displayCurrency),
 fxStatus: st.telemetry?.fxStatus || null,
 isRemote: Boolean(st.telemetry?.endpoint?.isRemote),
 safetyMonitor: st.telemetry?.safetyMonitor || null,
+settings: st.telemetry?.settings || null,
 }),
 (slice)=>{
 latestSlice = slice;
 if(getVisibleMonitorView()!== 'consumption'){
 hideBreakdownPopover();
+modelCongestionCard.refs.hideTooltip();
 isDirty = true;
 return;
 }
@@ -81014,6 +86954,8 @@ getVisibleMonitorView,
 if(activeView !== 'consumption'){
 prefetchedOnCurrentVisit = false;
 hideBreakdownPopover();
+shareRecapModal.refs.close();
+modelCongestionCard.refs.hideTooltip();
 return;
 }
 if(isDirty){
@@ -81044,9 +86986,11 @@ patchText(cacheReadLabel,t('cons.cacheRead'));
 patchText(outputUsageLabel,t('cons.outputUsage'));
 consExportMenu.refs.setAriaLabel(t('cons.exportMenuAria'));
 consExportMenu.refs.updateItemLabels({
+share_card:{label: t('cons.exportShareCard'),title: t('cons.exportShareCardTip')},
 xlsx:{label: t('cons.exportXlsx'),title: t('cons.exportXlsxTip')},
 md:{label: t('cons.exportMd'),title: t('cons.exportMdTip')},
 });
+shareRecapModal.refs.refreshLocale();
 patchText(trendTitleSpan,t('cons.trendTitle'));
 heatmapModeSwitch.setProps({
 ariaLabel: t('cons.hmModeAria'),
@@ -81054,6 +86998,7 @@ modelValue: heatmapViewMode,
 options: getHeatmapModeOptions(),
 });
 ranking.refreshLocale();
+modelCongestionCard.refs.refreshLabels();
 breakdown.refreshLocale();
 safetyMonitorCard.refs.refreshLabels();
 coverageForecastCard.refs.refreshLabels();
@@ -81082,6 +87027,7 @@ ranking.destroy();
 unsub();
 unsubView();
 unsubI18n();
+shareRecapModal.destroy();
 consExportMenu.destroy();
 cyclePoolSelect.destroy();
 heatmapModeSwitch.destroy();
@@ -81090,6 +87036,9 @@ timeFilterSwitch.destroy();
 accountFilterSelect.destroy();
 startPicker.destroy();
 endPicker.destroy();
+scrollInner.removeEventListener?.('scroll',onViewScroll);
+viewScrollbar.el.removeEventListener?.('scroll',onViewScroll);
+modelCongestionCard.destroy();
 safetyMonitorCard.destroy();
 coverageForecastCard.destroy();
 viewScrollbar.destroy();
@@ -81107,6 +87056,8 @@ endPicker,
 viewScrollbar,
 breakdownPopoverEl,
 consExportMenu,
+shareRecapModal,
+modelCongestionCard,
 safetyMonitorCard,
 coverageForecastCard,
 },
@@ -81121,8 +87072,32 @@ const { mergeSelectedAgentUnits, resolveDefaultActiveModelKey, normalizeMultiMod
 function mergeSelectedAgentUnits(units){
 const combinedSteps =[];
 const modelMap = new Map();
+const cacheMissByReason = new Map();
+let cacheMissTotalCount = 0;
+let cacheMissTotalPenaltyUsd = 0;
+let cacheMissTotalMissedTokens = 0;
 for(const ag of units){
 if(!ag || typeof ag !== 'object')continue;
+const cms = ag.cacheMissSummary;
+if(cms && Number(cms.totalCount)> 0){
+cacheMissTotalCount += Math.max(0,Math.floor(Number(cms.totalCount)|| 0));
+cacheMissTotalPenaltyUsd += Math.max(0,Number(cms.totalPenaltyUsd)|| 0);
+cacheMissTotalMissedTokens += Math.max(0,Math.floor(Number(cms.totalMissedTokens)|| 0));
+if(Array.isArray(cms.byReason)){
+for(const r of cms.byReason){
+if(!r?.kind || !(Number(r.count)> 0))continue;
+const kind = CACHE_MISS_REASON_ORDER.includes(r.kind)? r.kind : 'upstream_miss';
+let acc = cacheMissByReason.get(kind);
+if(!acc){
+acc ={kind,count: 0,penaltyUsd: 0,missedTokens: 0};
+cacheMissByReason.set(kind,acc);
+}
+acc.count += Math.max(0,Math.floor(Number(r.count)|| 0));
+acc.penaltyUsd += Math.max(0,Number(r.penaltyUsd)|| 0);
+acc.missedTokens += Math.max(0,Math.floor(Number(r.missedTokens)|| 0));
+}
+}
+}
 if(Array.isArray(ag.recentSteps)){
 for(const step of ag.recentSteps)combinedSteps.push(step);
 }
@@ -81321,7 +87296,37 @@ anomalyByKind: acc.anomalyByKind,
 };
 })
 .sort((a,b)=> b.totalTokens - a.totalTokens || b.calls - a.calls);
-return{steps: combinedSteps,models: mergedModels};
+const cacheMissSummary =
+cacheMissTotalCount > 0
+?{
+totalCount: cacheMissTotalCount,
+totalPenaltyUsd: +cacheMissTotalPenaltyUsd.toFixed(4),
+totalMissedTokens: cacheMissTotalMissedTokens,
+byReason: Array.from(cacheMissByReason.values())
+.sort((a,b)=>{
+if(b.penaltyUsd !== a.penaltyUsd)return b.penaltyUsd - a.penaltyUsd;
+if(b.missedTokens !== a.missedTokens)return b.missedTokens - a.missedTokens;
+if(b.count !== a.count)return b.count - a.count;
+return CACHE_MISS_REASON_ORDER.indexOf(a.kind)- CACHE_MISS_REASON_ORDER.indexOf(b.kind);
+})
+.map((item)=>{
+const share =
+cacheMissTotalPenaltyUsd > 0
+?(item.penaltyUsd / cacheMissTotalPenaltyUsd)* 100
+: cacheMissTotalMissedTokens > 0
+?(item.missedTokens / cacheMissTotalMissedTokens)* 100
+:(item.count / cacheMissTotalCount)* 100;
+return{
+kind: item.kind,
+count: item.count,
+penaltyUsd: +item.penaltyUsd.toFixed(4),
+missedTokens: item.missedTokens,
+sharePct: +Math.max(0,Math.min(100,share)).toFixed(1),
+};
+}),
+}
+:{totalCount: 0,totalPenaltyUsd: 0,totalMissedTokens: 0,byReason:[]};
+return{steps: combinedSteps,models: mergedModels,cacheMissSummary};
 }
 function resolveDefaultActiveModelKey(scopedConv,chronoSteps,models,availableModelKeys){
 if(scopedConv?.hasKnownModel !== false){
@@ -81364,6 +87369,1758 @@ if(valid.length === 0)return['__all__'];
 return valid;
 }
 return { mergeSelectedAgentUnits, resolveDefaultActiveModelKey, normalizeMultiModelSelection };
+})();
+
+// --- src/features/steps/stepTurnRollup.js ---
+const { countStepTurns, groupStepsByTurn, filterAndGroupStepsByTurn, sortTurnGroups } = (() => {
+function isCompactionStep(st){
+if(!st || typeof st !== 'object')return false;
+if(st.isCompactionStep)return true;
+const raw = `${st.activeModelShort ?? st.modelShort ?? ''} ${st.activeModelLabel ?? st.modelLabel ?? ''} ${st.activeModelUpstream ?? st.modelUpstream ?? ''}`;
+return /·(?:压缩|compact)(?=\s|$)|\[自动压缩\]/iu.test(raw);
+}
+function getValidPositiveInt(val){
+const num = Number(val);
+return Number.isInteger(num)&& num > 0 ? num : null;
+}
+function getStepContextTokens(st){
+if(!st || st.isFailedAttemptStep)return 0;
+const rawCtx = Number(st.contextTokens);
+if(Number.isFinite(rawCtx)&& rawCtx > 0)return rawCtx;
+const inTok = Math.max(0,Number(st.inputTokens || 0));
+const cacheTok = Math.max(0,Number(st.cacheReadTokens || 0));
+const outTok = Math.max(0,Number(st.outputTokens || 0));
+return inTok + cacheTok + outTok;
+}
+function compareChronoSteps(a,b){
+const ta = Number(a?.createdAtMs || 0);
+const tb = Number(b?.createdAtMs || 0);
+if(ta > 0 && tb > 0 && ta !== tb)return ta - tb;
+const sa = Number(a?.stepIndex);
+const sb = Number(b?.stepIndex);
+const sameAgent =(a?.agentId || 'main')===(b?.agentId || 'main');
+if(sameAgent && Number.isFinite(sa)&& Number.isFinite(sb)&& sa !== sb){
+return sa - sb;
+}
+const turnA = getValidPositiveInt(a?.rootTurnIndex ?? a?.turnIndex);
+const turnB = getValidPositiveInt(b?.rootTurnIndex ?? b?.turnIndex);
+if(turnA !== null && turnB !== null && turnA !== turnB){
+return turnA - turnB;
+}
+if(Number.isFinite(sa)&& Number.isFinite(sb)&& sa !== sb){
+return sa - sb;
+}
+return 0;
+}
+function normalizePromptLine(raw){
+return String(raw || '')
+.replace(/\s+/g,' ')
+.trim();
+}
+function formatRollupPromptText(cleanText,{hasMedia = false,mediaOnly = false} ={}){
+const text = normalizePromptLine(cleanText);
+if(mediaOnly ||(!text && hasMedia)){
+return t('steps.turnMediaOnly');
+}
+if(!text)return '';
+if(!hasMedia)return text;
+const suffix = t('steps.turnMediaSuffix');
+if(text.endsWith(suffix)|| text.endsWith('[附图]')){
+return text;
+}
+return `${text} ${suffix}`;
+}
+function resolveStepTurnFields(st,useRootTurn){
+const turnIndex = useRootTurn
+? getValidPositiveInt(st?.rootTurnIndex ?? st?.turnIndex)
+: getValidPositiveInt(st?.turnIndex);
+const hasRootStartFlag = useRootTurn && st?.isRootTurnStart !== undefined;
+const isStart = hasRootStartFlag
+? Boolean(st.isRootTurnStart)
+: useRootTurn && st?.rootTurnIndex != null
+? false
+: Boolean(st?.isTurnStart);
+const isLatest = Boolean(
+useRootTurn ?(st?.isRootLatestTurn ?? st?.isLatestTurn): st?.isLatestTurn
+);
+const hasMedia = Boolean(
+useRootTurn ?(st?.rootTurnHasMedia ?? st?.turnHasMedia): st?.turnHasMedia
+);
+const mediaOnly = Boolean(
+useRootTurn ?(st?.rootTurnMediaOnly ?? st?.turnMediaOnly): st?.turnMediaOnly
+);
+const rawClean = useRootTurn
+?(st?.rootTurnPromptClean ?? st?.turnPromptClean ?? '')
+:(st?.turnPromptClean ?? '');
+const rawLegacy = useRootTurn
+?(st?.rootTurnPrompt ?? st?.turnPrompt ?? '')
+:(st?.turnPrompt ?? '');
+const cleanCandidate = normalizePromptLine(rawClean);
+const legacyCandidate = normalizePromptLine(rawLegacy);
+const promptClean = cleanCandidate ||(mediaOnly ? '' : legacyCandidate);
+const promptRaw = legacyCandidate || cleanCandidate;
+return{
+turnIndex,
+isStart,
+isLatest,
+hasMedia,
+mediaOnly,
+promptClean,
+promptRaw,
+};
+}
+function partitionChronologicalGroups(filteredSteps,useRootTurn){
+const n = filteredSteps.length;
+let ascVotes = 0;
+let descVotes = 0;
+let hasRootTurnInfo = false;
+let firstAgentId = '';
+let hasMultipleAgents = false;
+for(let i = 0;i < n;i += 1){
+const st = filteredSteps[i];
+if(!st || typeof st !== 'object')continue;
+if(st.rootTurnIndex != null)hasRootTurnInfo = true;
+const aid = String(st.agentId || 'main');
+if(!firstAgentId)firstAgentId = aid;
+else if(aid !== firstAgentId)hasMultipleAgents = true;
+if(i > 0){
+const prev = filteredSteps[i - 1];
+if(prev && typeof prev === 'object'){
+const cmp = compareChronoSteps(prev,st);
+if(cmp < 0)ascVotes += 1;
+else if(cmp > 0)descVotes += 1;
+}
+}
+}
+const effectiveUseRootTurn =
+typeof useRootTurn === 'boolean' ? useRootTurn : Boolean(hasRootTurnInfo && hasMultipleAgents);
+const inputIsDescending = descVotes > ascVotes;
+const rawGroups =[];
+let current = null;
+let realTurnSeq = 0;
+for(let k = 0;k < n;k += 1){
+const idx = inputIsDescending ? n - 1 - k : k;
+const st = filteredSteps[idx];
+if(!st || typeof st !== 'object')continue;
+const meta = resolveStepTurnFields(st,effectiveUseRootTurn);
+const isReverted = Boolean(st.isReverted);
+const scopeKey = effectiveUseRootTurn ? 'root' : String(st.agentId || 'main');
+const groupKey =
+meta.turnIndex !== null ? `${isReverted ? 'rev:' : ''}${scopeKey}:${meta.turnIndex}` : null;
+const shouldStartNew =
+!current ||
+meta.isStart ||
+(groupKey !== null && current.groupKey !== groupKey)||
+current.isReverted !== isReverted;
+if(shouldStartNew){
+const isOrphan = !meta.isStart && meta.turnIndex === null;
+let turnNumber = 0;
+if(!isOrphan){
+if(!isReverted && meta.turnIndex !== null && meta.turnIndex > realTurnSeq){
+turnNumber = meta.turnIndex;
+realTurnSeq = meta.turnIndex;
+} else{
+realTurnSeq += 1;
+turnNumber = realTurnSeq;
+}
+}
+current ={
+groupKey,
+turnIndex: meta.turnIndex,
+turnNumber,
+isOrphan,
+isReverted,
+isLatest: meta.isLatest,
+hasMedia: meta.hasMedia,
+mediaOnly: meta.mediaOnly,
+promptClean: meta.promptClean,
+promptRaw: meta.promptRaw,
+steps:[st],
+};
+rawGroups.push(current);
+} else{
+current.steps.push(st);
+if(meta.isLatest)current.isLatest = true;
+if(meta.hasMedia)current.hasMedia = true;
+if(!current.promptClean && meta.promptClean){
+current.promptClean = meta.promptClean;
+current.mediaOnly = false;
+}
+if(!current.promptRaw && meta.promptRaw){
+current.promptRaw = meta.promptRaw;
+}
+}
+}
+return{rawGroups,effectiveUseRootTurn};
+}
+function finalizeTurnGroup(
+rawGroup,
+groupOrdinal,
+{effectiveUseRootTurn,displaySettings,reverseOrder,prevEndCtxByAgent,usedTurnIds}
+){
+const chronoSteps = rawGroup.steps;
+const firstStep = rawGroup.anchorStep || chronoSteps[0]||{};
+const firstAgentKey = String(
+firstStep.agentCascadeId || firstStep.agentId || firstStep.cascadeId || 'main'
+);
+const firstStepIdx = firstStep.stepIndex ?? groupOrdinal;
+const revSuffix = rawGroup.isReverted ? ':rev' : '';
+const baseTurnId = rawGroup.isOrphan
+? `orphan:${firstAgentKey}:${firstStepIdx}${revSuffix}`
+: `${effectiveUseRootTurn ? 'root' : firstAgentKey}:${firstStepIdx}${revSuffix}`;
+let turnId = baseTurnId;
+if(usedTurnIds.has(turnId)){
+turnId = `${baseTurnId}:${groupOrdinal}`;
+}
+usedTurnIds.add(turnId);
+let startTimeMs = 0;
+let endTimeMs = 0;
+let sumDurationSec = 0;
+let hasDurationSum = false;
+let totalCost = 0;
+let pricedStepCount = 0;
+let unpricedStepCount = 0;
+let inputTokens = 0;
+let cacheReadTokens = 0;
+let outputTokens = 0;
+let thinkingTokens = 0;
+let responseTokens = 0;
+let totalTokens = 0;
+let compactionCount = 0;
+let anomalyCount = 0;
+let anomalyStepCount = 0;
+let maxAnomalySeverity = '';
+const modelsSeen = new Set();
+const modelsUsed =[];
+const agentsSeen = new Set();
+const agentIds =[];
+
+let mainFirstNonCompactCtx = 0;
+let mainLastNonCompactCtx = 0;
+let mainFirstAnyCtx = 0;
+let mainLastAnyCtx = 0;
+let anyFirstNonCompactCtx = 0;
+let anyLastNonCompactCtx = 0;
+let anyFirstCtx = 0;
+let anyLastCtx = 0;
+let firstValidCtxAgent = '';
+for(let i = 0;i < chronoSteps.length;i += 1){
+const st = chronoSteps[i];
+if(!st || typeof st !== 'object')continue;
+const agentId = String(st.agentId || 'main');
+if(!agentsSeen.has(agentId)){
+agentsSeen.add(agentId);
+agentIds.push(agentId);
+}
+const createdMs = Number(st.createdAtMs || 0);
+const durVal = Number(st.totalDurationSec ?? st.streamDurationSec ?? st.durationSec);
+const hasDur = Number.isFinite(durVal)&& durVal >= 0;
+if(hasDur){
+sumDurationSec += durVal;
+hasDurationSum = true;
+}
+if(Number.isFinite(createdMs)&& createdMs > 0){
+if(startTimeMs === 0 || createdMs < startTimeMs)startTimeMs = createdMs;
+let stepEndMs = hasDur && durVal > 0 ? createdMs + Math.round(durVal * 1000): createdMs;
+const completedMs = Number(st.completedAtMs || 0);
+if(Number.isFinite(completedMs)&& completedMs > stepEndMs){
+stepEndMs = completedMs;
+}
+if(stepEndMs > endTimeMs)endTimeMs = stepEndMs;
+}
+const isCompact = isCompactionStep(st);
+if(isCompact)compactionCount += 1;
+if(st.anomaly && Number(st.anomaly.count)> 0){
+anomalyCount += Number(st.anomaly.count);
+anomalyStepCount += 1;
+if(st.anomaly.severity === 'danger'){
+maxAnomalySeverity = 'danger';
+} else if(!maxAnomalySeverity){
+maxAnomalySeverity = 'warn';
+}
+}
+const disp = resolveModelDisplayInfo(st,displaySettings,{fallback: ''});
+const modelLabel = disp.baseText || disp.text || st.modelLabel || st.modelShort || '';
+if(modelLabel && !modelsSeen.has(modelLabel)){
+modelsSeen.add(modelLabel);
+modelsUsed.push(modelLabel);
+}
+if(!st.isFailedAttemptStep){
+if(st.costUsd != null && Number.isFinite(Number(st.costUsd))){
+totalCost += Math.max(0,Number(st.costUsd));
+pricedStepCount += 1;
+} else{
+unpricedStepCount += 1;
+}
+const inTok = Math.max(0,Number(st.inputTokens || 0));
+const cacheTok = Math.max(0,Number(st.cacheReadTokens || 0));
+const outTok = Math.max(0,Number(st.outputTokens || 0));
+const thinkTok = Math.max(0,Number(st.thinkingTokens || 0));
+const respTok =
+st.responseTokens != null
+? Math.max(0,Number(st.responseTokens))
+: Math.max(0,outTok - thinkTok);
+const stepTotal =
+st.totalTokens != null && Number.isFinite(Number(st.totalTokens))
+? Math.max(0,Number(st.totalTokens))
+: inTok + cacheTok + outTok;
+inputTokens += inTok;
+cacheReadTokens += cacheTok;
+outputTokens += outTok;
+thinkingTokens += thinkTok;
+responseTokens += respTok;
+totalTokens += stepTotal;
+const ctxTok = getStepContextTokens(st);
+if(ctxTok > 0){
+if(!firstValidCtxAgent)firstValidCtxAgent = agentId;
+if(anyFirstCtx === 0)anyFirstCtx = ctxTok;
+anyLastCtx = ctxTok;
+if(!isCompact){
+if(anyFirstNonCompactCtx === 0)anyFirstNonCompactCtx = ctxTok;
+anyLastNonCompactCtx = ctxTok;
+}
+if(!st.isSubagent){
+if(mainFirstAnyCtx === 0)mainFirstAnyCtx = ctxTok;
+mainLastAnyCtx = ctxTok;
+if(!isCompact){
+if(mainFirstNonCompactCtx === 0)mainFirstNonCompactCtx = ctxTok;
+mainLastNonCompactCtx = ctxTok;
+}
+}
+}
+}
+}
+let wallClockSec = null;
+if(startTimeMs > 0 && endTimeMs > startTimeMs){
+wallClockSec = +((endTimeMs - startTimeMs)/ 1000).toFixed(1);
+} else if(hasDurationSum){
+wallClockSec = +sumDurationSec.toFixed(1);
+} else if(startTimeMs > 0){
+wallClockSec = 0;
+}
+let ctxStreamAgent = firstValidCtxAgent || 'main';
+let firstStepCtx = 0;
+let lastStepCtx = 0;
+if(effectiveUseRootTurn &&(mainFirstNonCompactCtx > 0 || mainFirstAnyCtx > 0)){
+ctxStreamAgent = 'main';
+firstStepCtx = mainFirstNonCompactCtx > 0 ? mainFirstNonCompactCtx : mainFirstAnyCtx;
+lastStepCtx = mainLastNonCompactCtx > 0 ? mainLastNonCompactCtx : mainLastAnyCtx;
+} else{
+firstStepCtx = anyFirstNonCompactCtx > 0 ? anyFirstNonCompactCtx : anyFirstCtx;
+lastStepCtx = anyLastNonCompactCtx > 0 ? anyLastNonCompactCtx : anyLastCtx;
+}
+const hasValidCtx = firstStepCtx > 0 && lastStepCtx > 0;
+let startContextTokens = hasValidCtx ? firstStepCtx : 0;
+const endContextTokens = hasValidCtx ? lastStepCtx : 0;
+if(hasValidCtx && !rawGroup.isReverted){
+const prevRec = prevEndCtxByAgent.get(ctxStreamAgent);
+const isContiguousFromPrev =
+prevRec &&
+prevRec.endContextTokens > 0 &&
+(prevRec.isOrphan || prevRec.turnNumber + 1 === rawGroup.turnNumber);
+if(isContiguousFromPrev){
+startContextTokens = prevRec.endContextTokens;
+}
+prevEndCtxByAgent.set(ctxStreamAgent,{
+endContextTokens,
+turnNumber: rawGroup.turnNumber,
+isOrphan: rawGroup.isOrphan,
+});
+}
+const contextDeltaTokens = hasValidCtx ? endContextTokens - startContextTokens : null;
+const totalPromptTokens = inputTokens + cacheReadTokens;
+const avgCacheHitPct =
+totalPromptTokens > 0 ? +((cacheReadTokens / totalPromptTokens)* 100).toFixed(1): null;
+const allStepsUnpriced = pricedStepCount === 0 && unpricedStepCount > 0;
+const totalCostUsd = allStepsUnpriced ? null : +totalCost.toFixed(6);
+const promptText = formatRollupPromptText(rawGroup.promptClean,{
+hasMedia: rawGroup.hasMedia,
+mediaOnly: rawGroup.mediaOnly,
+});
+const childSteps = reverseOrder ?[...chronoSteps].reverse():[...chronoSteps];
+return{
+turnId,
+turnNumber: rawGroup.turnNumber,
+isOrphan: rawGroup.isOrphan,
+isReverted: rawGroup.isReverted,
+isLatest: rawGroup.isLatest,
+promptText,
+promptClean: rawGroup.promptClean,
+promptRaw: rawGroup.promptRaw,
+hasMedia: rawGroup.hasMedia,
+mediaOnly: rawGroup.mediaOnly,
+stepCount: chronoSteps.length,
+startTimeMs,
+endTimeMs,
+wallClockSec,
+totalCostUsd,
+hasUnpricedSteps: unpricedStepCount > 0,
+unpricedStepCount,
+allStepsUnpriced,
+inputTokens,
+cacheReadTokens,
+outputTokens,
+thinkingTokens,
+responseTokens,
+totalTokens,
+totalPromptTokens,
+startContextTokens,
+endContextTokens,
+contextDeltaTokens,
+avgCacheHitPct,
+compactionCount,
+anomalyCount,
+anomalyStepCount,
+maxAnomalySeverity,
+modelsUsed,
+agentIds,
+steps: childSteps,
+};
+}
+
+function countStepTurns(steps,{useRootTurn = undefined} ={}){
+if(!Array.isArray(steps)|| steps.length === 0)return 0;
+return partitionChronologicalGroups(steps,useRootTurn).rawGroups.length;
+}
+
+function groupStepsByTurn(
+filteredSteps,
+{reverseOrder = true,useRootTurn = undefined,displaySettings ={}} ={}
+){
+if(!Array.isArray(filteredSteps)|| filteredSteps.length === 0)return[];
+const{rawGroups,effectiveUseRootTurn} = partitionChronologicalGroups(
+filteredSteps,
+useRootTurn
+);
+const prevEndCtxByAgent = new Map();
+const usedTurnIds = new Set();
+const turns = new Array(rawGroups.length);
+for(let i = 0;i < rawGroups.length;i += 1){
+turns[i]= finalizeTurnGroup(rawGroups[i],i,{
+effectiveUseRootTurn,
+displaySettings,
+reverseOrder,
+prevEndCtxByAgent,
+usedTurnIds,
+});
+}
+return reverseOrder ? turns.reverse(): turns;
+}
+
+function filterAndGroupStepsByTurn(
+steps,
+{
+query = '',
+quickChip = '',
+anomalyKindFilter = '',
+displaySettings ={},
+reverseOrder = true,
+useRootTurn = undefined,
+} ={}
+){
+if(!Array.isArray(steps)|| steps.length === 0){
+return{turns:[],matchedSteps:[]};
+}
+const rawTerms = String(query || '')
+.trim()
+.toLowerCase()
+.split(/\s+/)
+.filter(Boolean);
+const hasChipFilter = Boolean(String(quickChip || '').trim()|| String(anomalyKindFilter || '').trim());
+if(rawTerms.length === 0 && !hasChipFilter){
+const turns = groupStepsByTurn(steps,{
+reverseOrder,
+useRootTurn,
+displaySettings,
+});
+const matchedSteps =[];
+for(let i = 0;i < turns.length;i += 1){
+const childList = turns[i].steps;
+for(let j = 0;j < childList.length;j += 1){
+matchedSteps.push(childList[j]);
+}
+}
+return{turns,matchedSteps};
+}
+const{rawGroups,effectiveUseRootTurn} = partitionChronologicalGroups(steps,useRootTurn);
+const prevEndCtxByAgent = new Map();
+const usedTurnIds = new Set();
+const keptTurns =[];
+const matchedSteps =[];
+for(let i = 0;i < rawGroups.length;i += 1){
+const raw = rawGroups[i];
+const chipPassing = hasChipFilter
+? filterStepsBySearchAndChip(raw.steps,{
+query: '',
+quickChip,
+anomalyKindFilter,
+displaySettings,
+})
+: raw.steps;
+if(chipPassing.length === 0)continue;
+let keptSteps = chipPassing;
+if(rawTerms.length > 0){
+const promptText = formatRollupPromptText(raw.promptClean,{
+hasMedia: raw.hasMedia,
+mediaOnly: raw.mediaOnly,
+});
+const turnHaystack =[
+raw.isOrphan ? '' : `t#${raw.turnNumber}`,
+promptText,
+raw.promptClean,
+raw.promptRaw,
+]
+.join(' ')
+.toLowerCase();
+let promptMatchedAll = true;
+for(let tIdx = 0;tIdx < rawTerms.length;tIdx += 1){
+if(!turnHaystack.includes(rawTerms[tIdx])){
+promptMatchedAll = false;
+break;
+}
+}
+keptSteps = promptMatchedAll
+? chipPassing
+: filterStepsBySearchAndChip(chipPassing,{
+query,
+quickChip: '',
+anomalyKindFilter: '',
+displaySettings,
+});
+if(keptSteps.length === 0)continue;
+}
+const finalized = finalizeTurnGroup(
+{
+...raw,
+anchorStep: raw.steps[0],
+steps: keptSteps,
+},
+i,
+{
+effectiveUseRootTurn,
+displaySettings,
+reverseOrder,
+prevEndCtxByAgent,
+usedTurnIds,
+}
+);
+keptTurns.push(finalized);
+}
+if(reverseOrder){
+keptTurns.reverse();
+}
+for(let i = 0;i < keptTurns.length;i += 1){
+const childList = keptTurns[i].steps;
+for(let j = 0;j < childList.length;j += 1){
+matchedSteps.push(childList[j]);
+}
+}
+return{turns: keptTurns,matchedSteps};
+}
+function getTurnSortMetric(turn,sortKey){
+switch(sortKey){
+case 'step':
+return turn.isOrphan ? 0 : turn.turnNumber;
+case 'time':
+return turn.startTimeMs > 0 ? turn.startTimeMs : null;
+case 'cost':
+return turn.totalCostUsd;
+case 'duration':
+return turn.wallClockSec;
+case 'cache':
+return turn.avgCacheHitPct;
+case 'tokens_combo':
+return turn.endContextTokens > 0 ? turn.endContextTokens : null;
+case 'tokens_io_cache':
+case 'tokens_custom':
+return turn.totalTokens > 0 ? turn.totalTokens : null;
+case 'input_tokens':
+return turn.inputTokens;
+case 'cache_tokens':
+return turn.cacheReadTokens;
+case 'output_tokens':
+return turn.outputTokens;
+case 'model':
+return turn.modelsUsed[0]? turn.modelsUsed[0].toLowerCase(): null;
+default:
+return null;
+}
+}
+
+function sortTurnGroups(turns,sortKey,sortDir,{sortChildSteps = null} ={}){
+if(!Array.isArray(turns)|| turns.length === 0)return[];
+if(!sortKey ||(sortDir !== 'asc' && sortDir !== 'desc'))return turns;
+const withSortedChildren =
+typeof sortChildSteps === 'function'
+? turns.map((turn)=>({
+...turn,
+steps: sortChildSteps(turn.steps),
+}))
+:[...turns];
+if(sortKey === 'step' || sortKey === 'time'){
+return withSortedChildren;
+}
+const mul = sortDir === 'asc' ? 1 : -1;
+const decorated = withSortedChildren.map((turn,origIdx)=>({
+turn,
+origIdx,
+val: getTurnSortMetric(turn,sortKey),
+}));
+decorated.sort((a,b)=>{
+const aNull = a.val === null || a.val === undefined;
+const bNull = b.val === null || b.val === undefined;
+if(aNull && bNull)return a.origIdx - b.origIdx;
+if(aNull)return 1;
+if(bNull)return -1;
+let cmp = 0;
+if(typeof a.val === 'string' || typeof b.val === 'string'){
+cmp = String(a.val).localeCompare(String(b.val));
+} else{
+cmp = Number(a.val)- Number(b.val);
+}
+if(cmp !== 0)return cmp * mul;
+return a.origIdx - b.origIdx;
+});
+return decorated.map((d)=> d.turn);
+}
+return { countStepTurns, groupStepsByTurn, filterAndGroupStepsByTurn, sortTurnGroups };
+})();
+
+// --- src/features/steps/StepTurnRollupList.js ---
+const { createStepTurnRollupList } = (() => {
+const TURN_TABLE_COLUMNS = Object.freeze([
+{id: 'turn',i18nKey: 'steps.turnColTurn',align: 'left',sortKey: 'step'},
+{id: 'prompt',i18nKey: 'steps.turnColPrompt',align: 'left',sortKey: ''},
+{id: 'steps',i18nKey: 'steps.turnColSteps',align: 'right',sortKey: ''},
+{id: 'duration',i18nKey: 'stepCol.duration.th',align: 'right',sortKey: 'duration'},
+{id: 'ctx',i18nKey: 'steps.metricContext',align: 'right',sortKey: 'tokens_combo'},
+{id: 'cache',i18nKey: 'stepCol.cache.th',align: 'right',sortKey: 'cache'},
+{id: 'cost',i18nKey: 'stepCol.cost.th',align: 'right',sortKey: 'cost'},
+]);
+const LOW_CACHE_MIN_PROMPT_TOKENS = 2048;
+const TURN_VIRTUAL_THRESHOLD = 40;
+const EXPANDED_STEPS_VIRTUAL_THRESHOLD = 80;
+const CHILD_VIRTUAL_CAP_STEPS = 80;
+const CHILD_CAPPED_DETAIL_H = 428;
+const FALLBACK_VIEWPORT_H = 560;
+const BASE_TURN_ROW_H = 31;
+const BASE_CHILD_HEADER_H = 26;
+const BASE_CHILD_STEP_H = 24;
+
+const VIRTUAL_OVERSCAN_PX = 280;
+const VIRTUAL_REFILL_MARGIN_PX = 96;
+const MAX_OVERSCAN_ROWS = 10;
+
+const FAST_SCROLL_HYDRATE_DELAY_MS = 70;
+const MAX_GROUP_POOL = 48;
+const MAX_UNCAPPED_CHILD_POOL = 6;
+const MAX_CAPPED_CHILD_POOL = 4;
+const FONT_SCALE_MULT = Object.freeze({
+sm: 0.92,
+md: 1,
+lg: 1.14,
+xl: 1.28,
+});
+function formatTurnDuration(wallClockSec){
+if(wallClockSec == null || !Number.isFinite(Number(wallClockSec)))return '—';
+const sec = Math.max(0,Number(wallClockSec));
+if(sec < 60)return formatMetric(sec,'s');
+const totalSec = Math.round(sec);
+if(totalSec < 3600){
+const mins = Math.floor(totalSec / 60);
+const remSec = totalSec % 60;
+return remSec > 0 ? `${mins}m${String(remSec).padStart(2,'0')}s` : `${mins}m`;
+}
+const hrs = Math.floor(totalSec / 3600);
+const remMins = Math.floor((totalSec % 3600)/ 60);
+return remMins > 0 ? `${hrs}h${String(remMins).padStart(2,'0')}m` : `${hrs}h`;
+}
+function formatSignedTokenDelta(delta){
+const num = Number(delta || 0);
+if(num > 0)return `+${formatTokens(num)}`;
+if(num < 0)return `-${formatTokens(Math.abs(num))}`;
+return '—';
+}
+function resolveTurnCacheTone(avgCacheHitPct,totalPromptTokens){
+if(avgCacheHitPct == null || !Number.isFinite(Number(avgCacheHitPct)))return 'tone-muted';
+if(Number(totalPromptTokens || 0)< LOW_CACHE_MIN_PROMPT_TOKENS)return '';
+const pct = Number(avgCacheHitPct);
+if(pct < 50)return 'tone-danger';
+if(pct < 70)return 'tone-warn';
+return '';
+}
+function getFontScaleMult(fontScale){
+const key = fontScale ? normalizeClientFontScale(fontScale): 'md';
+return FONT_SCALE_MULT[key]|| 1;
+}
+function estimateDetailHeight(stepCount,scaleMult){
+const cnt = Math.max(1,Number(stepCount)|| 1);
+if(cnt > CHILD_VIRTUAL_CAP_STEPS){
+return CHILD_CAPPED_DETAIL_H;
+}
+return Math.round((BASE_CHILD_HEADER_H + cnt * BASE_CHILD_STEP_H + 10)* scaleMult);
+}
+
+function calculateTurnVirtualWindow({
+rowTops,
+totalBodyH,
+scrollTop,
+viewportH,
+theadH,
+previous,
+force = false,
+}){
+const n = rowTops.length - 1;
+if(n <= 0){
+return{startIdx: 0,endIdx: 0,topSpacerH: 0,bottomSpacerH: 0};
+}
+const viewTop = Math.max(0,scrollTop - theadH);
+const viewBottom = viewTop + viewportH;
+if(
+!force &&
+previous.sliceStart >= 0 &&
+previous.sliceEnd > previous.sliceStart &&
+previous.sliceEnd <= n
+){
+const topSafe =
+previous.sliceStart === 0 || viewTop - rowTops[previous.sliceStart]>= VIRTUAL_REFILL_MARGIN_PX;
+const bottomSafe =
+previous.sliceEnd === n || rowTops[previous.sliceEnd]- viewBottom >= VIRTUAL_REFILL_MARGIN_PX;
+if(topSafe && bottomSafe){
+return null;
+}
+}
+const firstVis = findRowIndexAtOffset(rowTops,n,viewTop);
+const lastVis = findRowIndexAtOffset(rowTops,n,viewBottom);
+const pxStart = findRowIndexAtOffset(rowTops,n,Math.max(0,viewTop - VIRTUAL_OVERSCAN_PX));
+const pxEnd = Math.min(n,findRowIndexAtOffset(rowTops,n,viewBottom + VIRTUAL_OVERSCAN_PX)+ 1);
+
+const startIdx = Math.max(
+0,
+Math.min(firstVis > 0 ? firstVis - 1 : 0,Math.max(firstVis - MAX_OVERSCAN_ROWS,pxStart))
+);
+const endIdx = Math.min(
+n,
+Math.max(lastVis + 2,Math.min(lastVis + 1 + MAX_OVERSCAN_ROWS,pxEnd))
+);
+const topSpacerH = +rowTops[startIdx].toFixed(2);
+const bottomSpacerH = +Math.max(0,totalBodyH - rowTops[endIdx]).toFixed(2);
+if(
+!force &&
+startIdx === previous.sliceStart &&
+endIdx === previous.sliceEnd &&
+topSpacerH === previous.topSpacerH &&
+bottomSpacerH === previous.bottomSpacerH
+){
+return null;
+}
+return{startIdx,endIdx,topSpacerH,bottomSpacerH};
+}
+function createSpacerGroup(kind){
+const td = h('td',{
+className: 'step-vspacer-cell',
+colspan: String(TURN_TABLE_COLUMNS.length),
+});
+const tr = h('tr',{className: 'step-vspacer','aria-hidden': 'true'},[td]);
+const tbody = h(
+'tbody',
+{className: 'step-turn-vspacer','data-spacer': kind,'aria-hidden': 'true'},
+[tr]
+);
+return{tbody,td};
+}
+function buildTurnDisplayData(turn,{locale,displayCurrency,fxStatus}){
+const badgeText = turn.isOrphan ? t('steps.turnOrphanBadge'): `#${turn.turnNumber}`;
+const displayPrompt = turn.promptText
+? turn.promptText
+: turn.isOrphan
+? t('steps.turnOrphanPrompt')
+: t('steps.turnPromptEmpty');
+const isFallbackPrompt = !turn.promptText;
+const promptTipParts =[turn.promptRaw || turn.promptText || displayPrompt];
+if(turn.isReverted)promptTipParts.push(t('steps.turnRevertedChip'));
+if(turn.anomalyCount > 0){
+promptTipParts.push(t('steps.turnAnomalyChip',{count: turn.anomalyCount}));
+}
+const promptTitle = promptTipParts.filter(Boolean).join(' · ')|| null;
+const stepsText = String(turn.stepCount);
+const stepsTipParts =[t('steps.turnStepCount',{count: turn.stepCount})];
+if(turn.modelsUsed.length > 0){
+stepsTipParts.push(t('steps.turnModelsTip',{models: turn.modelsUsed.join(', ')}));
+}
+const stepsTitle = stepsTipParts.join(' · ');
+const durationText = formatTurnDuration(turn.wallClockSec);
+const durationTitle =
+Number(turn.startTimeMs)> 0 ? formatCompactDateTime(turn.startTimeMs): null;
+let ctxText = '—';
+const ctxTitleParts =[];
+let ctxCompactTone = false;
+if(turn.contextDeltaTokens !== null){
+const signedDelta = formatSignedTokenDelta(turn.contextDeltaTokens);
+ctxText = signedDelta;
+if(turn.compactionCount > 0 && turn.contextDeltaTokens < 0){
+ctxCompactTone = true;
+}
+ctxTitleParts.push(
+t('steps.turnCtxDeltaTip',{
+start: formatTokens(turn.startContextTokens),
+end: formatTokens(turn.endContextTokens),
+delta: signedDelta,
+})
+);
+}
+if(turn.compactionCount > 0){
+ctxTitleParts.push(
+turn.compactionCount > 1
+? t('steps.turnCompactionCount',{count: turn.compactionCount})
+: t('steps.turnCompactionChip')
+);
+if(ctxText === '—'){
+ctxText = t('steps.turnCompactionChip');
+ctxCompactTone = true;
+}
+}
+const ctxTitle = ctxTitleParts.length > 0 ? ctxTitleParts.join(' · '): null;
+const cacheTone = resolveTurnCacheTone(turn.avgCacheHitPct,turn.totalPromptTokens);
+const cacheText = turn.avgCacheHitPct != null ? formatCachePct(turn.avgCacheHitPct): '—';
+const cacheClassName = cacheTone
+? `step-turn-col-cache step-turn-metric is-cache is-right text-mono ${cacheTone}`
+: 'step-turn-col-cache step-turn-metric is-cache is-right text-mono';
+const usdStr = formatUsd(turn.totalCostUsd,{precise: true});
+const costText = turn.hasUnpricedSteps && !turn.allStepsUnpriced ? `${usdStr}+` : usdStr;
+const costMuted = turn.totalCostUsd == null;
+const costTipParts =[];
+if(turn.totalCostUsd != null){
+const secondary = formatSecondaryCostApprox(turn.totalCostUsd,{
+displayCurrency,
+locale,
+fxStatus,
+});
+costTipParts.push(secondary ? `${usdStr} (${secondary})` : usdStr);
+}
+if(turn.hasUnpricedSteps){
+costTipParts.push(t('steps.turnUnpricedTip',{count: turn.unpricedStepCount}));
+}
+if(turn.anomalyCount > 0){
+costTipParts.push(t('steps.turnAnomalyChip',{count: turn.anomalyCount}));
+}
+const costTitle = costTipParts.length > 0 ? costTipParts.join(' · '): null;
+return{
+badgeText,
+displayPrompt,
+isFallbackPrompt,
+promptTitle,
+stepsText,
+stepsTitle,
+durationText,
+durationTitle,
+ctxText,
+ctxTitle,
+ctxCompactTone,
+cacheText,
+cacheClassName,
+costText,
+costMuted,
+costTitle,
+};
+}
+function createStepTurnRollupList({
+sharedInteractions,
+onSelectAgentScopes,
+onSortChange,
+onToggleChange,
+onVirtualHeightChange,
+}){
+const expandedTurnIds = new Set();
+const rowRecords = new Map();
+const groupPool =[];
+const uncappedChildPool =[];
+const cappedChildPool =[];
+const measuredDetailHeights = new Map();
+let displayCacheKey = '';
+let displayCache = new WeakMap();
+let lastRenderCtx = null;
+let lastRenderCtxSig = '';
+let lastTurns =[];
+let lastFontScale = 'md';
+let measuredCollapsedH = 0;
+let activeVirtualState = null;
+let renderedSliceStart = -1;
+let renderedSliceEnd = -1;
+let renderedTopSpacerH = -1;
+let renderedBottomSpacerH = -1;
+let lastReportedTotalH = -1;
+let lastWindowScrollTop = 0;
+let lastRefillTimeMs = 0;
+let scrollRafId = 0;
+let calibrateRafId = 0;
+let hydrateTimerId = 0;
+const topSpacer = createSpacerGroup('top');
+const bottomSpacer = createSpacerGroup('bottom');
+const toggleAllIconEl = createSvgIcon('chevron-right',{
+size: 11,
+className: 'step-turns-toggle-all-icon',
+});
+const toggleAllBtn = h(
+'button',
+{
+type: 'button',
+className: 'step-turns-toggle-all',
+'aria-label': t('steps.expandAllTurns'),
+title: t('steps.expandAllTurns'),
+'data-expanded-all': 'false',
+onClick:(e)=>{
+e?.stopPropagation?.();
+if(lastTurns.length === 0)return;
+sharedInteractions?.hideTurnTip?.();
+sharedInteractions?.hideAnomalyTip?.();
+const allExpanded = lastTurns.every((turn)=> expandedTurnIds.has(turn.turnId));
+if(allExpanded){
+expandedTurnIds.clear();
+} else{
+for(const turn of lastTurns){
+expandedTurnIds.add(turn.turnId);
+}
+}
+if(lastRenderCtx){
+render(lastTurns,lastRenderCtx,{force: true});
+}
+onToggleChange?.();
+},
+},
+[toggleAllIconEl]
+);
+const headerCells = TURN_TABLE_COLUMNS.map((col)=>{
+const labelEl = h('span',{className: 'step-th-label',text: t(col.i18nKey)});
+const sortIconEl = createSvgIcon('chevron-down',{
+size: 10,
+className: 'step-sort-icon',
+});
+patchAttr(sortIconEl,'hidden',true);
+const innerChildren =
+col.id === 'turn' ?[toggleAllBtn,labelEl,sortIconEl]:[labelEl,sortIconEl];
+const innerEl = h('span',{className: 'step-th-inner'},innerChildren);
+const thClass =[
+`step-turn-col-${col.id}`,
+col.align === 'right' ? 'is-right' : '',
+]
+.filter(Boolean)
+.join(' ');
+const thEl = h('th',{className: thClass,'data-turn-col': col.id},[innerEl]);
+return{col,thEl,labelEl,sortIconEl};
+});
+const theadRowEl = h('tr',{},headerCells.map((c)=> c.thEl));
+const theadEl = h('thead',{},[theadRowEl]);
+const tableEl = h('table',{className: 'data-table step-turns-table',hidden: true},[theadEl]);
+const emptyEl = h('div',{
+className: 'step-turns-empty text-muted',
+text: t('steps.turnsEmpty'),
+hidden: true,
+});
+const rootEl = h('div',{className: 'table-viewport step-turns-viewport'},[
+emptyEl,
+]);
+function getCachedTurnDisplay(turn,ctx){
+const locale = ctx?.locale || 'zh-CN';
+const displayCurrency = ctx?.displayCurrency || 'auto';
+const fxStatusSig = ctx?.fxStatusSig || '';
+const key = `${locale}|${displayCurrency}|${fxStatusSig}`;
+if(key !== displayCacheKey){
+displayCacheKey = key;
+displayCache = new WeakMap();
+}
+let cached = displayCache.get(turn);
+if(!cached){
+cached = buildTurnDisplayData(turn,{
+locale,
+displayCurrency,
+fxStatus: ctx?.fxStatus || null,
+});
+displayCache.set(turn,cached);
+}
+return cached;
+}
+function cancelPendingFrames(){
+if(scrollRafId && typeof cancelAnimationFrame === 'function'){
+cancelAnimationFrame(scrollRafId);
+scrollRafId = 0;
+}
+if(calibrateRafId && typeof cancelAnimationFrame === 'function'){
+cancelAnimationFrame(calibrateRafId);
+calibrateRafId = 0;
+}
+if(hydrateTimerId){
+clearTimeout(hydrateTimerId);
+hydrateTimerId = 0;
+}
+}
+function acquireChildTable(shouldCapChild){
+const pool = shouldCapChild ? cappedChildPool : uncappedChildPool;
+if(pool.length > 0){
+const reused = pool.pop();
+if(reused?.el)reused.el.scrollTop = 0;
+return reused;
+}
+return StepTableWidget({
+sharedInteractions,
+disableVirtualization: !shouldCapChild,
+onSelectAgentScopes,
+onSortChange,
+});
+}
+function releaseChildTable(refs,{hardDestroy = false} ={}){
+refs.childDeferred = false;
+if(refs.bodyEl?.style && refs.bodyEl.style.minHeight){
+refs.bodyEl.style.minHeight = '';
+}
+if(!refs?.childTable)return;
+const tbl = refs.childTable;
+const wasCapped = Boolean(refs.childTableCapped);
+refs.childTable = null;
+refs.childTableCapped = false;
+if(tbl.el?.parentNode === refs.bodyEl){
+refs.bodyEl.removeChild(tbl.el);
+}
+while(refs.bodyEl.firstChild){
+refs.bodyEl.removeChild(refs.bodyEl.firstChild);
+}
+const pool = wasCapped ? cappedChildPool : uncappedChildPool;
+const maxSize = wasCapped ? MAX_CAPPED_CHILD_POOL : MAX_UNCAPPED_CHILD_POOL;
+if(!hardDestroy && pool.length < maxSize){
+pool.push(tbl);
+} else{
+tbl.destroy();
+}
+}
+function drainChildPools(){
+while(uncappedChildPool.length > 0){
+uncappedChildPool.pop().destroy();
+}
+while(cappedChildPool.length > 0){
+cappedChildPool.pop().destroy();
+}
+}
+function releaseRecord(record,{hardDestroy = false} ={}){
+releaseChildTable(record.refs,{hardDestroy});
+if(record.el.parentNode === tableEl){
+tableEl.removeChild(record.el);
+}
+if(!hardDestroy && groupPool.length < MAX_GROUP_POOL){
+patchAttr(record.refs.detailRowEl,'hidden',true);
+record.sig = '';
+record.turn = null;
+groupPool.push(record);
+}
+}
+function clearMountedSpacers(){
+if(topSpacer.tbody.parentNode === tableEl)tableEl.removeChild(topSpacer.tbody);
+if(bottomSpacer.tbody.parentNode === tableEl)tableEl.removeChild(bottomSpacer.tbody);
+}
+function getDetailHeightForTurn(turn,scaleMult){
+const measured = measuredDetailHeights.get(turn.turnId);
+if(measured && measured.stepCount === turn.steps.length && measured.height > 0){
+return measured.height;
+}
+return estimateDetailHeight(turn.steps.length,scaleMult);
+}
+function computeVirtualLayout(turns,scaleMult){
+const n = turns.length;
+let totalExpandedSteps = 0;
+if(expandedTurnIds.size > 0){
+for(let i = 0;i < n;i += 1){
+if(expandedTurnIds.has(turns[i].turnId)){
+totalExpandedSteps += turns[i].stepCount;
+}
+}
+}
+const isVirtualized =
+n > TURN_VIRTUAL_THRESHOLD || totalExpandedSteps > EXPANDED_STEPS_VIRTUAL_THRESHOLD;
+if(!isVirtualized){
+return{isVirtualized: false,rowTops: null,totalBodyH: 0};
+}
+const baseRowH = measuredCollapsedH > 14 ? measuredCollapsedH : Math.round(BASE_TURN_ROW_H * scaleMult);
+const rowTops = new Float64Array(n + 1);
+let acc = 0;
+for(let i = 0;i < n;i += 1){
+rowTops[i]= acc;
+const turn = turns[i];
+let hVal = baseRowH;
+if(expandedTurnIds.has(turn.turnId)){
+hVal += getDetailHeightForTurn(turn,scaleMult);
+}
+acc += hVal;
+}
+rowTops[n]= acc;
+return{isVirtualized: true,rowTops,totalBodyH: acc};
+}
+function notifyHeightIfChanged(totalBodyH){
+if(Math.abs(totalBodyH - lastReportedTotalH)>= 1){
+lastReportedTotalH = totalBodyH;
+onVirtualHeightChange?.();
+}
+}
+function toggleTurn(turnId){
+if(!turnId)return;
+sharedInteractions?.hideTurnTip?.();
+sharedInteractions?.hideAnomalyTip?.();
+if(expandedTurnIds.has(turnId)){
+expandedTurnIds.delete(turnId);
+} else{
+expandedTurnIds.add(turnId);
+}
+if(lastRenderCtx){
+render(lastTurns,lastRenderCtx,{force: true});
+}
+onToggleChange?.();
+}
+function syncHeaders(sortKey = '',sortDir = ''){
+const canSort = typeof onSortChange === 'function';
+for(let i = 0;i < headerCells.length;i += 1){
+const{col,thEl,labelEl,sortIconEl} = headerCells[i];
+const labelText = t(col.i18nKey);
+patchText(labelEl,labelText);
+const sortable = Boolean(canSort && col.sortKey);
+const isSorted = sortable && sortKey === col.sortKey &&(sortDir === 'asc' || sortDir === 'desc');
+patchClasses(thEl,{
+'is-sortable': sortable,
+'is-sorted': isSorted,
+});
+patchAttr(
+thEl,
+'aria-sort',
+isSorted ?(sortDir === 'asc' ? 'ascending' : 'descending'): sortable ? 'none' : null
+);
+patchAttr(thEl,'title',sortable ? t('steps.sortClickTip',{col: labelText}): null);
+patchAttr(sortIconEl,'hidden',!isSorted);
+if(isSorted){
+patchSvgIcon(sortIconEl,sortDir === 'asc' ? 'chevron-up' : 'chevron-down');
+}
+if(sortable){
+thEl.onclick =(e)=>{
+e?.stopPropagation?.();
+let nextKey = col.sortKey;
+let nextDir = 'desc';
+if(sortKey === col.sortKey && sortDir === 'desc'){
+nextDir = 'asc';
+} else if(sortKey === col.sortKey && sortDir === 'asc'){
+nextKey = '';
+nextDir = '';
+}
+onSortChange(nextKey,nextDir);
+};
+} else{
+thEl.onclick = null;
+}
+}
+}
+function syncTableShell(turns){
+const hasTurns = turns.length > 0;
+patchAttr(tableEl,'hidden',!hasTurns);
+patchAttr(emptyEl,'hidden',hasTurns);
+if(hasTurns){
+if(tableEl.parentNode !== rootEl){
+rootEl.insertBefore(tableEl,emptyEl);
+}
+} else if(tableEl.parentNode === rootEl){
+rootEl.removeChild(tableEl);
+}
+if(!hasTurns){
+patchText(emptyEl,t('steps.turnsEmpty'));
+return;
+}
+let totalSteps = 0;
+let expandedVisibleCount = 0;
+for(let i = 0;i < turns.length;i += 1){
+totalSteps += turns[i].stepCount;
+if(expandedTurnIds.has(turns[i].turnId))expandedVisibleCount += 1;
+}
+const allExpanded = expandedVisibleCount === turns.length;
+const actionLabel = allExpanded ? t('steps.collapseAllTurns'): t('steps.expandAllTurns');
+const summaryText = t('steps.turnsSummary',{turns: turns.length,steps: totalSteps});
+patchAttr(toggleAllBtn,'aria-label',actionLabel);
+patchAttr(toggleAllBtn,'title',`${actionLabel} · ${summaryText}`);
+patchAttr(toggleAllBtn,'data-expanded-all',allExpanded ? 'true' : 'false');
+patchClasses(toggleAllBtn,{'is-expanded-all': allExpanded});
+}
+function acquireTurnGroup(turn){
+if(groupPool.length > 0){
+const recycled = groupPool.pop();
+recycled.refs.turnId = turn.turnId;
+recycled.turn = turn;
+return recycled;
+}
+const chevronEl = createSvgIcon('chevron-right',{
+size: 11,
+className: 'step-turn-chevron',
+});
+const badgeEl = h('span',{className: 'step-turn-badge text-mono'});
+const turnCellEl = h('td',{className: 'step-turn-col-turn'},[
+h('span',{className: 'step-turn-num-wrap'},[chevronEl,badgeEl]),
+]);
+const promptEl = h('span',{className: 'step-turn-prompt'});
+const promptCellEl = h('td',{className: 'step-turn-col-prompt'},[promptEl]);
+const stepsCountEl = h('td',{className: 'step-turn-col-steps step-turn-metric is-steps is-right text-mono'});
+const durationEl = h('td',{className: 'step-turn-col-duration step-turn-metric is-duration is-right text-mono'});
+const ctxDeltaEl = h('td',{className: 'step-turn-col-ctx step-turn-metric is-ctx is-right text-mono'});
+const cacheEl = h('td',{className: 'step-turn-col-cache step-turn-metric is-cache is-right text-mono'});
+const costValueEl = h('span',{className: 'step-turn-cost text-mono'});
+const costCellEl = h('td',{className: 'step-turn-col-cost is-right'},[costValueEl]);
+const refs ={
+turnId: turn.turnId,
+headerRowEl: null,
+detailRowEl: null,
+badgeEl,
+promptEl,
+promptCellEl,
+stepsCountEl,
+durationEl,
+ctxDeltaEl,
+cacheEl,
+costValueEl,
+bodyEl: null,
+childTable: null,
+childTableCapped: false,
+childDeferred: false,
+};
+const headerRowEl = h(
+'tr',
+{
+className: 'step-turn-header',
+role: 'button',
+tabindex: '0',
+'aria-expanded': 'false',
+onClick:(e)=>{
+e?.stopPropagation?.();
+toggleTurn(refs.turnId);
+},
+onKeydown:(e)=>{
+if(e?.key === 'Enter' || e?.key === ' '){
+e.preventDefault?.();
+e.stopPropagation?.();
+toggleTurn(refs.turnId);
+}
+},
+},
+[turnCellEl,promptCellEl,stepsCountEl,durationEl,ctxDeltaEl,cacheEl,costCellEl]
+);
+const bodyEl = h('div',{className: 'step-turn-body'});
+const detailCellEl = h(
+'td',
+{colspan: String(TURN_TABLE_COLUMNS.length),className: 'step-turn-detail-cell'},
+[bodyEl]
+);
+const detailRowEl = h('tr',{className: 'step-turn-detail-row',hidden: true},[detailCellEl]);
+refs.headerRowEl = headerRowEl;
+refs.detailRowEl = detailRowEl;
+refs.bodyEl = bodyEl;
+const groupEl = h('tbody',{className: 'step-turn-item'},[headerRowEl,detailRowEl]);
+return{el: groupEl,refs,sig: '',turn};
+}
+function hydrateChildTable(refs,turn,ctx){
+const{
+cascadeId = '',
+colKeys =[],
+locale = 'zh-CN',
+tableOpts ={},
+} = ctx ||{};
+const shouldCapChild = turn.steps.length > CHILD_VIRTUAL_CAP_STEPS;
+patchClasses(refs.bodyEl,{'is-capped': shouldCapChild});
+if(refs.bodyEl?.style && refs.bodyEl.style.minHeight){
+refs.bodyEl.style.minHeight = '';
+}
+refs.childDeferred = false;
+if(refs.childTable && refs.childTableCapped !== shouldCapChild){
+releaseChildTable(refs);
+}
+if(!refs.childTable){
+const childTable = acquireChildTable(shouldCapChild);
+refs.childTable = childTable;
+refs.childTableCapped = shouldCapChild;
+refs.bodyEl.appendChild(childTable.el);
+}
+refs.childTable.refs.renderStepTable(turn.steps,cascadeId,colKeys,locale,{
+...tableOpts,
+showStepTurnRail: false,
+allowNewRowFade: false,
+});
+}
+function updateTurnGroup(refs,turn,rowIdx,itemEl,ctx,{deferChild = false} ={}){
+refs.turnId = turn.turnId;
+const isExpanded = expandedTurnIds.has(turn.turnId);
+const display = getCachedTurnDisplay(turn,ctx);
+patchAttr(itemEl,'data-turn-id',turn.turnId);
+patchAttr(itemEl,'data-has-compaction',turn.compactionCount > 0 ? 'true' : null);
+patchAttr(
+itemEl,
+'data-has-anomaly',
+turn.anomalyCount > 0 ? turn.maxAnomalySeverity || 'warn' : null
+);
+patchClasses(itemEl,{
+'is-expanded': isExpanded,
+'is-latest': Boolean(turn.isLatest && !turn.isReverted),
+'is-orphan': Boolean(turn.isOrphan),
+'is-reverted': Boolean(turn.isReverted),
+'is-stripe-even':(rowIdx & 1)=== 1,
+});
+patchAttr(refs.headerRowEl,'aria-expanded',isExpanded ? 'true' : 'false');
+patchText(refs.badgeEl,display.badgeText);
+patchText(refs.promptEl,display.displayPrompt);
+patchClasses(refs.promptEl,{'is-placeholder': display.isFallbackPrompt});
+patchAttr(refs.promptEl,'title',display.promptTitle);
+patchAttr(refs.promptCellEl,'title',display.promptTitle);
+patchText(refs.stepsCountEl,display.stepsText);
+patchAttr(refs.stepsCountEl,'title',display.stepsTitle);
+patchText(refs.durationEl,display.durationText);
+patchAttr(refs.durationEl,'title',display.durationTitle);
+patchText(refs.ctxDeltaEl,display.ctxText);
+patchAttr(refs.ctxDeltaEl,'title',display.ctxTitle);
+patchClasses(refs.ctxDeltaEl,{'is-compacted': display.ctxCompactTone});
+patchText(refs.cacheEl,display.cacheText);
+patchAttr(refs.cacheEl,'class',display.cacheClassName);
+patchText(refs.costValueEl,display.costText);
+patchClasses(refs.costValueEl,{'tone-muted': display.costMuted});
+patchAttr(refs.costValueEl,'title',display.costTitle);
+patchAttr(refs.detailRowEl,'hidden',!isExpanded);
+if(isExpanded){
+if(deferChild && !refs.childTable){
+const scaleMult = getFontScaleMult(lastFontScale);
+const estH = Math.max(40,getDetailHeightForTurn(turn,scaleMult)- 8);
+patchClasses(refs.bodyEl,{'is-capped': turn.steps.length > CHILD_VIRTUAL_CAP_STEPS});
+if(refs.bodyEl?.style){
+refs.bodyEl.style.minHeight = `${estH}px`;
+}
+refs.childDeferred = true;
+} else{
+hydrateChildTable(refs,turn,ctx);
+}
+} else if(refs.childTable || refs.childDeferred){
+patchClasses(refs.bodyEl,{'is-capped': false});
+releaseChildTable(refs);
+}
+}
+function buildTurnRowSig(turn,rowIdx,isExpanded,ctx,deferChild){
+const{
+cascadeId = '',
+locale = 'zh-CN',
+displayCurrency = 'auto',
+fxStatusSig = '',
+tableOptsSig = '',
+} = ctx ||{};
+const firstStep = turn.steps[0];
+const lastStep = turn.steps[turn.steps.length - 1];
+const expandedSig = isExpanded
+? `|E:${deferChild ? 'D' : 'H'}:${turn.steps.length}:${firstStep?.stepIndex ?? ''}:${lastStep?.stepIndex ?? ''}:${lastStep?.costUsd ?? ''}:${lastStep?.outputTokens ?? ''}:${lastStep?.durationSec ?? ''}`
+: '|C';
+return[
+cascadeId,
+rowIdx & 1,
+locale,
+displayCurrency,
+fxStatusSig,
+tableOptsSig,
+turn.turnNumber,
+turn.isOrphan ? 1 : 0,
+turn.isReverted ? 1 : 0,
+turn.isLatest ? 1 : 0,
+turn.promptText,
+turn.stepCount,
+turn.startTimeMs,
+turn.wallClockSec ?? '',
+turn.startContextTokens,
+turn.endContextTokens,
+turn.contextDeltaTokens ?? '',
+turn.avgCacheHitPct ?? '',
+turn.totalPromptTokens,
+turn.totalCostUsd ?? '',
+turn.unpricedStepCount,
+turn.compactionCount,
+turn.anomalyCount,
+turn.maxAnomalySeverity,
+turn.modelsUsed.join(','),
+expandedSig,
+].join('|');
+}
+function needsCalibration(){
+if(!activeVirtualState?.isVirtualized)return false;
+if(measuredCollapsedH <= 0 && renderedSliceStart === 0)return true;
+if(expandedTurnIds.size === 0)return false;
+for(const[turnId,record]of rowRecords.entries()){
+if(!expandedTurnIds.has(turnId)|| record.refs.childDeferred)continue;
+const stepCount = record.turn?.steps?.length || 0;
+const cached = measuredDetailHeights.get(turnId);
+if(!cached || cached.stepCount !== stepCount)return true;
+}
+return false;
+}
+function scheduleCalibrateHeights(){
+if(typeof requestAnimationFrame !== 'function' || !needsCalibration())return;
+if(calibrateRafId)return;
+calibrateRafId = requestAnimationFrame(()=>{
+calibrateRafId = 0;
+if(!activeVirtualState?.isVirtualized || tableEl.parentNode !== rootEl)return;
+let changed = false;
+
+if(measuredCollapsedH <= 0 && renderedSliceStart === 0){
+let sampleSum = 0;
+let sampleCnt = 0;
+for(const record of rowRecords.values()){
+const hdrH = Number(record.refs.headerRowEl.offsetHeight || 0);
+if(hdrH >= 16 && hdrH <= 80){
+sampleSum += hdrH;
+sampleCnt += 1;
+if(sampleCnt >= 6)break;
+}
+}
+if(sampleCnt > 0){
+measuredCollapsedH = +(sampleSum / sampleCnt).toFixed(2);
+changed = true;
+}
+}
+
+if(expandedTurnIds.size > 0){
+for(const[turnId,record]of rowRecords.entries()){
+if(!expandedTurnIds.has(turnId)|| record.refs.childDeferred)continue;
+const stepCount = record.turn?.steps?.length || 0;
+const prev = measuredDetailHeights.get(turnId);
+if(prev && prev.stepCount === stepCount)continue;
+const detH = Number(record.refs.detailRowEl.offsetHeight || 0);
+if(detH >= 20){
+measuredDetailHeights.set(turnId,{height: detH,stepCount});
+if(!prev || Math.abs(detH - prev.height)> 2){
+changed = true;
+}
+}
+}
+}
+
+if(changed && lastTurns.length > 0){
+const scaleMult = getFontScaleMult(lastFontScale);
+activeVirtualState = computeVirtualLayout(lastTurns,scaleMult);
+if(activeVirtualState.isVirtualized){
+const{rowTops,totalBodyH} = activeVirtualState;
+if(renderedSliceStart >= 0 && renderedSliceEnd <= lastTurns.length){
+const nextBottomH = +Math.max(0,totalBodyH - rowTops[renderedSliceEnd]).toFixed(2);
+if(nextBottomH > 0){
+bottomSpacer.td.style.height = `${nextBottomH}px`;
+}
+renderedBottomSpacerH = nextBottomH;
+}
+notifyHeightIfChanged(totalBodyH);
+}
+}
+});
+}
+function scheduleHydrateDeferred(){
+if(hydrateTimerId){
+clearTimeout(hydrateTimerId);
+}
+hydrateTimerId = setTimeout(()=>{
+hydrateTimerId = 0;
+if(!lastRenderCtx || tableEl.parentNode !== rootEl)return;
+let hydratedAny = false;
+for(const[turnId,record]of rowRecords.entries()){
+if(!record.refs.childDeferred || !expandedTurnIds.has(turnId)|| !record.turn)continue;
+hydrateChildTable(record.refs,record.turn,lastRenderCtx);
+record.sig = buildTurnRowSig(record.turn,record.rowIdx ?? 0,true,lastRenderCtx,false);
+hydratedAny = true;
+}
+if(hydratedAny){
+scheduleCalibrateHeights();
+}
+},FAST_SCROLL_HYDRATE_DELAY_MS);
+}
+function renderCurrentWindow({force = false,fromScroll = false} ={}){
+const turns = lastTurns;
+const ctx = lastRenderCtx;
+const n = turns.length;
+if(!ctx || n === 0){
+for(const record of rowRecords.values())releaseRecord(record);
+rowRecords.clear();
+clearMountedSpacers();
+renderedSliceStart = -1;
+renderedSliceEnd = -1;
+renderedTopSpacerH = -1;
+renderedBottomSpacerH = -1;
+notifyHeightIfChanged(0);
+return;
+}
+const vState = activeVirtualState;
+const isVirtualized = Boolean(vState?.isVirtualized);
+let startIdx = 0;
+let endIdx = n;
+let topSpacerH = 0;
+let bottomSpacerH = 0;
+let isFastFling = false;
+if(isVirtualized){
+const scrollTop = Math.max(0,Number(rootEl.scrollTop || 0));
+const rawClientH = Number(rootEl.clientHeight || 0);
+const viewportH = rawClientH > 0 ? rawClientH : FALLBACK_VIEWPORT_H;
+const rawTheadH = Number(theadEl.offsetHeight || 0);
+const theadH = rawTheadH > 0 ? rawTheadH : BASE_TURN_ROW_H;
+const scrollDelta = Math.abs(scrollTop - lastWindowScrollTop);
+const nextWindow = calculateTurnVirtualWindow({
+rowTops: vState.rowTops,
+totalBodyH: vState.totalBodyH,
+scrollTop,
+viewportH,
+theadH,
+force,
+previous:{
+sliceStart: renderedSliceStart,
+sliceEnd: renderedSliceEnd,
+topSpacerH: renderedTopSpacerH,
+bottomSpacerH: renderedBottomSpacerH,
+},
+});
+if(!nextWindow){
+lastWindowScrollTop = scrollTop;
+return;
+}
+({startIdx,endIdx,topSpacerH,bottomSpacerH} = nextWindow);
+const nowMs = typeof performance !== 'undefined' && typeof performance.now === 'function'
+? performance.now()
+: Date.now();
+const fastSingleJump = scrollDelta > Math.max(viewportH * 0.75,320);
+const fastSustainedScroll = scrollDelta > 220 && nowMs - lastRefillTimeMs < 40;
+isFastFling =
+fromScroll &&
+expandedTurnIds.size > 0 &&
+typeof requestAnimationFrame === 'function' &&
+(fastSingleJump || fastSustainedScroll);
+lastWindowScrollTop = scrollTop;
+lastRefillTimeMs = nowMs;
+}
+
+const nextKeys = new Set();
+for(let idx = startIdx;idx < endIdx;idx += 1){
+nextKeys.add(String(turns[idx].turnId));
+}
+for(const[oldKey,record]of rowRecords.entries()){
+if(!nextKeys.has(oldKey)){
+releaseRecord(record);
+rowRecords.delete(oldKey);
+}
+}
+
+const visibleNodes =[];
+if(isVirtualized && topSpacerH > 0){
+topSpacer.td.style.height = `${topSpacerH}px`;
+visibleNodes.push(topSpacer.tbody);
+} else if(topSpacer.tbody.parentNode === tableEl){
+tableEl.removeChild(topSpacer.tbody);
+}
+let hasDeferredChild = false;
+for(let idx = startIdx;idx < endIdx;idx += 1){
+const turn = turns[idx];
+const key = String(turn.turnId);
+const isExpanded = expandedTurnIds.has(turn.turnId);
+let record = rowRecords.get(key);
+const deferChild = Boolean(isFastFling && isExpanded && !record?.refs?.childTable);
+const sig = buildTurnRowSig(turn,idx,isExpanded,ctx,deferChild);
+if(!record){
+record = acquireTurnGroup(turn);
+record.rowIdx = idx;
+record.sig = sig;
+updateTurnGroup(record.refs,turn,idx,record.el,ctx,{deferChild});
+rowRecords.set(key,record);
+} else if(record.sig !== sig){
+record.turn = turn;
+record.rowIdx = idx;
+record.sig = sig;
+updateTurnGroup(record.refs,turn,idx,record.el,ctx,{deferChild});
+} else{
+record.rowIdx = idx;
+}
+if(record.refs.childDeferred){
+hasDeferredChild = true;
+}
+visibleNodes.push(record.el);
+}
+if(isVirtualized && bottomSpacerH > 0){
+bottomSpacer.td.style.height = `${bottomSpacerH}px`;
+visibleNodes.push(bottomSpacer.tbody);
+} else if(bottomSpacer.tbody.parentNode === tableEl){
+tableEl.removeChild(bottomSpacer.tbody);
+}
+
+for(let i = 0;i < visibleNodes.length;i += 1){
+const targetNode = visibleNodes[i];
+const currentNode = tableEl.children[i + 1]|| null;
+if(currentNode !== targetNode){
+tableEl.insertBefore(targetNode,currentNode);
+}
+}
+renderedSliceStart = startIdx;
+renderedSliceEnd = endIdx;
+renderedTopSpacerH = topSpacerH;
+renderedBottomSpacerH = bottomSpacerH;
+if(hasDeferredChild){
+scheduleHydrateDeferred();
+} else if(hydrateTimerId){
+clearTimeout(hydrateTimerId);
+hydrateTimerId = 0;
+}
+if(isVirtualized){
+notifyHeightIfChanged(vState.totalBodyH);
+if(!hasDeferredChild){
+scheduleCalibrateHeights();
+}
+} else{
+notifyHeightIfChanged(n * BASE_TURN_ROW_H + expandedTurnIds.size * 120);
+}
+}
+function scheduleScrollSync({fromScroll = false} ={}){
+if(!activeVirtualState?.isVirtualized)return;
+if(typeof requestAnimationFrame === 'function'){
+if(scrollRafId)return;
+scrollRafId = requestAnimationFrame(()=>{
+scrollRafId = 0;
+renderCurrentWindow({force: false,fromScroll});
+});
+} else{
+renderCurrentWindow({force: false,fromScroll});
+}
+}
+function onViewportScroll(){
+sharedInteractions?.hideTurnTip?.();
+sharedInteractions?.hideAnomalyTip?.();
+if(hydrateTimerId){
+scheduleHydrateDeferred();
+}
+scheduleScrollSync({fromScroll: true});
+}
+rootEl.addEventListener('scroll',onViewportScroll,{passive: true});
+
+let resizeObs = null;
+if(typeof ResizeObserver === 'function'){
+resizeObs = new ResizeObserver(()=>{
+if(findWidthMorphingPopover(rootEl))return;
+scheduleScrollSync({fromScroll: false});
+});
+resizeObs.observe(rootEl);
+}
+function render(turns,ctx,{force = false} ={}){
+const safeTurns = Array.isArray(turns)? turns :[];
+const{
+cascadeId = '',
+locale = 'zh-CN',
+displayCurrency = 'auto',
+fxStatusSig = '',
+tableOpts ={},
+tableOptsSig = '',
+} = ctx ||{};
+const normFontScale = tableOpts?.fontScale ? normalizeClientFontScale(tableOpts.fontScale): 'md';
+if(normFontScale !== lastFontScale){
+lastFontScale = normFontScale;
+measuredCollapsedH = 0;
+measuredDetailHeights.clear();
+force = true;
+}
+const nextCtxSig = `${cascadeId}|${locale}|${displayCurrency}|${fxStatusSig}|${tableOptsSig}|${expandedTurnIds.size}`;
+if(
+!force &&
+safeTurns === lastTurns &&
+nextCtxSig === lastRenderCtxSig &&
+(safeTurns.length === 0 || tableEl.parentNode === rootEl)
+){
+if(activeVirtualState?.isVirtualized){
+renderCurrentWindow({force: false,fromScroll: false});
+}
+return false;
+}
+lastTurns = safeTurns;
+lastRenderCtx = ctx;
+lastRenderCtxSig = nextCtxSig;
+syncTableShell(safeTurns);
+syncHeaders(String(tableOpts?.sortKey || ''),String(tableOpts?.sortDir || ''));
+const scaleMult = getFontScaleMult(normFontScale);
+activeVirtualState = computeVirtualLayout(safeTurns,scaleMult);
+patchClasses(tableEl,{'is-virtualized': Boolean(activeVirtualState?.isVirtualized)});
+renderedSliceStart = -1;
+renderedSliceEnd = -1;
+renderedTopSpacerH = -1;
+renderedBottomSpacerH = -1;
+lastWindowScrollTop = Math.max(0,Number(rootEl.scrollTop || 0));
+renderCurrentWindow({force: true,fromScroll: false});
+return true;
+}
+function refreshViewport(){
+if(!activeVirtualState?.isVirtualized || tableEl.parentNode !== rootEl)return;
+renderCurrentWindow({force: false,fromScroll: false});
+}
+function setActive(active){
+if(!active){
+cancelPendingFrames();
+if(tableEl.parentNode === rootEl){
+rootEl.removeChild(tableEl);
+}
+lastRenderCtxSig = '';
+}
+}
+function refreshLocale(){
+displayCacheKey = '';
+displayCache = new WeakMap();
+lastRenderCtxSig = '';
+syncTableShell(lastTurns);
+syncHeaders(
+String(lastRenderCtx?.tableOpts?.sortKey || ''),
+String(lastRenderCtx?.tableOpts?.sortDir || '')
+);
+if(lastRenderCtx && lastTurns.length > 0 && tableEl.parentNode === rootEl){
+render(lastTurns,lastRenderCtx,{force: true});
+}
+}
+function resetExpanded(){
+cancelPendingFrames();
+expandedTurnIds.clear();
+measuredDetailHeights.clear();
+for(const record of rowRecords.values()){
+releaseChildTable(record.refs);
+patchAttr(record.refs.detailRowEl,'hidden',true);
+record.sig = '';
+}
+drainChildPools();
+lastRenderCtxSig = '';
+}
+function destroy(){
+cancelPendingFrames();
+rootEl.removeEventListener('scroll',onViewportScroll);
+if(resizeObs){
+resizeObs.disconnect();
+resizeObs = null;
+}
+for(const record of rowRecords.values()){
+releaseRecord(record,{hardDestroy: true});
+}
+rowRecords.clear();
+groupPool.length = 0;
+drainChildPools();
+clearMountedSpacers();
+expandedTurnIds.clear();
+measuredDetailHeights.clear();
+lastTurns =[];
+lastRenderCtx = null;
+lastRenderCtxSig = '';
+activeVirtualState = null;
+}
+return{
+el: rootEl,
+refs:{
+tableEl,
+listEl: tableEl,
+emptyEl,
+toggleAllBtn,
+expandedTurnIds,
+},
+render,
+refreshViewport,
+refreshLocale,
+setActive,
+resetExpanded,
+destroy,
+};
+}
+return { createStepTurnRollupList };
 })();
 
 // --- src/features/steps/StepsSummaryPanel.js ---
@@ -81532,7 +89289,7 @@ cachedChronoMerged = isMergedMultiAgents;
 cachedChronoOut = toChronologicalSteps(steps,isMergedMultiAgents);
 return cachedChronoOut;
 }
-function render({steps,isMergedMultiAgents,models,activeModelSource,availableModelKeys,hasMultipleModels,modelSelectOptions,modelColorByGroup,showAgentPrefix,displaySettings,locale}){
+function render({steps,isMergedMultiAgents,models,activeModelSource,availableModelKeys,hasMultipleModels,modelSelectOptions,modelColorByGroup,showAgentPrefix,displaySettings,locale,cacheMissSummary = null,currencyOpts = null,skipChartMorph = false}){
 const chronoSteps = getMemoizedChronoSteps(steps,isMergedMultiAgents);
 const stepTtftFallbackMap = new Map();
 const needTtftFallback = models.some((m)=> m && m.avgTtftSec == null);
@@ -81587,6 +89344,7 @@ modelColorByGroup,
 metric: selectedLineMetric,
 showAgentPrefix,
 displaySettings,
+_skipMorph: Boolean(skipChartMorph),
 });
 patchText(lineSummaryBadge,lineRes.summaryBadge);
 const effectiveFitModelKeys =
@@ -81616,6 +89374,7 @@ modelColorByGroup,
 metric: selectedFitMetric,
 showAgentPrefix,
 displaySettings,
+_skipMorph: Boolean(skipChartMorph),
 });
 patchText(fitSummaryBadge,fitRes.summaryBadge);
 
@@ -81710,22 +89469,45 @@ sumAnomalyByKind[k]=(sumAnomalyByKind[k]|| 0)+ v;
 }
 }
 }
-if(sumAnomalyCount > 0){
+const effectiveCacheMissSummary =
+cacheMissSummary && Number.isFinite(Number(cacheMissSummary.totalCount))
+? cacheMissSummary
+: activeModelSource?.cacheMissSummary && Number.isFinite(Number(activeModelSource.cacheMissSummary.totalCount))
+? activeModelSource.cacheMissSummary
+: summarizeStepListCacheMisses(chronoSteps);
+const hasAnomalies = sumAnomalyCount > 0;
+const hasCacheMisses = Boolean(
+effectiveCacheMissSummary && Number(effectiveCacheMissSummary.totalCount)> 0
+);
+if(hasAnomalies || hasCacheMisses){
 patchAttr(modelsAnomalyStripEl,'hidden',false);
-const sortedKinds = Object.entries(sumAnomalyByKind)
+patchAttr(modelsAnomalyMetaEl,'hidden',!hasAnomalies);
+const sortedKinds = hasAnomalies
+? Object.entries(sumAnomalyByKind)
 .filter(([,v])=> v > 0)
-.sort((a,b)=> b[1]- a[1]);
+.sort((a,b)=> b[1]- a[1])
+:[];
 const hasDangerKind = sortedKinds.some(
 ([kind])=> kind === 'rate_limit' || kind === 'auth_or_model'
 );
 patchClasses(modelsAnomalyStripEl,{'has-danger': hasDangerKind});
-const stripSig = `${locale}:${sumAnomalyCount}:${sumAnomalySteps}:${sortedKinds.map(([k,v])=> `${k}=${v}`).join(',')}`;
+const cacheReasonsSig = hasCacheMisses && Array.isArray(effectiveCacheMissSummary.byReason)
+? effectiveCacheMissSummary.byReason
+.map((r)=> `${r.kind}=${r.count}:${r.penaltyUsd}:${r.missedTokens}`)
+.join(',')
+: '';
+const cacheSig = hasCacheMisses
+? `${effectiveCacheMissSummary.totalCount}:${effectiveCacheMissSummary.totalPenaltyUsd}:${effectiveCacheMissSummary.totalMissedTokens}:${cacheReasonsSig}:${currencyOpts?.displayCurrency || ''}:${currencyOpts?.fxStatus?.fetchedAtMs || 0}`
+: '';
+const stripSig = `${locale}:${sumAnomalyCount}:${sumAnomalySteps}:${sortedKinds.map(([k,v])=> `${k}=${v}`).join(',')}|${cacheSig}`;
 if(stripSig !== lastAnomalyStripSig){
 lastAnomalyStripSig = stripSig;
+if(hasAnomalies){
 patchText(
 modelsAnomalyMetaEl,
 t('steps.anomalySummaryMeta',{count: sumAnomalyCount,steps: sumAnomalySteps})
 );
+}
 while(modelsAnomalyTagsEl.firstChild){
 modelsAnomalyTagsEl.removeChild(modelsAnomalyTagsEl.firstChild);
 }
@@ -81742,6 +89524,26 @@ onFilterSteps(['__all__'],kind);
 },
 });
 modelsAnomalyTagsEl.appendChild(btn);
+}
+if(hasCacheMisses){
+const cacheMissBtn = h('button',{
+type: 'button',
+className: 'step-anomaly-tag smodel-anomaly-tag is-cache-miss text-mono',
+text: formatAnomalyTagText('cache_miss',effectiveCacheMissSummary.totalCount),
+onclick:()=>{
+hideAnomalyTip();
+onFilterSteps(['__all__'],'cache_miss');
+},
+});
+const showCacheMissTip =()=>{
+const diag = buildCacheMissSummaryDiagnostic(effectiveCacheMissSummary,currencyOpts);
+if(diag)showAnomalyTip(cacheMissBtn,diag);
+};
+cacheMissBtn.onmouseenter = showCacheMissTip;
+cacheMissBtn.onfocus = showCacheMissTip;
+cacheMissBtn.onmouseleave = hideAnomalyTip;
+cacheMissBtn.onblur = hideAnomalyTip;
+modelsAnomalyTagsEl.appendChild(cacheMissBtn);
 }
 }
 } else{
@@ -82045,8 +89847,10 @@ onChange();
 };
 },
 });
+if(!findWidthMorphingPopover(modelsScroll.el)){
 modelsScroll.refresh();
 onLayoutChange?.();
+}
 }
 function syncConversation(cascadeId){
 if(cascadeId === fitLockedCascadeId)return false;
@@ -82085,7 +89889,7 @@ fitModelSelect.destroy();
 fitMetricSwitch.destroy();
 modelsScroll.destroy();
 }
-return{render,syncConversation,refreshLocale,releasePin,suspendAutomaticPin,destroy,refs:{modelsScroll,modelsAnomalyStripEl,modelsListEl,lineModelSelect,lineMetricSwitch,fitModelSelect,fitMetricSwitch}};
+return{render,syncConversation,refreshLocale,releasePin,suspendAutomaticPin,destroy,refs:{modelsScroll,modelsAnomalyStripEl,modelsAnomalyTagsEl,modelsListEl,lineModelSelect,lineMetricSwitch,fitModelSelect,fitMetricSwitch}};
 }
 return { createStepsSummaryPanel };
 })();
@@ -82114,6 +89918,9 @@ let sortDir = '';
 let cachedSortSrc = null;
 let cachedSortSig = '';
 let cachedSortedOut =[];
+let cachedTurnsSrcSteps = null;
+let cachedTurnsSig = '';
+let cachedTurnsOut = null;
 function applyAgentScopesSelection(nextScopes){
 selectedAgentScopes = nextScopes;
 const mappedSingle =
@@ -82169,15 +89976,20 @@ if(latestSlice)renderStepsData(latestSlice);
 },
 });
 stepsModelSelect.el.setAttribute('hidden','');
+function normalizeStepsSubTab(tab){
+return tab === 'turns' || tab === 'models' ? tab : 'steps';
+}
+const initialSubTab = normalizeStepsSubTab(uiStore.getState().stepsSubTab);
 const subTabSwitch = SegmentedControl({
 ariaLabel: t('steps.title'),
-modelValue: uiStore.getState().stepsSubTab,
+modelValue: initialSubTab,
 options:[
+{value: 'turns',label: t('steps.tabTurns')},
 {value: 'steps',label: t('steps.tabSteps',{count: 0})},
 {value: 'models',label: t('steps.tabModels')},
 ],
 onUpdateModelValue:(nextTab)=>{
-uiStore.setState({stepsSubTab: nextTab});
+uiStore.setState({stepsSubTab: normalizeStepsSubTab(nextTab)});
 },
 });
 
@@ -82209,6 +90021,29 @@ stepsScroll = CustomScrollbar({
 contentEl: stepsTablePane,
 className: 'table-scroll-host',
 });
+patchAttr(stepsScroll.el,'hidden',initialSubTab !== 'steps');
+let turnsScroll = null;
+const turnsList = createStepTurnRollupList({
+sharedInteractions: stepTableWidget.refs.interactions,
+onSelectAgentScopes: applyAgentScopesSelection,
+onSortChange:(nextKey,nextDir)=>{
+sortKey = nextKey || '';
+sortDir = nextDir || '';
+if(latestSlice)renderStepsData(latestSlice);
+},
+onToggleChange:()=>{
+turnsScroll?.refresh();
+onLayoutChange?.();
+},
+onVirtualHeightChange:()=>{
+turnsScroll?.refresh();
+},
+});
+turnsScroll = CustomScrollbar({
+contentEl: turnsList.el,
+className: 'table-scroll-host',
+});
+patchAttr(turnsScroll.el,'hidden',initialSubTab !== 'turns');
 const anomalyFilterLabelEl = h('span',{className: 'steps-anomaly-filter-label text-mono'});
 const anomalyFilterClearBtn = h('button',{
 type: 'button',
@@ -82264,7 +90099,7 @@ const stepSearchClearBtn = stepSearchBox.clearBtnEl;
 const QUICK_CHIP_DEFS =[
 {key: 'anomaly',i18nKey: 'steps.chipAnomaly'},
 {key: 'compaction',i18nKey: 'steps.chipCompaction'},
-{key: 'low_cache',i18nKey: 'steps.chipLowCache',tipKey: 'steps.chipLowCacheTip'},
+{key: 'cache_miss',i18nKey: 'steps.chipCacheAnomaly',tipKey: 'steps.chipCacheAnomalyTip'},
 {key: 'slow_ttft',i18nKey: 'steps.chipSlowTtft',tipKey: 'steps.chipSlowTtftTip'},
 ];
 const stepQuickFilterSwitch = SegmentedControl({
@@ -82289,10 +90124,45 @@ if(latestSlice)renderStepsData(latestSlice);
 const stepQuickChipsEl = stepQuickFilterSwitch.el;
 stepQuickChipsEl.classList?.add('steps-quick-chips');
 patchAttr(stepQuickChipsEl,'hidden',true);
+const shareRecapModal = ShareRecapModal({
+getHomeContainer:()=> rootEl,
+});
 const stepsExportMenu = ActionMenu({
 ariaLabel: t('steps.exportMenuAria'),
 className: 'steps-export-menu',
 items:[
+{
+key: 'share_receipt',
+icon: 'share-card',
+label: t('steps.exportShareReceipt'),
+title: t('steps.exportShareReceiptTip'),
+onSelect:()=>{
+const receiptSteps =
+currentTableSteps.length > 0 ? currentTableSteps : currentAllConvSteps;
+if(receiptSteps.length === 0)return;
+const telemetry = telemetryStore.getState().telemetry;
+const activeConv = latestSlice?.activeConversation ||{};
+const cid = String(latestSlice?.cascadeId || activeConv.cascadeId || '');
+const convMeta =(telemetry?.conversations ||[]).find(
+(c)=> String(c?.cascadeId || '').toLowerCase()=== cid.toLowerCase()
+);
+shareRecapModal.refs.open({
+mode: 'session_receipt',
+accentKey: telemetry?.settings?.themeAccent || 'host',
+input:{
+activeConversation: activeConv,
+steps: receiptSteps,
+cascadeId: cid,
+title: activeConv.title || convMeta?.title || '',
+workspaceName: convMeta?.workspaceName || activeConv.workspaceName || '',
+workspacePath: convMeta?.workspacePath || activeConv.workspacePath || '',
+displaySettings: currentDisplaySettings,
+displayCurrency: telemetry?.settings?.displayCurrency || 'auto',
+fxStatus: telemetry?.fxStatus || null,
+},
+});
+},
+},
 {
 key: 'xlsx',
 icon: 'download',
@@ -82350,6 +90220,7 @@ uiStore.setState({stepsSubTab: 'steps'});
 showAnomalyTip,hideAnomalyTip,onLayoutChange,
 });
 const{modelsScroll,modelsAnomalyStripEl,modelsListEl,lineModelSelect,lineMetricSwitch,fitModelSelect,fitMetricSwitch} = summaryPanel.refs;
+patchAttr(modelsScroll.el,'hidden',initialSubTab !== 'models');
 const headerFiltersEl = h('div',{className: 'steps-header-filters',hidden: true},[
 inlineScopeSelect.el,
 stepsModelSelect.el,
@@ -82378,39 +90249,45 @@ headerRightEl,
 stepsFilterToolbarEl,
 anomalyFilterBarEl,
 stepsScroll.el,
+turnsScroll.el,
 modelsScroll.el,
 turnTipEl,
 anomalyTipEl,
 ]
 );
 stepTableWidget.refs.setBoundsElGetter(()=> panelEl);
-const rootEl = h('div',{className: 'view-pane'},[panelEl]);
+const rootEl = h('div',{className: 'view-pane'},[panelEl,shareRecapModal.el]);
 let latestSlice = null;
 let isDirty = false;
 function refreshStaticLocaleLabels(){
 summaryPanel.refreshLocale();
+turnsList.refreshLocale();
 patchText(anomalyFilterClearBtn,t('steps.anomalyFilterAll'));
 patchAttr(stepSearchInput,'placeholder',t('steps.searchPlaceholder'));
 patchAttr(stepSearchInput,'aria-label',t('steps.searchPlaceholder'));
 patchAttr(stepSearchClearBtn,'aria-label',t('steps.searchClearAria'));
 stepsExportMenu.refs.setAriaLabel(t('steps.exportMenuAria'));
 stepsExportMenu.refs.updateItemLabels({
+share_receipt:{label: t('steps.exportShareReceipt'),title: t('steps.exportShareReceiptTip')},
 xlsx:{label: t('steps.exportXlsx'),title: t('steps.exportXlsxTip')},
 md:{label: t('steps.exportMd'),title: t('steps.exportMdTip')},
 });
+shareRecapModal.refs.refreshLocale();
 const colKeys = normalizeClientStepColumns(latestSlice?.stepTableColumns);
 syncTableHeaderColumns(colKeys);
 if(!latestSlice){
 subTabSwitch.setProps({
-modelValue: uiStore.getState().stepsSubTab,
+ariaLabel: t('steps.title'),
+modelValue: normalizeStepsSubTab(uiStore.getState().stepsSubTab),
 options:[
+{value: 'turns',label: t('steps.tabTurns')},
 {value: 'steps',label: t('steps.tabSteps',{count: 0})},
 {value: 'models',label: t('steps.tabModels')},
 ],
 });
 }
 }
-function renderStepsData(slice,{allowNewRowFade = false} ={}){
+function renderStepsData(slice,{allowNewRowFade = false,skipChartMorph = false} ={}){
 if(!slice)return;
 const uiSt = uiStore.getState();
 const locale = getEffectiveLocale();
@@ -82427,6 +90304,7 @@ patchAttr(stepSearchClearBtn,'hidden',true);
 stepQuickChip = '';
 sortKey = '';
 sortDir = '';
+turnsList.resetExpanded();
 }
 const baseScope = resolveScopedConversation(
 {activeConversation: slice.activeConversation},
@@ -82440,6 +90318,7 @@ let isMergedMultiAgents = false;
 let steps =[];
 let models =[];
 let activeModelSource = baseScope.scopedConv;
+let scopeCacheMissSummary = activeModelSource?.cacheMissSummary ?? null;
 patchAttr(inlineScopeSelect.el,'hidden',!hasSubagents);
 if(hasSubagents){
 const validAgentIds =['main',...subagents.map((s)=> s.agentId)];
@@ -82482,6 +90361,7 @@ steps = aggregated?.recentSteps ||[];
 models = aggregated?.modelBreakdown ||[];
 isMergedMultiAgents = true;
 activeModelSource = aggregated;
+scopeCacheMissSummary = aggregated?.cacheMissSummary ?? null;
 } else if(effectiveScopes.length === 1){
 const targetId = effectiveScopes[0];
 const unit =
@@ -82492,6 +90372,7 @@ steps = unit?.recentSteps ||[];
 models = unit?.modelBreakdown ||[];
 isMergedMultiAgents = false;
 activeModelSource = unit;
+scopeCacheMissSummary = unit?.cacheMissSummary ?? null;
 } else{
 const scopeSet = new Set(effectiveScopes);
 const selectedUnits = agents.filter((a)=>
@@ -82503,11 +90384,13 @@ models = merged.models;
 isMergedMultiAgents = true;
 activeModelSource =
 selectedUnits.find((a)=> a.isRunning)|| selectedUnits[0]|| aggregated;
+scopeCacheMissSummary = merged.cacheMissSummary;
 }
 } else{
 inlineScopeSelect.close();
 steps = slice.recentSteps ||[];
 models = slice.sessionModelBreakdown ||[];
+scopeCacheMissSummary = slice.activeConversation?.cacheMissSummary ?? null;
 }
 const displaySettings ={
 modelDisplayMode: normalizeModelDisplayMode(
@@ -82515,11 +90398,23 @@ slice.modelDisplayMode,
 slice.showUpstreamModel
 ),
 showUpstreamModel: Boolean(slice.showUpstreamModel),
+modelHideVendorPrefix: normalizeModelHideVendorPrefix(
+slice.modelHideVendorPrefix,
+slice.modelDisplayMode
+),
+modelPlaceholderCodeMode: normalizeModelPlaceholderCodeMode(slice.modelPlaceholderCodeMode),
+modelHideEffortSuffix: normalizeModelHideEffortSuffix(slice.modelHideEffortSuffix),
 metricStageRules: slice.metricStageRules,
 stepColumnConfigs: slice.stepColumnConfigs,
 };
 const showAgentPrefix = isMergedMultiAgents;
-const showModels = uiSt.stepsSubTab === 'models';
+const activeSubTab = normalizeStepsSubTab(uiSt.stepsSubTab);
+const showModels = activeSubTab === 'models';
+const isTurnsMode = activeSubTab === 'turns';
+const isStepsMode = activeSubTab === 'steps';
+patchAttr(stepsScroll.el,'hidden',!isStepsMode);
+patchAttr(turnsScroll.el,'hidden',!isTurnsMode);
+patchAttr(modelsScroll.el,'hidden',!showModels);
 const availableModelKeys = new Set();
 const modelColorByGroup = new Map();
 const perModelOptions =[];
@@ -82588,7 +90483,7 @@ selectedTableModels = normalizeMultiModelSelection(
 selectedTableModels,
 availableModelKeys
 );
-const showStepsModelFilter = uiSt.stepsSubTab === 'steps' && hasMultipleModels;
+const showStepsModelFilter = !showModels && hasMultipleModels;
 patchAttr(stepsModelSelect.el,'hidden',!showStepsModelFilter);
 patchAttr(headerFiltersEl,'hidden',!hasSubagents && !showStepsModelFilter);
 if(hasMultipleModels){
@@ -82619,9 +90514,10 @@ if(stepQuickChip && stepQuickChip !== 'anomaly'){
 stepQuickChip = '';
 }
 }
-const chipCounts = computeStepQuickChipCounts(modelFilteredSteps,displaySettings);
 const effectiveQuickChip = onlyAnomalies
-? 'anomaly'
+? anomalyKindFilter === 'cache_miss'
+? 'cache_miss'
+: 'anomaly'
 : filterToolbarEnabled
 ? stepQuickChip
 : '';
@@ -82630,6 +90526,7 @@ patchAttr(stepsFilterToolbarEl,'hidden',!showFilterToolbar);
 stepsExportMenu.refs.setHidden(showModels || steps.length === 0);
 syncHeaderRightVisibility();
 if(showFilterToolbar){
+const chipCounts = computeStepQuickChipCounts(modelFilteredSteps,displaySettings);
 const activeFilterOpts =[];
 for(const def of QUICK_CHIP_DEFS){
 const cnt = chipCounts[def.key]|| 0;
@@ -82652,15 +90549,71 @@ options:[{value: '',label: t('steps.chipAll')},...activeFilterOpts],
 });
 }
 }
-const filteredTableSteps = filterStepsBySearchAndChip(modelFilteredSteps,{
-query: filterToolbarEnabled ? stepSearchQuery : '',
+const normTokenFmt = normalizeClientStepTokenComboFormat(slice.stepTokenComboFormat);
+const sortSig = `${sortKey}:${sortDir}:${normTokenFmt}:${buildModelDisplaySettingsSig(displaySettings)}`;
+const useRootTurn = Boolean(hasSubagents && isMergedMultiAgents);
+const activeQuery = filterToolbarEnabled ? stepSearchQuery : '';
+const activeAnomalyKind = onlyAnomalies ? anomalyKindFilter : '';
+let tableSteps =[];
+let turnGroups = null;
+if(showModels){
+tableSteps =
+activeQuery || effectiveQuickChip || activeAnomalyKind
+? filterStepsBySearchAndChip(modelFilteredSteps,{
+query: activeQuery,
 quickChip: effectiveQuickChip,
-anomalyKindFilter: onlyAnomalies ? anomalyKindFilter : '',
+anomalyKindFilter: activeAnomalyKind,
+displaySettings,
+})
+: modelFilteredSteps;
+} else if(isTurnsMode){
+const turnReverseOrder = !((sortKey === 'step' || sortKey === 'time')&& sortDir === 'asc');
+const turnsSig = `${sortSig}|${locale}|${activeQuery}|${effectiveQuickChip}|${activeAnomalyKind}|${useRootTurn ? 1 : 0}|${turnReverseOrder ? 1 : 0}`;
+const sameTurnsInput =
+cachedTurnsOut &&
+cachedTurnsSig === turnsSig &&
+cachedTurnsSrcSteps &&
+(cachedTurnsSrcSteps === modelFilteredSteps ||
+(cachedTurnsSrcSteps.length === modelFilteredSteps.length &&
+modelFilteredSteps.every((step,i)=> step === cachedTurnsSrcSteps[i])));
+if(sameTurnsInput){
+turnGroups = cachedTurnsOut.turns;
+tableSteps = cachedTurnsOut.matchedSteps;
+} else{
+const grouped = filterAndGroupStepsByTurn(modelFilteredSteps,{
+query: activeQuery,
+quickChip: effectiveQuickChip,
+anomalyKindFilter: activeAnomalyKind,
+displaySettings,
+reverseOrder: turnReverseOrder,
+useRootTurn,
+});
+turnGroups =
+sortKey && sortDir
+? sortTurnGroups(grouped.turns,sortKey,sortDir,{
+sortChildSteps:(childSteps)=>
+sortStepsByColumn(childSteps,sortKey,sortDir,{
+stepTokenComboFormat: normTokenFmt,
+displaySettings,
+}),
+})
+: grouped.turns;
+tableSteps = grouped.matchedSteps;
+cachedTurnsSrcSteps = modelFilteredSteps;
+cachedTurnsSig = turnsSig;
+cachedTurnsOut ={turns: turnGroups,matchedSteps: tableSteps};
+}
+cachedSortSrc = null;
+cachedSortSig = '';
+cachedSortedOut =[];
+} else{
+const filteredTableSteps = filterStepsBySearchAndChip(modelFilteredSteps,{
+query: activeQuery,
+quickChip: effectiveQuickChip,
+anomalyKindFilter: activeAnomalyKind,
 displaySettings,
 });
-const normTokenFmt = normalizeClientStepTokenComboFormat(slice.stepTokenComboFormat);
-const sortSig = `${sortKey}:${sortDir}:${normTokenFmt}:${displaySettings.modelDisplayMode}:${displaySettings.showUpstreamModel ? 1 : 0}`;
-let tableSteps = filteredTableSteps;
+tableSteps = filteredTableSteps;
 if(sortKey && sortDir){
 if(cachedSortSrc === filteredTableSteps && cachedSortSig === sortSig){
 tableSteps = cachedSortedOut;
@@ -82678,7 +90631,10 @@ cachedSortSrc = null;
 cachedSortSig = '';
 cachedSortedOut =[];
 }
-const showAnomalyFilterBar = !showModels && onlyAnomalies;
+}
+const isToolbarCoveredAnomalyFilter =
+showFilterToolbar &&(!anomalyKindFilter || anomalyKindFilter === 'cache_miss');
+const showAnomalyFilterBar = !showModels && onlyAnomalies && !isToolbarCoveredAnomalyFilter;
 patchAttr(anomalyFilterBarEl,'hidden',!showAnomalyFilterBar);
 if(showAnomalyFilterBar){
 const baseLabel = t('steps.anomalyFilterLabel',{count: tableSteps.length});
@@ -82695,7 +90651,10 @@ total: steps.length,
 })
 : t('steps.tabSteps',{count: steps.length});
 subTabSwitch.setProps({
+ariaLabel: t('steps.title'),
+modelValue: activeSubTab,
 options:[
+{value: 'turns',label: t('steps.tabTurns')},
 {value: 'steps',label: stepsTabLabel},
 {value: 'models',label: t('steps.tabModels')},
 ],
@@ -82706,10 +90665,15 @@ const allConversationSteps = hasSubagents
 currentTableSteps = tableSteps;
 currentAllConvSteps = allConversationSteps;
 currentDisplaySettings = displaySettings;
+const currencyOpts ={
+displayCurrency: slice.displayCurrency,
+locale,
+fxStatus: slice.fxStatus,
+};
 const shouldAnimateNewRows = Boolean(allowNewRowFade && !showModels);
 if(!showModels){
 const colKeys = normalizeClientStepColumns(slice.stepTableColumns);
-renderStepTable(tableSteps,slice.cascadeId,colKeys,locale,{
+const commonTableOpts ={
 effectiveScopes,
 hasSubagents,
 isMergedMultiAgents,
@@ -82724,37 +90688,77 @@ allowNewRowFade: shouldAnimateNewRows,
 fontScale: slice.fontScale,
 sortKey,
 sortDir,
+currencyOpts,
+};
+if(isTurnsMode){
+const fxStatus = slice.fxStatus || null;
+const fxStatusSig = fxStatus
+? `${fxStatus.source || 'builtin'}|${fxStatus.date || ''}|${Number(fxStatus.fetchedAtMs || 0)}`
+: '';
+const tableOptsSig = `${colKeys.join(',')}|${effectiveScopes.join(',')}|${hasSubagents ? 1 : 0}|${isMergedMultiAgents ? 1 : 0}|${slice.showStepAgentBadge !== false ? 1 : 0}|${slice.showStepSpeedColor === true ? 1 : 0}|${slice.showStepSafetyReview === true ? 1 : 0}|${normTokenFmt}|${buildModelDisplaySettingsSig(displaySettings)}|${slice.fontScale || ''}|${sortKey}|${sortDir}|${currencyOpts?.currency || ''}|${fxStatusSig}`;
+const didUpdateTurns = turnsList.render(turnGroups ||[],{
+cascadeId: slice.cascadeId,
+colKeys,
+locale,
+displayCurrency: normalizeDisplayCurrency(slice.displayCurrency),
+fxStatus,
+fxStatusSig,
+displaySettings,
+tableOpts: commonTableOpts,
+tableOptsSig,
 });
+if(didUpdateTurns){
+turnsScroll.refresh();
+}
+} else{
+renderStepTable(tableSteps,slice.cascadeId,colKeys,locale,commonTableOpts);
 stepsScroll.refresh();
+}
 summaryPanel.releasePin();
 onLayoutChange?.();
 return;
 }
-summaryPanel.render({steps,isMergedMultiAgents,models,activeModelSource,availableModelKeys,hasMultipleModels,modelSelectOptions,modelColorByGroup,showAgentPrefix,displaySettings,locale});
+summaryPanel.render({steps,isMergedMultiAgents,models,activeModelSource,availableModelKeys,hasMultipleModels,modelSelectOptions,modelColorByGroup,showAgentPrefix,displaySettings,locale,cacheMissSummary: scopeCacheMissSummary,currencyOpts,skipChartMorph});
 }
 const unsubUi = uiStore.subscribe(
-(st)=> st.stepsSubTab,
+(st)=> normalizeStepsSubTab(st.stepsSubTab),
 (tab)=>{
+const isModelsTab = tab === 'models';
 hideTurnTip();
 hideAnomalyTip();
 subTabSwitch.setValue(tab);
-patchAttr(anomalyFilterBarEl,'hidden',tab !== 'steps' || !onlyAnomalies);
+patchAttr(anomalyFilterBarEl,'hidden',isModelsTab || !onlyAnomalies);
 const toolbarAllowed = latestSlice?.showStepFilterToolbar === true;
 patchAttr(
 stepsFilterToolbarEl,
 'hidden',
-tab !== 'steps' || !toolbarAllowed ||(currentTableSteps.length === 0 && !stepSearchQuery && !stepQuickChip)
+isModelsTab ||
+!toolbarAllowed ||
+(currentAllConvSteps.length === 0 &&
+currentTableSteps.length === 0 &&
+!stepSearchQuery &&
+!stepQuickChip)
 );
-if(tab !== 'steps'){
+if(isModelsTab){
 patchAttr(stepsModelSelect.el,'hidden',true);
 patchAttr(headerFiltersEl,'hidden',inlineScopeSelect.el.hasAttribute('hidden'));
 }
-stepsExportMenu.refs.setHidden(tab !== 'steps' || currentAllConvSteps.length === 0);
+stepsExportMenu.refs.setHidden(isModelsTab || currentAllConvSteps.length === 0);
 syncHeaderRightVisibility();
 patchAttr(stepsScroll.el,'hidden',tab !== 'steps');
-patchAttr(modelsScroll.el,'hidden',tab !== 'models');
+patchAttr(turnsScroll.el,'hidden',tab !== 'turns');
+patchAttr(modelsScroll.el,'hidden',!isModelsTab);
+turnsList.setActive(tab === 'turns');
 if(getVisibleMonitorView()=== 'steps' && latestSlice){
-renderStepsData(latestSlice);
+if(isModelsTab){
+onLayoutChange?.({sync: true});
+}
+renderStepsData(latestSlice,{
+skipChartMorph: Boolean(isModelsTab && findWidthMorphingPopover(modelsScroll.el)),
+});
+} else if(tab === 'turns'){
+turnsList.refreshViewport();
+turnsScroll.refresh();
 } else if(tab === 'steps'){
 refreshStepTableViewport();
 stepsScroll.refresh();
@@ -82774,6 +90778,16 @@ st.telemetry?.settings?.modelDisplayMode,
 st.telemetry?.settings?.showUpstreamModel
 ),
 showUpstreamModel: Boolean(st.telemetry?.settings?.showUpstreamModel),
+modelHideVendorPrefix: normalizeModelHideVendorPrefix(
+st.telemetry?.settings?.modelHideVendorPrefix,
+st.telemetry?.settings?.modelDisplayMode
+),
+modelPlaceholderCodeMode: normalizeModelPlaceholderCodeMode(
+st.telemetry?.settings?.modelPlaceholderCodeMode
+),
+modelHideEffortSuffix: normalizeModelHideEffortSuffix(
+st.telemetry?.settings?.modelHideEffortSuffix
+),
 showStepTurnRail: st.telemetry?.settings?.showStepTurnRail === true,
 showStepAgentBadge: st.telemetry?.settings?.showStepAgentBadge !== false,
 showStepSpeedColor: st.telemetry?.settings?.showStepSpeedColor === true,
@@ -82786,6 +90800,8 @@ stepTableColumns: st.telemetry?.settings?.stepTableColumns,
 stepColumnConfigs: st.telemetry?.settings?.stepColumnConfigs,
 metricStageRules: st.telemetry?.settings?.metricStageRules,
 fontScale: normalizeClientFontScale(st.telemetry?.settings?.fontScale),
+displayCurrency: normalizeDisplayCurrency(st.telemetry?.settings?.displayCurrency),
+fxStatus: st.telemetry?.fxStatus || null,
 }),
 (slice)=>{
 latestSlice = slice;
@@ -82796,7 +90812,7 @@ return;
 }
 isDirty = false;
 renderStepsData(slice,{
-allowNewRowFade: uiStore.getState().stepsSubTab === 'steps',
+allowNewRowFade: normalizeStepsSubTab(uiStore.getState().stepsSubTab)=== 'steps',
 });
 }
 );
@@ -82819,6 +90835,7 @@ prevActiveView = uiSlice.activeView;
 if(uiSlice.activeView !== 'steps'){
 hideTurnTip();
 hideAnomalyTip();
+shareRecapModal.refs.close();
 summaryPanel.releasePin();
 if(scopeChanged)isDirty = true;
 return;
@@ -82841,6 +90858,7 @@ isDirty = true;
 }
 );
 onCleanup(()=>{
+shareRecapModal.destroy();
 stepsExportMenu.destroy();
 summaryPanel.destroy();
 unsubUi();
@@ -82848,11 +90866,13 @@ unsubTelemetry();
 unsubView();
 unsubI18n();
 stepTableWidget.destroy();
+turnsList.destroy();
 inlineScopeSelect.destroy();
 stepsModelSelect.destroy();
 stepQuickFilterSwitch.destroy();
 subTabSwitch.destroy();
 stepsScroll.destroy();
+turnsScroll.destroy();
 });
 return{
 el: rootEl,
@@ -82867,11 +90887,14 @@ stepsFilterToolbarEl,
 stepSearchInput,
 stepQuickChipsEl,
 stepsExportMenu,
+shareRecapModal,
 modelsAnomalyStripEl,
 modelsListEl,
 inlineScopeSelect,
 stepsModelSelect,
 subTabSwitch,
+turnsList,
+turnsScroll,
 lineModelSelect,
 lineMetricSwitch,
 fitModelSelect,
@@ -84938,11 +92961,21 @@ if(isNodeHiddenByStyle(node))return true;
 }
 return false;
 }
+const RIGHT_SIDEBAR_LAYOUT_COMBINED_SELECTOR =[
+...RIGHT_SIDEBAR_SASH_SELECTORS,
+...RIGHT_SIDEBAR_PANE_SELECTORS,
+].join(', ');
 
 function getRightSidebarLayoutElements(){
-return typeof document === 'undefined'
-?[]
-: querySimpleSelectorList(document,[
+if(typeof document === 'undefined')return[];
+if(typeof document.querySelectorAll === 'function'){
+try{
+return Array.from(document.querySelectorAll(RIGHT_SIDEBAR_LAYOUT_COMBINED_SELECTOR));
+} catch{
+
+}
+}
+return querySimpleSelectorList(document,[
 ...RIGHT_SIDEBAR_SASH_SELECTORS,
 ...RIGHT_SIDEBAR_PANE_SELECTORS,
 ]);
@@ -85639,6 +93672,64 @@ let lastHostBoundsSig = '';
 let lastComposerAvailable = true;
 let lastZoneTargetsById = new Map();
 let lastResolvedZonePlan = null;
+let lastStepsAutoWidth = 0;
+let lastStepsAutoWidthSig = '';
+let popoverWidthMorphTimer = 0;
+let popoverWidthMorphCleanup = null;
+function clearPopoverWidthMorph({notifySettled = false} ={}){
+if(popoverWidthMorphTimer){
+clearTimeout(popoverWidthMorphTimer);
+popoverWidthMorphTimer = 0;
+}
+if(popoverWidthMorphCleanup){
+popoverWidthMorphCleanup();
+popoverWidthMorphCleanup = null;
+}
+const wasMorphing = Boolean(popoverEl.classList?.contains?.('is-width-morphing'));
+patchClasses(popoverEl,{'is-width-morphing': false});
+patchAttr(popoverEl,'data-target-popover-w',null);
+if(notifySettled && wasMorphing && typeof popoverEl.dispatchEvent === 'function'){
+const evt =
+typeof CustomEvent === 'function'
+? new CustomEvent(POPOVER_WIDTH_SETTLED_EVENT)
+:{type: POPOVER_WIDTH_SETTLED_EVENT};
+popoverEl.dispatchEvent(evt);
+}
+}
+function startPopoverWidthMorph(targetWidth = 0){
+if(popoverWidthMorphTimer){
+clearTimeout(popoverWidthMorphTimer);
+popoverWidthMorphTimer = 0;
+}
+if(popoverWidthMorphCleanup){
+popoverWidthMorphCleanup();
+popoverWidthMorphCleanup = null;
+}
+patchAttr(
+popoverEl,
+'data-target-popover-w',
+targetWidth > 0 ? String(Math.round(targetWidth)): null
+);
+patchClasses(popoverEl,{'is-width-morphing': true});
+const finishMorph =()=>{
+clearPopoverWidthMorph({notifySettled: true});
+if(!isDisposed()&& panels.popoverOpen){
+refreshActiveViewScrollbars();
+}
+};
+if(typeof popoverEl.addEventListener === 'function'){
+const onTransitionEnd =(e)=>{
+if(e && e.target && e.target !== popoverEl)return;
+if(e && e.propertyName && e.propertyName !== 'width')return;
+finishMorph();
+};
+popoverEl.addEventListener('transitionend',onTransitionEnd);
+popoverWidthMorphCleanup =()=>{
+popoverEl.removeEventListener?.('transitionend',onTransitionEnd);
+};
+}
+popoverWidthMorphTimer = setTimeout(finishMorph,180);
+}
 let patchedActionToolbar = null;
 let patchedActionToolbarPrevMargin = '';
 function restorePatchedActionToolbar(){
@@ -86056,8 +94147,9 @@ panelRightEdge,
 sig: `${vw}|${vh}|${navRight}|${multiRightEdge}|${panelRightEdge}`,
 };
 }
-function positionFloatingElements(){
+function positionFloatingElements(opts ={}){
 if(isDisposed())return;
+const isInitialPopoverOpen = Boolean(opts?.isInitialPopoverOpen);
 const triggerBtn = zoneManager?.getActiveTriggerButton?.()|| capsuleBtn;
 const triggerHost = zoneManager?.getActiveTriggerHost?.()|| capsuleHost;
 const multiHost = zoneManager?.getMultiHost?.()|| capsuleHost;
@@ -86147,34 +94239,41 @@ topbarUpdateBtn.getBoundingClientRect
 if(panels.popoverOpen){
 const maxPopCardW = panelBounds.availableWidth;
 const popWidthMode = normalizeClientPopoverWidthMode(curSettings?.popoverWidthMode);
-let desiredPopW = Math.min(Math.round(POPOVER_BASE_WIDTH * panelScale),maxPopCardW);
+const baseAutoPopW = Math.min(Math.round(POPOVER_BASE_WIDTH * panelScale),maxPopCardW);
+let desiredPopW = baseAutoPopW;
 if(popWidthMode === 'custom'){
 desiredPopW = Math.min(
 normalizeClientPopoverWidth(curSettings?.popoverWidth),
 maxPopCardW
 );
 } else if(typeof popoverEl.querySelectorAll === 'function'){
-const panes = popoverEl.querySelectorAll('.table-viewport.is-step-table');
-const{scaleX: popScaleX} = getVisualTransformScale(popoverEl);
-const rawPopRectW = Number(popoverEl.getBoundingClientRect?.()?.width || 0);
-const curPopW = Number(
-popoverEl.offsetWidth ||
-(rawPopRectW > 0 ? rawPopRectW / popScaleX : 0)||
-POPOVER_BASE_WIDTH
-);
-for(const pane of panes){
-let anc = pane;
-let inHiddenTree = false;
+const stepsWidthSig =[
+normalizeClientFontScale(curSettings?.fontScale),
+Array.isArray(curSettings?.stepTableColumns)? curSettings.stepTableColumns.join(','): '',
+curSettings?.modelDisplayMode || '',
+curSettings?.showUpstreamModel ? 1 : 0,
+curSettings?.stepTokenComboFormat || '',
+curSettings?.showStepAgentBadge !== false ? 1 : 0,
+].join('|');
+const isInHiddenTree =(node)=>{
+let anc = node;
 while(anc && anc !== popoverEl){
-if(anc.hasAttribute?.('hidden')){
-inHiddenTree = true;
-break;
-}
+if(anc.hasAttribute?.('hidden'))return true;
 anc = anc.parentElement || anc.parentNode;
 }
-if(inHiddenTree)continue;
+return false;
+};
+const isInTurnRollupTree =(node)=>{
+let anc = node;
+while(anc && anc !== popoverEl){
+if(anc.classList?.contains?.('step-turns-viewport'))return true;
+anc = anc.parentElement || anc.parentNode;
+}
+return false;
+};
+const measureStepTablePopoverWidth =(pane,curPopW)=>{
 const tableEl = pane.querySelector?.('.steps-data-table')|| pane.firstElementChild;
-if(!tableEl)continue;
+if(!tableEl)return 0;
 const paneContentW = getElementContentWidth(pane);
 let naturalTableW = 0;
 if(tableEl.style){
@@ -86216,26 +94315,83 @@ tableEl.classList.add('is-cols-locked');
 } else{
 naturalTableW = Math.ceil(Number(tableEl.scrollWidth || tableEl.offsetWidth || 0));
 }
-if(naturalTableW > 0){
+if(naturalTableW <= 0)return 0;
 const chromeW =
 paneContentW > 0 && curPopW >= paneContentW
 ? Math.max(24,curPopW - paneContentW)
 : 52;
+return Math.min(POPOVER_MAX_AUTO_WIDTH,maxPopCardW,naturalTableW + chromeW + 4);
+};
+const panes = popoverEl.querySelectorAll('.table-viewport.is-step-table');
+const{scaleX: popScaleX} = getVisualTransformScale(popoverEl);
+const rawPopRectW = Number(popoverEl.getBoundingClientRect?.()?.width || 0);
+const curPopW = Number(
+popoverEl.offsetWidth ||
+(rawPopRectW > 0 ? rawPopRectW / popScaleX : 0)||
+POPOVER_BASE_WIDTH
+);
+let sawPrimaryStepPane = false;
+let measuredStepAutoW = baseAutoPopW;
+for(const pane of panes){
+if(isInHiddenTree(pane)|| isInTurnRollupTree(pane))continue;
+sawPrimaryStepPane = true;
+const candidateW = measureStepTablePopoverWidth(pane,curPopW);
+if(candidateW > 0){
+measuredStepAutoW = Math.max(measuredStepAutoW,candidateW);
+}
+}
+if(sawPrimaryStepPane){
+desiredPopW = Math.max(desiredPopW,measuredStepAutoW);
+lastStepsAutoWidth = desiredPopW;
+lastStepsAutoWidthSig = stepsWidthSig;
+} else{
+
+const turnsPane = popoverEl.querySelector?.('.step-turns-viewport')|| null;
+if(turnsPane && !isInHiddenTree(turnsPane)){
+if(lastStepsAutoWidth > 0 && lastStepsAutoWidthSig === stepsWidthSig){
 desiredPopW = Math.max(
 desiredPopW,
-Math.min(POPOVER_MAX_AUTO_WIDTH,maxPopCardW,naturalTableW + chromeW + 4)
+Math.min(POPOVER_MAX_AUTO_WIDTH,maxPopCardW,lastStepsAutoWidth)
+);
+} else{
+let fallbackW = 0;
+for(const pane of panes){
+if(!isInTurnRollupTree(pane)|| isInHiddenTree(pane))continue;
+const candidateW = measureStepTablePopoverWidth(pane,curPopW);
+if(candidateW > fallbackW)fallbackW = candidateW;
+}
+if(fallbackW > 0){
+desiredPopW = Math.max(desiredPopW,fallbackW);
+lastStepsAutoWidth = desiredPopW;
+lastStepsAutoWidthSig = stepsWidthSig;
+} else if(lastStepsAutoWidth > 0){
+desiredPopW = Math.max(
+desiredPopW,
+Math.min(POPOVER_MAX_AUTO_WIDTH,maxPopCardW,lastStepsAutoWidth)
 );
 }
 }
 }
+}
+}
 const prevPopWidthStyle = popoverEl.style.width || '';
+const prevPopLeftStyle = popoverEl.style.left || '';
 const nextPopWidthStyle = `${desiredPopW}px`;
+const panelW = Math.min(desiredPopW,maxPopCardW);
+const shouldAnimateWidth = Boolean(
+!isInitialPopoverOpen &&
+prevPopWidthStyle &&
+prevPopLeftStyle &&
+prevPopWidthStyle !== nextPopWidthStyle &&
+!popoverEl.classList?.contains?.('is-instant')
+);
+if(isInitialPopoverOpen){
+clearPopoverWidthMorph({notifySettled: true});
+} else if(shouldAnimateWidth){
+startPopoverWidthMorph(panelW);
+}
 popoverEl.style.setProperty?.('--wm-popover-w',nextPopWidthStyle);
 popoverEl.style.width = nextPopWidthStyle;
-const rawW =
-Number(popoverEl.offsetWidth)||
-desiredPopW;
-const panelW = Math.min(rawW,maxPopCardW);
 const spaceBelowPop = vh - bRect.bottom - 12;
 const spaceAbovePop = bRect.top - 16;
 const openPopAbove =
@@ -86265,6 +94421,8 @@ popoverEl.style.left = `${left}px`;
 if(prevPopWidthStyle && prevPopWidthStyle !== nextPopWidthStyle){
 refreshActiveViewScrollbars();
 }
+} else{
+clearPopoverWidthMorph({notifySettled: true});
 }
 if(panels.tooltipOpen && !panels.popoverOpen && !panels.multiOpen){
 if(panels.isHoverMorphing?.()){
@@ -86450,13 +94608,39 @@ updateResponsiveLayout();
 updateResponsiveLayout();
 }
 }
+let closedObserverSyncTimer = null;
+let lastObserverSyncMs = 0;
 function syncHostLayout(){
 if(isDisposed())return;
-const observersChanged = syncHostLayoutObservers();
-if(!(panels.popoverOpen || panels.tooltipOpen || panels.multiOpen)){
+const anyOverlayOpen = Boolean(panels.popoverOpen || panels.tooltipOpen || panels.multiOpen);
+if(!anyOverlayOpen){
 lastHostBoundsSig = '';
+const nowMs = Date.now();
+if(nowMs - lastObserverSyncMs < 250){
+if(!closedObserverSyncTimer){
+closedObserverSyncTimer = setTimeout(()=>{
+closedObserverSyncTimer = null;
+if(isDisposed())return;
+lastObserverSyncMs = Date.now();
+syncHostLayoutObservers();
+},250);
+}
 return;
 }
+if(closedObserverSyncTimer){
+clearTimeout(closedObserverSyncTimer);
+closedObserverSyncTimer = null;
+}
+lastObserverSyncMs = nowMs;
+syncHostLayoutObservers();
+return;
+}
+if(closedObserverSyncTimer){
+clearTimeout(closedObserverSyncTimer);
+closedObserverSyncTimer = null;
+}
+lastObserverSyncMs = Date.now();
+const observersChanged = syncHostLayoutObservers();
 const nextSig = readHostBoundsSnapshot().sig;
 if(!observersChanged && nextSig === lastHostBoundsSig){
 return;
@@ -86630,9 +94814,14 @@ if(dockRafId && typeof cancelAnimationFrame === 'function')cancelAnimationFrame(
 dockRafId = 0;
 if(layoutRafId && typeof cancelAnimationFrame === 'function')cancelAnimationFrame(layoutRafId);
 layoutRafId = 0;
+if(closedObserverSyncTimer){
+clearTimeout(closedObserverSyncTimer);
+closedObserverSyncTimer = null;
+}
 }
 const scope = createDisposableScope('OverlayPlacement');
 scope.add(stopScheduling);
+scope.add(clearPopoverWidthMorph);
 scope.add(()=>{
 resizeObserver?.disconnect();
 observedResizeElements.clear();
@@ -87592,9 +95781,13 @@ Promise.resolve().then(run);
 function ensureAppMounted(){
 if(!appInstance){
 appInstance = App({
-onLayoutChange:()=>{
+onLayoutChange:(meta)=>{
 if(!isDisposed()&& popoverOpen){
+if(meta?.sync){
+positionFloatingElements();
+} else{
 schedulePopoverLayoutSync();
+}
 }
 },
 });
@@ -87618,9 +95811,16 @@ refs?.overviewView?.refs?.viewScrollbar?.refresh();
 } else if(activeView === 'consumption'){
 refs?.consumptionView?.refs?.viewScrollbar?.refresh();
 } else if(activeView === 'steps'){
+const subTab = uiStore.getState().stepsSubTab;
+if(subTab === 'models'){
+refs?.stepsView?.refs?.modelsScroll?.refresh();
+} else if(subTab === 'turns'){
+refs?.stepsView?.refs?.turnsList?.refreshViewport?.();
+refs?.stepsView?.refs?.turnsScroll?.refresh?.();
+} else{
 refs?.stepsView?.refs?.refreshStepTableViewport?.();
 refs?.stepsView?.refs?.stepsScroll?.refresh();
-refs?.stepsView?.refs?.modelsScroll?.refresh();
+}
 } else if(activeView === 'settings'){
 refs?.settingsView?.refs?.viewScrollbar?.refresh();
 }
@@ -87635,6 +95835,7 @@ let frameId = 0;
 frameId = requestAnimationFrame(()=>{
 layoutFrames.delete(frameId);
 if(isDisposed()||(refreshScrollbars && !popoverOpen))return;
+if(refreshScrollbars && popoverEl.classList?.contains?.('is-width-morphing'))return;
 positionFloatingElements();
 if(multiOpen)multiScrollbar.refresh();
 if(refreshScrollbars)refreshActiveViewScrollbars();
@@ -87855,8 +96056,19 @@ lockDeepDeveloperMode({fallbackSubTab: 'general'});
 }
 uiStore.setState({monitorVisible: popoverOpen && !document.hidden},{sync: true});
 if(popoverOpen){
-positionFloatingElements();
+positionFloatingElements({isInitialPopoverOpen: true});
 queueLayoutSync(true);
+} else{
+const wasMorphing = Boolean(popoverEl.classList?.contains?.('is-width-morphing'));
+patchClasses(popoverEl,{'is-width-morphing': false});
+patchAttr(popoverEl,'data-target-popover-w',null);
+if(wasMorphing && typeof popoverEl.dispatchEvent === 'function'){
+const evt =
+typeof CustomEvent === 'function'
+? new CustomEvent(POPOVER_WIDTH_SETTLED_EVENT)
+:{type: POPOVER_WIDTH_SETTLED_EVENT};
+popoverEl.dispatchEvent(evt);
+}
 }
 }
 function renderMultiRunningPanel(
@@ -89470,12 +97682,13 @@ ensureCapsuleDocked();
 sessionSync.setMountMode(nextMountMode);
 renderCapsuleTelemetry();
 if(panels.popoverOpen){
-positionFloatingElements();
 schedulePopoverLayoutSync();
 }
 }
 );
 scope.add(unsubStore);
+let prevUiAgentScope = uiStore.getState().selectedAgentScope;
+let prevUiCtxAgentId = uiStore.getState().ctxInspectorAgentId;
 const unsubUiScope = uiStore.subscribe(
 (st)=>({
 selectedAgentScope: st.selectedAgentScope,
@@ -89485,12 +97698,21 @@ stepsSubTab: st.stepsSubTab,
 settingsSubTab: st.settingsSubTab,
 settingsStructureTab: st.settingsStructureTab,
 }),
-()=>{
+(nextUiSlice)=>{
+const capsuleScopeChanged =
+nextUiSlice.selectedAgentScope !== prevUiAgentScope ||
+nextUiSlice.ctxInspectorAgentId !== prevUiCtxAgentId;
+prevUiAgentScope = nextUiSlice.selectedAgentScope;
+prevUiCtxAgentId = nextUiSlice.ctxInspectorAgentId;
+if(capsuleScopeChanged){
 renderCapsuleTelemetry();
+}
 if(panels.popoverOpen){
-positionFloatingElements();
 schedulePopoverLayoutSync();
-if(typeof requestAnimationFrame === 'function'){
+if(
+typeof requestAnimationFrame === 'function' &&
+!popoverEl.classList?.contains?.('is-width-morphing')
+){
 panels.queueLayoutSync(true);
 }
 }
@@ -89653,6 +97875,65 @@ hostDomMicrotaskPending = false;
 flushHostDomMutationCheck();
 });
 }
+const BENIGN_STREAM_TAGS = new Set(['SPAN','CODE','PRE','P','STRONG','EM','B','I','BR','LI','UL','OL','A','SMALL','MARK']);
+function isBenignStreamNode(node){
+if(!node)return true;
+if(node.nodeType === 3)return true;
+if(node.nodeType !== 1)return false;
+const tag = String(node.tagName || '').toUpperCase();
+if(!BENIGN_STREAM_TAGS.has(tag))return false;
+if(node.getAttribute?.('contenteditable')|| node.getAttribute?.('role'))return false;
+if(node.getAttribute?.('data-cascade-id')|| node.getAttribute?.('data-selected')|| node.getAttribute?.('data-testid'))return false;
+const kids = node.childNodes;
+if(kids && kids.length > 8)return false;
+if(kids){
+for(let i = 0;i < kids.length;i += 1){
+const c = kids[i];
+if(c && c.nodeType !== 3 && !BENIGN_STREAM_TAGS.has(String(c.tagName || '').toUpperCase())){
+return false;
+}
+}
+}
+return true;
+}
+function isPureBenignStreamingMutationBatch(records){
+if(!Array.isArray(records)|| records.length === 0)return false;
+if(
+panels.popoverOpen ||
+panels.tooltipOpen ||
+panels.multiOpen ||
+!cacheAlertToastEl.hasAttribute('hidden')
+){
+return false;
+}
+if(!theme.hasObservedWorkbench())return false;
+const zones = zoneManager.getActiveZoneEntries?.()||[];
+if(zones.length === 0 || !portalHost?.isConnected)return false;
+for(let i = 0;i < zones.length;i += 1){
+const hEl = zones[i]?.host;
+if(!hEl?.isConnected || !hEl.parentElement)return false;
+}
+for(let i = 0;i < records.length;i += 1){
+const r = records[i];
+if(!r || r.type !== 'childList')return false;
+const tgt = r.target;
+if(!tgt || tgt === document.body || tgt === document.documentElement)return false;
+if(tgt.getAttribute?.('role')=== 'navigation' || tgt.getAttribute?.('data-testid'))return false;
+const added = r.addedNodes;
+if(added){
+for(let j = 0;j < added.length;j += 1){
+if(!isBenignStreamNode(added[j]))return false;
+}
+}
+const removed = r.removedNodes;
+if(removed){
+for(let j = 0;j < removed.length;j += 1){
+if(!isBenignStreamNode(removed[j]))return false;
+}
+}
+}
+return true;
+}
 placement.start();
 if(typeof MutationObserver !== 'undefined'){
 theme.start();
@@ -89663,6 +97944,9 @@ Array.isArray(records)&&
 records.length > 0 &&
 records.every((r)=> zoneManager.isNodeManagedHost(r?.target)|| r?.target === portalHost)
 ){
+return;
+}
+if(isPureBenignStreamingMutationBatch(records)){
 return;
 }
 scheduleHostDomMutationCheck();

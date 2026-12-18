@@ -17,7 +17,7 @@ import {
   createDropSettleAnimator,
   startLinearDragReorder,
 } from '../../core/drag.js';
-import { getVisualTransformScale } from '../../core/geometry.js';
+import { findWidthMorphingPopover, getVisualTransformScale } from '../../core/geometry.js';
 import { h, patchAttr, patchClasses, patchKeyedList, patchText } from '../../core/domPatch.js';
 
 
@@ -28,6 +28,7 @@ import { createSvgIcon, patchSvgIcon } from '../../icons/SvgIcon.js';
 import { DEFAULT_STEP_COLUMN_KEYS, STEP_COLUMN_REGISTRY } from '../../registries/stepColumnRegistry.js';
 
 import {
+  buildModelDisplaySettingsSig,
   normalizeStepTokenComboFormat as normalizeClientStepTokenComboFormat,
 } from '../../../shared/settings-normalization.mjs';
 
@@ -50,6 +51,8 @@ export const StepTableWidget = defineComponent({
   name: 'StepTableWidget',
   setup({ props, onCleanup }) {
     const standalone = Boolean(props.standalone);
+    const disableVirtualization = Boolean(props.disableVirtualization);
+    const sharedInteractions = props.sharedInteractions || null;
     const interactiveBadges = props.interactiveBadges !== false;
     const onSelectAgentScopes =
       typeof props.onSelectAgentScopes === 'function' ? props.onSelectAgentScopes : null;
@@ -202,7 +205,14 @@ export const StepTableWidget = defineComponent({
     ]);
     const stepsTablePane = h('div', { className: 'table-viewport is-step-table' }, [stepsTableEl]);
 
-    const interactions = createStepTableInteractions({ getBoundsEl: typeof props.getBoundsEl === 'function' ? props.getBoundsEl : () => standaloneHostEl || stepsTablePane });
+    const interactions =
+      sharedInteractions ||
+      createStepTableInteractions({
+        getBoundsEl:
+          typeof props.getBoundsEl === 'function'
+            ? props.getBoundsEl
+            : () => standaloneHostEl || stepsTablePane,
+      });
     const { turnTipEl, anomalyTipEl, hideTurnTip, hideAnomalyTip, showAnomalyTip, setBoundsElGetter } = interactions;
 
     const standaloneHostEl = standalone
@@ -640,7 +650,7 @@ export const StepTableWidget = defineComponent({
     let paneResizeObs = null;
     if (typeof ResizeObserver === 'function') {
       paneResizeObs = new ResizeObserver(() => {
-        if (!activeDataset?.isVirtualized) return;
+        if (!activeDataset?.isVirtualized || findWidthMorphingPopover(stepsTablePane)) return;
         refreshViewport();
       });
       paneResizeObs.observe(stepsTablePane);
@@ -663,11 +673,14 @@ export const StepTableWidget = defineComponent({
         displaySettings = {},
         allConversationSteps = null,
         allowNewRowFade = false,
+        disableNewRowFadeTracking = false,
         fontScale = '',
         sortKey = '',
         sortDir = '',
+        currencyOpts = null,
       } = {}
     ) {
+      const skipFadeTracking = Boolean(standalone || disableNewRowFadeTracking);
       const callArgs = [
         tableSteps,
         cascadeId,
@@ -683,11 +696,13 @@ export const StepTableWidget = defineComponent({
           showStepSafetyReview,
           stepTokenComboFormat,
           displaySettings,
-          allConversationSteps,
+          allConversationSteps: skipFadeTracking ? null : allConversationSteps,
           allowNewRowFade,
+          disableNewRowFadeTracking,
           fontScale,
           sortKey,
           sortDir,
+          currencyOpts,
         },
       ];
       if (activeColDrag) {
@@ -697,7 +712,12 @@ export const StepTableWidget = defineComponent({
       lastRenderCallArgs = callArgs;
       const normCascadeId = String(cascadeId || '');
       let enteringRowKeys = null;
-      if (!normCascadeId || trackedCascadeId === null || normCascadeId !== trackedCascadeId) {
+      if (skipFadeTracking) {
+        if (seenStepKeys.size > 0) seenStepKeys.clear();
+        if (maxSeenStepByAgent.size > 0) maxSeenStepByAgent.clear();
+        lastAbsorbedAllSteps = null;
+        trackedCascadeId = normCascadeId || null;
+      } else if (!normCascadeId || trackedCascadeId === null || normCascadeId !== trackedCascadeId) {
         trackedCascadeId = normCascadeId || null;
         lastAbsorbedAllSteps = null;
         seenStepKeys.clear();
@@ -763,11 +783,15 @@ export const StepTableWidget = defineComponent({
       const isCustomSorted = Boolean(normSortKey && normSortDir);
       const effectiveTurnRail = Boolean(showStepTurnRail && !isCustomSorted);
       const normFontScale = fontScale ? normalizeClientFontScale(fontScale) : '';
+      const currencySig = currencyOpts
+        ? `${currencyOpts.displayCurrency || ''}|${currencyOpts.fxStatus?.source || ''}|${currencyOpts.fxStatus?.date || ''}|${Number(currencyOpts.fxStatus?.fetchedAtMs || 0)}`
+        : '';
       const renderOptions = JSON.stringify([
         cascadeId, locale, colOrderSig, effectiveScopes, hasSubagents, isMergedMultiAgents,
         effectiveTurnRail, showStepAgentBadge, showStepSpeedColor, showStepSafetyReview, normTokenFmt,
-        displaySettings.modelDisplayMode, displaySettings.showUpstreamModel,
-        normFontScale, normSortKey, normSortDir,
+        buildModelDisplaySettingsSig(displaySettings),
+        displaySettings.stepColumnConfigs || null, displaySettings.metricStageRules || null,
+        normFontScale, normSortKey, normSortDir, currencySig,
       ]);
       if (
         lastRenderOptions === renderOptions &&
@@ -800,6 +824,8 @@ export const StepTableWidget = defineComponent({
         effectiveScopes,
         scopeSigKey: effectiveScopes.join(','),
         displaySettings,
+        currencyOpts,
+        currencySig,
         onSelectAgentScopes,
       };
 
@@ -819,7 +845,7 @@ export const StepTableWidget = defineComponent({
         hideTurnTip();
       }
 
-      const isVirtualized = !standalone && tableSteps.length > VIRTUAL_ROW_THRESHOLD;
+      const isVirtualized = !standalone && !disableVirtualization && tableSteps.length > VIRTUAL_ROW_THRESHOLD;
       patchClasses(stepsTableEl, {
         'has-turn-rail': railActive,
         'is-virtualized': isVirtualized,
@@ -886,7 +912,7 @@ export const StepTableWidget = defineComponent({
       paneResizeObs?.disconnect();
       paneResizeObs = null;
       rowRenderer.destroy();
-      interactions.destroy();
+      if (!sharedInteractions) interactions.destroy();
     });
 
     return {
@@ -898,6 +924,7 @@ export const StepTableWidget = defineComponent({
         stepsTbody,
         turnTipEl,
         anomalyTipEl,
+        interactions,
         syncTableHeaderColumns,
         renderStepTable,
         refreshViewport,
