@@ -75,6 +75,11 @@ export const BRIDGE_API_ROUTE_DEFS = Object.freeze([
   }),
   Object.freeze({ path: '/api/sessions/reveal', method: 'POST', action: 'sessions_reveal' }),
   Object.freeze({ path: '/api/compact', method: 'POST', action: 'trigger_compact' }),
+  Object.freeze({
+    path: '/api/prompt-cache/auto-compact',
+    method: 'POST',
+    action: 'prompt_cache_auto_compact',
+  }),
 ]);
 
 export const BRIDGE_API_PATHS = Object.freeze(BRIDGE_API_ROUTE_DEFS.map((r) => r.path));
