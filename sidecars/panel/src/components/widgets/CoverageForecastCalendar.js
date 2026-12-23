@@ -88,7 +88,7 @@ export const CoverageForecastCalendar = defineComponent({
     const titleSpan = h('span', { text: t('cons.forecastTitle') });
     const summaryBadge = h('span', { className: 'cons-fc-badge is-safe', text: '' });
     const riskBadge = h('span', { className: 'cons-fc-badge is-risk', hidden: true, text: '' });
-    const dailyAvgBadge = h('span', { className: 'cons-fc-meta text-mono', text: '' });
+    const dailyAvgBadge = h('span', { className: 'cons-fc-meta panel-meta text-mono', text: '' });
 
     const accountsRowEl = h('div', { className: 'cons-fc-accounts' });
     const intradayTitleEl = h('span', { className: 'cons-fc-intraday-title', text: t('cons.forecastToday5hTitle') });
@@ -149,16 +149,16 @@ export const CoverageForecastCalendar = defineComponent({
     function syncSelectionHighlights() {
       for (const child of gridEl.children) {
         if (child.tagName === 'BUTTON') {
-          patchClasses(child, {
-            'is-selected': Boolean(selectedDate) && child.getAttribute('data-date') === selectedDate,
-          });
+          const isSelected = Boolean(selectedDate) && child.getAttribute('data-date') === selectedDate;
+          patchClasses(child, { 'is-selected': isSelected });
+          patchAttr(child, 'aria-pressed', String(isSelected));
         }
       }
       for (const child of intradayGridEl.children) {
         if (child.tagName === 'BUTTON') {
-          patchClasses(child, {
-            'is-selected': Boolean(selectedSlotId) && child.getAttribute('data-slot-id') === selectedSlotId,
-          });
+          const isSelected = Boolean(selectedSlotId) && child.getAttribute('data-slot-id') === selectedSlotId;
+          patchClasses(child, { 'is-selected': isSelected });
+          patchAttr(child, 'aria-pressed', String(isSelected));
         }
       }
     }
@@ -182,8 +182,6 @@ export const CoverageForecastCalendar = defineComponent({
         Array.isArray(slot.contributors) && slot.contributors.length > 0
           ? slot.contributors.map((c) => `${shortEmail(c.email)} ${formatTokens(c.tokens)}`).join(' · ')
           : '—';
-      const hasCycleReset =
-        Array.isArray(slot.resets) && slot.resets.some((r) => r.kind === 'cycle');
       const resetText =
         Array.isArray(slot.resets) && slot.resets.length > 0
           ? slot.resets.map((r) => `${shortEmail(r.email)} (${r.poolLabel})`).join(' · ')
@@ -269,6 +267,7 @@ export const CoverageForecastCalendar = defineComponent({
             type: 'button',
             className: `cons-fc-cell cons-fc-intraday-cell is-${slot.status}${slot.isCurrent ? ' is-today' : ''}${slot.id === selectedSlotId ? ' is-selected' : ''}`,
             'data-slot-id': slot.id,
+            'aria-pressed': String(slot.id === selectedSlotId),
             title: `${slot.label} · ${remPct}%`,
             onClick: () => renderSlotDetail(lastForecast, slot.id),
           },
@@ -409,6 +408,7 @@ export const CoverageForecastCalendar = defineComponent({
             type: 'button',
             className: `cons-fc-cell is-${day.status}${day.isToday ? ' is-today' : ''}${day.date === selectedDate ? ' is-selected' : ''}`,
             'data-date': day.date,
+            'aria-pressed': String(day.date === selectedDate),
             title: `${day.date} · ${remPct}%`,
             onClick: () => {
               selectedDate = day.date;
@@ -491,7 +491,10 @@ export const CoverageForecastCalendar = defineComponent({
         const tierLabel = String(acc.planName || acc.tierName || 'Pro').replace(/^Google AI\s+/i, '');
         const cycleLabel = t('cons.forecastCycleDays', { days: acc.cycleDays || 7 });
         const resetStr = acc.nextResetMs ? ` · ↻ ${formatResetShort(acc.nextResetMs)}` : '';
+        const remPct = Number(acc.remainingPct || 0);
+        const acctTone = remPct <= 10 ? 'risk' : remPct <= 25 ? 'tight' : 'safe';
         return h('span', { className: 'cons-fc-acct-pill', title: acc.email }, [
+          h('span', { className: `dot-swatch cons-fc-acct-dot is-${acctTone}`, 'aria-hidden': 'true' }),
           h('strong', { text: shortEmail(acc.email) }),
           h('span', {
             className: 'text-muted',
