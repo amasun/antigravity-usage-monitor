@@ -183,9 +183,17 @@ export function recordConsumptionSliceToCache(
     modelBreakdown: Array.isArray(modelBreakdown) ? modelBreakdown : [],
   });
 }
-export function hasAllPresetRangesCached(expectedRevision, accountFilter = 'all') {
-  const effAcct = normalizeClientConsumptionAccountFilter(accountFilter);
-  for (const key of CONSUMPTION_PRESET_KEYS) {
+export function hasAllPresetRangesCached(
+  expectedRevision,
+  expectedKeys = CONSUMPTION_PRESET_KEYS,
+  accountFilter = 'all'
+) {
+  const keys = Array.isArray(expectedKeys) ? expectedKeys : CONSUMPTION_PRESET_KEYS;
+  const effAcct = normalizeClientConsumptionAccountFilter(
+    typeof expectedKeys === 'string' ? expectedKeys : accountFilter
+  );
+  if (keys.length === 0) return true;
+  for (const key of keys) {
     const cacheKey = makeConsumptionRangeCacheKey(key, 0, 0, 'all', effAcct);
     const entry = consumptionRangeCache.get(cacheKey);
     if (!entry) return false;

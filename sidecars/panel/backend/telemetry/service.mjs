@@ -37,8 +37,8 @@ import { buildOfficialQuotaPools, selectVisibleQuotaPools } from '../quota/pools
 import { buildForkQuotaAdditions, clearAccountQuotaSnapshotsMemo } from './fork-account-snapshots.mjs';
 import {
   callLsRpc,
-  getCliFallbackQuotaSummary,
   getContextModelCatalog,
+  getLocalQuotaFallbackWhenUserStatusMissing,
   getOfficialQuotaSummary,
   readCliBillingProviderMode,
 } from '../upstream/rpc.mjs';
@@ -77,7 +77,7 @@ import {
 } from '../proxy/system-proxy.mjs';
 import { getEffectiveHostTheme } from '../host/theme-store.mjs';
 import { getEndpointCacheStore, isTrueRemoteEndpoint } from '../upstream/endpoints.mjs';
-import { mergeLocalAndHubSummaries } from '../scanner/local-sources.mjs';
+import { mergeLocalAndHubSummaries, recordMissingLocalHubSummaryProbe, resolveMissingLocalHubSummaryId } from '../scanner/local-sources.mjs';
 import { getFxStatus } from '../pricing/fx-rates.mjs';
 import {
   getLocalCacheRebuildStatus,
@@ -346,19 +346,20 @@ async function readTelemetrySources(
     : readLocalSummarySnapshot(undefined, {
         forceRefresh: Boolean(forceQuotaRefresh && !skipRedundantSummaryForce),
       });
+  const missingId = resolveMissingLocalHubSummaryId(isRemote, localSummaries, requestedConvId, forceQuotaRefresh);
+  const needsHub = !localSummaries.available || endpoint?.isLocalVsCode || Boolean(missingId);
   const [allTrajRes, officialQuotaInfo, contextModelCatalog] = await Promise.all([
-    localSummaries.available && !endpoint?.isLocalVsCode
-      ? Promise.resolve(null)
-      : callLsRpc('GetAllCascadeTrajectories', {}, 5000, endpoint).catch(() => ({})),
+    needsHub ? callLsRpc('GetAllCascadeTrajectories', {}, 5000, endpoint).catch(() => null) : null,
     userStatus
       ? getOfficialQuotaSummary(forceQuotaRefresh, currentAccountName, endpoint)
-      : !isRemote && lsRuntimeEndpoint.addr !== 'test.invalid'
-        ? getCliFallbackQuotaSummary(forceQuotaRefresh, {
+      : !isRemote
+        ? getLocalQuotaFallbackWhenUserStatusMissing(forceQuotaRefresh, {
             onUpdate: () => clearTelemetryBuilderMemo(LOCAL_ENDPOINT_ID),
           })
         : null,
     getContextModelCatalog(endpoint),
   ]);
+  if (missingId) recordMissingLocalHubSummaryProbe(missingId, allTrajRes?.trajectorySummaries, { rpcFailed: !allTrajRes || typeof allTrajRes !== 'object' });
 
   const liveBillingChannel =
     !isTrueRemote &&
@@ -369,7 +370,7 @@ async function readTelemetrySources(
         : '';
 
   const mergedSummariesObj = localSummaries.available
-    ? mergeLocalAndHubSummaries(localSummaries.summariesObj, allTrajRes?.trajectorySummaries)
+    ? mergeLocalAndHubSummaries(localSummaries.summariesObj, allTrajRes?.trajectorySummaries, missingId)
     : allTrajRes?.trajectorySummaries || {};
   const sessions = await enumerateAndSyncConversations({
     summariesObj: mergedSummariesObj,
@@ -533,7 +534,11 @@ export async function buildTelemetryPayloadInternal(
     settings.promptCacheModelTtlSec || null,
   ]);
   const consumptionFlags = resolveConsumptionComputeFlags(settings);
+  const endpointSig = isRemote
+    ? `${Number(endpoint?.instanceId || 0)}|${String(endpoint?.baseUrl || '')}|${String(endpoint?.csrfToken || '')}`
+    : String(lsRuntimeEndpoint.addr || '');
   const modelInputs = {
+    endpointSig,
     catalogRevision: pricingCatalogRevision,
     phaseEpoch: getPricingPhaseEpoch(),
     dynamicModelMap,
@@ -761,7 +766,7 @@ export async function buildTelemetryPayloadInternal(
 
   // 预计算近期会话与运行中会话的轻量缓存速览指标（零额外 RPC 与零 SQLite 冷会话水合开销）
   const lastSnapshot = getCompletedTelemetrySnapshot(endpointId);
-  const { quickCosts, getConversationQuickStats } = createTelemetryQuickStats({
+  const { quickCosts, quickRefs, getConversationQuickStats } = createTelemetryQuickStats({
     lastSnapshot,
     modelInputs,
     dynamicModelMap,
@@ -921,7 +926,7 @@ export async function buildTelemetryPayloadInternal(
       totalConversations: conversations.length,
     },
     runningConversations,
-    conversations: buildConversationListViews(conversations, activeCascadeId, cacheStore, getConversationQuickStats),
+    conversations: buildConversationListViews(conversations, activeCascadeId, cacheStore, getConversationQuickStats, lastSnapshot?.conversationRows),
     activeConversation: activeConversationWithSafety,
     consumption: {
       revision: usageRevision,
@@ -969,12 +974,11 @@ export async function buildTelemetryPayloadInternal(
       : [],
   };
 
-  const endpointSig = isRemote
-    ? `${Number(endpoint?.instanceId || 0)}|${String(endpoint?.baseUrl || '')}|${String(endpoint?.csrfToken || '')}`
-    : String(lsRuntimeEndpoint.addr || '');
   if (isTrueRemote || buildGeneration === getLocalRebuildGeneration()) {
     prepareCompletedTelemetrySnapshot(endpointId);
     rememberCompletedTelemetrySnapshot(endpointId, {
+      conversationRows: finalPayload.conversations,
+      quickRefs,
       quickCosts,
       endpointId,
       isRemote,
@@ -1145,7 +1149,7 @@ export function buildTelemetryPayload(
       }
     }
     if (filterOpts?.scope === 'consumption-presets') {
-      const presetsPayload = tryBuildConsumptionPresetsPayload(filterOpts);
+      const presetsPayload = tryBuildConsumptionPresetsPayload(filterOpts, requestedConvId);
       if (presetsPayload) {
         return Promise.resolve(presetsPayload);
       }
@@ -1155,7 +1159,7 @@ export function buildTelemetryPayload(
       }
       const coldFilterOpts = { range: 'today', ...(filterOpts?.accountFilter ? { accountFilter: filterOpts.accountFilter } : {}), ...(filterOpts?.endpoint ? { endpoint: filterOpts.endpoint } : {}) };
       const p = buildTelemetryPayloadInternal(requestedConvId, false, coldFilterOpts)
-        .then(() => tryBuildConsumptionPresetsPayload(filterOpts))
+        .then(() => tryBuildConsumptionPresetsPayload(filterOpts, requestedConvId))
         .finally(() => {
           if (inFlightRequests.get(key) === p) inFlightRequests.delete(key);
         });
@@ -1163,7 +1167,7 @@ export function buildTelemetryPayload(
       return p;
     }
     if (filterOpts?.scope === 'consumption') {
-      const litePayload = tryBuildFastConsumptionPayload(filterOpts);
+      const litePayload = tryBuildFastConsumptionPayload(filterOpts, requestedConvId);
       if (litePayload) {
         return Promise.resolve(litePayload);
       }
