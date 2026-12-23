@@ -490,16 +490,18 @@ export const CoverageForecastCalendar = defineComponent({
       const acctNodes = (Array.isArray(forecast.accounts) ? forecast.accounts : []).map((acc) => {
         const tierLabel = String(acc.planName || acc.tierName || 'Pro').replace(/^Google AI\s+/i, '');
         const cycleLabel = t('cons.forecastCycleDays', { days: acc.cycleDays || 7 });
-        const resetStr = acc.nextResetMs ? ` · ↻ ${formatResetShort(acc.nextResetMs)}` : '';
+        const resetStr = acc.nextResetMs ? `↻ ${formatResetShort(acc.nextResetMs)}` : '—';
         const remPct = Number(acc.remainingPct || 0);
         const acctTone = remPct <= 10 ? 'risk' : remPct <= 25 ? 'tight' : 'safe';
         return h('span', { className: 'cons-fc-acct-pill', title: acc.email }, [
-          h('span', { className: `dot-swatch cons-fc-acct-dot is-${acctTone}`, 'aria-hidden': 'true' }),
-          h('strong', { text: shortEmail(acc.email) }),
-          h('span', {
-            className: 'text-muted',
-            text: `${tierLabel} · ${cycleLabel} · ${acc.remainingPct}%${resetStr}`,
-          }),
+          h('span', { className: 'cons-fc-acct-name' }, [
+            h('span', { className: `dot-swatch cons-fc-acct-dot is-${acctTone}`, 'aria-hidden': 'true' }),
+            h('strong', { text: shortEmail(acc.email) }),
+          ]),
+          h('span', { className: 'cons-fc-acct-tier', text: tierLabel }),
+          h('span', { className: 'cons-fc-acct-cycle', text: cycleLabel }),
+          h('span', { className: `cons-fc-acct-pct text-mono is-${acctTone}`, text: `${acc.remainingPct}%` }),
+          h('span', { className: 'cons-fc-acct-reset text-mono', text: resetStr }),
         ]);
       });
       setChildren(accountsRowEl, acctNodes);

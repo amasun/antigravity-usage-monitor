@@ -260,16 +260,22 @@
 }
 
 .cons-fc-accounts {
-  display: flex;
-  flex-wrap: wrap;
-  gap: var(--space-2);
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto auto auto auto;
+  row-gap: 4px;
+  column-gap: 10px;
+  width: 100%;
 }
 
 .cons-fc-acct-pill {
-  display: inline-flex;
+  grid-column: 1 / -1;
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) 44px 54px 46px 54px;
+  grid-template-columns: subgrid;
   align-items: center;
-  gap: 5px;
-  padding: 3px 8px;
+  width: 100%;
+  min-width: 0;
+  padding: 5px 10px;
   border: none;
   border-radius: var(--radius-xs);
   background: var(--modern-surface-subtle);
@@ -277,9 +283,50 @@
   line-height: 1.35;
 }
 
-.cons-fc-acct-pill strong {
+.cons-fc-acct-name {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  min-width: 0;
+}
+
+.cons-fc-acct-name strong {
   font-weight: 600;
   color: var(--text-primary);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.cons-fc-acct-tier {
+  color: var(--text-secondary);
+  white-space: nowrap;
+}
+
+.cons-fc-acct-cycle {
+  color: var(--text-muted);
+  white-space: nowrap;
+}
+
+.cons-fc-acct-pct {
+  text-align: right;
+  font-weight: 600;
+  color: var(--text-primary);
+  white-space: nowrap;
+}
+
+.cons-fc-acct-pct.is-tight {
+  color: var(--metric-warn);
+}
+
+.cons-fc-acct-pct.is-risk {
+  color: var(--metric-danger);
+}
+
+.cons-fc-acct-reset {
+  text-align: right;
+  color: var(--text-muted);
+  white-space: nowrap;
 }
 
 .cons-fc-acct-dot.is-safe {
@@ -543,6 +590,14 @@ button.cons-fc-cell.is-risk:hover {
 }
 
 @media (max-width: 400px) {
+  .cons-fc-accounts {
+    column-gap: 6px;
+  }
+
+  .cons-fc-acct-pill {
+    padding: 4px 8px;
+  }
+
   .cons-fc-intraday-grid,
   .cons-fc-weekdays,
   .cons-fc-grid {
