@@ -1578,6 +1578,7 @@ export const I18N_MESSAGES_DE_DE = Object.freeze({
   "cons.forecastStatusTight": "Tight",
   "cons.forecastStatusRisk": "Risk",
   "cons.forecastResetTag": "Quota resets on this day",
+  "cons.forecastStandby": "Bereit",
   "cons.forecastCycleDays": "{days}d cycle",
   "cons.forecastDetailDemand": "Est. demand",
   "cons.forecastDetailCovered": "Covered",

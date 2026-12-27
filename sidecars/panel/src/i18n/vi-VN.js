@@ -1627,6 +1627,7 @@ export const I18N_MESSAGES_VI_VN = Object.freeze({
   "cons.forecastStatusTight": "Tight",
   "cons.forecastStatusRisk": "Risk",
   "cons.forecastResetTag": "Quota resets on this day",
+  "cons.forecastStandby": "Chờ kích hoạt",
   "cons.forecastCycleDays": "{days}d cycle",
   "cons.forecastDetailDemand": "Est. demand",
   "cons.forecastDetailCovered": "Covered",

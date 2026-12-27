@@ -1578,6 +1578,7 @@ export const I18N_MESSAGES_JA_JP = Object.freeze({
   "cons.forecastStatusTight": "逼迫",
   "cons.forecastStatusRisk": "リスク",
   "cons.forecastResetTag": "Quota resets on this day",
+  "cons.forecastStandby": "待機中",
   "cons.forecastCycleDays": "{days}日周期",
   "cons.forecastDetailDemand": "Est. demand",
   "cons.forecastDetailCovered": "Covered",

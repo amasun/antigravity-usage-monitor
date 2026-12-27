@@ -1625,6 +1625,7 @@ export const I18N_MESSAGES_ZH_CN = Object.freeze({
   "cons.forecastStatusTight": "紧张",
   "cons.forecastStatusRisk": "有风险",
   "cons.forecastResetTag": "当日有账号重置额度",
+  "cons.forecastStandby": "待激活",
   "cons.forecastCycleDays": "{days}天周期",
   "cons.forecastDetailDemand": "预计需求",
   "cons.forecastDetailCovered": "可覆盖",

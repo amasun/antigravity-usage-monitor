@@ -490,3 +490,145 @@ test('buildMultiAccountCoverageForecast adapts remaining-hour demand to recent h
   assert.equal(lightForecast.days[0].demandTokens, lightLastSlot.demandTokens);
   assert.equal(heavyForecast.days[0].demandTokens, heavyLastSlot.demandTokens);
 });
+
+test('buildMultiAccountCoverageForecast marks unheated rolling-cycle accounts as standby and locks reset +7d from first simulated use', () => {
+  const nowMs = new Date(2026, 11, 28, 0, 36, 0).getTime();
+  const recentDailyTokens = makeRecentUsage(nowMs, 100_000_000);
+
+  const forecast = buildMultiAccountCoverageForecast({
+    nowMs,
+    horizonDays: 14,
+    recentDailyTokens,
+    accountSnapshots: [
+      {
+        email: 'active@example.com',
+        tierName: 'Google AI Pro',
+        planName: 'Pro',
+        fetchedAtMs: nowMs,
+        pools: [
+          {
+            poolKey: 'Gemini',
+            poolLabel: 'Gemini',
+            hasWeekly: true,
+            weeklyRemainingFraction: 0.2, // 40M left
+            weeklyResetTime: new Date(nowMs + 3 * DAY_MS).toISOString(),
+            rateEstimate: { eqFullWeeklyTokens: 200_000_000 },
+          },
+        ],
+      },
+      {
+        email: 'standby@example.com',
+        tierName: 'Google AI Pro',
+        planName: 'Pro',
+        fetchedAtMs: nowMs - 2 * 60_000,
+        pools: [
+          {
+            poolKey: 'Gemini',
+            poolLabel: 'Gemini',
+            hasWeekly: true,
+            weeklyRemainingFraction: 1, // 100% full, unheated -> reset_at == observedAt + 7d
+            weeklyResetTime: new Date(nowMs - 2 * 60_000 + 7 * DAY_MS).toISOString(),
+            rateEstimate: { eqFullWeeklyTokens: 200_000_000 },
+          },
+        ],
+      },
+    ],
+  });
+
+  const standbyAcc = forecast.accounts.find((a) => a.email === 'standby@example.com');
+  assert.equal(standbyAcc.isStandby, true);
+  assert.equal(standbyAcc.nextResetMs, null);
+  assert.equal(forecast.days[0].resets.length, 0);
+  // Active account (40M) is exhausted on day 0, so standby activates on day 0 -> resets 7 days later (day 7)
+  assert.ok(forecast.days[7].resets.some((r) => r.email === 'standby@example.com'));
+  assert.equal(forecast.days[0].contributors.some((c) => c.email === 'standby@example.com'), true);
+});
+
+test('readCockpitToolsQuotaObservations & mergeCockpitToolsObservationsIntoSnapshots sync fresher SQLite observations', async () => {
+  const fs = await import('node:fs');
+  const os = await import('node:os');
+  const path = await import('node:path');
+  const { DatabaseSync } = await import('node:sqlite');
+  const {
+    readCockpitToolsQuotaObservations,
+    mergeCockpitToolsObservationsIntoSnapshots,
+    clearAccountQuotaSnapshotsMemo,
+  } = await import('../backend/telemetry/fork-account-snapshots.mjs');
+
+  const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), 'cockpit-sync-test-'));
+  try {
+    const accDb = new DatabaseSync(path.join(tmpDir, 'antigravity_accounts.sqlite'));
+    accDb.exec(`
+      CREATE TABLE summaries (
+        source INTEGER NOT NULL, position INTEGER NOT NULL,
+        account_id TEXT NOT NULL, email TEXT NOT NULL, name TEXT,
+        created_at INTEGER NOT NULL, last_used INTEGER NOT NULL,
+        plan_type TEXT
+      );
+    `);
+    accDb
+      .prepare('INSERT INTO summaries VALUES (0, 0, ?, ?, ?, ?, ?, ?)')
+      .run('aid-1', 'stale@example.com', 'Stale', 1000, 2000, 'Pro');
+    accDb
+      .prepare('INSERT INTO summaries VALUES (0, 1, ?, ?, ?, ?, ?, ?)')
+      .run('aid-2', 'new@example.com', 'New', 1000, 2000, 'Ultra');
+    accDb.close();
+
+    const obsMs = Date.UTC(2026, 11, 28, 0, 35, 0);
+    const rstWkMs = Date.UTC(2026, 11, 31, 18, 25, 0);
+    const rst5hMs = Date.UTC(2026, 11, 28, 5, 35, 0);
+
+    const histDb = new DatabaseSync(path.join(tmpDir, 'platform-quota-history-v1.sqlite'));
+    histDb.exec(`
+      CREATE TABLE quota_observations (
+        platform TEXT NOT NULL, account_id TEXT NOT NULL, account_created_at INTEGER NOT NULL,
+        metric TEXT NOT NULL, label TEXT NOT NULL, observed_at INTEGER NOT NULL,
+        remaining INTEGER NOT NULL, reset_at INTEGER
+      );
+    `);
+    const ins = histDb.prepare('INSERT INTO quota_observations VALUES (?, ?, ?, ?, ?, ?, ?, ?)');
+    ins.run('antigravity', 'aid-1', 1000, 'gemini-5h', '5h', obsMs, 80, rst5hMs);
+    ins.run('antigravity', 'aid-1', 1000, 'gemini-weekly', 'wk', obsMs, 65, rstWkMs);
+    ins.run('antigravity', 'aid-2', 1000, 'gemini-weekly', 'wk', obsMs, 100, obsMs + 7 * DAY_MS);
+    histDb.close();
+
+    clearAccountQuotaSnapshotsMemo();
+    const obsMap = readCockpitToolsQuotaObservations(tmpDir);
+    assert.equal(obsMap.size, 2);
+
+    const merged = mergeCockpitToolsObservationsIntoSnapshots(
+      [
+        {
+          email: 'stale@example.com',
+          fetchedAtMs: obsMs - 3600_000,
+          pools: [
+            {
+              poolKey: 'Gemini',
+              poolLabel: 'Gemini',
+              hasWeekly: true,
+              weeklyRemainingPct: 10,
+              weeklyRemainingFraction: 0.1,
+              weeklyResetTime: new Date(obsMs - 1000).toISOString(),
+              rateEstimate: { eqFullWeeklyTokens: 123_000_000 },
+            },
+          ],
+        },
+      ],
+      obsMap
+    );
+
+    assert.equal(merged.length, 2);
+    const updatedStale = merged.find((s) => s.email === 'stale@example.com');
+    assert.equal(updatedStale.fetchedAtMs, obsMs);
+    assert.equal(updatedStale.pools[0].weeklyRemainingPct, 65);
+    assert.equal(updatedStale.pools[0].weeklyResetTime, new Date(rstWkMs).toISOString());
+    assert.equal(updatedStale.pools[0].rateEstimate.eqFullWeeklyTokens, 123_000_000);
+
+    const addedNew = merged.find((s) => s.email === 'new@example.com');
+    assert.equal(addedNew.planName, 'Ultra');
+    assert.equal(addedNew.pools[0].weeklyRemainingPct, 100);
+  } finally {
+    clearAccountQuotaSnapshotsMemo();
+    fs.rmSync(tmpDir, { recursive: true, force: true });
+  }
+});

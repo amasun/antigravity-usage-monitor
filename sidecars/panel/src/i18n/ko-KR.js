@@ -1578,6 +1578,7 @@ export const I18N_MESSAGES_KO_KR = Object.freeze({
   "cons.forecastStatusTight": "부족 임박",
   "cons.forecastStatusRisk": "위험",
   "cons.forecastResetTag": "Quota resets on this day",
+  "cons.forecastStandby": "대기 중",
   "cons.forecastCycleDays": "{days}일 주기",
   "cons.forecastDetailDemand": "Est. demand",
   "cons.forecastDetailCovered": "Covered",

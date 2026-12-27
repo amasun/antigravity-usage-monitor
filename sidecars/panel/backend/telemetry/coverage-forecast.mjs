@@ -473,6 +473,7 @@ export function buildMultiAccountCoverageForecast({
         pool,
         rawFull,
         cycleDays,
+        fetchedAtMs: Number(snap?.fetchedAtMs || 0),
       });
     }
   }
@@ -495,12 +496,23 @@ export function buildMultiAccountCoverageForecast({
     const rawResetMs = fcParseIsoMs(
       item.pool.hasWeekly ? item.pool.weeklyResetTime || item.pool.resetTime : item.pool.resetTime
     );
+    const observedAtMs = Number(item.pool.observedAtMs || item.fetchedAtMs || 0);
     let remFrac = resolvePoolRemainingFraction(item.pool);
     let nextResetMs = rawResetMs;
+    let isStandby = false;
     if (nextResetMs !== null && nextResetMs <= nowMs) {
-      const steps = Math.floor((nowMs - nextResetMs) / cycleMs) + 1;
-      nextResetMs += steps * cycleMs;
+      nextResetMs = null;
       remFrac = 1;
+      isStandby = true;
+    } else if (
+      remFrac >= 0.999 &&
+      nextResetMs !== null &&
+      observedAtMs > 0 &&
+      Math.abs(nextResetMs - observedAtMs - cycleMs) <= 5 * 60_000
+    ) {
+      remFrac = 1;
+      nextResetMs = null;
+      isStandby = true;
     }
 
     const remainingTokens = Math.round(fullCycleTokens * remFrac);
@@ -516,11 +528,12 @@ export function buildMultiAccountCoverageForecast({
       fullCycleTokens,
       remainingTokens,
       nextResetMs,
+      isStandby,
     });
 
     const full5hTokens = resolvePoolRaw5hTokens(item.pool, fullCycleTokens);
-    const rem5hFrac = resolvePool5hRemainingFraction(item.pool);
-    const raw5hResetMs = fcParseIsoMs(item.pool.resetTime);
+    const rem5hFrac = isStandby ? 1 : resolvePool5hRemainingFraction(item.pool);
+    const raw5hResetMs = isStandby ? null : fcParseIsoMs(item.pool.resetTime);
     intradaySeeds.push({
       email: item.email,
       poolLabel,
@@ -544,6 +557,7 @@ export function buildMultiAccountCoverageForecast({
         remainingTokens: 0,
         fullCycleTokens: 0,
         nextResetMs: null,
+        isStandby: false,
       };
       accountSummaryMap.set(accKey, acc);
     }
@@ -553,6 +567,7 @@ export function buildMultiAccountCoverageForecast({
     if (nextResetMs !== null && (acc.nextResetMs === null || nextResetMs < acc.nextResetMs)) {
       acc.nextResetMs = nextResetMs;
     }
+    acc.isStandby = acc.nextResetMs === null && (acc.isStandby || isStandby);
   }
 
   const accounts = Array.from(accountSummaryMap.values()).map((acc) => ({

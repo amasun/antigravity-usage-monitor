@@ -490,7 +490,11 @@ export const CoverageForecastCalendar = defineComponent({
       const acctNodes = (Array.isArray(forecast.accounts) ? forecast.accounts : []).map((acc) => {
         const tierLabel = String(acc.planName || acc.tierName || 'Pro').replace(/^Google AI\s+/i, '');
         const cycleLabel = t('cons.forecastCycleDays', { days: acc.cycleDays || 7 });
-        const resetStr = acc.nextResetMs ? `↻ ${formatResetShort(acc.nextResetMs)}` : '—';
+        const resetStr = acc.nextResetMs
+          ? `↻ ${formatResetShort(acc.nextResetMs)}`
+          : acc.isStandby
+            ? t('cons.forecastStandby')
+            : '—';
         const remPct = Number(acc.remainingPct || 0);
         const acctTone = remPct <= 10 ? 'risk' : remPct <= 25 ? 'tight' : 'safe';
         return h('span', { className: 'cons-fc-acct-pill', title: acc.email }, [

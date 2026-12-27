@@ -1734,6 +1734,7 @@ export const I18N_MESSAGES_IT_IT = Object.freeze({
   'cons.forecastStatusTight': 'Stretto',
   'cons.forecastStatusRisk': 'Rischio',
   'cons.forecastResetTag': 'Reset',
+  'cons.forecastStandby': 'In attesa',
   'cons.forecastCycleDays': 'Ciclo {days}g',
   'cons.forecastDetailDemand': 'Domanda stimata',
   'cons.forecastDetailCovered': 'Copertura',

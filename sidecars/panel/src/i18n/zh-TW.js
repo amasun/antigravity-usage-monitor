@@ -1580,6 +1580,7 @@ export const I18N_MESSAGES_ZH_TW = Object.freeze({
   "cons.forecastStatusTight": "緊張",
   "cons.forecastStatusRisk": "有風險",
   "cons.forecastResetTag": "當日有帳號重置額度",
+  "cons.forecastStandby": "待啟用",
   "cons.forecastCycleDays": "{days}天週期",
   "cons.forecastDetailDemand": "預計需求",
   "cons.forecastDetailCovered": "可覆蓋",
