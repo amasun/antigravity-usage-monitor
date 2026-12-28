@@ -13,7 +13,20 @@ import {
   detectOsSystemProxySnapshot,
   inspectNetworkProxyRuntime,
 } from '../proxy/system-proxy.mjs';
-import { probeNetworkProxyDiagnostics } from '../proxy/tunnel.mjs';
+import {
+  NETWORK_PROXY_DEFAULT_PROBE_HOST,
+  NETWORK_PROXY_DEFAULT_PROBE_PORT,
+  probeNetworkProxyDiagnostics,
+} from '../proxy/tunnel.mjs';
+
+export const NETWORK_PROXY_PROBE_SERVICES = Object.freeze({
+  cloudcode: Object.freeze({
+    host: NETWORK_PROXY_DEFAULT_PROBE_HOST,
+    port: NETWORK_PROXY_DEFAULT_PROBE_PORT,
+  }),
+  oauth: Object.freeze({ host: 'oauth2.googleapis.com', port: 443 }),
+  userinfo: Object.freeze({ host: 'www.googleapis.com', port: 443 }),
+});
 
 export async function executeNetworkProxyGetAction(data = undefined, opts = {}) {
   const epCtx = resolveActionEndpoint(data, opts);
@@ -71,11 +84,22 @@ export async function executeNetworkProxyPostAction(data = undefined, opts = {})
 
   const cleanData = isPlainObject(data) ? stripEndpointField(data) : {};
   const action = String(cleanData.action || '').trim().toLowerCase();
-  const env = opts?.env || process.env;
-  const platform = opts?.platform || process.platform;
-  const currentSettings = loadSettings();
 
   if (action === 'test') {
+    const rawService = cleanData.service ?? '';
+    const service =
+      typeof rawService === 'string' ? (rawService || 'cloudcode').trim().toLowerCase() : '';
+    if (!Object.hasOwn(NETWORK_PROXY_PROBE_SERVICES, service)) {
+      return respond(400, { ok: false, error: 'invalid_service' });
+    }
+    const { host, port } = NETWORK_PROXY_PROBE_SERVICES[service];
+    const targetHost = opts?.targetHost ? String(opts.targetHost) : host;
+    const targetPort = opts?.targetHost && opts.targetPort ? Number(opts.targetPort) : port;
+    const target = `${targetHost}:${targetPort}`;
+
+    const env = opts?.env || process.env;
+    const platform = opts?.platform || process.platform;
+    const currentSettings = loadSettings();
     const mode =
       cleanData.mode !== undefined
         ? normalizeNetworkProxyMode(cleanData.mode)
@@ -98,6 +122,8 @@ export async function executeNetworkProxyPostAction(data = undefined, opts = {})
         return respond(200, {
           ok: false,
           stage: 'system',
+          service,
+          target,
           tcpOk: false,
           tunnelOk: false,
           errorCode: 'system_proxy_unavailable',
@@ -112,11 +138,8 @@ export async function executeNetworkProxyPostAction(data = undefined, opts = {})
     }
     const probeFn =
       typeof opts?.probeProxyFn === 'function' ? opts.probeProxyFn : probeNetworkProxyDiagnostics;
-    const probed = await probeFn(targetProxyUrl, {
-      ...(opts?.targetHost ? { targetHost: String(opts.targetHost) } : {}),
-      ...(opts?.targetPort ? { targetPort: Number(opts.targetPort) } : {}),
-    });
-    return respond(200, probed);
+    const probed = await probeFn(targetProxyUrl, { targetHost, targetPort });
+    return respond(200, { ...probed, service, target });
   }
 
   return respond(400, { ok: false, error: 'unsupported_action' });

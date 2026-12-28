@@ -1236,6 +1236,7 @@ export const I18N_MESSAGES_ZH_CN = Object.freeze({
   'settings.oth.proxySystemMissing': '未检测到已启用的系统代理，请检查代理软件或改用手动模式',
   'settings.oth.proxyServerLabel': '代理服务器',
   'settings.oth.proxyProtocolAria': '代理协议',
+  'settings.oth.proxyProbeTargetAria': '探测目标服务',
   'settings.oth.proxyHostPlaceholder': '127.0.0.1（支持粘贴完整 URL）',
   'settings.oth.proxyPortPlaceholder': '端口',
   'settings.oth.proxyBypassLabel': '直连绕过列表（逗号分隔）',

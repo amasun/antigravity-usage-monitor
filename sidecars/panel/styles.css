@@ -13900,6 +13900,20 @@ html[data-standalone="true"] .app-shell {
   flex-shrink: 0;
 }
 
+.proxy-service-select {
+  flex-shrink: 0;
+  min-width: 96px;
+}
+
+.proxy-service-select .select-trigger {
+  min-height: calc(26px * var(--ui-font-scale, 1));
+  height: auto;
+  padding: 2px 8px;
+  border: none;
+  background: var(--modern-surface-subtle);
+  font-size: var(--fs-md);
+}
+
 .settings-proxy-panel .btn-primary,
 .settings-proxy-panel .btn-secondary {
   min-height: calc(26px * var(--ui-font-scale, 1));

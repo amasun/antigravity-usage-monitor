@@ -1195,6 +1195,7 @@ export const I18N_MESSAGES_ZH_TW = Object.freeze({
   "settings.oth.proxySystemMissing": "未偵測到已啟用的系統代理，請檢查代理軟體或改用手動模式",
   "settings.oth.proxyServerLabel": "代理伺服器",
   "settings.oth.proxyProtocolAria": "代理協定",
+  "settings.oth.proxyProbeTargetAria": "探測目標服務",
   "settings.oth.proxyHostPlaceholder": "127.0.0.1（支援貼上完整 URL）",
   "settings.oth.proxyPortPlaceholder": "連接埠",
   "settings.oth.proxyBypassLabel": "直連繞過清單（逗號分隔）",

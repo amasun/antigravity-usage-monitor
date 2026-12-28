@@ -1236,6 +1236,7 @@ export const I18N_MESSAGES_EN_US = Object.freeze({
   'settings.oth.proxySystemMissing': 'No active OS system proxy detected. Enable your proxy client or switch to Manual mode',
   'settings.oth.proxyServerLabel': 'Proxy Server',
   'settings.oth.proxyProtocolAria': 'Proxy Protocol',
+  'settings.oth.proxyProbeTargetAria': 'Probe Target Service',
   'settings.oth.proxyHostPlaceholder': '127.0.0.1 (or paste full URL)',
   'settings.oth.proxyPortPlaceholder': 'Port',
   'settings.oth.proxyBypassLabel': 'Bypass List (comma-separated)',

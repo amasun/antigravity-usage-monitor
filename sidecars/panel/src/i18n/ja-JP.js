@@ -1195,6 +1195,7 @@ export const I18N_MESSAGES_JA_JP = Object.freeze({
   "settings.oth.proxySystemMissing": "有効なシステムプロキシが見つかりません。プロキシクライアントを確認するか手動モードを使用してください",
   "settings.oth.proxyServerLabel": "プロキシサーバー",
   "settings.oth.proxyProtocolAria": "プロキシプロトコル",
+  "settings.oth.proxyProbeTargetAria": "接続確認の対象サービス",
   "settings.oth.proxyHostPlaceholder": "127.0.0.1（完全な URL の貼り付け可）",
   "settings.oth.proxyPortPlaceholder": "ポート",
   "settings.oth.proxyBypassLabel": "バイパスリスト（カンマ区切り）",
