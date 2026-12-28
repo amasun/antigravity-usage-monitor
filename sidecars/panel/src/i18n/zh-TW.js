@@ -1563,9 +1563,10 @@ export const I18N_MESSAGES_ZH_TW = Object.freeze({
   // Fork custom keys
   "ctx.compactBtn": "壓縮",
   "ctx.compactTitle": "一鍵發送 /compact 壓縮目前會話上下文",
-  "ctx.compactRunningHint": "會話執行中，請等待目前回覆完成後再壓縮",
+  "ctx.compactRunningHint": "任務執行中，點擊將 /compact 加入排隊佇列",
   "ctx.compactSending": "發送中...",
   "ctx.compactSent": "已發送 /compact",
+  "ctx.compactQueued": "已排隊 /compact",
   "ctx.compactDraftCopied": "輸入框有草稿，已複製 /compact",
   "ctx.compactCopied": "已複製 /compact",
   "ctx.compactFailed": "請手動輸入 /compact",

@@ -264,7 +264,8 @@ export function createTriggerCompactExpression({ cascadeId = '', command = '/com
               btn.getAttribute?.('title') || '',
               btn.textContent || '',
             ].join(' ').trim();
-            if (btn.getAttribute?.('type') === 'submit' || /\\b(send|submit)\\b|发送|提交/i.test(hint)) {
+            if (/\\b(stop|cancel|abort|pause)\\b|停止|取消|中止|暂停/i.test(hint)) continue;
+            if (btn.getAttribute?.('type') === 'submit' || /\\b(send|submit|queue)\\b|发送|提交|排队/i.test(hint)) {
               btn.click?.();
               submitted = true;
               break;

@@ -426,11 +426,15 @@ export const ContextWindowWidget = defineComponent({
               }
               patchAttr(ctxCompactBtn, 'disabled', true);
               patchText(ctxCompactLabelEl, t('ctx.compactSending'));
+              const wasRunning = Boolean(
+                latestData?.activeConversation?.isRunning ||
+                  latestData?.activeConversation?.status === 'running'
+              );
               try {
                 const cascadeId = String(latestData?.activeConversation?.cascadeId || '').trim();
                 const res = await triggerCompactCommandAction({ cascadeId });
                 if (res?.ok) {
-                  compactFeedbackKey = 'ctx.compactSent';
+                  compactFeedbackKey = wasRunning ? 'ctx.compactQueued' : 'ctx.compactSent';
                 } else if (res?.reason === 'composer_not_empty') {
                   compactFeedbackKey = res.copiedToClipboard
                     ? 'ctx.compactDraftCopied'
@@ -447,15 +451,7 @@ export const ContextWindowWidget = defineComponent({
                 patchText(ctxCompactLabelEl, t(compactFeedbackKey));
               } finally {
                 isCompactSending = false;
-                if (latestData) {
-                  const activeRun = Boolean(
-                    latestData.activeConversation?.isRunning ||
-                      latestData.activeConversation?.status === 'running'
-                  );
-                  patchAttr(ctxCompactBtn, 'disabled', activeRun);
-                } else {
-                  patchAttr(ctxCompactBtn, 'disabled', false);
-                }
+                patchAttr(ctxCompactBtn, 'disabled', false);
                 compactFeedbackTimer = setTimeout(() => {
                   compactFeedbackTimer = null;
                   compactFeedbackKey = '';
@@ -1184,7 +1180,7 @@ export const ContextWindowWidget = defineComponent({
           'is-danger': usedPct >= 88,
         });
         if (!isCompactSending) {
-          patchAttr(ctxCompactBtn, 'disabled', isConvRunning);
+          patchAttr(ctxCompactBtn, 'disabled', false);
           const hintKey = isConvRunning ? 'ctx.compactRunningHint' : 'ctx.compactTitle';
           patchAttr(ctxCompactBtn, 'title', t(hintKey));
           patchAttr(ctxCompactBtn, 'aria-label', t(hintKey));

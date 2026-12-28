@@ -514,13 +514,17 @@ export function mountWindowOverlay() {
           }
           patchAttr(topbarCompactBtn, 'disabled', true);
           patchText(topbarCompactLabel, t('ctx.compactSending'));
+          const wasRunning = Boolean(
+            telemetryStore.getState().telemetry?.activeConversation?.isRunning ||
+              telemetryStore.getState().telemetry?.activeConversation?.status === 'running'
+          );
           try {
             const cid = String(
               telemetryStore.getState().telemetry?.activeConversation?.cascadeId || ''
             ).trim();
             const res = await triggerCompactCommandAction({ cascadeId: cid });
             if (res?.ok) {
-              topbarCompactFeedbackKey = 'ctx.compactSent';
+              topbarCompactFeedbackKey = wasRunning ? 'ctx.compactQueued' : 'ctx.compactSent';
             } else if (res?.reason === 'composer_not_empty') {
               topbarCompactFeedbackKey = res.copiedToClipboard
                 ? 'ctx.compactDraftCopied'
@@ -1169,14 +1173,15 @@ export function mountWindowOverlay() {
       }
 
       const showQuickCompact =
-        (slotCtx.usedPct >= 75 && !slotCtx.isRunning) ||
+        slotCtx.usedPct >= 75 ||
         isTopbarCompacting ||
         Boolean(topbarCompactFeedbackKey);
       patchAttr(topbarCompactBtn, 'hidden', !showQuickCompact);
       if (showQuickCompact) {
+        const hintKey = slotCtx.isRunning ? 'ctx.compactRunningHint' : 'ctx.compactTitle';
         patchClasses(topbarCompactBtn, { 'is-danger': slotCtx.usedPct >= 88 });
-        patchAttr(topbarCompactBtn, 'title', t('ctx.compactTitle'));
-        patchAttr(topbarCompactBtn, 'aria-label', t('ctx.compactTitle'));
+        patchAttr(topbarCompactBtn, 'title', t(hintKey));
+        patchAttr(topbarCompactBtn, 'aria-label', t(hintKey));
         if (!isTopbarCompacting) {
           patchText(
             topbarCompactLabel,

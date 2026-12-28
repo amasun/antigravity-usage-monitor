@@ -227,6 +227,7 @@ test('ContextWindowWidget renders compact button in interactive mode with warn/d
     assert.equal(btn.classList.contains('is-warn'), true);
     assert.equal(btn.classList.contains('is-danger'), false);
     assert.equal(btn.hasAttribute('disabled'), false);
+    const idleTitle = btn.getAttribute('title');
 
     interactive.refs.update({
       data: {
@@ -238,7 +239,8 @@ test('ContextWindowWidget renders compact button in interactive mode with warn/d
       },
     });
     assert.equal(btn.classList.contains('is-danger'), true);
-    assert.equal(btn.hasAttribute('disabled'), true);
+    assert.equal(btn.hasAttribute('disabled'), false, 'Compact button must stay clickable while running so it can queue');
+    assert.notEqual(btn.getAttribute('title'), idleTitle, 'Running state should update title to queue hint');
     interactive.destroy();
 
     const hoverHud = ContextWindowWidget({ interactiveInspector: false });
@@ -247,4 +249,74 @@ test('ContextWindowWidget renders compact button in interactive mode with warn/d
   } finally {
     globalThis.document = prevDoc;
   }
+});
+
+test('createTriggerCompactExpression skips Stop/Cancel buttons and clicks Queue or falls back to Enter when running', async () => {
+  const runWithButtons = async (setupButtons) => {
+    const { document: doc } = createMockDom();
+    const editor = doc.createElement('div');
+    editor.setAttribute('contenteditable', 'true');
+    editor.setAttribute('role', 'textbox');
+    editor.getBoundingClientRect = () => ({ left: 20, top: 400, right: 520, bottom: 448, width: 500, height: 48 });
+
+    const composerBox = doc.createElement('div');
+    composerBox.getBoundingClientRect = () => ({ left: 10, top: 380, right: 540, bottom: 490, width: 530, height: 110 });
+    composerBox.appendChild(editor);
+    const state = setupButtons(doc, composerBox, editor);
+    doc.body.appendChild(composerBox);
+
+    const expr = createTriggerCompactExpression({ cascadeId: 'conv-run', command: '/compact' });
+    const ctx = vm.createContext({
+      document: doc,
+      window: { getSelection: () => null },
+      setTimeout,
+      Event: globalThis.Event || class { constructor(type) { this.type = type; } },
+      InputEvent: globalThis.InputEvent || class { constructor(type) { this.type = type; } },
+      KeyboardEvent: globalThis.KeyboardEvent || class { constructor(type, init = {}) { this.type = type; this.key = init.key; } },
+      getComputedStyle: () => ({ display: 'block', visibility: 'visible', opacity: '1' }),
+    });
+    const res = await vm.runInContext(expr, ctx);
+    return { res, state, editor };
+  };
+
+  // 1. Stop button (even with type="submit") + Queue button -> never clicks Stop, clicks Queue
+  const queueCase = await runWithButtons((doc, box) => {
+    const state = { stopClicks: 0, queueClicks: 0 };
+    const stopBtn = doc.createElement('button');
+    stopBtn.setAttribute('type', 'submit');
+    stopBtn.setAttribute('aria-label', 'Stop generation');
+    stopBtn.click = () => { state.stopClicks += 1; };
+
+    const queueBtn = doc.createElement('button');
+    queueBtn.setAttribute('type', 'button');
+    queueBtn.setAttribute('aria-label', 'Queue message');
+    queueBtn.click = () => { state.queueClicks += 1; };
+
+    box.appendChild(stopBtn);
+    box.appendChild(queueBtn);
+    return state;
+  });
+  assert.equal(queueCase.res.ok, true);
+  assert.equal(queueCase.res.submitted, true);
+  assert.equal(queueCase.state.stopClicks, 0);
+  assert.equal(queueCase.state.queueClicks, 1);
+
+  // 2. Only Stop button exists -> never clicks Stop, falls back to Enter keydown on editor
+  const enterCase = await runWithButtons((doc, box, editor) => {
+    const state = { stopClicks: 0, enterKeys: 0 };
+    const stopBtn = doc.createElement('button');
+    stopBtn.setAttribute('type', 'submit');
+    stopBtn.setAttribute('title', '停止生成');
+    stopBtn.click = () => { state.stopClicks += 1; };
+    box.appendChild(stopBtn);
+
+    editor.addEventListener('keydown', (ev) => {
+      if (ev?.key === 'Enter') state.enterKeys += 1;
+    });
+    return state;
+  });
+  assert.equal(enterCase.res.ok, true);
+  assert.equal(enterCase.res.submitted, true);
+  assert.equal(enterCase.state.stopClicks, 0);
+  assert.equal(enterCase.state.enterKeys, 1);
 });
