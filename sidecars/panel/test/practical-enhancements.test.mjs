@@ -2142,8 +2142,13 @@ test('Feature 14: compact vertical ActionMenu replaces export bars, backend expo
   xlsxItem.dispatchEvent({ type: 'click', stopPropagation: () => {} });
   assert.equal(menu.refs.isOpen(), false);
 
-  await new Promise((r) => setTimeout(r, 15));
-  const exportCall = apiCalls.find((c) => String(c.url).includes('/api/export-file'));
+  const waitDeadline = Date.now() + 500;
+  let exportCall = null;
+  while (Date.now() < waitDeadline) {
+    exportCall = apiCalls.find((c) => String(c.url).includes('/api/export-file'));
+    if (exportCall) break;
+    await new Promise((r) => setTimeout(r, 15));
+  }
   assert.ok(exportCall, 'XLSX menu item posts to /api/export-file');
   assert.equal(exportCall.body.encoding, 'base64');
   assert.match(exportCall.body.filename, /^用量统计-近7天-\d{8}-\d{4}\.xlsx$/);

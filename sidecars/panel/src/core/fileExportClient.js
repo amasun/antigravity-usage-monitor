@@ -10,7 +10,7 @@ import { showUiToast } from '../store/uiStore.js';
 import { isWindowOverlayMode } from './httpClient.js';
 import { requestLocalFileExport, requestExportReveal } from '../api/exportApi.js';
 import { triggerBlobDownload, copyPlainTextToClipboard } from './browserIO.js';
-import { uint8ArrayToBase64 } from './xlsxBuilder.js';
+import { compressZipStoreArchive, uint8ArrayToBase64 } from './xlsxBuilder.js';
 
 function isHostEmbeddedWebview() {
   if (typeof window === 'undefined') return false;
@@ -199,16 +199,19 @@ export async function exportBinaryFileWithFeedback(
     showUiToast({ message: t('export.failed'), tone: 'warn', durationMs: 3600 });
     return { ok: false, mode: 'failed' };
   }
+  const isXlsx =
+    safeName.toLowerCase().endsWith('.xlsx') || String(mimeType || '').includes('spreadsheetml');
+  const finalBytes = isXlsx ? await compressZipStoreArchive(bytes) : bytes;
   return runExportPipelineWithFeedback({
     safeName,
     mimeType,
     backendPayload: {
       filename: safeName,
-      content: uint8ArrayToBase64(bytes),
+      content: uint8ArrayToBase64(finalBytes),
       encoding: 'base64',
       mimeType,
     },
-    writablePayload: bytes,
+    writablePayload: finalBytes,
   });
 }
 
