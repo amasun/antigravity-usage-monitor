@@ -545,13 +545,14 @@ export function createSafetyMonitorScanner({
     return { count, p50Ms: nearestRank(50), p95Ms: nearestRank(95), maxMs: nearestRank(100) };
   }
 
-  function summarizeReviewWindow(sinceMs, untilMs) {
+  function summarizeReviewWindow(sinceMs, untilMs, sortedMinuteKeys) {
     const summary = summarizeSafetyMonitorWindow(
       minuteBuckets,
       recentHeavyEvents,
       sinceMs,
       untilMs,
-      discoveredModelAliases
+      discoveredModelAliases,
+      sortedMinuteKeys
     );
     const light = [];
     const heavy = [];
@@ -586,15 +587,20 @@ export function createSafetyMonitorScanner({
   }
 
   function buildSnapshot(nowMs, sourceCount) {
-    const w5h = summarizeReviewWindow(nowMs - SM_FIVE_HOURS_MS, nowMs);
-    const w24h = summarizeReviewWindow(nowMs - SM_DAY_MS, nowMs);
-    const w7d = summarizeReviewWindow(nowMs - SM_RETENTION_MS, nowMs);
+    const sortedMinuteKeys = Object.keys(minuteBuckets)
+      .map(Number)
+      .filter(Number.isFinite)
+      .sort((a, b) => a - b);
+    const w5h = summarizeReviewWindow(nowMs - SM_FIVE_HOURS_MS, nowMs, sortedMinuteKeys);
+    const w24h = summarizeReviewWindow(nowMs - SM_DAY_MS, nowMs, sortedMinuteKeys);
+    const w7d = summarizeReviewWindow(nowMs - SM_RETENTION_MS, nowMs, sortedMinuteKeys);
     const w15m = summarizeSafetyMonitorWindow(
       minuteBuckets,
       recentHeavyEvents,
       nowMs - 15 * 60 * 1000,
       nowMs,
-      discoveredModelAliases
+      discoveredModelAliases,
+      sortedMinuteKeys
     );
 
     const has429Fallback =
@@ -624,6 +630,7 @@ export function createSafetyMonitorScanner({
       recentHeavyEvents,
       recentReviewEvents,
       minuteBuckets,
+      sortedMinuteKeys,
       discoveredModelAliases,
     };
   }

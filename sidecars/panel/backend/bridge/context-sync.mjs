@@ -4,7 +4,12 @@ import { LOCAL_ENDPOINT_ID } from '../../shared/window-bridge-protocol.mjs';
 import { getRegisteredRemoteEndpoint } from '../upstream/endpoints.mjs';
 import { lsRuntimeEndpoint } from '../core/environment.mjs';
 import { callLsRpc, getContextModelCatalog } from '../upstream/rpc.mjs';
-import { createContextWindowSyncExpression, getContextWindowModels, resolveContextWindowRules } from '../settings/schema.mjs';
+import {
+  createContextWindowHeartbeatExpression,
+  createContextWindowSyncExpression,
+  getContextWindowModels,
+  resolveContextWindowRules,
+} from '../settings/schema.mjs';
 import {
   createHostI18nApplyExpression,
   createHostI18nCollectExpression,
@@ -163,6 +168,32 @@ export function createWindowContextSync({
         );
       }
 
+      const evaluateContextSync = async (wsUrl, prefs, bootId, fallback, allowRemote, override) => {
+        if (appliedContextWindowWsUrls.has(wsUrl)) {
+          const hbExpr = createContextWindowHeartbeatExpression(
+            prefs,
+            bootId,
+            fallback,
+            allowRemote,
+            override
+          );
+          try {
+            const hbRes = await evaluateOnTarget(wsUrl, hbExpr);
+            if (hbRes && hbRes.needsFullInject !== true) return hbRes;
+          } catch {
+            // 心跳异常回退完整注入
+          }
+        }
+        const fullExpr = createContextWindowSyncExpression(
+          prefs,
+          bootId,
+          fallback,
+          allowRemote,
+          override
+        );
+        return evaluateOnTarget(wsUrl, fullExpr);
+      };
+
       const ctxEvalTasks = [];
       const seenCtxUrls = new Set();
       for (const target of targets) {
@@ -170,34 +201,21 @@ export function createWindowContextSync({
         const wsUrl = String(target.webSocketDebuggerUrl || '').trim();
         if (!wsUrl || seenCtxUrls.has(wsUrl)) continue;
         seenCtxUrls.add(wsUrl);
-        let expr;
         if (!needsAnyCdpContext) {
-          expr = createContextWindowSyncExpression({}, contextState.contextWindowBootId, {}, true, null);
+          ctxEvalTasks.push(evaluateContextSync(wsUrl, {}, contextState.contextWindowBootId, {}, true, null));
         } else if (pinMainBackToDefaults) {
-          // 仅启用子代理与蜂群时：本地主窗口显式回填上游默认上限把主代理钉回默认；远端主窗口不注入覆盖
-          expr = target.isRemoteEndpoint
-            ? createContextWindowSyncExpression({}, contextState.contextWindowBootId, {}, true, null)
-            : createContextWindowSyncExpression(
-                contextWindows,
-                contextState.contextWindowBootId,
-                pinBackRules,
-                true,
-                pinBackRules
-              );
+          ctxEvalTasks.push(
+            target.isRemoteEndpoint
+              ? evaluateContextSync(wsUrl, {}, contextState.contextWindowBootId, {}, true, null)
+              : evaluateContextSync(wsUrl, contextWindows, contextState.contextWindowBootId, pinBackRules, true, pinBackRules)
+          );
         } else {
           const epFallback =
             target.isRemoteEndpoint && target.endpointId
               ? remoteFallbackRulesById.get(target.endpointId) || localFallbackRules
               : localFallbackRules;
-          expr = createContextWindowSyncExpression(
-            contextWindows,
-            contextState.contextWindowBootId,
-            epFallback,
-            true,
-            null
-          );
+          ctxEvalTasks.push(evaluateContextSync(wsUrl, contextWindows, contextState.contextWindowBootId, epFallback, true, null));
         }
-        ctxEvalTasks.push(evaluateOnTarget(wsUrl, expr));
         if (needsAnyCdpContext) {
           appliedContextWindowWsUrls.add(wsUrl);
         } else {
@@ -212,41 +230,34 @@ export function createWindowContextSync({
           seenCtxUrls.add(chatUrl);
           if (needsAnyCdpContext && target.skipOverlayInjection) {
             if (appliedContextWindowWsUrls.has(chatUrl)) {
-              const clearExpr = createContextWindowSyncExpression(
-                {},
-                contextState.contextWindowBootId,
-                {},
-                false,
-                null
-              );
-              ctxEvalTasks.push(evaluateOnTarget(chatUrl, clearExpr));
+              ctxEvalTasks.push(evaluateContextSync(chatUrl, {}, contextState.contextWindowBootId, {}, false, null));
               appliedContextWindowWsUrls.delete(chatUrl);
             }
             continue;
           }
           const isRemoteChat = Boolean(chatTarget.isRemoteEndpoint && chatTarget.endpointId);
-          const ideChatExpr = !needsAnyCdpContext
-            ? createContextWindowSyncExpression({}, contextState.contextWindowBootId, {}, false, null)
-            : pinMainBackToDefaults
-              ? isRemoteChat
-                ? createContextWindowSyncExpression({}, contextState.contextWindowBootId, {}, false, null)
-                : createContextWindowSyncExpression(
-                    contextWindows,
-                    contextState.contextWindowBootId,
-                    pinBackRules,
-                    false,
-                    pinBackRules
-                  )
-              : createContextWindowSyncExpression(
-                  contextWindows,
-                  contextState.contextWindowBootId,
-                  isRemoteChat
-                    ? remoteFallbackRulesById.get(chatTarget.endpointId) || localFallbackRules
-                    : localFallbackRules,
-                  false,
-                  null
-                );
-          ctxEvalTasks.push(evaluateOnTarget(chatUrl, ideChatExpr));
+          if (!needsAnyCdpContext) {
+            ctxEvalTasks.push(evaluateContextSync(chatUrl, {}, contextState.contextWindowBootId, {}, false, null));
+          } else if (pinMainBackToDefaults) {
+            ctxEvalTasks.push(
+              isRemoteChat
+                ? evaluateContextSync(chatUrl, {}, contextState.contextWindowBootId, {}, false, null)
+                : evaluateContextSync(chatUrl, contextWindows, contextState.contextWindowBootId, pinBackRules, false, pinBackRules)
+            );
+          } else {
+            ctxEvalTasks.push(
+              evaluateContextSync(
+                chatUrl,
+                contextWindows,
+                contextState.contextWindowBootId,
+                isRemoteChat
+                  ? remoteFallbackRulesById.get(chatTarget.endpointId) || localFallbackRules
+                  : localFallbackRules,
+                false,
+                null
+              )
+            );
+          }
           if (needsAnyCdpContext) {
             appliedContextWindowWsUrls.add(chatUrl);
           } else {

@@ -877,6 +877,9 @@ export async function syncHostContextWindows(
   }
   state.preferences = rules;
   state.fallbackRules = safeFallback;
+  if (!state.sync) {
+    state.sync = (p, b, fb, ar, ov) => syncHostContextWindows(p, b, key, fb, ar, ov);
+  }
   clearTimeout(state.timer);
   state.timer = setTimeout(() => state.dispose(), 15000);
 
@@ -929,6 +932,26 @@ export async function syncHostContextWindows(
     ? resolveContextWindowRules(models, state.preferences)
     : { ...state.fallbackRules };
   return { attached: Boolean(state.isAttached?.()), ruleCount: Object.keys(state.rules).length };
+}
+
+export function createContextWindowHeartbeatExpression(
+  preferences,
+  bootId,
+  fallbackRules = {},
+  allowRemoteHost = false,
+  overrideRules = null
+) {
+  const safeOverride =
+    overrideRules && typeof overrideRules === 'object' && !Array.isArray(overrideRules)
+      ? overrideRules
+      : null;
+  return `(() => {
+    const st = window[${JSON.stringify(CONTEXT_WINDOWS_GLOBAL_KEY)}];
+    if (!st || typeof st.sync !== 'function' || st.bootId !== ${JSON.stringify(bootId)} || !st.isAttached?.()) {
+      return { needsFullInject: true };
+    }
+    return st.sync(${JSON.stringify(preferences)}, ${JSON.stringify(bootId)}, ${JSON.stringify(fallbackRules || {})}, ${JSON.stringify(Boolean(allowRemoteHost))}, ${JSON.stringify(safeOverride)});
+  })()`;
 }
 
 export function createContextWindowSyncExpression(

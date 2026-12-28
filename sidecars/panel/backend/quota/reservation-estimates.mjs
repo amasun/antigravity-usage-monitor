@@ -334,7 +334,7 @@ export function qrComputeObservedCycleSafetyPct(
   if (rate <= 0) return { estPct: 0, latestEventMs: 0, heavyCalls: 0 };
   const winMs = win === 'weekly' ? 7 * 24 * 60 * 60 * 1000 : 5 * 60 * 60 * 1000;
   const cycleStartMs = safeResetMs > 0 ? Math.max(0, safeResetMs - winMs) : Math.max(0, nowMs - winMs);
-  const summary = summarizeSafetyMonitorForAccountQuota(safetyMonitor.minuteBuckets, safetyMonitor.recentHeavyEvents, cycleStartMs, nowMs, { accountScope, allowUntagged });
+  const summary = summarizeSafetyMonitorForAccountQuota(safetyMonitor.minuteBuckets, safetyMonitor.recentHeavyEvents, cycleStartMs, nowMs, { accountScope, allowUntagged, sortedMinuteKeys: safetyMonitor.sortedMinuteKeys || null });
   if (!summary || (summary.heavyCalls <= 0 && summary.flashLiteCalls <= 0)) return { estPct: 0, latestEventMs: 0, heavyCalls: 0 };
   const heavyUsd = summary.heavyTrajChars > 0
     ? (summary.heavyTrajChars / 1_000_000 / QR_SAFETY_CHARS_PER_TOKEN_EST) * QR_SAFETY_SONAR_INPUT_USD_PER_MTOK

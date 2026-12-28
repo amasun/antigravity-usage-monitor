@@ -78,6 +78,25 @@ export function appendSafetyModelsToBreakdown(baseBreakdown, safetyRange, poolFi
   return [...base, ...safetyModels];
 }
 
+const safetyStepSpanCache = new WeakMap();
+
+function getCachedStepTimeSpan(list) {
+  let cached = safetyStepSpanCache.get(list);
+  if (cached) return cached;
+  let minMs = Infinity;
+  let maxMs = 0;
+  for (let i = 0; i < list.length; i += 1) {
+    const ts = Number(list[i]?.createdAtMs) || 0;
+    if (ts > 0) {
+      if (ts < minMs) minMs = ts;
+      if (ts > maxMs) maxMs = ts;
+    }
+  }
+  cached = { minMs, maxMs };
+  safetyStepSpanCache.set(list, cached);
+  return cached;
+}
+
 export function attachSafetyReviewsToActiveConversation(
   activeConversation,
   {
@@ -117,16 +136,24 @@ export function attachSafetyReviewsToActiveConversation(
   let minSpanMs = Infinity;
   let maxSpanMs = 0;
   for (let a = 0; a < agentStepLists.length; a += 1) {
-    const list = agentStepLists[a].steps;
-    for (let i = 0; i < list.length; i += 1) {
-      const ts = Number(list[i]?.createdAtMs) || 0;
-      if (ts > 0) {
-        if (ts < minSpanMs) minSpanMs = ts;
-        if (ts > maxSpanMs) maxSpanMs = ts;
-      }
+    const span = getCachedStepTimeSpan(agentStepLists[a].steps);
+    if (span.maxMs > 0) {
+      if (span.minMs < minSpanMs) minSpanMs = span.minMs;
+      if (span.maxMs > maxSpanMs) maxSpanMs = span.maxMs;
     }
   }
   if (!(maxSpanMs > 0) || !Number.isFinite(minSpanMs)) return activeConversation;
+
+  const minBound = minSpanMs - 500;
+  const maxBound = maxSpanMs + 180_000;
+  const overlappingReviews = [];
+  for (let i = 0; i < reviewEvents.length; i += 1) {
+    const ev = reviewEvents[i];
+    if (!ev) continue;
+    const anchor = Number(ev.startedAtMs) > 0 ? Number(ev.startedAtMs) : Number(ev.tsMs) || 0;
+    if (anchor >= minBound && anchor <= maxBound) overlappingReviews.push(ev);
+  }
+  if (overlappingReviews.length === 0) return activeConversation;
 
   const otherActiveIntervals = collectExternalActiveToolIntervals({
     activeFamilyCascadeIds,
@@ -135,7 +162,7 @@ export function attachSafetyReviewsToActiveConversation(
     minSpanMs,
     maxSpanMs,
   });
-  const matchedByStep = correlateSafetyReviewsToSteps(agentStepLists, reviewEvents, {
+  const matchedByStep = correlateSafetyReviewsToSteps(agentStepLists, overlappingReviews, {
     otherActiveIntervals,
     modelAliases: safetyMonitorSnapshot?.discoveredModelAliases || null,
   });

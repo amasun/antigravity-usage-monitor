@@ -28,6 +28,7 @@ const cloudSummariesState = {
   accountKey: '',
   summariesByLower: new Map(),
   summariesObj: CLOUD_SUMMARIES_EMPTY_OBJ,
+  summariesObjDirty: false,
   revision: 0,
   hasInitialSnapshot: false,
   hasCurrentStreamSnapshot: false,
@@ -41,6 +42,91 @@ const cloudSummariesState = {
   streamRunId: 0,
   initialWaitResolvers: [],
 };
+
+export function createConnectFrameDecoder(maxFrameBytes = CLOUD_SUMMARIES_MAX_FRAME_BYTES) {
+  const headerBuf = Buffer.allocUnsafe(5);
+  let headerLen = 0;
+  let frameFlags = 0;
+  let frameLen = -1;
+  let frameBuf = null;
+  let frameOffset = 0;
+
+  return {
+    push(inputChunk) {
+      const chunk = Buffer.isBuffer(inputChunk) ? inputChunk : Buffer.from(inputChunk || []);
+      const frames = [];
+      let pos = 0;
+      while (pos < chunk.length) {
+        if (frameLen < 0) {
+          const need = 5 - headerLen;
+          const take = Math.min(need, chunk.length - pos);
+          chunk.copy(headerBuf, headerLen, pos, pos + take);
+          headerLen += take;
+          pos += take;
+          if (headerLen < 5) break;
+          frameFlags = headerBuf[0];
+          frameLen = headerBuf.readUInt32BE(1);
+          headerLen = 0;
+          if (frameLen > maxFrameBytes) {
+            throw new Error(`Connect stream frame exceeds limit (${frameLen} bytes)`);
+          }
+          if ((frameFlags & 1) !== 0) {
+            throw new Error('Compressed Connect stream frame is unsupported');
+          }
+          if (frameLen === 0) {
+            frames.push({ flags: frameFlags, endStream: (frameFlags & 2) !== 0, message: {} });
+            frameLen = -1;
+            continue;
+          }
+          // Fast zero-copy path when the full frame is already contiguous inside this chunk
+          if (chunk.length - pos >= frameLen) {
+            const rawSlice = chunk.subarray(pos, pos + frameLen);
+            pos += frameLen;
+            let message = {};
+            const text = rawSlice.toString('utf8').trim();
+            if (text) message = JSON.parse(text);
+            frames.push({ flags: frameFlags, endStream: (frameFlags & 2) !== 0, message });
+            frameLen = -1;
+            continue;
+          }
+          frameBuf = Buffer.allocUnsafe(frameLen);
+          frameOffset = 0;
+        }
+        const remaining = frameLen - frameOffset;
+        const copyLen = Math.min(remaining, chunk.length - pos);
+        chunk.copy(frameBuf, frameOffset, pos, pos + copyLen);
+        frameOffset += copyLen;
+        pos += copyLen;
+        if (frameOffset === frameLen) {
+          let message = {};
+          const text = frameBuf.toString('utf8').trim();
+          if (text) message = JSON.parse(text);
+          frames.push({ flags: frameFlags, endStream: (frameFlags & 2) !== 0, message });
+          frameBuf = null;
+          frameOffset = 0;
+          frameLen = -1;
+        }
+      }
+      return frames;
+    },
+  };
+}
+
+export function materializeCloudSummariesObj(state) {
+  if (!state || !(state.summariesByLower instanceof Map)) return CLOUD_SUMMARIES_EMPTY_OBJ;
+  if (!state.summariesObjDirty && state.summariesObj) return state.summariesObj;
+  if (state.summariesByLower.size === 0) {
+    state.summariesObj = CLOUD_SUMMARIES_EMPTY_OBJ;
+  } else {
+    const nextObj = {};
+    for (const { rawId, summary } of state.summariesByLower.values()) {
+      nextObj[rawId] = summary;
+    }
+    state.summariesObj = nextObj;
+  }
+  state.summariesObjDirty = false;
+  return state.summariesObj;
+}
 
 export function encodeConnectStreamFrame(payloadObj) {
   const payload = Buffer.from(JSON.stringify(payloadObj ?? {}), 'utf8');
@@ -80,7 +166,11 @@ export function drainConnectStreamFrames(inputBuffer, maxFrameBytes = CLOUD_SUMM
   return { frames, remainder };
 }
 
-export function applyCloudSummariesFrame(state, message, { replaceSnapshot = false } = {}) {
+export function applyCloudSummariesFrame(
+  state,
+  message,
+  { replaceSnapshot = false, deferMaterialize = false } = {}
+) {
   if (!state || !(state.summariesByLower instanceof Map) || !message || typeof message !== 'object') {
     return false;
   }
@@ -120,14 +210,9 @@ export function applyCloudSummariesFrame(state, message, { replaceSnapshot = fal
     }
   }
   if (mutated) {
-    if (state.summariesByLower.size === 0) {
-      state.summariesObj = CLOUD_SUMMARIES_EMPTY_OBJ;
-    } else {
-      const nextObj = {};
-      for (const { rawId, summary } of state.summariesByLower.values()) {
-        nextObj[rawId] = summary;
-      }
-      state.summariesObj = nextObj;
+    state.summariesObjDirty = true;
+    if (!deferMaterialize) {
+      materializeCloudSummariesObj(state);
     }
     state.revision = Number(state.revision || 0) + 1;
   }
@@ -190,7 +275,7 @@ export function resetLocalCloudSummariesState() {
   stopLocalCloudSummariesStream();
   Object.assign(cloudSummariesState, {
     baseUrl: '', csrfToken: '', accountKey: '',
-    summariesObj: CLOUD_SUMMARIES_EMPTY_OBJ, revision: 0,
+    summariesObj: CLOUD_SUMMARIES_EMPTY_OBJ, summariesObjDirty: false, revision: 0,
     hasInitialSnapshot: false, hasCurrentStreamSnapshot: false,
     unsupportedBaseUrl: '', consecutiveErrors: 0,
     nextRetryAtMs: 0, lastFrameAtMs: 0,
@@ -203,7 +288,7 @@ export function setCloudSummariesStreamOpener(opener) {
 }
 
 export function peekLocalCloudSummariesSnapshot() {
-  return cloudSummariesState.summariesObj;
+  return materializeCloudSummariesObj(cloudSummariesState);
 }
 
 export function hasLocalCloudSummariesAuthority() {
@@ -513,21 +598,16 @@ function startLocalCloudSummariesStream(baseUrl, csrfToken) {
         throw new Error(`JetboxSubscribeToSummaries failed (${status})`);
       }
       cloudSummariesState.connected = true;
-      cloudSummariesState.consecutiveErrors = 0;
-      cloudSummariesState.nextRetryAtMs = 0;
       const reader = typeof res.body?.getReader === 'function' ? res.body.getReader() : null;
       if (!reader) throw new Error('JetboxSubscribeToSummaries response body is not readable');
-      let buf = Buffer.alloc(0);
+      const decoder = createConnectFrameDecoder();
       try {
         while (runId === cloudSummariesState.streamRunId) {
           const { done, value } = await reader.read();
           if (done || runId !== cloudSummariesState.streamRunId) break;
           if (!value || value.length === 0) continue;
-          const chunk = Buffer.isBuffer(value) ? value : Buffer.from(value);
-          buf = buf.length === 0 ? chunk : Buffer.concat([buf, chunk]);
-          const drained = drainConnectStreamFrames(buf);
-          buf = drained.remainder;
-          for (const frame of drained.frames) {
+          const frames = decoder.push(value);
+          for (const frame of frames) {
             if (frame.endStream) {
               endStreamErrCode = String(frame.message?.error?.code || '').trim().toLowerCase();
               if (endStreamErrCode === 'unimplemented') isUnsupported = true;
@@ -538,7 +618,12 @@ function startLocalCloudSummariesStream(baseUrl, csrfToken) {
             receivedFirstFrame = true;
             applyCloudSummariesFrame(cloudSummariesState, frame.message, {
               replaceSnapshot: isInitialStreamFrame,
+              deferMaterialize: true,
             });
+            if (isInitialStreamFrame) {
+              cloudSummariesState.consecutiveErrors = 0;
+              cloudSummariesState.nextRetryAtMs = 0;
+            }
             cloudSummariesState.hasCurrentStreamSnapshot = true;
             if (!cloudSummariesState.hasInitialSnapshot) {
               cloudSummariesState.hasInitialSnapshot = true;
@@ -548,11 +633,13 @@ function startLocalCloudSummariesStream(baseUrl, csrfToken) {
           if (endStreamErrCode) break;
         }
       } finally {
+        try { ac.abort(); } catch { /* ignore */ }
         try { reader.releaseLock(); } catch { /* ignore */ }
       }
     } catch {
       // handled in finally via backoff / circuit breaker
     } finally {
+      try { ac.abort(); } catch { /* ignore */ }
       if (runId !== cloudSummariesState.streamRunId) return;
       cloudSummariesState.abortController = null;
       cloudSummariesState.connected = false;
@@ -605,6 +692,7 @@ export async function getLocalCloudSummariesSnapshot({
     if (accountChanged) {
       cloudSummariesState.summariesByLower.clear();
       cloudSummariesState.summariesObj = CLOUD_SUMMARIES_EMPTY_OBJ;
+      cloudSummariesState.summariesObjDirty = false;
       cloudSummariesState.hasInitialSnapshot = false;
     }
     if (endpointChanged) {
@@ -618,7 +706,7 @@ export async function getLocalCloudSummariesSnapshot({
   }
 
   if (cloudSummariesState.unsupportedBaseUrl === baseUrl) {
-    return cloudSummariesState.summariesObj;
+    return materializeCloudSummariesObj(cloudSummariesState);
   }
 
   const nowMs = Date.now();
@@ -658,5 +746,5 @@ export async function getLocalCloudSummariesSnapshot({
     }
   }
 
-  return cloudSummariesState.summariesObj;
+  return materializeCloudSummariesObj(cloudSummariesState);
 }

@@ -497,6 +497,24 @@ export function createCloudCodeProxyController({
     return upstreamUrl;
   }
 
+  let cachedProxySettings = null;
+  let cachedProxySettingsAtMs = 0;
+
+  function loadCachedProxySettings() {
+    const now = Date.now();
+    if (cachedProxySettings && now - cachedProxySettingsAtMs < 2000) {
+      return cachedProxySettings;
+    }
+    const full = loadSettings();
+    cachedProxySettings = {
+      networkProxyMode: full.networkProxyMode,
+      networkProxyUrl: full.networkProxyUrl,
+      networkProxyBypass: full.networkProxyBypass,
+    };
+    cachedProxySettingsAtMs = now;
+    return cachedProxySettings;
+  }
+
   async function resolveSystemProxyForHost(targetHostname) {
     if (typeof detectProxyFn === 'function') {
       const now = Date.now();
@@ -512,12 +530,14 @@ export function createCloudCodeProxyController({
       return proxyUrl;
     }
     return resolveEffectivePluginProxyUrl(targetHostname, {
-      settings: loadSettings(),
+      settings: loadCachedProxySettings(),
     });
   }
 
   function invalidateUpstreamProxyCache() {
     cachedSysProxy = { url: '', checkedAtMs: 0, host: '' };
+    cachedProxySettings = null;
+    cachedProxySettingsAtMs = 0;
     destroyActiveUpstreamAgent();
   }
 

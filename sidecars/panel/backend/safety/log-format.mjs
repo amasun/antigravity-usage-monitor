@@ -518,6 +518,38 @@ function smOverlapsAnyInterval(mergedFlat, tsMs) {
  * @param {{ otherActiveIntervals?: Array<[number, number]> | null }} [opts]
  * @returns {Map<object, { safetyReview: object, safetyReviewSig: string }>}
  */
+const smStepToolWindowCache = new WeakMap();
+function smGetCachedStepToolWindows(rawSteps) {
+  let cached = smStepToolWindowCache.get(rawSteps);
+  if (cached) return cached;
+  const chrono = [];
+  for (let i = 0; i < rawSteps.length; i += 1) { const st = rawSteps[i]; if (st && Number(st.createdAtMs) > 0) chrono.push(st); }
+  if (chrono.length > 1) chrono.sort((a, b) => (Number(a.createdAtMs) || 0) - (Number(b.createdAtMs) || 0) || (Number(a.stepIndex) || 0) - (Number(b.stepIndex) || 0));
+  cached = [];
+  for (let i = 0; i < chrono.length; i += 1) {
+    const st = chrono[i];
+    if (st.hasToolCalls !== true || st.isCompactionStep || st.isImageGenStep) continue;
+    const win = smBuildStepToolWindow(st, i + 1 < chrono.length ? Number(chrono[i + 1].createdAtMs) || 0 : 0);
+    if (win) cached.push({ step: st, t0: win.t0, winStart: win.winStart, winEnd: win.winEnd });
+  }
+  smStepToolWindowCache.set(rawSteps, cached);
+  return cached;
+}
+function smForEachMinuteBucket(minuteBuckets, startMin, endMin, sortedKeys, fn) {
+  if (!minuteBuckets || typeof minuteBuckets !== 'object') return;
+  if (Array.isArray(sortedKeys)) {
+    let lo = 0, hi = sortedKeys.length;
+    while (lo < hi) { const mid = (lo + hi) >> 1; if (sortedKeys[mid] < startMin) lo = mid + 1; else hi = mid; }
+    for (let i = lo; i < sortedKeys.length; i += 1) { const m = sortedKeys[i]; if (m > endMin) break; const b = minuteBuckets[m]; if (b) fn(m, b); }
+    return;
+  }
+  for (const k in minuteBuckets) {
+    if (!Object.prototype.hasOwnProperty.call(minuteBuckets, k)) continue;
+    const m = Number(k);
+    if (Number.isFinite(m) && m >= startMin && m <= endMin && minuteBuckets[k]) fn(m, minuteBuckets[k]);
+  }
+}
+
 export function correlateSafetyReviewsToSteps(
   agentStepLists,
   reviewEvents,
@@ -531,30 +563,10 @@ export function correlateSafetyReviewsToSteps(
   for (let aIdx = 0; aIdx < agentStepLists.length; aIdx += 1) {
     const rawSteps = agentStepLists[aIdx]?.steps;
     if (!Array.isArray(rawSteps) || rawSteps.length === 0) continue;
-    const chrono = [];
-    for (let i = 0; i < rawSteps.length; i += 1) {
-      const st = rawSteps[i];
-      if (st && Number(st.createdAtMs) > 0) chrono.push(st);
-    }
-    if (chrono.length === 0) continue;
-    chrono.sort(
-      (a, b) =>
-        (Number(a.createdAtMs) || 0) - (Number(b.createdAtMs) || 0) ||
-        (Number(a.stepIndex) || 0) - (Number(b.stepIndex) || 0)
-    );
-    for (let i = 0; i < chrono.length; i += 1) {
-      const st = chrono[i];
-      if (st.hasToolCalls !== true || st.isCompactionStep || st.isImageGenStep) continue;
-      const nextT0 = i + 1 < chrono.length ? Number(chrono[i + 1].createdAtMs) || 0 : 0;
-      const win = smBuildStepToolWindow(st, nextT0);
-      if (!win) continue;
-      candidates.push({
-        agentIdx: aIdx,
-        step: st,
-        t0: win.t0,
-        winStart: win.winStart,
-        winEnd: win.winEnd,
-      });
+    const listWins = smGetCachedStepToolWindows(rawSteps);
+    for (let i = 0; i < listWins.length; i += 1) {
+      const w = listWins[i];
+      candidates.push({ agentIdx: aIdx, step: w.step, t0: w.t0, winStart: w.winStart, winEnd: w.winEnd });
     }
   }
 
@@ -767,7 +779,8 @@ export function summarizeSafetyMonitorWindow(
   recentHeavyEvents,
   sinceMs,
   untilMs,
-  modelAliases = null
+  modelAliases = null,
+  sortedMinuteKeys = null
 ) {
   const safeSince = Math.max(0, Number(sinceMs) || 0);
   const safeUntil = Math.max(safeSince, Number(untilMs) || Date.now());
@@ -819,56 +832,27 @@ export function summarizeSafetyMonitorWindow(
     acc.durationMs += Math.max(0, Number(ms) || 0);
   };
 
-  if (minuteBuckets && typeof minuteBuckets === 'object') {
-    for (const [k, b] of Object.entries(minuteBuckets)) {
-      const m = Number(k);
-      if (!Number.isFinite(m) || m < startMin || m > endMin || !b) continue;
-      totalStreamGen += Number(b.s) || 0;
-      hiddenStreamGen += Number(b.h) || 0;
-      const bFl = Number(b.fl) || 0;
-      const bSn = Number(b.sn) || 0;
-      const bCh = Number(b.ch) || 0;
-      const bFlCh = Number(b.flCh) || 0;
-      flashLiteCalls += bFl;
-      flashLiteTriggered += Number(b.flTrig) || 0;
-      heavyCalls += bSn;
-      heavyTriggered += Number(b.snTrig) || 0;
-      heavyTrajChars += bCh;
-      flashLiteTrajChars += bFlCh;
-      blockedMs += Number(b.blMs) || 0;
-      rateLimit429Count += Number(b.r429) || 0;
-      fallbackCount += Number(b.fb) || 0;
-
-      const modelEntries = b.m && typeof b.m === 'object' ? Object.entries(b.m) : [];
-      if (modelEntries.length > 0) {
-        for (let i = 0; i < modelEntries.length; i += 1) {
-          const [rawKey, entry] = modelEntries[i];
-          if (!entry) continue;
-          const isHeavy = entry.t === 'h';
-          const outCh = Math.max(0, Number(entry.outCh) || 0);
-          if (isHeavy) heavyOutChars += outCh;
-          else flashLiteOutChars += outCh;
-          addModelStat(
-            rawKey,
-            entry.mon || '',
-            isHeavy ? 'heavy' : 'light',
-            entry.c || 0,
-            entry.inCh || 0,
-            outCh,
-            entry.ms || 0
-          );
-        }
-      } else {
-        // 兼容老日志轮转前的历史分钟桶（未记录分模型 map 时按动态别名退化归入）
-        if (bFl > 0 || bFlCh > 0) {
-          addModelStat('MODEL_TIER_FLASH_LITE', 'sir_flash_lite', 'light', bFl, bFlCh, 0, 0);
-        }
-        if (bSn > 0 || bCh > 0) {
-          addModelStat('', 'severe_internal_risks_agy', 'heavy', bSn, bCh, 0, 0);
-        }
+  smForEachMinuteBucket(minuteBuckets, startMin, endMin, sortedMinuteKeys, (_m, b) => {
+    totalStreamGen += Number(b.s) || 0; hiddenStreamGen += Number(b.h) || 0;
+    const bFl = Number(b.fl) || 0, bSn = Number(b.sn) || 0, bCh = Number(b.ch) || 0, bFlCh = Number(b.flCh) || 0;
+    flashLiteCalls += bFl; flashLiteTriggered += Number(b.flTrig) || 0;
+    heavyCalls += bSn; heavyTriggered += Number(b.snTrig) || 0;
+    heavyTrajChars += bCh; flashLiteTrajChars += bFlCh;
+    blockedMs += Number(b.blMs) || 0; rateLimit429Count += Number(b.r429) || 0; fallbackCount += Number(b.fb) || 0;
+    const modelEntries = b.m && typeof b.m === 'object' ? Object.entries(b.m) : [];
+    if (modelEntries.length > 0) {
+      for (let i = 0; i < modelEntries.length; i += 1) {
+        const [rawKey, entry] = modelEntries[i];
+        if (!entry) continue;
+        const isHeavy = entry.t === 'h', outCh = Math.max(0, Number(entry.outCh) || 0);
+        if (isHeavy) heavyOutChars += outCh; else flashLiteOutChars += outCh;
+        addModelStat(rawKey, entry.mon || '', isHeavy ? 'heavy' : 'light', entry.c || 0, entry.inCh || 0, outCh, entry.ms || 0);
       }
+    } else {
+      if (bFl > 0 || bFlCh > 0) addModelStat('MODEL_TIER_FLASH_LITE', 'sir_flash_lite', 'light', bFl, bFlCh, 0, 0);
+      if (bSn > 0 || bCh > 0) addModelStat('', 'severe_internal_risks_agy', 'heavy', bSn, bCh, 0, 0);
     }
-  }
+  });
 
   // 若精细重型事件数组覆盖区间，用精确毫秒边界校正边缘分钟的重型次数及字符量
   let exactHeavyCalls = 0;
@@ -969,7 +953,7 @@ export function summarizeSafetyMonitorForAccountQuota(
   recentHeavyEvents,
   sinceMs,
   untilMs,
-  { accountScope = '', allowUntagged = true } = {}
+  { accountScope = '', allowUntagged = true, sortedMinuteKeys = null } = {}
 ) {
   const scope = smNormalizeAccountKey(accountScope);
   const includeUntagged = allowUntagged !== false || !scope;
@@ -983,19 +967,14 @@ export function summarizeSafetyMonitorForAccountQuota(
   let flashLiteCalls = 0;
   let latestEventMs = 0;
 
-  if (minuteBuckets && typeof minuteBuckets === 'object') {
-    for (const [k, b] of Object.entries(minuteBuckets)) {
-      const m = Number(k);
-      if (!Number.isFinite(m) || m < startMin || m > endMin || !b) continue;
+  smForEachMinuteBucket(minuteBuckets, startMin, endMin, sortedMinuteKeys, (m, b) => {
       const bSn = Number(b.sn) || 0;
       const bCh = Number(b.ch) || 0;
       const bFl = Number(b.fl) || 0;
       const accMap = b.a && typeof b.a === 'object' ? b.a : null;
       let matchedMin = false;
       if (accMap) {
-        let taggedSn = 0;
-        let taggedCh = 0;
-        let taggedFl = 0;
+        let taggedSn = 0, taggedCh = 0, taggedFl = 0;
         for (const entry of Object.values(accMap)) {
           if (!entry || typeof entry !== 'object') continue;
           taggedSn += Math.max(0, Number(entry.sn) || 0);
@@ -1004,41 +983,21 @@ export function summarizeSafetyMonitorForAccountQuota(
         }
         const own = scope ? accMap[scope] : null;
         if (own && typeof own === 'object') {
-          const oSn = Math.max(0, Number(own.sn) || 0);
-          const oCh = Math.max(0, Number(own.ch) || 0);
-          const oFl = Math.max(0, Number(own.fl) || 0);
-          if (oSn > 0 || oCh > 0 || oFl > 0) {
-            heavyCalls += oSn;
-            heavyTrajChars += oCh;
-            flashLiteCalls += oFl;
-            matchedMin = true;
-          }
+          const oSn = Math.max(0, Number(own.sn) || 0), oCh = Math.max(0, Number(own.ch) || 0), oFl = Math.max(0, Number(own.fl) || 0);
+          if (oSn > 0 || oCh > 0 || oFl > 0) { heavyCalls += oSn; heavyTrajChars += oCh; flashLiteCalls += oFl; matchedMin = true; }
         }
         if (includeUntagged) {
-          const remSn = Math.max(0, bSn - taggedSn);
-          const remCh = Math.max(0, bCh - taggedCh);
-          const remFl = Math.max(0, bFl - taggedFl);
-          if (remSn > 0 || remCh > 0 || remFl > 0) {
-            heavyCalls += remSn;
-            heavyTrajChars += remCh;
-            flashLiteCalls += remFl;
-            matchedMin = true;
-          }
+          const remSn = Math.max(0, bSn - taggedSn), remCh = Math.max(0, bCh - taggedCh), remFl = Math.max(0, bFl - taggedFl);
+          if (remSn > 0 || remCh > 0 || remFl > 0) { heavyCalls += remSn; heavyTrajChars += remCh; flashLiteCalls += remFl; matchedMin = true; }
         }
-      } else if (includeUntagged) {
-        if (bSn > 0 || bCh > 0 || bFl > 0) {
-          heavyCalls += bSn;
-          heavyTrajChars += bCh;
-          flashLiteCalls += bFl;
-          matchedMin = true;
-        }
+      } else if (includeUntagged && (bSn > 0 || bCh > 0 || bFl > 0)) {
+        heavyCalls += bSn; heavyTrajChars += bCh; flashLiteCalls += bFl; matchedMin = true;
       }
       if (matchedMin) {
         const minEndMs = Math.min(safeUntil, (m + 1) * 60_000);
         if (minEndMs > latestEventMs) latestEventMs = minEndMs;
       }
-    }
-  }
+  });
 
   let exactHeavyCalls = 0;
   let exactHeavyTrajChars = 0;
@@ -1171,7 +1130,8 @@ export function summarizeSafetyMonitorForRange(
           snapshot.recentHeavyEvents,
           effectiveStartMs,
           effectiveEndMs,
-          aliases
+          aliases,
+          snapshot.sortedMinuteKeys || null
         );
   return {
     ...summary,
