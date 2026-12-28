@@ -461,6 +461,8 @@ export function resolveCliLocalSessionMetrics({
       ttft: m.ttft,
       stepCost: m.stepCost,
       sessionCost: m.sessionCost,
+      pricedStepCount: m.pricedStepCount ?? null,
+      unpricedStepCount: m.unpricedStepCount ?? null,
       cacheHitPct: m.cacheHitPct,
       latestPromptTokens: m.latestPromptTokens,
       sessionTokens: m.sessionTokens,
@@ -582,7 +584,8 @@ export function resolveCliLocalSessionMetrics({
   let totalCacheReadTokens = 0;
   let totalOutputTokens = 0;
   let sessionCostUsd = 0;
-  let hasPricedStep = false;
+  let pricedStepCount = 0;
+  let unpricedStepCount = 0;
   let latestStepCostUsd = null;
   let latestCacheHitPct = null;
   let latestPromptTokens = null;
@@ -626,9 +629,10 @@ export function resolveCliLocalSessionMetrics({
       if (stepUsd !== null && Number.isFinite(stepUsd)) {
         sessionCostUsd += stepUsd;
         latestStepCostUsd = stepUsd;
-        hasPricedStep = true;
+        pricedStepCount += 1;
       } else {
         latestStepCostUsd = null;
+        unpricedStepCount += 1;
       }
 
       if (promptTok > 0) {
@@ -683,17 +687,13 @@ export function resolveCliLocalSessionMetrics({
   const sessionCacheHitPct =
     totalPromptAll > 0 ? +((totalCacheReadTokens / totalPromptAll) * 100).toFixed(1) : null;
 
-  const realStepCount = steps.reduce(
-    (sum, step) => sum + (step && !step.isFailedAttemptStep ? 1 : 0),
-    0
-  );
   const resolvedUsedPct =
     latestLimitTokens > 0 && latestContextTokens > 0
       ? Math.min(100, +((latestContextTokens / latestLimitTokens) * 100).toFixed(1))
       : null;
   const computedMetrics = {
     found: true,
-    stepCount: realStepCount,
+    stepCount: pricedStepCount + unpricedStepCount,
     targetIsWaiting,
     waitingApproval,
     tps: latestTps,
@@ -701,7 +701,9 @@ export function resolveCliLocalSessionMetrics({
     avgTps: speedSum?.avgTokPerSec != null ? +speedSum.avgTokPerSec.toFixed(1) : null,
     ttft: latestTtft ?? ttftSum?.avgSec ?? null,
     stepCost: latestStepCostUsd,
-    sessionCost: hasPricedStep ? sessionCostUsd : null,
+    sessionCost: pricedStepCount > 0 ? sessionCostUsd : null,
+    pricedStepCount,
+    unpricedStepCount,
     cacheHitPct: latestCacheHitPct ?? sessionCacheHitPct,
     latestPromptTokens,
     sessionTokens: totalInputTokens + totalCacheReadTokens + totalOutputTokens,
@@ -739,6 +741,8 @@ export function resolveCliLocalSessionMetrics({
     ttft: computedMetrics.ttft,
     stepCost: computedMetrics.stepCost,
     sessionCost: computedMetrics.sessionCost,
+    pricedStepCount: computedMetrics.pricedStepCount,
+    unpricedStepCount: computedMetrics.unpricedStepCount,
     cacheHitPct: computedMetrics.cacheHitPct,
     latestPromptTokens: computedMetrics.latestPromptTokens,
     sessionTokens: computedMetrics.sessionTokens,

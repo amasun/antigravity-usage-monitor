@@ -6,6 +6,8 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { DatabaseSync } from 'node:sqlite';
+import { renderCliUsageReport } from '../backend/cli/usage-render.mjs';
+import { buildCliUsageReport, generateCliUsageReport } from '../backend/cli/usage-report.mjs';
 import { createTrajectoryCacheStore } from '../backend/storage/cache/store.mjs';
 import {
   TSL_SEARCH_MAX_PROMPTS_CHARS,
@@ -47,6 +49,129 @@ function makeStep(stepIndex, overrides = {}) {
     ...overrides,
   };
 }
+
+test('CLI steps --around accepts step zero and requires a session and a non-negative integer', () => {
+  const args = parseCliUsageArgs(['--session', 'abcd1234', '--around=0']);
+  assert.equal(args.error, '');
+  assert.equal(args.view, 'steps');
+  assert.equal(args.aroundStepIndex, 0);
+  for (const value of ['', '-1', '1.5', 'x', '9007199254740992']) {
+    assert.match(parseCliUsageArgs(['steps', '-s', 'abcd1234', '--around', value]).error, /--around/);
+  }
+  assert.match(parseCliUsageArgs(['steps', '--around', '38']).error, /--session/);
+  assert.match(parseCliUsageArgs(['models', '-s', 'abcd1234', '--around', '38']).error, /--around/);
+});
+
+test('CLI steps --around centers a search hit in 500 steps and preserves the ordinary tail', () => {
+  const steps = Array.from({ length: 500 }, (_, i) => makeStep(i + 1)).reverse();
+  const options = {
+    view: 'steps', targetConversationId: 'session', limit: 11,
+    entries: [{ cascadeId: 'session', steps }],
+  };
+  const report = buildCliUsageReport({ ...options, aroundStepIndex: 38 });
+  const { session } = report;
+  assert.equal(session.stepCount, 500);
+  assert.equal(session.aroundStepIndex, 38);
+  assert.equal(session.aroundFound, true);
+  assert.equal(session.aroundMatches.length, 1);
+  assert.deepEqual(session.recentSteps.map((s) => s.index), Array.from({ length: 11 }, (_, i) => i + 33));
+  session.recentSteps.forEach((s, i) => assert.equal(s.isAroundTarget, i === 5));
+  assert.match(renderCliUsageReport(report, { ascii: true }), /^>\s*38\s/m);
+  const end = buildCliUsageReport({ ...options, aroundStepIndex: 500 }).session;
+  assert.equal(end.recentSteps.length, 11);
+  assert.equal(end.recentSteps.at(-1).isAroundTarget, true);
+  const tail = buildCliUsageReport(options);
+  assert.deepEqual(tail.windows, report.windows);
+  assert.deepEqual(tail.session.recentSteps.map((s) => s.index), Array.from({ length: 11 }, (_, i) => i + 490));
+  assert.equal('aroundMatches' in tail.session, false);
+  assert.equal('isAroundTarget' in tail.session.recentSteps[0], false);
+});
+
+test('CLI steps --around resolves the raw SQLite FTS hit by prefix even when the root has the same step number', (t) => {
+  const dir = mkdtempSync(join(tmpdir(), 'um-fts-around-'));
+  t.after(() => rmSync(dir, { recursive: true, force: true }));
+  const root = 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa';
+  const child = 'bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb';
+  const store = createTrajectoryCacheStore({
+    sqliteFilePath: join(dir, 'trajectory_store.sqlite'), enableSqlite: true,
+  });
+  store.setCachedTrajectory(root, {
+    title: 'Parent', steps: [makeStep(38, { outputTokens: 123 }), makeStep(39)],
+  });
+  store.setCachedTrajectory(child, {
+    title: 'Worker', parentConversationId: root,
+    steps: [makeStep(38, { outputTokens: 456, turnPromptClean: 'Locate needleword in subagent' })],
+  });
+  assert.equal(store.flushTrajectoryCacheNow(), true);
+  const geminiBase = join(dir, '.gemini');
+  const result = runCliSessionSearch({ dataDir: dir, geminiBase, query: 'needleword' });
+  assert.equal(result.results[0].cascadeId, child);
+  const text = renderCliSearchOutput(result, { color: false });
+  assert.ok(text.includes(`steps --session ${child} --around 38`));
+  const args = parseCliUsageArgs(['steps', '-s', 'bbbbbbbb', '--around', '38', '-n', '1']);
+  const options = {
+    env: { USAGE_MONITOR_DATA_DIR: dir }, geminiBase, view: args.view,
+    conversationId: args.session, aroundStepIndex: args.aroundStepIndex, limit: args.limit,
+  };
+  const { session } = generateCliUsageReport(options);
+  assert.equal(session.cascadeId, root);
+  assert.equal(session.rawTargetCid, child);
+  assert.equal(session.aroundMatches.length, 1);
+  assert.equal(session.recentSteps[0].isSubagent, true);
+  assert.equal(session.recentSteps[0].isAroundTarget, true);
+  assert.equal(session.recentSteps[0].outputTokens, 456);
+  const parent = generateCliUsageReport({ ...options, conversationId: root });
+  assert.equal(parent.session.recentSteps[0].outputTokens, 123);
+  const missing = generateCliUsageReport({ ...options, aroundStepIndex: 39 });
+  assert.equal(missing.session.aroundFound, false);
+  assert.deepEqual(missing.session.aroundMatches, []);
+  assert.deepEqual(missing.session.recentSteps, []);
+  assert.match(renderCliUsageReport(missing, { language: 'zh-CN' }), /未找到步骤 #39/);
+  const tail = generateCliUsageReport({ ...options, aroundStepIndex: null });
+  assert.equal(tail.session.recentSteps[0].index, 39);
+});
+
+test('CLI steps --around retains every reverted branch outside the window and picks the latest active match', () => {
+  const at = makeStep(38).createdAtMs;
+  const steps = [
+    makeStep(38, { createdAtMs: at + 3, isReverted: true }),
+    makeStep(38, { createdAtMs: at }),
+    makeStep(38, { createdAtMs: at + 2 }),
+    makeStep(38, { createdAtMs: at + 1, isReverted: true }),
+  ];
+  const options = {
+    view: 'steps', targetConversationId: 'fork', aroundStepIndex: 38, limit: 1,
+    entries: [{ cascadeId: 'fork', steps }],
+  };
+  const report = buildCliUsageReport(options);
+  const { recentSteps, aroundMatches } = report.session;
+  assert.equal(recentSteps.length, 1);
+  assert.equal(recentSteps[0].isAroundTarget, true);
+  assert.equal(recentSteps[0].createdAtMs, at + 2);
+  assert.deepEqual(aroundMatches.map((m) => [m.createdAtMs, m.isReverted]), [
+    [at, false], [at + 1, true], [at + 2, false], [at + 3, true],
+  ]);
+  assert.deepEqual(aroundMatches.map((m) => m.isAroundTarget), [false, false, true, false]);
+  assert.match(renderCliUsageReport(report), /\[rev\]/);
+  const reverted = buildCliUsageReport({
+    ...options, entries: [{ cascadeId: 'fork', steps: steps.filter((s) => s.isReverted) }],
+  });
+  assert.equal(reverted.session.recentSteps[0].createdAtMs, at + 3);
+});
+
+test('CLI steps --around can locate a failed prompt without adding a billable step', () => {
+  const report = buildCliUsageReport({
+    view: 'steps', targetConversationId: 'first', aroundStepIndex: 0,
+    entries: [{ cascadeId: 'first', steps: [
+      makeStep(0, { isFailedAttemptStep: true, isComplete: false, anomaly: { primaryKind: 'auth_or_model' } }),
+    ] }],
+  });
+  assert.equal(report.windows.all.calls, 0);
+  assert.equal(report.session.recentSteps[0].isAroundTarget, true);
+  assert.equal(report.session.recentSteps[0].isFailedAttemptStep, true);
+  assert.equal(report.session.recentSteps[0].costUsd, null);
+  assert.match(renderCliUsageReport(report), /^>\s*0\s.*auth_or_model/m);
+});
 
 test('SQLite FTS5 search matches Chinese/English across title, prompt, artifact, workspace, and filters by source', (t) => {
   const dir = mkdtempSync(join(tmpdir(), 'um-fts-match-'));

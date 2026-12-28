@@ -683,12 +683,13 @@ export function loadCliUsageDataset({
   // 解析并强制刷新目标会话（及其根会话与直接子代理），保证当前对话统计零延迟；
   // 若调用方显式指定了不存在的 conversationId/前缀，保留原请求标识而非静默回退到无关最近会话。
   const rawRequestedCid = String(conversationId || '').trim().toLowerCase();
-  let resolvedTargetCid = cliUsageResolveTargetCid(
+  const rawTargetCid = cliUsageResolveTargetCid(
     rawRequestedCid,
     entriesMap,
     summariesMap,
     existingRoots
   );
+  let resolvedTargetCid = rawTargetCid;
   if (resolvedTargetCid) {
     const visitedParents = new Set([resolvedTargetCid]);
     while (visitedParents.size < 8) {
@@ -887,6 +888,7 @@ export function loadCliUsageDataset({
     fxStatus,
     snapshot,
     entries: Array.from(entriesMap.values()),
+    rawTargetCid: rawTargetCid || rawRequestedCid,
     targetConversationId: resolvedTargetCid || rawRequestedCid,
     diagnostics: {
       ledgerFilesRead,

@@ -17,6 +17,7 @@ import { HERE } from '../core/paths.mjs';
 import {
   buildCliNodeScriptCommand,
   detectNodeOnSystemPath,
+  inspectManagedCliConfig,
   resolveCliSettingsPath,
   resolvePreferredPluginPanelScriptPath,
   syncManagedJsonConfigFile,
@@ -285,6 +286,34 @@ export function getCliUsageHookRuntimeStatus({
     configured,
     preservedCustom,
   };
+}
+
+/**
+ * 只读诊断同名 Hook 的所有权、托管脚本及其与插件偏好的差异。
+ *
+ * @param {{ env?: Record<string, string|undefined>, homeDir?: string, preferenceEnabled?: boolean }} [options]
+ */
+export function inspectCliUsageHookDiagnostics({
+  env = process.env,
+  homeDir = homedir(),
+  preferenceEnabled,
+} = {}) {
+  return inspectManagedCliConfig({
+    cliDir: dirname(resolveCliSettingsPath(env, homeDir)),
+    filePath: resolveCliHooksConfigPath(env, homeDir),
+    preferenceEnabled: preferenceEnabled === true,
+    inspectEntry(config) {
+      if (!Object.prototype.hasOwnProperty.call(config, CLI_USAGE_HOOK_NAME)) {
+        return { state: 'missing' };
+      }
+      const entry = config[CLI_USAGE_HOOK_NAME];
+      if (!isManagedCliUsageHookEntry(entry)) return { state: 'third_party' };
+      return {
+        state: entry.enabled === false ? 'disabled' : 'managed',
+        commands: entry.PreInvocation.map((handler) => handler.command),
+      };
+    },
+  });
 }
 
 /**

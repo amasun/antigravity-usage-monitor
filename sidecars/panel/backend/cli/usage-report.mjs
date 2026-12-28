@@ -221,6 +221,13 @@ function cliUsageNormalizeQuotaPools(snapshot, nowMs) {
   };
 }
 
+function cliUsageCompareStepTime(a, b) {
+  return (
+    Number(a.createdAtMs || 0) - Number(b.createdAtMs || 0) ||
+    Number(a.stepIndex || 0) - Number(b.stepIndex || 0)
+  );
+}
+
 function cliUsageExtractValidStepTtftSec(st) {
   if (!st || st.isCompactionStep || st.isImageGenStep || st.isFailedAttemptStep || !st.isComplete) {
     return null;
@@ -244,6 +251,9 @@ function cliUsageExtractValidStepTtftSec(st) {
  *   fxStatus?: object|null,
  *   snapshot?: object|null,
  *   targetConversationId?: string,
+ *   rawTargetCid?: string,
+ *   aroundStepIndex?: number|null,
+ *   failed?: boolean,
  *   sessionLabelMode?: 'current'|'selected'|'recent'|'',
  *   nowMs?: number,
  *   view?: string,
@@ -261,6 +271,9 @@ export function buildCliUsageReport({
   fxStatus = null,
   snapshot = null,
   targetConversationId = '',
+  rawTargetCid = '',
+  aroundStepIndex = null,
+  failed = false,
   sessionLabelMode = '',
   nowMs = Date.now(),
   view = 'overview',
@@ -279,6 +292,8 @@ export function buildCliUsageReport({
   const week7Win = resolveCliTimeWindow('7d', nowMs);
   const month30Win = resolveCliTimeWindow('30d', nowMs);
   const selectedWin = resolveCliTimeWindow(range, nowMs);
+  const inSelectedWindow = (ms) =>
+    selectedWin.key === 'all' || (ms >= selectedWin.startMs && ms <= selectedWin.endMs);
 
   const windowBuckets = {
     today: cliUsageCreateWindowBucket(),
@@ -304,6 +319,15 @@ export function buildCliUsageReport({
   const perSourceMap = new Map();
   const perWorkspaceMap = new Map();
   const groupSessionsMap = new Map();
+  const statementBuckets = view === 'statement' ? new Map() : null;
+  const failedSessions = view === 'history' && failed ? [] : null;
+  const targetLower = String(targetConversationId || '').trim().toLowerCase();
+  const aroundCid =
+    view === 'steps' && Number.isSafeInteger(aroundStepIndex) && aroundStepIndex >= 0
+      ? String(rawTargetCid || targetLower).trim().toLowerCase()
+      : '';
+  const aroundSteps = aroundCid ? [] : null;
+  const anonymizeArchives = Boolean(statementBuckets || failedSessions || aroundSteps);
 
   // 先建立按根会话 ID 归并的元数据查找表，支持多级子代理 / 旁路提问安全追溯至根会话
   const entryByLower = new Map();
@@ -336,8 +360,9 @@ export function buildCliUsageReport({
     const workspaceInfo = cliUsageResolveWorkspaceName(
       rootMeta?.workspaceUri || entry.workspaceUri || ''
     );
-    const title = String(rootMeta?.title || entry.title || '').trim();
     const isArchived = Boolean(rootMeta?.archived ?? entry.archived);
+    const archivedEntry = isArchived || entry.archived;
+    const title = anonymizeArchives && archivedEntry ? '' : String(rootMeta?.title || entry.title || '').trim();
 
     let group = groupSessionsMap.get(groupCid);
     if (!group) {
@@ -387,14 +412,34 @@ export function buildCliUsageReport({
 
     const steps = Array.isArray(entry.steps) ? entry.steps : [];
     const sourceMatches = sourceFilter === 'all' || appSource === sourceFilter;
+    const trackFailure = failedSessions && sourceMatches && (includeDeleted || !archivedEntry);
+    const locating = cidLower === aroundCid;
+    let lastAttempt = null;
 
     for (let i = 0; i < steps.length; i += 1) {
       const st = steps[i];
       if (!st || typeof st !== 'object') continue;
+      // 先按原始会话确定末次调用，再检查时间窗，避免根会话的成功掩盖子代理失败。
+      if (
+        trackFailure &&
+        !st.isReverted &&
+        Number(st.createdAtMs) > 0 &&
+        (!lastAttempt || cliUsageCompareStepTime(st, lastAttempt) >= 0)
+      ) {
+        lastAttempt = st;
+      }
       if (st.anomaly && Number(st.anomaly.count) > 0) {
         group.anomalyCount += Number(st.anomaly.count);
       }
       if (st.isFailedAttemptStep) {
+        if (locating) {
+          aroundSteps.push({
+            ...st,
+            _resolvedModel: resolveStepModel(st).shortName,
+            _resolvedCostUsd: null,
+            _isSubagentStep: isSubagent,
+          });
+        }
         continue;
       }
 
@@ -463,6 +508,7 @@ export function buildCliUsageReport({
         _isSubagentStep: isSubagent,
       };
       group.allSteps.push(enrichedStep);
+      if (locating) aroundSteps.push(enrichedStep);
       if (!isSubagent) {
         group.mainSteps.push(enrichedStep);
       }
@@ -489,11 +535,19 @@ export function buildCliUsageReport({
         }
       }
 
-      const inSelectedWindow =
-        selectedWin.key === 'all' || (tMs >= selectedWin.startMs && tMs <= selectedWin.endMs);
-      if (inSelectedWindow) {
+      if (inSelectedWindow(tMs)) {
         group.selectedWindowMatched = true;
         cliUsageAccumulateBucket(windowBuckets.selected, u, groupCid);
+
+        if (statementBuckets) {
+          const key = JSON.stringify([workspaceInfo.workspaceKey, groupCid, modelGroupKey]);
+          let row = statementBuckets.get(key);
+          if (!row) {
+            row = { ...cliUsageCreateWindowBucket(), workspaceInfo, group, model: modelGroupKey };
+            statementBuckets.set(key, row);
+          }
+          cliUsageAccumulateBucket(row, u);
+        }
 
         // 按模型聚合（选中时间窗内全部模型，与桌面端 calculation.mjs 保持主短名频次一致）
         let mAgg = perModelMap.get(modelGroupKey);
@@ -579,6 +633,26 @@ export function buildCliUsageReport({
         }
       }
     }
+
+    if (lastAttempt?.isFailedAttemptStep && inSelectedWindow(lastAttempt.createdAtMs)) {
+      const failedAtMs = Number(lastAttempt.createdAtMs);
+      const anomaly = lastAttempt.anomaly;
+      const events = anomaly?.events || [];
+      const primaryEvent = events.find((ev) => ev.kind === anomaly.primaryKind && ev.message);
+      failedSessions.push({
+        failedAtMs,
+        failedAtIso: new Date(failedAtMs).toISOString(),
+        rootCascadeId: groupCid,
+        cascadeId: cidLower,
+        isSubagent,
+        title: archivedEntry ? '' : entry.title || title,
+        model: resolveStepModel(lastAttempt).shortName,
+        anomalyCategory: anomaly?.primaryKind || 'error',
+        anomalyMessage: primaryEvent?.message || anomaly?.message || events.find((ev) => ev.message)?.message || '',
+        stepIndex: lastAttempt.stepIndex ?? null,
+        appSource,
+      });
+    }
   }
 
   for (const d of daily14) {
@@ -649,12 +723,12 @@ export function buildCliUsageReport({
     }));
 
   // 定位当前或最近会话并构建会话摘要与最近步骤明细
-  const targetLower = String(targetConversationId || '').trim().toLowerCase();
   const allGroups = Array.from(groupSessionsMap.values()).sort(
     (a, b) => b.lastModifiedMs - a.lastModifiedMs
   );
 
-  let selectedGroup = targetLower ? groupSessionsMap.get(targetLower) || null : null;
+  const targetGroupCid = aroundSteps ? resolveRootGroupCid(targetLower) : targetLower;
+  let selectedGroup = targetGroupCid ? groupSessionsMap.get(targetGroupCid) || null : null;
   const isCurrentSession = Boolean(targetLower && selectedGroup);
   const resolvedLabelMode =
     sessionLabelMode === 'current' || sessionLabelMode === 'selected' || sessionLabelMode === 'recent'
@@ -671,18 +745,10 @@ export function buildCliUsageReport({
 
   let session = null;
   if (selectedGroup) {
-    const orderedSteps = [...selectedGroup.allSteps].sort(
-      (a, b) =>
-        Number(a.createdAtMs || 0) - Number(b.createdAtMs || 0) ||
-        Number(a.stepIndex || 0) - Number(b.stepIndex || 0)
-    );
+    const orderedSteps = [...selectedGroup.allSteps].sort(cliUsageCompareStepTime);
     const contextSourceSteps =
       selectedGroup.mainSteps.length > 0
-        ? [...selectedGroup.mainSteps].sort(
-            (a, b) =>
-              Number(a.createdAtMs || 0) - Number(b.createdAtMs || 0) ||
-              Number(a.stepIndex || 0) - Number(b.stepIndex || 0)
-          )
+        ? [...selectedGroup.mainSteps].sort(cliUsageCompareStepTime)
         : orderedSteps;
 
     let latestTps = null;
@@ -729,7 +795,39 @@ export function buildCliUsageReport({
     const promptAll = selectedGroup.inputTokens + selectedGroup.cacheReadTokens;
 
     const stepLimit = Math.max(1, Math.min(100, Number(limit) || 12));
-    const recentSteps = orderedSteps.slice(-stepLimit).map((st, idx) => {
+    let firstIndex;
+    let visibleSteps;
+    let around;
+    let center = -1;
+    if (aroundSteps) {
+      aroundSteps.sort(cliUsageCompareStepTime);
+      const matches = [];
+      // 同号回退分支都保留。优先定位最新的未回退步骤，全部回退时取最后一条。
+      for (let i = 0; i < aroundSteps.length; i += 1) {
+        const st = aroundSteps[i];
+        if (st.stepIndex != null && Number(st.stepIndex) === aroundStepIndex) matches.push(i);
+      }
+      center = matches.findLast((i) => !aroundSteps[i].isReverted) ?? matches.at(-1) ?? -1;
+      around = {
+        rawTargetCid: aroundCid,
+        aroundStepIndex,
+        aroundFound: center >= 0,
+        aroundMatches: matches.map((i) => ({
+          cascadeId: aroundCid,
+          stepIndex: aroundStepIndex,
+          createdAtMs: Number(aroundSteps[i].createdAtMs || 0),
+          isReverted: Boolean(aroundSteps[i].isReverted),
+          isAroundTarget: i === center,
+        })),
+      };
+      const start = Math.min(center - Math.floor(stepLimit / 2), aroundSteps.length - stepLimit);
+      firstIndex = Math.max(0, start);
+      visibleSteps = center < 0 ? [] : aroundSteps.slice(firstIndex, firstIndex + stepLimit);
+    } else {
+      visibleSteps = orderedSteps.slice(-stepLimit);
+      firstIndex = orderedSteps.length - visibleSteps.length;
+    }
+    const recentSteps = visibleSteps.map((st, idx) => {
       const inTok = cliUsageSafeNonNegInt(st.inputTokens);
       const cacheTok = cliUsageSafeNonNegInt(st.cacheReadTokens);
       const outTok = cliUsageSafeNonNegInt(st.outputTokens);
@@ -737,10 +835,9 @@ export function buildCliUsageReport({
       const sm = speedMetric(st);
       const validTtft = cliUsageExtractValidStepTtftSec(st);
       return {
-        index:
-          st.stepIndex != null
-            ? Number(st.stepIndex)
-            : orderedSteps.length - Math.min(stepLimit, orderedSteps.length) + idx + 1,
+        index: st.stepIndex != null ? Number(st.stepIndex) : firstIndex + idx + 1,
+        ...(around && { cascadeId: aroundCid, isAroundTarget: firstIndex + idx === center }),
+        ...(st.isFailedAttemptStep && { isFailedAttemptStep: true }),
         createdAtMs: Number(st.createdAtMs || 0),
         model: st._resolvedModel || 'Unknown',
         isSubagent: Boolean(st._isSubagentStep),
@@ -790,6 +887,7 @@ export function buildCliUsageReport({
       limitTokens: latestLimitTokens || null,
       anomalyCount: selectedGroup.anomalyCount,
       latestAnomaly,
+      ...around,
       recentSteps,
     };
   }
@@ -845,6 +943,27 @@ export function buildCliUsageReport({
     selected: cliUsageFinalizeWindowBucket(windowBuckets.selected),
   };
 
+  let statement;
+  if (statementBuckets) {
+    // 明细保留原始费用精度，避免大量小额调用逐行舍入后合计偏离所选时间窗。
+    const rows = Array.from(statementBuckets.values(), (row) => ({
+      workspacePath: row.workspaceInfo.workspacePath,
+      workspaceLabel: row.workspaceInfo.workspaceName,
+      cascadeId: row.group.cascadeId,
+      title: row.group.title,
+      archived: row.group.archived,
+      model: row.model,
+      calls: row.calls,
+      inputTokens: row.inputTokens,
+      cacheReadTokens: row.cacheReadTokens,
+      outputTokens: row.outputTokens,
+      costUsd: row.costUsd,
+      unpricedCalls: row.unpricedCalls,
+    })).sort((a, b) => b.costUsd - a.costUsd || b.calls - a.calls || b.outputTokens - a.outputTokens);
+    statement = { rows, summary: { ...windows.selected, rowCount: rows.length } };
+  }
+  failedSessions?.sort((a, b) => b.failedAtMs - a.failedAtMs);
+
   return {
     nowMs,
     view,
@@ -854,7 +973,7 @@ export function buildCliUsageReport({
       limit != null && Number.isFinite(Number(limit))
         ? Math.max(1, Math.min(100, Math.floor(Number(limit))))
         : null,
-    hasData: windows.all.calls > 0 || Boolean(session),
+    hasData: windows.all.calls > 0 || Boolean(session || failedSessions?.length),
     isCurrentSession,
     sessionLabelMode: resolvedLabelMode,
     requestedConversationId: targetLower || null,
@@ -866,6 +985,11 @@ export function buildCliUsageReport({
     workspaces,
     history,
     historyTotalCount: filteredHistoryAll.length,
+    ...(statement && { statement }),
+    ...(failedSessions && {
+      failedSessions: failedSessions.slice(0, historyLimit),
+      failedSessionsTotalCount: failedSessions.length,
+    }),
     quotas: cliUsageNormalizeQuotaPools(snapshot, nowMs),
     settings: projectCliUsageReportSettings(settings),
     fxStatus,
@@ -897,6 +1021,8 @@ export function generateCliUsageReport(options = {}) {
     source: options.source || 'all',
     search: options.search || '',
     limit: options.limit ?? null,
+    failed: options.failed,
+    aroundStepIndex: options.aroundStepIndex,
     includeDeleted: Boolean(options.includeDeleted),
     sessionLabelMode: options.sessionLabelMode || '',
   });
