@@ -47,6 +47,18 @@ const HARD_DEVTOOLS_PORT_FAILURE_REASONS = new Set([
   ...PERMANENT_IDENTITY_MISMATCH_REASONS,
 ]);
 
+const CDP_TRACE_TRUE_VALUES = new Set(['1', 'true', 'yes', 'on']);
+
+/**
+ * 判断是否通过 `USAGE_MONITOR_CDP_TRACE` 显式开启结构化 CDP 探活状态迁移日志（默认关闭）。
+ *
+ * @param {unknown} [rawVal]
+ * @returns {boolean}
+ */
+export function isCdpTraceEnvEnabled(rawVal = process?.env?.USAGE_MONITOR_CDP_TRACE) {
+  return CDP_TRACE_TRUE_VALUES.has(String(rawVal ?? '').trim().toLowerCase());
+}
+
 /**
  * 判断 `DevToolsActivePort` 探活失败原因是否属于明确的硬性拒绝或身份碰撞
  * （而非系统休眠/待机、瞬时断连、超时或截断响应等可自愈瞬态错误）。
@@ -418,6 +430,16 @@ export function createDevToolsPortProber(options = {}) {
     1000,
     Number(options.processScanCooldownMs) || DEVTOOLS_PROCESS_SCAN_COOLDOWN_MS
   );
+  const traceEnabled =
+    typeof options.traceEnabled === 'boolean' ? options.traceEnabled : isCdpTraceEnvEnabled();
+  const traceSink =
+    typeof options.traceSink === 'function'
+      ? options.traceSink
+      : (line) => {
+          try {
+            process.stderr?.write?.(`${line}\n`);
+          } catch {}
+        };
 
   /** @type {Map<string, { mtimeMs: number, size: number, port: number, browserWsPath: string, reason: string, cachedAtMs?: number }>} */
   const negativeCache = new Map();
@@ -427,6 +449,35 @@ export function createDevToolsPortProber(options = {}) {
   const recoveredLiveByProduct = new Map();
   /** @type {Map<'ide'|'desktop'|'vscode', { lastScanAtMs: number, consecutiveMisses: number, staleSig: string }>} */
   const processScanStateByProduct = new Map();
+  /** @type {Map<string, string>} */
+  const lastTraceSignatureByKey = new Map();
+
+  function emitTrace(fields) {
+    if (!traceEnabled) return;
+    try {
+      traceSink(JSON.stringify({ ts: nowFn(), tag: 'cdp_probe', ...fields }));
+    } catch {}
+  }
+
+  function emitPortTransition(key, signature, fields) {
+    if (!traceEnabled) return;
+    if (lastTraceSignatureByKey.get(key) === signature) return;
+    lastTraceSignatureByKey.delete(key);
+    if (lastTraceSignatureByKey.size >= maxCache * 2) {
+      const oldestKey = lastTraceSignatureByKey.keys().next().value;
+      if (oldestKey !== undefined) lastTraceSignatureByKey.delete(oldestKey);
+    }
+    lastTraceSignatureByKey.set(key, signature);
+    emitTrace(fields);
+  }
+
+  function clearRecoveredTraceForProduct(product) {
+    if (!traceEnabled) return;
+    const prefix = `recovered:${product}:`;
+    for (const key of Array.from(lastTraceSignatureByKey.keys())) {
+      if (key.startsWith(prefix)) lastTraceSignatureByKey.delete(key);
+    }
+  }
 
   function computeProcessScanCooldownForMisses(consecutiveMisses) {
     if (consecutiveMisses <= 1) return processScanCooldownMs;
@@ -545,6 +596,13 @@ export function createDevToolsPortProber(options = {}) {
       }
       if (isCachedNegExpired) {
         negativeCache.delete(filePath);
+        lastTraceSignatureByKey.delete(`file:${product}:${desc.port}`);
+        emitTrace({
+          event: 'neg_cache_expired',
+          product,
+          port: desc.port,
+          reason: cachedNeg.reason,
+        });
       }
 
       toProbe.push({
@@ -644,6 +702,17 @@ export function createDevToolsPortProber(options = {}) {
             seenLivePorts.add(item.port);
             livePorts.push(item.port);
           }
+          emitPortTransition(
+            `${item.source}:${item.product}:${item.port}`,
+            `port_live:${probeRes.mode}`,
+            {
+              event: 'port_live',
+              source: item.source,
+              product: item.product,
+              port: item.port,
+              mode: probeRes.mode,
+            }
+          );
           continue;
         }
         if (item.source === 'file') {
@@ -666,6 +735,17 @@ export function createDevToolsPortProber(options = {}) {
         } else {
           explicitPortUnreachable = true;
         }
+        emitPortTransition(
+          `${item.source}:${item.product}:${item.port}`,
+          `port_stale:${identity.reason}`,
+          {
+            event: 'port_stale',
+            source: item.source,
+            product: item.product,
+            port: item.port,
+            reason: identity.reason,
+          }
+        );
         continue;
       }
 
@@ -681,6 +761,17 @@ export function createDevToolsPortProber(options = {}) {
             product: item.product,
             reason: failReason,
           });
+          emitPortTransition(
+            `file:${item.product}:${item.port}`,
+            `port_transient:${failReason}`,
+            {
+              event: 'port_transient',
+              source: 'file',
+              product: item.product,
+              port: item.port,
+              reason: failReason,
+            }
+          );
         } else {
           verifiedLiveFiles.delete(item.filePath);
           rememberNegative(item.filePath, {
@@ -698,15 +789,38 @@ export function createDevToolsPortProber(options = {}) {
             reason: failReason,
           });
           staleProductsSet.add(item.product);
+          emitPortTransition(
+            `file:${item.product}:${item.port}`,
+            `port_stale:${failReason}`,
+            {
+              event: 'port_stale',
+              source: 'file',
+              product: item.product,
+              port: item.port,
+              reason: failReason,
+            }
+          );
         }
       } else {
         explicitPortUnreachable = true;
+        emitPortTransition(
+          `env:${item.product}:${item.port}`,
+          `port_stale:${failReason}`,
+          {
+            event: 'port_stale',
+            source: 'env',
+            product: item.product,
+            port: item.port,
+            reason: failReason,
+          }
+        );
       }
     }
 
     for (const prod of liveProductsSet) {
       recoveredLiveByProduct.delete(prod);
       processScanStateByProduct.delete(prod);
+      clearRecoveredTraceForProduct(prod);
     }
 
     const missingProducts = new Set();
@@ -720,7 +834,7 @@ export function createDevToolsPortProber(options = {}) {
     }
 
     const recoveryTimeoutMs = Math.min(timeoutMs, 650);
-    const registerRecoveredPort = (product, port, browserWsPath) => {
+    const registerRecoveredPort = (product, port, browserWsPath, via = 'cached_recovery') => {
       if (!candidateProductsSet.has(product)) return;
       liveProductsSet.add(product);
       if (product === 'vscode') {
@@ -737,6 +851,12 @@ export function createDevToolsPortProber(options = {}) {
         recoveredLiveByProduct.set(product, nextList);
       }
       missingProducts.delete(product);
+      emitPortTransition(`recovered:${product}:${port}`, via, {
+        event: 'port_recovered',
+        product,
+        port,
+        via,
+      });
     };
 
     if (missingProducts.size > 0 && recoveredLiveByProduct.size > 0) {
@@ -777,6 +897,7 @@ export function createDevToolsPortProber(options = {}) {
         for (const { prod } of cachedChecks) {
           if (!stillLiveByProd.has(prod)) {
             recoveredLiveByProduct.delete(prod);
+            clearRecoveredTraceForProduct(prod);
           } else {
             recoveredLiveByProduct.set(prod, stillLiveByProd.get(prod));
           }
@@ -818,6 +939,7 @@ export function createDevToolsPortProber(options = {}) {
           )
           .slice(0, DEVTOOLS_PROCESS_SCAN_MAX_PORTS);
         const recoveredThisScan = new Set();
+        const recoveredPortsThisScan = [];
         if (filteredCandidates.length > 0) {
           const settled = await Promise.allSettled(
             filteredCandidates.map(async (cand) => {
@@ -836,11 +958,18 @@ export function createDevToolsPortProber(options = {}) {
                   ? inspected.detectedProduct
                   : '';
             if (resolvedProd && candidateProductsSet.has(resolvedProd)) {
-              registerRecoveredPort(resolvedProd, cand.port, inspected.browserWsPath);
+              registerRecoveredPort(resolvedProd, cand.port, inspected.browserWsPath, 'process_scan');
               recoveredThisScan.add(resolvedProd);
+              recoveredPortsThisScan.push(cand.port);
             }
           }
         }
+        emitTrace({
+          event: 'process_scan',
+          products: Array.from(eligibleProducts).sort(),
+          candidateCount: filteredCandidates.length,
+          recoveredPorts: recoveredPortsThisScan,
+        });
         for (const prod of eligibleProducts) {
           const staleSig = staleSigByProduct.get(prod) || '';
           const prev = processScanStateByProduct.get(prod);
@@ -894,6 +1023,7 @@ export function createDevToolsPortProber(options = {}) {
       verifiedLiveFiles.clear();
       recoveredLiveByProduct.clear();
       processScanStateByProduct.clear();
+      lastTraceSignatureByKey.clear();
     },
     getNegativeCacheSize: () => negativeCache.size,
   };

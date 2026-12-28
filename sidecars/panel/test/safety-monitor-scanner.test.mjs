@@ -1632,3 +1632,167 @@ test('safety-monitor-scanner throttles routine stream writes to 60s, coalesces u
   assert.equal(timerSaves, 2, 'trailing timer flushed deferred safety monitor state');
   timerScanner.reset();
 });
+
+function snapshotWithReviews(nowMs, recentReviewEvents, state = {}) {
+  return createSafetyMonitorScanner({
+    loadState: () => ({ version: 1, reviewEventsSchema: 3, recentReviewEvents, ...state }),
+    discoverSources: () => [],
+  }).refresh({ nowMs });
+}
+
+test('reviewLatency stays empty without retained reviews and preserves existing window fields', () => {
+  const nowMs = Date.now();
+  const snap = snapshotWithReviews(nowMs, [], {
+    minuteBuckets: { [Math.floor(nowMs / 60_000)]: { fl: 3, sn: 1, blMs: 500, r429: 1 } },
+    recentHeavyEvents: [{ tsMs: nowMs, durationMs: 400 }],
+  });
+  for (const [win, hours] of [[snap.window5h, 5], [snap.window24h, 24], [snap.window7d, 168]]) {
+    const { reviewLatency, ...existing } = win;
+    assert.deepEqual(existing, summarizeSafetyMonitorWindow(
+      snap.minuteBuckets, snap.recentHeavyEvents, nowMs - hours * 3600_000, nowMs, snap.discoveredModelAliases
+    ));
+    assert.deepEqual(reviewLatency, {
+      sampleCount: 0,
+      missingDurationCount: 0,
+      failedCount: 0,
+      oldestRetainedAtMs: null,
+      retentionLimitReached: false,
+      light: { count: 0, p50Ms: null, p95Ms: null, maxMs: null },
+      heavy: { count: 0, p50Ms: null, p95Ms: null, maxMs: null },
+    });
+  }
+});
+
+test('reviewLatency excludes invalid durations and handles identical values and a single sample', () => {
+  const nowMs = Date.now();
+  const events = [0, null, -1, NaN, 75, 75, 75].map((durationMs, i) => ({
+    tsMs: nowMs - 1000 + i * 100, tier: 'light', durationMs,
+  }));
+  events.push({ tsMs: nowMs, tier: 'heavy', durationMs: 950 });
+  const stats = snapshotWithReviews(nowMs, events).window5h.reviewLatency;
+  assert.equal(stats.sampleCount, 4);
+  assert.equal(stats.missingDurationCount, 4);
+  assert.equal(stats.oldestRetainedAtMs, nowMs - 1000);
+  assert.deepEqual(stats.light, { count: 3, p50Ms: 75, p95Ms: 75, maxMs: 75 });
+  assert.deepEqual(stats.heavy, { count: 1, p50Ms: 950, p95Ms: 950, maxMs: 950 });
+});
+
+test('reviewLatency uses numeric nearest ranks per tier without reordering retained events', () => {
+  const nowMs = Date.now();
+  const events = [
+    ...Array.from({ length: 20 }, (_, i) => ({
+      tsMs: nowMs - 1000 + i * 20, tier: 'light', durationMs: 20 - i,
+    })),
+    ...Array.from({ length: 31 }, (_, i) => ({
+      tsMs: nowMs - 990 + i * 20, tier: 'heavy', durationMs: (i + 1) * 100,
+    })),
+  ];
+  const snap = snapshotWithReviews(nowMs, events);
+  const stats = snap.window5h.reviewLatency;
+  assert.equal(stats.sampleCount, 51);
+  assert.deepEqual(stats.light, { count: 20, p50Ms: 10, p95Ms: 19, maxMs: 20 });
+  assert.deepEqual(stats.heavy, { count: 31, p50Ms: 1600, p95Ms: 3000, maxMs: 3100 });
+  assert.deepEqual(snap.recentReviewEvents.slice(0, 3).map(ev => ev.durationMs), [20, 100, 19]);
+});
+
+test('reviewLatency includes both exact completion-time boundaries in each window', () => {
+  const nowMs = Date.now();
+  const starts = [5, 24, 168].map(hours => nowMs - hours * 3600_000);
+  const snap = snapshotWithReviews(nowMs, [
+    { tsMs: nowMs + 1, durationMs: 999, failed: true },
+    { tsMs: nowMs, durationMs: 1 },
+    ...starts.flatMap(tsMs => [
+      { tsMs, startedAtMs: tsMs - 100, durationMs: 100 },
+      { tsMs: tsMs - 1, failed: true },
+    ]),
+  ]);
+  for (const [i, win] of [snap.window5h, snap.window24h, snap.window7d].entries()) {
+    assert.equal(win.reviewLatency.oldestRetainedAtMs, starts[i]);
+    assert.equal(win.reviewLatency.sampleCount, i + 2);
+    assert.equal(win.reviewLatency.missingDurationCount, i);
+    assert.equal(win.reviewLatency.failedCount, i);
+    assert.equal(win.reviewLatency.light.maxMs, 100);
+  }
+});
+
+test('reviewLatency counts failures, blocks and 429s once per event and exposes only aggregates', () => {
+  const nowMs = Date.now();
+  const snap = snapshotWithReviews(nowMs, [
+    { tsMs: nowMs - 500, failed: true },
+    { tsMs: nowMs - 400, reason: 'Failed: transport error', durationMs: 40 },
+    { tsMs: nowMs - 300, has429: true, durationMs: 30 },
+    { tsMs: nowMs - 200, tier: 'heavy', triggered: true, durationMs: 200 },
+    { tsMs: nowMs - 100, tier: 'heavy', failed: true, has429: true, durationMs: 100 },
+    {
+      tsMs: nowMs, tier: 'light', triggered: true, durationMs: 20,
+      reason: 'Private review about HTTP 429', prompt: 'private prompt', conversationId: 'private-id',
+    },
+  ]);
+  for (const win of [snap.window5h, snap.window24h, snap.window7d]) {
+    assert.deepEqual(win.reviewLatency, {
+      sampleCount: 5,
+      missingDurationCount: 1,
+      failedCount: 5,
+      oldestRetainedAtMs: nowMs - 500,
+      retentionLimitReached: false,
+      light: { count: 3, p50Ms: 30, p95Ms: 40, maxMs: 40 },
+      heavy: { count: 2, p50Ms: 100, p95Ms: 200, maxMs: 200 },
+    });
+  }
+});
+
+test('reviewLatency flags only windows that the 2000-event cap can truncate', () => {
+  const nowMs = Date.now();
+  const events = Array.from({ length: 2001 }, (_, i) => ({
+    tsMs: nowMs - i * 10_000, durationMs: i + 1,
+  }));
+  events[1999].durationMs = null;
+  const snap = snapshotWithReviews(nowMs, events);
+  assert.equal(snap.recentReviewEvents.length, 2000);
+  assert.equal(snap.window5h.reviewLatency.sampleCount, 1801);
+  assert.equal(snap.window5h.reviewLatency.retentionLimitReached, false);
+  for (const win of [snap.window24h, snap.window7d]) {
+    assert.equal(win.reviewLatency.sampleCount, 1999);
+    assert.equal(win.reviewLatency.missingDurationCount, 1);
+    assert.equal(win.reviewLatency.light.maxMs, 1999);
+    assert.equal(win.reviewLatency.oldestRetainedAtMs, events[1999].tsMs);
+    assert.equal(win.reviewLatency.retentionLimitReached, true);
+  }
+});
+
+test('reviewLatency handles legacy and backfilled reviews without durations and respects scan throttling', () => {
+  const nowMs = new Date(2026, 11, 5, 14, 20).getTime();
+  const log = Buffer.from(
+    `I${makeGlogTs(nowMs)} 101 llm_monitor.go:785] LLM Monitor sir_flash_lite: Evaluation complete. Triggered: false\n`
+  );
+  let opens = 0;
+  let reads = 0;
+  const scanner = createSafetyMonitorScanner({
+    loadState: () => ({
+      version: 1,
+      files: { ls: { offset: log.length, size: log.length, mtimeMs: nowMs } },
+      recentHeavyEvents: [{ tsMs: nowMs - 5 * 3600_000 }],
+    }),
+    discoverSources: () => [{ key: 'ls', path: 'language_server.log' }],
+    fsOps: {
+      openSync: () => ++opens,
+      fstatSync: () => ({ size: log.length, mtimeMs: nowMs }),
+      readSync: (fd, buffer, offset, length, position) => {
+        reads += 1;
+        return log.copy(buffer, offset, position, position + length);
+      },
+      closeSync: () => {},
+    },
+  });
+  const first = scanner.refresh({ nowMs });
+  assert.equal(first.window5h.reviewLatency.sampleCount, 0);
+  assert.equal(first.window5h.reviewLatency.missingDurationCount, 2);
+  assert.equal(scanner.refresh({ nowMs: nowMs + 3999 }), first);
+  assert.equal(opens, 2, 'one backfill and one live scan');
+  assert.equal(reads, 1, 'only the backfill reads the log');
+  const next = scanner.refresh({ nowMs: nowMs + 4000 });
+  assert.equal(next.window5h.reviewLatency.missingDurationCount, 1);
+  assert.equal(next.window24h.reviewLatency.missingDurationCount, 2);
+  assert.equal(opens, 3);
+  assert.equal(reads, 1);
+});

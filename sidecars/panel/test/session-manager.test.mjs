@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { createServer } from 'node:http';
-import {
+import fs, {
   existsSync,
   mkdirSync,
   mkdtempSync,
@@ -13,6 +13,7 @@ import {
   utimesSync,
   writeFileSync,
 } from 'node:fs';
+import { syncBuiltinESMExports } from 'node:module';
 import { join } from 'node:path';
 import { tmpdir } from 'node:os';
 import { DatabaseSync } from 'node:sqlite';
@@ -45,6 +46,7 @@ import {
 import {
   deleteLocalSessions,
   deleteLocalSessionsAsync,
+  previewLedgerPrivacyCleanup,
   sweepLedgerPrivacy,
 } from '../backend/api/session-commands.mjs';
 import {
@@ -57,7 +59,10 @@ import {
 } from '../backend/sessions/scan.mjs';
 import { revealLocalSessionPath } from '../backend/api/local-files.mjs';
 import { dispatchBridgeApiRequest } from '../backend/api/router.mjs';
+import { PRODUCT_DATA_ROOTS } from '../backend/core/environment.mjs';
+import { getLocalTrajectoryCacheStore } from '../backend/storage/cache/local-store.mjs';
 import { createTrajectoryCacheStore } from '../backend/storage/cache/store.mjs';
+import { clearRemoteEndpointRegistry, registerRemoteEndpoint } from '../backend/upstream/endpoints.mjs';
 import { createMockDom } from './mock-dom.mjs';
 
 function initRichSummaryDb(dbPath) {
@@ -2772,4 +2777,266 @@ test('formatCompactBytes (B/KB/MB/GB) and SessionManagerCard / SessionMigrationC
     globalThis.document = prevDoc;
     globalThis.window = prevWin;
   }
+});
+
+function observeLedgerPreview(t, store) {
+  const methods = [
+    'listCachedTrajectoryEntries', 'getHydratedTrajectory', 'syncExternalChangesNow',
+    'setCachedTrajectory', 'removeCachedTrajectory', 'clearCache', 'redactConversations',
+    'backfillSearchIndex', 'searchSessions', 'flushTrajectoryCacheNow', 'persistTrajectoryCacheIfNeeded',
+  ];
+  for (const method of methods) t.mock.method(store, method);
+  const prepare = t.mock.method(DatabaseSync.prototype, 'prepare');
+  const exec = t.mock.method(DatabaseSync.prototype, 'exec');
+  return () => {
+    for (const method of methods) assert.equal(store[method].mock.callCount(), 0, method);
+    const sql = [...prepare.mock.calls, ...exec.mock.calls].map((call) => call.arguments[0]).join('\n');
+    assert.doesNotMatch(sql, /session_search_docs|session_search_fts/i, 'No FTS scrubbing or backfill');
+    assert.doesNotMatch(sql, /\b(?:steps|INSERT|DELETE|UPDATE|CREATE|REPLACE)\b/i);
+  };
+}
+
+test('ledger privacy preview matches the sweep across clients, recursive children, forks and protected archives', async (t) => {
+  const geminiDir = mkdtempSync(join(tmpdir(), 'ag-ledger-preview-'));
+  const backupDir = join(geminiDir, 'backups');
+  const archiveDir = join(backupDir, 'archived-sources', 'cli');
+  const desktop = join(geminiDir, 'antigravity');
+  const cli = join(geminiDir, 'antigravity-cli');
+  const [parent, ref, child, side, nested, migrated, running, fork, orphan, clean, promptOnly, ssh] =
+    Array.from({ length: 12 }, (_, i) => `abcd1234-0000-4000-8000-${String(i).padStart(12, '0')}`);
+  t.after(() => {
+    t.mock.restoreAll();
+    syncBuiltinESMExports();
+    rmSync(geminiDir, { recursive: true, force: true });
+  });
+  mkdirSync(join(desktop, 'conversations'), { recursive: true });
+  writeFileSync(join(desktop, 'conversations', `${parent}.pb`), 'live');
+  mkdirSync(archiveDir, { recursive: true });
+  for (const id of [migrated, orphan]) {
+    mkdirSync(join(cli, 'brain', id), { recursive: true });
+    writeFileSync(join(archiveDir, `${id}_2026.db`), 'private archive');
+    writeFileSync(join(archiveDir, `${id}.protected.json`), JSON.stringify({ cascadeId: id }));
+  }
+  // The migrated source still has an index in another client. The orphan only has retained media.
+  writeFileSync(join(desktop, 'agyhub_summaries_proto.pb'), makeProtoSummaryEntry(1, migrated));
+  const writeCacheFn = t.mock.fn(() => true);
+  const cacheStore = createTrajectoryCacheStore({ cacheFilePath: join(geminiDir, 'private.json'), writeCacheFn });
+  const redacted = { archived: true, title: '[Deleted Session]' };
+  const rows = [
+    [nested, { parentCascadeId: side, subagentSpec: { initialPrompt: 'private nested' } }],
+    [side, { parentConversationId: child, isSideQuestion: true }],
+    [child, { parentCascadeId: ref, isSubagent: true }],
+    [ref, { title: 'private ref' }],
+    [parent, { subagentRefs: [{ cascadeId: ref.toUpperCase() }] }],
+    [migrated, { title: 'private migrated' }],
+    [running, { title: 'private running' }],
+    [fork, { parentConversationId: parent, title: 'private fork', workspacePath: geminiDir }],
+    [orphan, { ...redacted, swarmMeta: { title: 'private swarm' } }],
+    [clean, redacted],
+    [promptOnly, { ...redacted, subagentSpec: { initialPrompt: 'private prompt' } }],
+    [ssh, { appSource: 'SSH', title: 'private remote' }],
+  ];
+  for (const [id, meta] of rows) cacheStore.setCachedTrajectory(id, { ...meta, steps: [] });
+  const before = structuredClone(cacheStore.listCachedTrajectoryEntries());
+  const assertReadOnly = observeLedgerPreview(t, cacheStore);
+  const read = t.mock.method(fs, 'readFileSync');
+  const remove = t.mock.method(fs, 'rmSync');
+  syncBuiltinESMExports();
+  const sessionOptions = { geminiDir, backupDir, cacheStore, extraLiveIds: new Set([running.toUpperCase()]) };
+  const res = await dispatchBridgeApiRequest('/api/sessions/cleanup-preview', 'POST',
+    { scope: 'ledger-privacy', extraLiveIds: [fork], geminiDir: 'ignored', placeholderTitle: 'ignored' },
+    { sessionOptions });
+  assert.equal(res.status, 200);
+  assert.equal(res.headers['Cache-Control'], 'no-store');
+  assert.deepEqual(JSON.parse(res.body), {
+    ok: true, scope: 'ledger-privacy', eligibleConversations: 4, metadataChanges: 3, protectedLive: 7, excludedRemote: 1,
+  });
+  assert.doesNotMatch(res.body, /abcd1234|private|ag-ledger-preview|Deleted Session/);
+  assertReadOnly();
+  assert.equal(writeCacheFn.mock.callCount(), 0);
+  assert.equal(remove.mock.callCount(), 0);
+  const markerReads = () => read.mock.calls.filter((call) => String(call.arguments[0]).endsWith('.protected.json'));
+  assert.equal(markerReads().length, 0, 'Archive cleanup must never inspect orphan markers during preview');
+  assert.deepEqual(cacheStore.listCachedTrajectoryEntries(), before);
+  assert.equal(existsSync(join(archiveDir, `${orphan}_2026.db`)), true);
+
+  const sweep = await dispatchBridgeApiRequest('/api/sessions/redact-ledger', 'POST', {}, { sessionOptions });
+  assert.equal(sweep.status, 200);
+  assert.deepEqual(JSON.parse(sweep.body), {
+    ok: true, status: 200, redactedConversations: 3, redactedSteps: 0, redactedBakConversations: 0,
+    changedIds: [fork, orphan, promptOnly],
+  });
+  assert.deepEqual([...cacheStore.redactConversations.mock.calls[0].arguments[0]], [fork, orphan, clean, promptOnly]);
+  assert.ok(markerReads().length > 0);
+  assert.equal(existsSync(join(archiveDir, `${migrated}_2026.db`)), true);
+  assert.equal(existsSync(join(archiveDir, `${orphan}_2026.db`)), false);
+  assert.equal(previewLedgerPrivacyCleanup(sessionOptions).metadataChanges, 0);
+});
+
+test('ledger privacy preview reads cold SQLite metadata and authoritative live sessions without initializing either cache', async (t) => {
+  const geminiDir = mkdtempSync(join(tmpdir(), 'ag-cold-preview-'));
+  const appRoot = join(geminiDir, 'antigravity-idea');
+  const previousGeminiDir = process.env.ANTIGRAVITY_GEMINI_DIR;
+  const previousRoots = PRODUCT_DATA_ROOTS.splice(0, PRODUCT_DATA_ROOTS.length, appRoot);
+  process.env.ANTIGRAVITY_GEMINI_DIR = geminiDir;
+  t.after(() => {
+    PRODUCT_DATA_ROOTS.splice(0, PRODUCT_DATA_ROOTS.length, ...previousRoots);
+    if (previousGeminiDir === undefined) delete process.env.ANTIGRAVITY_GEMINI_DIR;
+    else process.env.ANTIGRAVITY_GEMINI_DIR = previousGeminiDir;
+    rmSync(geminiDir, { recursive: true, force: true });
+  });
+  const live = 'c1000000-0000-4000-8000-000000000001';
+  const child = 'c1000000-0000-4000-8000-000000000002';
+  const deleted = 'c1000000-0000-4000-8000-000000000003';
+  const clean = 'c1000000-0000-4000-8000-000000000004';
+  const sqliteFilePath = join(geminiDir, 'ledger.sqlite');
+  const cacheFilePath = join(geminiDir, 'legacy.json');
+  const seed = createTrajectoryCacheStore({ sqliteFilePath, enableSqlite: true });
+  seed.setCachedTrajectory(live, { title: 'private live', steps: [] });
+  seed.setCachedTrajectory(child, { title: 'private child', rootConversationId: live, steps: [] });
+  seed.setCachedTrajectory(deleted, { title: 'private deleted', steps: [{ turnPrompt: 'private text' }] });
+  seed.setCachedTrajectory(clean, { title: '[Deleted Session]', archived: true, steps: [] });
+  assert.equal(seed.flushTrajectoryCacheNow(), true);
+  seed.closeSqliteConnection();
+  writeFileSync(cacheFilePath, '{}');
+  writeFileSync(`${cacheFilePath}.bak`, 'private backup');
+  mkdirSync(join(geminiDir, 'antigravity'));
+  mkdirSync(join(appRoot, 'conversations'), { recursive: true });
+  writeFileSync(join(appRoot, 'conversations', `${live}.db-wal`), 'running');
+  const files = readdirSync(geminiDir);
+  const before = readFileSync(sqliteFilePath);
+  const loadJsonFn = t.mock.fn(() => ({}));
+  const cacheStore = createTrajectoryCacheStore({ sqliteFilePath, cacheFilePath, enableSqlite: true, loadJsonFn });
+  const assertReadOnly = observeLedgerPreview(t, cacheStore);
+  const loadLocal = t.mock.method(getLocalTrajectoryCacheStore(), 'listCachedTrajectoryEntries', () => assert.fail());
+  const preview = () => dispatchBridgeApiRequest('/api/sessions/cleanup-preview', 'POST',
+    { scope: 'ledger-privacy' }, { sessionOptions: { cacheStore, backupDir: join(geminiDir, 'backup') } });
+  const first = await preview();
+  assert.equal(first.status, 200);
+  assert.deepEqual(JSON.parse(first.body), {
+    ok: true, scope: 'ledger-privacy', eligibleConversations: 2, metadataChanges: 1, protectedLive: 2, excludedRemote: 0,
+  });
+  writeFileSync(join(appRoot, 'conversations', `${deleted}.pb`), 'new live session');
+  assert.deepEqual(JSON.parse((await preview()).body), {
+    ok: true, scope: 'ledger-privacy', eligibleConversations: 1, metadataChanges: 0, protectedLive: 3, excludedRemote: 0,
+  });
+  assertReadOnly();
+  assert.equal(cacheStore.isLoaded(), false);
+  assert.equal(loadJsonFn.mock.callCount(), 0);
+  assert.equal(loadLocal.mock.callCount(), 0);
+  assert.deepEqual(readdirSync(geminiDir), files);
+  assert.deepEqual(readFileSync(sqliteFilePath), before);
+  assert.equal(readFileSync(`${cacheFilePath}.bak`, 'utf8'), 'private backup');
+});
+
+test('ledger privacy preview overlays dirty upserts and removals on concurrent ledger writes without flushing', (t) => {
+  const geminiDir = mkdtempSync(join(tmpdir(), 'ag-overlay-preview-'));
+  t.after(() => rmSync(geminiDir, { recursive: true, force: true }));
+  mkdirSync(join(geminiDir, 'antigravity-cli'));
+  const sqliteFilePath = join(geminiDir, 'ledger.sqlite');
+  const peer = createTrajectoryCacheStore({ sqliteFilePath, enableSqlite: true });
+  const cacheStore = createTrajectoryCacheStore({ sqliteFilePath, enableSqlite: true });
+  const updated = 'd1000000-0000-4000-8000-000000000001';
+  const removed = 'd1000000-0000-4000-8000-000000000002';
+  const added = 'd1000000-0000-4000-8000-000000000003';
+  const remote = 'd1000000-0000-4000-8000-000000000004';
+  peer.setCachedTrajectory(updated.toUpperCase(), { title: 'stale title', steps: [] });
+  peer.setCachedTrajectory(removed, { title: 'removed title', steps: [] });
+  assert.equal(peer.flushTrajectoryCacheNow(), true);
+  cacheStore.setCachedTrajectory(updated, { title: '[Deleted Session]', archived: true, steps: [] });
+  cacheStore.removeCachedTrajectory(removed);
+  cacheStore.setCachedTrajectory(added, { title: 'unsaved title', steps: [] });
+  peer.setCachedTrajectory(remote, { appSource: 'ssh', title: 'peer title', steps: [] });
+  assert.equal(peer.flushTrajectoryCacheNow(), true);
+  const overlay = cacheStore.getSessionScanOverlay();
+  assert.equal(overlay.replace, false);
+  const assertReadOnly = observeLedgerPreview(t, cacheStore);
+  assert.deepEqual(previewLedgerPrivacyCleanup({ geminiDir, cacheStore }), {
+    ok: true, scope: 'ledger-privacy', eligibleConversations: 2, metadataChanges: 1, protectedLive: 0, excludedRemote: 1,
+  });
+  assertReadOnly();
+  assert.deepEqual(cacheStore.getSessionScanOverlay(), overlay);
+  assert.equal(cacheStore.getDirtySessionCount(), 2);
+});
+
+test('ledger privacy preview skips missing client directories and never creates a cold ledger', (t) => {
+  const geminiDir = mkdtempSync(join(tmpdir(), 'ag-missing-preview-'));
+  t.after(() => rmSync(geminiDir, { recursive: true, force: true }));
+  const sqliteFilePath = join(geminiDir, 'missing.sqlite');
+  const cacheStore = createTrajectoryCacheStore({ sqliteFilePath, enableSqlite: true });
+  const overlay = t.mock.method(cacheStore, 'getSessionScanOverlay');
+  const empty = {
+    ok: true, scope: 'ledger-privacy', eligibleConversations: 0, metadataChanges: 0, protectedLive: 0, excludedRemote: 0,
+  };
+  assert.deepEqual(previewLedgerPrivacyCleanup({ geminiDir, cacheStore }), empty);
+  assert.equal(overlay.mock.callCount(), 0);
+  mkdirSync(join(geminiDir, 'antigravity'));
+  assert.deepEqual(previewLedgerPrivacyCleanup({ geminiDir }), empty, 'No fallback to the host ledger');
+  assert.deepEqual(previewLedgerPrivacyCleanup({ geminiDir, cacheStore }), empty);
+  assert.equal(cacheStore.isLoaded(), false);
+  assert.equal(existsSync(sqliteFilePath), false);
+  const listCachedTrajectoryEntries = t.mock.fn(() => assert.fail('Write-capable cache initialization'));
+  assert.deepEqual(previewLedgerPrivacyCleanup({ geminiDir, cacheStore: { listCachedTrajectoryEntries } }),
+    { ok: false, error: 'ledger_store_unavailable' });
+  assert.equal(listCachedTrajectoryEntries.mock.callCount(), 0);
+  overlay.mock.mockImplementation(() => { throw new Error(`private path: ${geminiDir}`); });
+  assert.deepEqual(previewLedgerPrivacyCleanup({ geminiDir, cacheStore }), { ok: false, error: 'ledger_preview_failed' });
+});
+
+test('ledger privacy preview reads legacy JSON without migrating it or changing a custom placeholder', (t) => {
+  const geminiDir = mkdtempSync(join(tmpdir(), 'ag-json-preview-'));
+  t.after(() => rmSync(geminiDir, { recursive: true, force: true }));
+  mkdirSync(join(geminiDir, 'antigravity-ide'));
+  const cacheFilePath = join(geminiDir, 'legacy.json');
+  const sqliteFilePath = join(geminiDir, 'ledger.sqlite');
+  const placeholderTitle = '[Removed]';
+  const legacy = JSON.stringify({
+    'e1000000-0000-4000-8000-000000000001': { archived: true, title: placeholderTitle },
+    'e1000000-0000-4000-8000-000000000002': {
+      archived: true, title: placeholderTitle, subagentSpec: { typeName: 'side_question', role: 'private question' },
+    },
+  });
+  writeFileSync(cacheFilePath, legacy);
+  const loadJsonFn = t.mock.fn(() => JSON.parse(legacy));
+  const cacheStore = createTrajectoryCacheStore({ sqliteFilePath, cacheFilePath, loadJsonFn });
+  assert.deepEqual(previewLedgerPrivacyCleanup({ geminiDir, cacheStore, placeholderTitle }), {
+    ok: true, scope: 'ledger-privacy', eligibleConversations: 2, metadataChanges: 1, protectedLive: 0, excludedRemote: 0,
+  });
+  assert.equal(cacheStore.isLoaded(), false);
+  assert.equal(loadJsonFn.mock.callCount(), 0);
+  assert.equal(readFileSync(cacheFilePath, 'utf8'), legacy);
+  assert.equal(existsSync(`${cacheFilePath}.bak`), false);
+  assert.equal(existsSync(sqliteFilePath), false);
+});
+
+test('ledger privacy preview rejects remote endpoints and invalid scopes before access, preserving default preview', async (t) => {
+  const geminiDir = mkdtempSync(join(tmpdir(), 'ag-preview-guards-'));
+  t.after(() => {
+    clearRemoteEndpointRegistry();
+    rmSync(geminiDir, { recursive: true, force: true });
+  });
+  mkdirSync(join(geminiDir, 'antigravity'));
+  const remote = registerRemoteEndpoint({ id: 'remote:privacy-test' });
+  const cacheStore = createTrajectoryCacheStore({});
+  const overlay = t.mock.method(cacheStore, 'getSessionScanOverlay');
+  const sessionOptions = {
+    geminiDir, cacheStore,
+    runningClientsOverride: { checked: true, desktop: false, cli: false, ide_legacy: false },
+    onlineDeleteClientsOverride: { desktop: false, cli: false, ide_legacy: false },
+  };
+  const preview = (body) => dispatchBridgeApiRequest('/api/sessions/cleanup-preview', 'POST', body, { sessionOptions });
+  const denied = await preview({ scope: 'ledger-privacy', endpointId: remote.id });
+  assert.equal(denied.status, 403);
+  assert.deepEqual(JSON.parse(denied.body), { ok: false, error: 'unsupported_remote' });
+  assert.equal((await preview({ endpointId: remote.id })).status, 400);
+  for (const scope of ['private-invalid', ['ledger-privacy']]) {
+    const invalid = await preview({ scope });
+    assert.equal(invalid.status, 400);
+    assert.deepEqual(JSON.parse(invalid.body), { ok: false, error: 'invalid_scope' });
+  }
+  const original = await preview({ targets: [] });
+  assert.equal(original.status, 200);
+  assert.deepEqual(JSON.parse(original.body), await previewSessionCleanupAsync({ targets: [] }, sessionOptions));
+  for (const scope of ['', 'default']) assert.deepEqual(await preview({ scope, targets: [] }), original);
+  assert.equal(overlay.mock.callCount(), 0);
 });

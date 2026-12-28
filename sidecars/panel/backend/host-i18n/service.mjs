@@ -50,6 +50,7 @@ export async function handleHostI18nGetRequest({ bridgeStatus = null, manager = 
  * - `select`：选择语言（未下载时自动拉取并校验 SHA-256 后生效，传 `'off'` 即关闭并还原）
  * - `set_depth`：在 `'light'` / `'deep'` 间零网络热切换
  * - `install` / `update`：显式下载或更新指定语言包
+ * - `audit_installed`：离线审计本地语言包的版本与翻译规则
  * - `remove`：删除指定语言的本地缓存包
  * - `collect_untranslated`：按需采集当前打开宿主页面中未翻译的英文 UI 短语
  *
@@ -127,6 +128,12 @@ export async function handleHostI18nPostAction(
       };
     }
 
+    if (action === 'audit_installed') {
+      const payload = mgr.auditInstalledPack(body?.locale);
+      if (payload.ok) return { status: 200, payload };
+      return { status: payload.error === 'invalid_locale' ? 400 : 500, payload };
+    }
+
     if (action === 'remove') {
       const res = mgr.removePack(body?.locale);
       await Promise.resolve(onChanged?.()).catch(() => {});
@@ -170,6 +177,9 @@ export async function handleHostI18nPostAction(
       payload: { ok: false, error: `Unknown host-i18n action: ${action || '(empty)'}` },
     };
   } catch (err) {
+    if (action === 'audit_installed') {
+      return { status: 500, payload: { ok: false, error: 'audit_failed' } };
+    }
     return {
       status: 500,
       payload: {
