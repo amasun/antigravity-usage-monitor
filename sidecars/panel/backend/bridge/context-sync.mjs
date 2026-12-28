@@ -179,7 +179,10 @@ export function createWindowContextSync({
           );
           try {
             const hbRes = await evaluateOnTarget(wsUrl, hbExpr);
-            if (hbRes && hbRes.needsFullInject !== true) return hbRes;
+            const hbVal = hbRes?.result?.result?.value;
+            if (hbVal && typeof hbVal === 'object' && hbVal.alive === true && hbVal.needsFullInject === false) {
+              return hbRes;
+            }
           } catch {
             // 心跳异常回退完整注入
           }

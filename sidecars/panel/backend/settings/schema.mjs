@@ -948,9 +948,10 @@ export function createContextWindowHeartbeatExpression(
   return `(() => {
     const st = window[${JSON.stringify(CONTEXT_WINDOWS_GLOBAL_KEY)}];
     if (!st || typeof st.sync !== 'function' || st.bootId !== ${JSON.stringify(bootId)} || !st.isAttached?.()) {
-      return { needsFullInject: true };
+      return { alive: false, needsFullInject: true };
     }
-    return st.sync(${JSON.stringify(preferences)}, ${JSON.stringify(bootId)}, ${JSON.stringify(fallbackRules || {})}, ${JSON.stringify(Boolean(allowRemoteHost))}, ${JSON.stringify(safeOverride)});
+    const synced = st.sync(${JSON.stringify(preferences)}, ${JSON.stringify(bootId)}, ${JSON.stringify(fallbackRules || {})}, ${JSON.stringify(Boolean(allowRemoteHost))}, ${JSON.stringify(safeOverride)});
+    return { alive: true, needsFullInject: false, synced };
   })()`;
 }
 
