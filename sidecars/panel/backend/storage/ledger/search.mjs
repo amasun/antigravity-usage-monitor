@@ -38,11 +38,12 @@ const TSL_SEARCH_SNIPPET_LEAD_CHARS = 38;
 const TSL_SEARCH_SKIP_BRAIN_DIRS = new Set(['.system_generated', 'scratch', 'tempmediastorage', 'node_modules', '.git']);
 const TSL_SEARCH_HEX_PREFIX_RE = /^[0-9a-f-]{4,36}$/i;
 
+const TSL_SEARCH_PENDING_WHERE = 'd.lower_id IS NULL OR (d.is_redacted = 0 AND d.source_write_seq < c.write_seq)';
 const TSL_SEARCH_PENDING_SQL = `
   SELECT c.cascade_id, c.lower_id, c.is_archived, c.step_count, c.write_seq, c.updated_at_ms, c.meta_json
   FROM conversations c
   LEFT JOIN session_search_docs d ON d.lower_id = c.lower_id
-  WHERE d.lower_id IS NULL OR d.source_write_seq < c.write_seq
+  WHERE ${TSL_SEARCH_PENDING_WHERE}
   ORDER BY c.updated_at_ms DESC
   LIMIT ?
 `;
@@ -517,7 +518,7 @@ export function tslSyncSearchDocInDb(db, doc, prevSearchDocSig, { upsertStmt = n
 export function tslUpsertSearchDocInDb(db, doc, preparedStmt = null) {
   if (!db || !doc || !doc.lowerId) return;
   const stmt = preparedStmt || db.prepare(TSL_SEARCH_UPSERT_SQL);
-  stmt.run(
+  return stmt.run(
     doc.cascadeId, doc.lowerId, doc.title, doc.workspacePath, doc.appSource,
     doc.promptsText, doc.promptTurnsJson, doc.artifactNames,
     doc.updatedAtMs, doc.stepCount, doc.isArchived, doc.isRedacted, doc.sourceWriteSeq
@@ -744,10 +745,12 @@ export function tslBackfillSearchIndexInDb(db, { maxBatch = TSL_SEARCH_DEFAULT_B
   }
 
   const backfillUpsertStmt = db.prepare(TSL_SEARCH_BACKFILL_UPSERT_SQL);
+  let indexed = 0;
   db.exec('BEGIN IMMEDIATE');
   try {
     for (const doc of docs) {
-      tslUpsertSearchDocInDb(db, doc, backfillUpsertStmt);
+      const res = tslUpsertSearchDocInDb(db, doc, backfillUpsertStmt);
+      indexed += Number(res?.changes || 0);
     }
     db.exec('COMMIT');
   } catch (err) {
@@ -756,15 +759,15 @@ export function tslBackfillSearchIndexInDb(db, { maxBatch = TSL_SEARCH_DEFAULT_B
   }
 
   let remaining = 0;
-  if (hasMore || docs.length < batch.length) {
+  if (indexed > 0 && (hasMore || docs.length < batch.length)) {
     const cntRow = db.prepare(`
       SELECT COUNT(*) AS cnt FROM conversations c
       LEFT JOIN session_search_docs d ON d.lower_id = c.lower_id
-      WHERE d.lower_id IS NULL OR d.source_write_seq < c.write_seq
+      WHERE ${TSL_SEARCH_PENDING_WHERE}
     `).get();
     remaining = Number(cntRow?.cnt || 0);
   }
-  return { indexed: docs.length, remaining };
+  return { indexed, remaining };
 }
 
 function tslSearchFindMatchRanges(text, lowerTerms) {
@@ -1114,7 +1117,7 @@ export function searchLedgerSqliteFile(
           const pending = db.prepare(`
             SELECT 1 FROM conversations c
             LEFT JOIN session_search_docs d ON d.lower_id = c.lower_id
-            WHERE d.lower_id IS NULL OR d.source_write_seq < c.write_seq
+            WHERE ${TSL_SEARCH_PENDING_WHERE}
             LIMIT 1
           `).get();
           needsBackfill = Boolean(pending);

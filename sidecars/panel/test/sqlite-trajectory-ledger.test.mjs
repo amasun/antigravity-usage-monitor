@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { execFile } from 'node:child_process';
-import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, unlinkSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, renameSync, rmSync, unlinkSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { isDeepStrictEqual, promisify } from 'node:util';
@@ -1734,6 +1734,8 @@ test('SQLite ledger compacts step signatures to 64-bit hashes, releases signatur
       CREATE TABLE written_steps (pos INTEGER);
       CREATE TRIGGER count_step_writes AFTER INSERT ON steps
       BEGIN INSERT INTO written_steps VALUES (NEW.pos); END;
+      CREATE TRIGGER count_step_updates AFTER UPDATE ON steps
+      BEGIN INSERT INTO written_steps VALUES (NEW.pos); END;
     `);
     reader.setCachedTrajectory(ids[0], reloaded);
     assert.equal(reader.flushTrajectoryCacheNow(), true);
@@ -2353,6 +2355,136 @@ test('SQLite ledger skips noop flushDeltaBatch commits, preserves search source_
   writer.closeSqliteConnection();
   reader.syncExternalChangesNow();
   assert.equal(reader.getCachedTrajectory(cid)?.title, 'Updated Searchable Title');
+});
+
+test('local delete, redact and rekey keep unrelated hot prefixes, external epochs revalidate them', (t) => {
+  const DatabaseSync = process.getBuiltinModule?.('node:sqlite')?.DatabaseSync;
+  if (!DatabaseSync) return t.skip('node:sqlite unavailable');
+  const dir = mkdtempSync(join(tmpdir(), 'agy-local-epoch-'));
+  const sqliteFilePath = join(dir, 'ledger.sqlite');
+  const ledger = createTrajectorySqliteLedger({ sqliteFilePath, brainDirs: [] });
+  ledger.openAndHydrateInitial();
+  const db = new DatabaseSync(sqliteFilePath);
+  t.after(() => {
+    db.close();
+    ledger.close();
+    rmSync(dir, { recursive: true, force: true });
+  });
+  let reads = 0;
+  const steps = [{ stepIndex: 0, get detailProbe() { reads++; return 'original'; } }, makeRichStep(1)];
+  const hot = { cascadeId: 'hot', entry: { title: 'Hot', steps } };
+  const others = ['delete', 'redact', 'move'].map((cascadeId) => ({
+    cascadeId, entry: { title: cascadeId, steps: [makeRichStep(0)] },
+  }));
+  ledger.flushDeltaBatch({ upserts: [hot, ...others] });
+  assert.ok(reads > 0);
+  db.exec(`
+    CREATE TABLE writes (pos INTEGER);
+    CREATE TRIGGER added AFTER INSERT ON steps WHEN NEW.cascade_id = 'hot'
+      BEGIN INSERT INTO writes VALUES (NEW.pos); END;
+    CREATE TRIGGER edited AFTER UPDATE ON steps WHEN NEW.cascade_id = 'hot'
+      BEGIN INSERT INTO writes VALUES (NEW.pos); END;
+  `);
+  const writes = () => db.prepare('SELECT pos FROM writes').all().map((r) => r.pos);
+  db.exec("CREATE TRIGGER refuse_delete BEFORE DELETE ON conversations BEGIN SELECT RAISE(ABORT, 'refused'); END;");
+  const initial = ledger.getLocalVersion();
+  assert.throws(() => ledger.flushDeltaBatch({ removals: ['delete'] }), /refused/);
+  db.exec('DROP TRIGGER refuse_delete');
+  assert.deepEqual(ledger.getLocalVersion(), initial);
+  reads = 0;
+  ledger.flushDeltaBatch({ upserts: [hot] });
+  assert.equal(reads, 0, 'rollback must not advance the cached epoch');
+  for (const change of [
+    () => ledger.flushDeltaBatch({ removals: ['delete'] }),
+    () => ledger.redactConversations(['redact']),
+    () => ledger.rekeyConversations([{ fromCascadeId: 'move', toCascadeId: 'moved' }]),
+  ]) {
+    const { epoch } = ledger.getLocalVersion();
+    change();
+    assert.equal(ledger.getLocalVersion().epoch, epoch + 1);
+    reads = 0;
+    const pos = steps.length;
+    steps.push(makeRichStep(pos));
+    ledger.flushDeltaBatch({ upserts: [hot] });
+    assert.equal(reads, 0, 'the old prefix was not serialized');
+    assert.deepEqual(writes(), [pos]);
+    db.exec('DELETE FROM writes');
+  }
+
+  db.exec("UPDATE ledger_meta SET value = value + 1 WHERE key = 'ledger_epoch'");
+  const seq = ledger.getLocalVersion().writeSeq;
+  ledger.flushDeltaBatch({ upserts: [hot] });
+  assert.ok(reads > 0, 'an external epoch invalidates the cached step references');
+  assert.deepEqual(writes(), []);
+  assert.equal(Number(db.prepare("SELECT value FROM ledger_meta WHERE key = 'last_write_seq'").get().value), seq);
+  db.exec(`
+    UPDATE steps SET detail_json = NULL WHERE cascade_id = 'hot' AND pos = 0;
+    DELETE FROM writes;
+    UPDATE ledger_meta SET value = value + 1 WHERE key = 'ledger_epoch';
+  `);
+  ledger.redactConversations(['moved']);
+  ledger.flushDeltaBatch({ upserts: [hot] });
+  assert.deepEqual(writes(), [0]);
+  assert.equal(ledger.syncExternalChangesIfNeeded({ force: true }).fullReset, true);
+});
+
+test('replacing a ledger with matching sequence and epoch invalidates the old hot prefix', (t) => {
+  const DatabaseSync = process.getBuiltinModule?.('node:sqlite')?.DatabaseSync;
+  if (!DatabaseSync) return t.skip('node:sqlite unavailable');
+  const dir = mkdtempSync(join(tmpdir(), 'agy-replaced-epoch-'));
+  t.after(() => rmSync(dir, { recursive: true, force: true }));
+  const sqliteFilePath = join(dir, 'ledger.sqlite');
+  const seed = (value) => {
+    const ledger = createTrajectorySqliteLedger({ sqliteFilePath, brainDirs: [] });
+    ledger.openAndHydrateInitial();
+    const hot = { cascadeId: 'hot', entry: { steps: [{ stepIndex: 0, value }] } };
+    ledger.flushDeltaBatch({ upserts: [hot, { cascadeId: 'other', entry: { steps: [] } }] });
+    return { ledger, hot };
+  };
+  const { ledger, hot } = seed('original');
+  renameSync(sqliteFilePath, join(dir, 'original.sqlite'));
+  const replacement = seed('replacement');
+  assert.deepEqual(replacement.ledger.getLocalVersion(), ledger.getLocalVersion());
+  ledger.flushDeltaBatch({ removals: ['other'] });
+  ledger.flushDeltaBatch({ upserts: [hot] });
+  const db = new DatabaseSync(sqliteFilePath, { readOnly: true });
+  try {
+    const detail = db.prepare("SELECT detail_json FROM steps WHERE cascade_id = 'hot'").get();
+    assert.equal(JSON.parse(detail.detail_json).value, 'original');
+  } finally {
+    db.close();
+  }
+});
+
+test('backfill ignores stale redacted documents and stops when SQLite skips a whole batch', (t) => {
+  const DatabaseSync = process.getBuiltinModule?.('node:sqlite')?.DatabaseSync;
+  if (!DatabaseSync) return t.skip('node:sqlite unavailable');
+  const dir = mkdtempSync(join(tmpdir(), 'agy-redacted-backfill-'));
+  const sqliteFilePath = join(dir, 'ledger.sqlite');
+  const ledger = createTrajectorySqliteLedger({ sqliteFilePath, brainDirs: [] });
+  ledger.openAndHydrateInitial();
+  const db = new DatabaseSync(sqliteFilePath);
+  t.after(() => {
+    db.close();
+    ledger.close();
+    rmSync(dir, { recursive: true, force: true });
+  });
+  ledger.flushDeltaBatch({ upserts: ['redacted', 'one', 'two'].map((cascadeId) => ({
+    cascadeId, entry: { title: cascadeId, steps: [] },
+  })) });
+  ledger.redactConversations(['redacted']);
+  db.exec(`
+    UPDATE conversations SET write_seq = write_seq + 1, updated_at_ms = 9999999999999 WHERE lower_id = 'redacted';
+    DELETE FROM session_search_docs WHERE is_redacted = 0;
+    CREATE TRIGGER skip_backfill BEFORE INSERT ON session_search_docs BEGIN SELECT RAISE(IGNORE); END;
+  `);
+  const next = () => ledger.backfillSearchIndex({ maxBatch: 1 });
+  assert.deepEqual(next(), { indexed: 0, remaining: 0 });
+  db.exec('DROP TRIGGER skip_backfill');
+  assert.deepEqual(next(), { indexed: 1, remaining: 1 });
+  assert.deepEqual(next(), { indexed: 1, remaining: 0 });
+  assert.deepEqual(next(), { indexed: 0, remaining: 0 });
+  assert.equal(db.prepare("SELECT is_redacted FROM session_search_docs WHERE lower_id = 'redacted'").get().is_redacted, 1);
 });
 
 test('tslComputeSearchDocSig returns a compact fixed-size digest without retaining prompt payloads', () => {

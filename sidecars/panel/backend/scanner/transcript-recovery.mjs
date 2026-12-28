@@ -2,7 +2,6 @@
 
 import {
   MAX_TRANSCRIPT_MEMO_ENTRIES,
-  UUID_RE,
   extractOfflineUserTitle,
   findBestSqliteDbPath,
   findTranscriptPath,
@@ -18,6 +17,7 @@ import {
   statSync,
 } from 'node:fs';
 import { extractModelSteps } from '../metrics/model-steps.mjs';
+import { isParkedOnSwarmWait } from '../metrics/activity.mjs';
 import { extractSubagentRefsFromSteps } from './trajectory-steps.mjs';
 import { parseIsoMs } from '../metrics/measurement.mjs';
 import { readAnnotationTitleForCascade } from '../storage/sqlite/native-summary.mjs';
@@ -26,6 +26,8 @@ import { readTranscriptJsonlLines, synthesizeTranscriptModelStep } from '../sour
 
 const TRANSCRIPT_TAIL_MAX_BYTES = 96 * 1024;
 export const transcriptTailMemo = new Map();
+export const parkedSwarmMemo = new Map();
+const MAX_PARKED_SWARM_MEMO = 256;
 export const transcriptBackfillMemo = new Map();
 const TRANSCRIPT_BACKFILL_STREAM_THRESHOLD_BYTES = 512 * 1024;
 const TRANSCRIPT_BACKFILL_CHUNK_BYTES = 256 * 1024;
@@ -208,7 +210,7 @@ function scanTranscriptBackfillLines(
 export function enrichSqliteStepsFromTranscriptIfNeeded(
   cidLower,
   sqliteSteps,
-  { hasHumanUserStep = null } = {}
+  { hasHumanUserStep = null, brainDirsByCascadeId } = {}
 ) {
   if (!cidLower || !Array.isArray(sqliteSteps) || sqliteSteps.length === 0) {
     return { firstUserTitle: '' };
@@ -234,7 +236,7 @@ export function enrichSqliteStepsFromTranscriptIfNeeded(
     return { firstUserTitle: '' };
   }
 
-  const transcriptPath = findTranscriptPath(cidLower);
+  const transcriptPath = findTranscriptPath(cidLower, brainDirsByCascadeId);
   if (!transcriptPath || !existsSync(transcriptPath)) {
     return { firstUserTitle: '' };
   }
@@ -385,7 +387,7 @@ function unwrapOfflineToolArgString(val) {
   return trimmed.replace(/^"+|"+$/g, '').trim();
 }
 
-function extractSubagentRefsFromTranscriptLines(transcriptLines = [], baseSteps = [], cidLower = '') {
+function extractSubagentRefsFromTranscriptLines(transcriptLines, baseSteps, cidLower, swarmManifest) {
   const refs = extractSubagentRefsFromSteps(baseSteps);
   const byCid = new Map(refs.map((r) => [r.cascadeId, r]));
   let nextOrder = refs.length;
@@ -449,7 +451,6 @@ function extractSubagentRefsFromTranscriptLines(transcriptLines = [], baseSteps 
     }
   }
 
-  const swarmManifest = cidLower ? readSwarmManifestForCascade(cidLower) : null;
   if (swarmManifest?.workerRefs?.length) {
     for (const wRef of swarmManifest.workerRefs) {
       if (wRef?.cascadeId && !byCid.has(wRef.cascadeId)) {
@@ -470,7 +471,7 @@ export function loadOfflineTranscriptConversation(
   diskFiles,
   externalByLower,
   localSummary = null,
-  { skipSqlite = false } = {}
+  { skipSqlite = false, brainDirsByCascadeId, getPollSwarmManifest = readSwarmManifestForCascade } = {}
 ) {
   const cidLower = String(conv?.cascadeId || '').trim().toLowerCase();
   if (!cidLower) return null;
@@ -482,7 +483,7 @@ export function loadOfflineTranscriptConversation(
         includeForeignStepBounds: true,
       })
     : null;
-  const transcriptPath = findTranscriptPath(cidLower);
+  const transcriptPath = findTranscriptPath(cidLower, brainDirsByCascadeId);
 
   const transcriptLines = transcriptPath ? readTranscriptJsonlLines(transcriptPath) : [];
 
@@ -749,7 +750,8 @@ export function loadOfflineTranscriptConversation(
   const offlineSubagentRefs = extractSubagentRefsFromTranscriptLines(
     transcriptLines,
     sqliteTraj?.steps || [],
-    cidLower
+    cidLower,
+    getPollSwarmManifest(cidLower)
   );
   return {
     steps,
@@ -794,91 +796,98 @@ export function loadOfflineTranscriptConversation(
  *
  * @param {string} cascadeId
  * @param {number} [maxLines=24]
+ * @param {Map<string, string[]> | null} [brainDirsByCascadeId]
  * @returns {object[]}
  */
-export function readTranscriptTailSteps(cascadeId, maxLines = 24) {
-  if (!cascadeId) return [];
-  const normId = String(cascadeId).trim().toLowerCase();
-  if (!UUID_RE.test(normId)) return [];
-  const transcriptPath = findTranscriptPath(normId);
-  if (!transcriptPath) return [];
+export function readTranscriptTailSteps(cascadeId, maxLines = 24, brainDirsByCascadeId) {
+  return readTranscriptTail(cascadeId, maxLines, brainDirsByCascadeId, false)?.steps || [];
+}
+
+// 无有效尾步时返回 null，沿用调用方已由 SQLite 确认的等待状态。
+export function readTranscriptParkedState(cascadeId, brainDirsByCascadeId) {
+  return readTranscriptTail(cascadeId, 24, brainDirsByCascadeId, true)?.parked ?? null;
+}
+
+function readTranscriptTail(cascadeId, maxLines, brainDirsByCascadeId, parkedOnly) {
+  const normId = String(cascadeId || '').trim().toLowerCase();
+  const transcriptPath = findTranscriptPath(normId, brainDirsByCascadeId);
+  if (!transcriptPath) return null;
   try {
     const st = statSync(transcriptPath);
     const mtimeMs = Number(st?.mtimeMs || 0);
     const size = Number(st?.size || 0);
-    const cached = transcriptTailMemo.get(normId);
-    if (
-      cached &&
-      cached.path === transcriptPath &&
-      cached.mtimeMs === mtimeMs &&
-      cached.size === size &&
-      size > 0
-    ) {
-      return cached.steps;
+    const matches = (item) => item?.path === transcriptPath && item.mtimeMs === mtimeMs && item.size === size;
+    const memo = parkedOnly ? parkedSwarmMemo : transcriptTailMemo;
+    const cached = memo.get(normId);
+    if (matches(cached) && (parkedOnly || size > 0)) return cached;
+    const full = parkedOnly && transcriptTailMemo.get(normId);
+    const steps = matches(full) ? full.steps : parseTranscriptTailFile(transcriptPath, size, maxLines);
+    const item = { path: transcriptPath, mtimeMs, size };
+    if (parkedOnly) item.parked = steps.length ? isParkedOnSwarmWait(steps) : null;
+    else item.steps = steps;
+    const limit = parkedOnly ? MAX_PARKED_SWARM_MEMO : MAX_TRANSCRIPT_MEMO_ENTRIES;
+    if (memo.size >= limit && !cached) {
+      memo.delete(memo.keys().next().value);
     }
-
-    let raw = '';
-    if (
-      size > TRANSCRIPT_TAIL_MAX_BYTES &&
-      typeof openSync === 'function' &&
-      typeof readSync === 'function' &&
-      typeof closeSync === 'function'
-    ) {
-      const fd = openSync(transcriptPath, 'r');
-      try {
-        const buf = Buffer.allocUnsafe(TRANSCRIPT_TAIL_MAX_BYTES);
-        const bytesRead = readSync(
-          fd,
-          buf,
-          0,
-          TRANSCRIPT_TAIL_MAX_BYTES,
-          size - TRANSCRIPT_TAIL_MAX_BYTES
-        );
-        raw = buf.toString('utf8', 0, bytesRead);
-        const trimmedRaw = raw.replace(/[\r\n]+$/, '');
-        const firstNewline = trimmedRaw.indexOf('\n');
-        if (firstNewline >= 0 && !trimmedRaw.trimStart().startsWith('{')) {
-          raw = trimmedRaw.slice(firstNewline + 1);
-        } else {
-          raw = trimmedRaw;
-        }
-      } finally {
-        try {
-          closeSync(fd);
-        } catch {
-          // 忽略关闭异常
-        }
-      }
-    } else {
-      raw = readFileSync(transcriptPath, 'utf8');
-    }
-
-    if (typeof raw !== 'string' || !raw.trim()) {
-      transcriptTailMemo.set(normId, { path: transcriptPath, mtimeMs, size, steps: [] });
-      return [];
-    }
-    const lines = raw.trim().split(/\r?\n/);
-    const tail = lines.slice(-maxLines);
-    const steps = [];
-    for (const line of tail) {
-      const trimmed = line.trim();
-      if (!trimmed) continue;
-      try {
-        const parsed = JSON.parse(trimmed);
-        if (parsed && typeof parsed === 'object') {
-          steps.push(parsed);
-        }
-      } catch {
-        // 忽略头部被截断或末尾正在写入的半行 JSON
-      }
-    }
-    if (transcriptTailMemo.size >= MAX_TRANSCRIPT_MEMO_ENTRIES && !transcriptTailMemo.has(normId)) {
-      const oldestKey = transcriptTailMemo.keys().next().value;
-      if (oldestKey !== undefined) transcriptTailMemo.delete(oldestKey);
-    }
-    transcriptTailMemo.set(normId, { path: transcriptPath, mtimeMs, size, steps });
-    return steps;
+    memo.set(normId, item);
+    return item;
   } catch {
-    return [];
+    return null;
   }
+}
+
+function parseTranscriptTailFile(transcriptPath, size, maxLines) {
+  let raw = '';
+  if (
+    size > TRANSCRIPT_TAIL_MAX_BYTES &&
+    typeof openSync === 'function' &&
+    typeof readSync === 'function' &&
+    typeof closeSync === 'function'
+  ) {
+    const fd = openSync(transcriptPath, 'r');
+    try {
+      const buf = Buffer.allocUnsafe(TRANSCRIPT_TAIL_MAX_BYTES);
+      const bytesRead = readSync(
+        fd,
+        buf,
+        0,
+        TRANSCRIPT_TAIL_MAX_BYTES,
+        size - TRANSCRIPT_TAIL_MAX_BYTES
+      );
+      raw = buf.toString('utf8', 0, bytesRead);
+      const trimmedRaw = raw.replace(/[\r\n]+$/, '');
+      const firstNewline = trimmedRaw.indexOf('\n');
+      if (firstNewline >= 0 && !trimmedRaw.trimStart().startsWith('{')) {
+        raw = trimmedRaw.slice(firstNewline + 1);
+      } else {
+        raw = trimmedRaw;
+      }
+    } finally {
+      try {
+        closeSync(fd);
+      } catch {
+        // 忽略关闭异常
+      }
+    }
+  } else {
+    raw = readFileSync(transcriptPath, 'utf8');
+  }
+
+  if (typeof raw !== 'string' || !raw.trim()) return [];
+  const lines = raw.trim().split(/\r?\n/);
+  const tail = lines.slice(-maxLines);
+  const steps = [];
+  for (const line of tail) {
+    const trimmed = line.trim();
+    if (!trimmed) continue;
+    try {
+      const parsed = JSON.parse(trimmed);
+      if (parsed && typeof parsed === 'object') {
+        steps.push(parsed);
+      }
+    } catch {
+      // 忽略头部被截断或末尾正在写入的半行 JSON
+    }
+  }
+  return steps;
 }

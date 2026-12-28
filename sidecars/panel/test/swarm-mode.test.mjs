@@ -2,6 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import { mkdtempSync, mkdirSync, rmSync } from 'node:fs';
+import { syncBuiltinESMExports } from 'node:module';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import {
@@ -14,6 +15,11 @@ import { summarizeToolCall } from '../backend/metrics/tool-summary.mjs';
 import { readLocalSqliteTrajectory } from '../backend/storage/sqlite/native-trajectory.mjs';
 import { readLocalSummarySnapshot } from '../backend/storage/sqlite/native-summary.mjs';
 import { createTrajectoryCacheStore } from '../backend/storage/cache/store.mjs';
+import { activeTasksMemo, readCachedActiveBackgroundTasks } from '../backend/scanner/incremental-activity.mjs';
+import { clearScannerRuntimeMemos } from '../backend/scanner/scan-conversations.mjs';
+import {
+  parkedSwarmMemo, readTranscriptParkedState, readTranscriptTailSteps, transcriptTailMemo,
+} from '../backend/scanner/transcript-recovery.mjs';
 import { buildRunningConversationViews } from '../backend/telemetry/views.mjs';
 import { backendHarness } from './backend-harness.mjs';
 import { createMockDom } from './mock-dom.mjs';
@@ -129,6 +135,104 @@ function encodeSummaryBlob({
   if (forkParentId) parts.push(encodeFieldBytes(24, forkParentId));
   return Buffer.concat(parts);
 }
+
+test('112 parked workers reuse compact decisions without displacing active transcript tails', (t) => {
+  const brain = mkdtempSync(join(tmpdir(), 'agy-parked-tails-'));
+  clearScannerRuntimeMemos();
+  t.after(() => {
+    t.mock.restoreAll();
+    syncBuiltinESMExports();
+    clearScannerRuntimeMemos();
+    rmSync(brain, { recursive: true, force: true });
+  });
+  const parked = JSON.stringify({
+    type: 'CORTEX_STEP_TYPE_PLANNER_RESPONSE',
+    plannerResponse: { toolCalls: [{ name: 'swarm_wait' }] },
+  });
+  const index = new Map();
+  const file = (cid) => join(brain, cid, '.system_generated', 'logs', 'transcript.jsonl');
+  for (let i = 0; i < 112; i++) {
+    const cid = `aaaaaaaa-1111-4111-8111-${String(i).padStart(12, '0')}`;
+    index.set(cid, [brain]);
+    mkdirSync(join(brain, cid, '.system_generated', 'logs'), { recursive: true });
+    fs.writeFileSync(file(cid), parked);
+  }
+  let reads = 0;
+  const read = fs.readFileSync;
+  t.mock.method(fs, 'readFileSync', (path, ...args) => {
+    if (String(path).startsWith(brain)) reads++;
+    return read(path, ...args);
+  });
+  syncBuiltinESMExports();
+  const first = index.keys().next().value;
+  const tail = readTranscriptTailSteps(first, 24, index);
+  for (let poll = 0; poll < 3; poll++) {
+    for (const cid of index.keys()) assert.equal(readTranscriptParkedState(cid, index), true);
+    assert.equal(reads, index.size);
+  }
+  assert.equal(parkedSwarmMemo.size, index.size);
+  assert.equal(transcriptTailMemo.size, 1);
+  assert.equal(readTranscriptTailSteps(first, 24, index), tail);
+  fs.appendFileSync(file(first), '\n{"type":"SYSTEM_MESSAGE"}');
+  assert.equal(readTranscriptParkedState(first, index), false);
+  assert.equal(readTranscriptParkedState(first, index), false);
+  assert.equal(reads, index.size + 1);
+  clearScannerRuntimeMemos();
+  assert.equal(parkedSwarmMemo.size, 0);
+  assert.equal(readTranscriptParkedState(first, index), false);
+  assert.equal(reads, index.size + 2);
+});
+
+test('48 active task databases stay cached until file, WAL, path or scanner reset changes', (t) => {
+  const DatabaseSync = process.getBuiltinModule?.('node:sqlite')?.DatabaseSync;
+  if (!DatabaseSync) return t.skip('node:sqlite unavailable');
+  const dir = mkdtempSync(join(tmpdir(), 'agy-swarm-tasks-'));
+  const previous = globalThis.DatabaseSync;
+  clearScannerRuntimeMemos();
+  t.after(() => {
+    if (previous === undefined) delete globalThis.DatabaseSync;
+    else globalThis.DatabaseSync = previous;
+    clearScannerRuntimeMemos();
+    rmSync(dir, { recursive: true, force: true });
+  });
+  const seed = join(dir, 'seed.db');
+  const db = new DatabaseSync(seed);
+  try {
+    db.exec('CREATE TABLE steps (idx INTEGER PRIMARY KEY, step_type INTEGER, status INTEGER, metadata BLOB, task_details BLOB, step_payload BLOB)');
+    db.prepare('INSERT INTO steps VALUES (1, 132, 2, NULL, ?, NULL)').run(encodeFieldBytes(1, 'task-1'));
+  } finally {
+    db.close();
+  }
+  let opens = 0;
+  globalThis.DatabaseSync = class extends DatabaseSync {
+    constructor(path, opts) {
+      super(path, opts);
+      opens++;
+    }
+  };
+  const paths = new Map();
+  for (let i = 0; i < 48; i++) {
+    const cid = `bbbbbbbb-1111-4111-8111-${String(i).padStart(12, '0')}`;
+    const path = join(dir, `${cid}.db`);
+    fs.copyFileSync(seed, path);
+    paths.set(cid, path);
+  }
+  for (let poll = 0; poll < 3; poll++) {
+    for (const [cid, path] of paths) {
+      assert.equal(readCachedActiveBackgroundTasks(cid, path, '1:8192|0:0')[0]?.taskDetails.id, 'task-1');
+    }
+    assert.equal(opens, paths.size);
+  }
+  const [cid, path] = paths.entries().next().value;
+  readCachedActiveBackgroundTasks(cid, path, '1:8192|2:4096');
+  readCachedActiveBackgroundTasks(cid, path, '3:8192|2:4096');
+  readCachedActiveBackgroundTasks(cid, seed, '3:8192|2:4096');
+  assert.equal(opens, paths.size + 3);
+  clearScannerRuntimeMemos();
+  assert.equal(activeTasksMemo.size, 0);
+  readCachedActiveBackgroundTasks(cid, seed, '3:8192|2:4096');
+  assert.equal(opens, paths.size + 4);
+});
 
 test('Swarm tool call summaries, parked swarm_wait detection, and worker SYSTEM_MESSAGE wakeup Turn Rail', () => {
   assert.deepEqual(parseSwarmWorkerRole({ role: 'Swarm Worker (bridge-actions)' }), {

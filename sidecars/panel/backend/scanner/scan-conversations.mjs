@@ -67,6 +67,7 @@ import {
   scanLocalConversationFiles,
   stepTitleProbeMemo,
   swarmManifestMemo,
+  withBrainScanIndex,
 } from './local-sources.mjs';
 import {
   createParentSubagentReconciler,
@@ -89,9 +90,13 @@ import {
   sanitizeStandaloneForkCacheEntry,
 } from './trajectory-steps.mjs';
 import { localSummaryMemo, readLocalSummarySnapshot } from '../storage/sqlite/native-summary.mjs';
-import { isParkedOnSwarmWait } from '../metrics/activity.mjs';
 import { parseIsoMs } from '../metrics/measurement.mjs';
-import { readTranscriptTailSteps, transcriptBackfillMemo, transcriptTailMemo } from './transcript-recovery.mjs';
+import {
+  parkedSwarmMemo,
+  readTranscriptParkedState,
+  transcriptBackfillMemo,
+  transcriptTailMemo,
+} from './transcript-recovery.mjs';
 
 const LEGACY_MIGRATION_BATCH_SIZE = 8;
 /**
@@ -196,6 +201,7 @@ export function clearScannerRuntimeMemos(endpointId = null, { totalHint = 0, arm
   liveActivityMemo.clear();
   clearLocalLiveTailState();
   transcriptTailMemo.clear();
+  parkedSwarmMemo.clear();
   transcriptBackfillMemo.clear();
   stepTitleProbeMemo.clear();
   sqliteIncrementalCursorMap.clear();
@@ -710,13 +716,14 @@ export async function enumerateAndSyncConversations({
     if (isRemote || !cascadeId) return null;
     const key = String(cascadeId).trim().toLowerCase();
     if (pollSwarmManifestByCid.has(key)) return pollSwarmManifestByCid.get(key);
-    const val = readSwarmManifestForCascade(key, diskScan.brainCascadeIdsByDir);
+    const val = readSwarmManifestForCascade(key, diskScan.brainCascadeIdsByDir, diskScan.brainDirsByCascadeId);
     pollSwarmManifestByCid.set(key, val);
     return val;
   };
 
   const fetchTrajectoryBatch = createTrajectoryBatchFetcher({
     isRemote,
+    brainDirsByCascadeId: diskScan.brainDirsByCascadeId,
     remoteFetchBudget,
     attemptedFetchIds,
     maxConcurrentRpc,
@@ -873,8 +880,7 @@ export async function enumerateAndSyncConversations({
       if (Array.isArray(conv.activeBackgroundTasks) && conv.activeBackgroundTasks.length > 0) {
         return false;
       }
-      const tailSteps = readTranscriptTailSteps(conv.cascadeId);
-      if (tailSteps.length > 0 && !isParkedOnSwarmWait(tailSteps)) {
+      if (readTranscriptParkedState(lowerCid, diskScan.brainDirsByCascadeId) === false) {
         return false;
       }
       conv.status = 'IDLE';
@@ -1198,7 +1204,7 @@ export async function enumerateAndSyncConversations({
     cacheStore,
   });
 
-    return finalizeScannerConversations({
+    return withBrainScanIndex(diskScan.brainDirsByCascadeId, finalizeScannerConversations, {
       rawConversations,
       getEntry,
       setEntry,

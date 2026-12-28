@@ -1,5 +1,6 @@
 /** @fileoverview 本地会话文件、摘要索引、标题与 Swarm 清单来源。 */
 
+import { AsyncLocalStorage } from 'node:async_hooks';
 import {
   ANNOTATION_DIRS,
   BRAIN_DIR,
@@ -78,7 +79,7 @@ function readSettledDirEntries(dir, memo, nowScanMs, parseEntry, buildExtra = nu
  * 联合扫描本地多端（Desktop / CLI / IDE）的 `conversations` 与 `brain/<id>/.system_generated/logs/transcript.jsonl`，
  * 按小写 `cascadeId` 归并关联磁盘文件路径，并汇报目录可读性与扫描完整性。
  *
- * @returns {{ map: Map<string, string[]>, complete: boolean, readableDirs: Set<string>, readableConversationDirs: Set<string>, brainCascadeIdsByDir: Map<string, Set<string> | null> }}
+ * @returns {{ map: Map<string, string[]>, complete: boolean, readableDirs: Set<string>, readableConversationDirs: Set<string>, brainCascadeIdsByDir: Map<string, Set<string> | null>, brainDirsByCascadeId: Map<string, string[]> | null }}
  */
 export function scanLocalConversationFiles() {
   const map = new Map();
@@ -145,6 +146,7 @@ export function scanLocalConversationFiles() {
         ? BRAIN_DIRS
         : [BRAIN_DIR];
   const brainCascadeIdsByDir = new Map();
+  const brainDirsByCascadeId = new Map();
   for (const dir of brainDirs) {
     if (!dir) continue;
     try {
@@ -166,6 +168,9 @@ export function scanLocalConversationFiles() {
       brainCascadeIdsByDir.set(dir, cachedListing.cascadeIds);
       readableDirs.add(dir);
       for (const { name, cascadeId } of cachedListing.items) {
+        const candidates = brainDirsByCascadeId.get(cascadeId);
+        if (candidates) candidates.push(dir);
+        else brainDirsByCascadeId.set(cascadeId, [dir]);
         const transcriptPath = join(dir, name, '.system_generated', 'logs', 'transcript.jsonl');
         if (!knownExistingTranscriptPaths.has(transcriptPath)) {
           if (!existsSync(transcriptPath)) continue;
@@ -217,6 +222,7 @@ export function scanLocalConversationFiles() {
     readableConversationDirs,
     watchableConversationDirs,
     brainCascadeIdsByDir,
+    brainDirsByCascadeId: complete ? brainDirsByCascadeId : null,
   };
 }
 
@@ -253,14 +259,28 @@ const MAX_SWARM_BOARD_READ_BYTES = 512 * 1024;
 const MAX_SWARM_BOARD_ENTRIES = 240;
 const SWARM_MENTION_RE = /(?:^|[\s([{"'`:：，。])@([a-z0-9][a-z0-9_-]{0,23})\b/gi;
 
-function findSwarmFilePath(normId, fileName, brainCascadeIdsByDir) {
+// 会话族收尾阶段跨异步让出点读取标题和活动尾部，索引只在当前扫描内共享。
+const brainScanContext = typeof AsyncLocalStorage === 'function' ? new AsyncLocalStorage() : null;
+
+export async function withBrainScanIndex(index, fn, options) {
+  if (!index?.size || !brainScanContext) return fn(options);
+  const scope = { index };
+  try {
+    return await brainScanContext.run(scope, fn, options);
+  } finally {
+    scope.index = null;
+  }
+}
+
+function candidateBrainDirs(normId, index = brainScanContext?.getStore()?.index) {
+  const candidates = index?.get(normId);
+  if (candidates) return candidates;
   const activeBrainDirs = getActiveBrainDirs();
-  const dirs =
-    Array.isArray(activeBrainDirs) && activeBrainDirs.length > 0
-      ? activeBrainDirs
-      : Array.isArray(BRAIN_DIRS) && BRAIN_DIRS.length > 0
-        ? BRAIN_DIRS
-        : [BRAIN_DIR];
+  return activeBrainDirs?.length ? activeBrainDirs : BRAIN_DIRS?.length ? BRAIN_DIRS : [BRAIN_DIR];
+}
+
+function findSwarmFilePath(normId, fileName, brainCascadeIdsByDir, brainDirsByCascadeId) {
+  const dirs = candidateBrainDirs(normId, brainDirsByCascadeId);
   let bestPath = '';
   let bestMtime = -1;
   for (const dir of dirs) {
@@ -282,10 +302,6 @@ function findSwarmFilePath(normId, fileName, brainCascadeIdsByDir) {
     }
   }
   return bestPath;
-}
-
-function findSwarmMembersPath(normId, brainCascadeIdsByDir) {
-  return findSwarmFilePath(normId, 'members.json', brainCascadeIdsByDir);
 }
 
 function parseSwarmBoardTimeMs(rawTime) {
@@ -418,6 +434,7 @@ export function readSwarmBoardForCascade(cascadeId, brainCascadeIdsByDir) {
  *
  * @param {string} cascadeId
  * @param {Map<string, Set<string> | null>} [brainCascadeIdsByDir]
+ * @param {Map<string, string[]> | null} [brainDirsByCascadeId]
  * @returns {{
  *   title: string,
  *   coordinator: object|null,
@@ -426,11 +443,11 @@ export function readSwarmBoardForCascade(cascadeId, brainCascadeIdsByDir) {
  *   workerRefs: Array<object>
  * } | null}
  */
-export function readSwarmManifestForCascade(cascadeId, brainCascadeIdsByDir) {
+export function readSwarmManifestForCascade(cascadeId, brainCascadeIdsByDir, brainDirsByCascadeId) {
   if (!cascadeId) return null;
   const normId = String(cascadeId).trim().toLowerCase();
   if (!UUID_RE.test(normId)) return null;
-  const membersPath = findSwarmMembersPath(normId, brainCascadeIdsByDir);
+  const membersPath = findSwarmFilePath(normId, 'members.json', brainCascadeIdsByDir, brainDirsByCascadeId);
   if (!membersPath) {
     swarmManifestMemo.delete(normId);
     return null;
@@ -509,17 +526,11 @@ export function readSwarmManifestForCascade(cascadeId, brainCascadeIdsByDir) {
   }
 }
 
-export function findTranscriptPath(cascadeId) {
+export function findTranscriptPath(cascadeId, brainDirsByCascadeId) {
   if (!cascadeId) return '';
   const normId = String(cascadeId).trim().toLowerCase();
   if (!UUID_RE.test(normId)) return '';
-  const activeBrainDirs = getActiveBrainDirs();
-  const dirs =
-    Array.isArray(activeBrainDirs) && activeBrainDirs.length > 0
-      ? activeBrainDirs
-      : Array.isArray(BRAIN_DIRS) && BRAIN_DIRS.length > 0
-        ? BRAIN_DIRS
-        : [BRAIN_DIR];
+  const dirs = candidateBrainDirs(normId, brainDirsByCascadeId);
   let bestPath = '';
   let bestMtime = -1;
   for (const dir of dirs) {

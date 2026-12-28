@@ -13,11 +13,11 @@ import { readTranscriptTailSteps } from './transcript-recovery.mjs';
 
 export const liveActivityMemo = new Map();
 export const sqliteIncrementalCursorMap = new Map();
-const MAX_SQLITE_INCREMENTAL_CURSORS = 32;
+const MAX_SQLITE_INCREMENTAL_CURSORS = 256;
 export const remoteIncrementalCursorMap = new Map();
 const MAX_REMOTE_INCREMENTAL_CURSORS = 32;
 export const activeTasksMemo = new Map();
-const MAX_ACTIVE_TASKS_MEMO = 32;
+const MAX_ACTIVE_TASKS_MEMO = 256;
 export const sqliteReconciledInputSigMap = new Map();
 const MAX_SQLITE_RECONCILED_SIGS = 512;
 
@@ -40,13 +40,26 @@ export function matchesSqliteReconciledInputSig(cidLower, dbPath, inputSig, cach
   const rec = sqliteReconciledInputSigMap.get(cidLower);
   return Boolean(rec && rec.dbPath === dbPath && rec.inputSig === inputSig && rec.finalSig === cachedSig);
 }
-export function setSqliteIncrementalCursor(cidLower, cursor) {
+
+export function setSqliteIncrementalCursor(cidLower, cursor, cacheStore, background = false) {
   if (!cidLower) return;
   sqliteIncrementalCursorMap.delete(cidLower);
   if (!cursor) return;
-  if (sqliteIncrementalCursorMap.size >= MAX_SQLITE_INCREMENTAL_CURSORS) {
-    const oldestKey = sqliteIncrementalCursorMap.keys().next().value;
-    if (oldestKey !== undefined) sqliteIncrementalCursorMap.delete(oldestKey);
+  const limit = Math.min(MAX_SQLITE_INCREMENTAL_CURSORS, cacheStore?.getHotSessionLimit?.() || 64);
+  if (sqliteIncrementalCursorMap.size >= limit) {
+    const lookup = cacheStore?.getCachedTrajectoryEntryByLower;
+    let victim = null;
+    for (const [id, old] of sqliteIncrementalCursorMap) {
+      const steps = old.stepsRef.deref();
+      const entry = steps && lookup?.(id)?.entry;
+      if (!steps || (lookup && (entry?._coldSteps || entry?.steps !== steps))) {
+        victim = id;
+        break;
+      }
+      if (!background && !entry?.wasRunning && !liveActivityMemo.has(id)) victim ??= id;
+    }
+    if (victim === null && background) return;
+    sqliteIncrementalCursorMap.delete(victim ?? sqliteIncrementalCursorMap.keys().next().value);
   }
   sqliteIncrementalCursorMap.set(cidLower, cursor);
 }
@@ -742,12 +755,12 @@ export function resolveBestLiveActivity(
   rpcRawSteps,
   isRunning,
   fallbackMs,
-  { isRemote = false, liveActivityMemoMap = liveActivityMemo, fallbackTaskSteps = null } = {}
+  { isRemote = false, liveActivityMemoMap = liveActivityMemo, fallbackTaskSteps = null, brainDirsByCascadeId } = {}
 ) {
   if (!isRunning) return null;
   const hasRpcSteps = Array.isArray(rpcRawSteps) && rpcRawSteps.length > 0;
   const rpcAct = hasRpcSteps ? extractLiveActivity(rpcRawSteps, true, fallbackMs) : null;
-  const transcriptSteps = isRemote ? [] : readTranscriptTailSteps(cascadeId);
+  const transcriptSteps = isRemote ? [] : readTranscriptTailSteps(cascadeId, 24, brainDirsByCascadeId);
   const transcriptAct =
     transcriptSteps.length > 0 ? extractLiveActivity(transcriptSteps, true, fallbackMs) : null;
 

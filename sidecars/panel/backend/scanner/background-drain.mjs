@@ -227,6 +227,7 @@ export function scheduleScannerBackgroundDrain({
         scanGeneration !== localRebuildGeneration || localBackgroundDrainStopped;
       const drainQueue = remainingDeferred.slice();
       const drainTask = (async () => {
+        cacheWriteState.background = true;
         for (let off = 0; off < drainQueue.length; off += LS_SCAN_BG_DRAIN_BATCH) {
           if (shouldAbortBg()) return;
           await lsScanWaitUnrefDelay(LS_SCAN_BG_INTER_BATCH_DELAY_MS);
