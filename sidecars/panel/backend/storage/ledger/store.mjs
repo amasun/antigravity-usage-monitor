@@ -883,7 +883,7 @@ export function createTrajectorySqliteLedger({
           'UPDATE conversations SET is_archived = 1, write_seq = ?, updated_at_ms = ?, meta_json = ? WHERE lower_id = ?'
         );
         const selSteps = db.prepare(
-          'SELECT pos, detail_json FROM steps WHERE cascade_id = ? AND detail_json IS NOT NULL'
+          'SELECT pos, detail_json FROM steps WHERE cascade_id = ? AND pos > ? AND detail_json IS NOT NULL ORDER BY pos ASC LIMIT 256'
         );
         const updStep = db.prepare(
           'UPDATE steps SET detail_json = ? WHERE cascade_id = ? AND pos = ?'
@@ -910,20 +910,24 @@ export function createTrajectorySqliteLedger({
             placeholderTitle,
           });
 
-          const stepRows = selSteps.all(convRow.cascade_id) || [];
           let convStepsChanged = 0;
-          for (const sr of stepRows) {
-            let parsedDet = null;
-            try {
-              parsedDet = JSON.parse(sr.detail_json);
-            } catch {
-              continue;
+          let lastPos = -1;
+          for (let batch = selSteps.all(convRow.cascade_id, lastPos); batch.length > 0; batch = selSteps.all(convRow.cascade_id, lastPos)) {
+            for (const sr of batch) {
+              lastPos = sr.pos;
+              let parsedDet = null;
+              try {
+                parsedDet = JSON.parse(sr.detail_json);
+              } catch {
+                continue;
+              }
+              const { detail: nextDet, changed: detChanged } = redactLedgerStepDetailObject(parsedDet);
+              if (!detChanged) continue;
+              updStep.run(nextDet ? JSON.stringify(nextDet) : null, convRow.cascade_id, sr.pos);
+              convStepsChanged += 1;
+              redactedSteps += 1;
             }
-            const { detail: nextDet, changed: detChanged } = redactLedgerStepDetailObject(parsedDet);
-            if (!detChanged) continue;
-            updStep.run(nextDet ? JSON.stringify(nextDet) : null, convRow.cascade_id, sr.pos);
-            convStepsChanged += 1;
-            redactedSteps += 1;
+            if (batch.length < 256) break;
           }
 
           if (metaChanged || !convRow.is_archived || convStepsChanged > 0) {

@@ -721,36 +721,57 @@ export function migratorRewriteTargetDatabase({
       }
 
       if (mode === 'move') {
+        const REWRITE_BATCH = 128;
         try {
-          const stepRows = dstDb
-            .prepare('SELECT idx, metadata FROM steps WHERE metadata IS NOT NULL')
-            .all();
+          const firstSteps = dstDb.prepare(
+            'SELECT idx, metadata FROM steps WHERE metadata IS NOT NULL ORDER BY idx ASC LIMIT ?'
+          );
+          const nextSteps = dstDb.prepare(
+            'SELECT idx, metadata FROM steps WHERE idx > ? AND metadata IS NOT NULL ORDER BY idx ASC LIMIT ?'
+          );
           const updStep = dstDb.prepare('UPDATE steps SET metadata = ? WHERE idx = ?');
-          for (const row of stepRows || []) {
-            const patched = migratorPatchStepMetadataOwnership(row.metadata, {
-              srcCid,
-              newCid,
-              srcTid,
-              newTid,
-            });
-            if (patched) {
-              updStep.run(patched, row.idx);
+          let stepBatch = firstSteps.all(REWRITE_BATCH);
+          while (stepBatch.length > 0) {
+            for (let si = 0; si < stepBatch.length; si += 1) {
+              const row = stepBatch[si];
+              const patched = migratorPatchStepMetadataOwnership(row.metadata, {
+                srcCid,
+                newCid,
+                srcTid,
+                newTid,
+              });
+              if (patched) {
+                updStep.run(patched, row.idx);
+              }
             }
+            if (stepBatch.length < REWRITE_BATCH) break;
+            const lastIdx = stepBatch[stepBatch.length - 1].idx;
+            stepBatch = nextSteps.all(lastIdx, REWRITE_BATCH);
           }
         } catch {
           // 兼容不含 steps 表的最小结构
         }
 
         try {
-          const genRows = dstDb
-            .prepare('SELECT idx, data FROM gen_metadata WHERE data IS NOT NULL')
-            .all();
+          const firstGen = dstDb.prepare(
+            'SELECT idx, data FROM gen_metadata WHERE data IS NOT NULL ORDER BY idx ASC LIMIT ?'
+          );
+          const nextGen = dstDb.prepare(
+            'SELECT idx, data FROM gen_metadata WHERE idx > ? AND data IS NOT NULL ORDER BY idx ASC LIMIT ?'
+          );
           const updGen = dstDb.prepare('UPDATE gen_metadata SET data = ?, size = ? WHERE idx = ?');
-          for (const row of genRows || []) {
-            const patched = migratorPatchGenMetadataOwnership(row.data, srcCid, newCid);
-            if (patched) {
-              updGen.run(patched, patched.length, row.idx);
+          let genBatch = firstGen.all(REWRITE_BATCH);
+          while (genBatch.length > 0) {
+            for (let gi = 0; gi < genBatch.length; gi += 1) {
+              const row = genBatch[gi];
+              const patched = migratorPatchGenMetadataOwnership(row.data, srcCid, newCid);
+              if (patched) {
+                updGen.run(patched, patched.length, row.idx);
+              }
             }
+            if (genBatch.length < REWRITE_BATCH) break;
+            const lastIdx = genBatch[genBatch.length - 1].idx;
+            genBatch = nextGen.all(lastIdx, REWRITE_BATCH);
           }
         } catch {
           // 兼容不含 gen_metadata 表的最小结构

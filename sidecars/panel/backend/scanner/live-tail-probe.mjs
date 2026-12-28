@@ -17,15 +17,29 @@ const LOCAL_LIVE_TAIL_LOOKBACK_STEPS = 4;
 const LOCAL_LIVE_TAIL_MAX_STEPS = 64;
 const localLiveTailErrorCooldownMap = new Map();
 const localLiveTailUnsupportedEndpoints = new Set();
+const localLiveTailConfirmedEndpoints = new Set();
 
 export function clearLocalLiveTailState() {
   localLiveTailErrorCooldownMap.clear();
   localLiveTailUnsupportedEndpoints.clear();
+  localLiveTailConfirmedEndpoints.clear();
   clearSideQuestionLiveStateMemos();
+}
+
+function markLocalLiveTailEndpointConfirmed(endpointKey) {
+  if (!endpointKey) return;
+  localLiveTailConfirmedEndpoints.delete(endpointKey);
+  while (localLiveTailConfirmedEndpoints.size >= MAX_LOCAL_LIVE_TAIL_UNSUPPORTED_ENDPOINTS) {
+    const oldestKey = localLiveTailConfirmedEndpoints.keys().next().value;
+    if (oldestKey === undefined) break;
+    localLiveTailConfirmedEndpoints.delete(oldestKey);
+  }
+  localLiveTailConfirmedEndpoints.add(endpointKey);
 }
 
 function markLocalLiveTailEndpointUnsupported(endpointKey) {
   if (!endpointKey) return;
+  localLiveTailConfirmedEndpoints.delete(endpointKey);
   localLiveTailUnsupportedEndpoints.delete(endpointKey);
   while (localLiveTailUnsupportedEndpoints.size >= MAX_LOCAL_LIVE_TAIL_UNSUPPORTED_ENDPOINTS) {
     const oldestKey = localLiveTailUnsupportedEndpoints.keys().next().value;
@@ -223,108 +237,126 @@ export async function probeLocalRunningLiveTailSteps({
     selected.push(...speculativeSideCandidates.slice(0, remainingSlots));
   }
 
-  await Promise.all(
-    selected.map(async ({ conv, cid, cidLower }) => {
-      if (localLiveTailUnsupportedEndpoints.has(endpointKey)) return;
-      const cached = typeof getEntry === 'function' ? getEntry(cid) : null;
-      const baseStepCount = Math.max(
-        0,
-        Math.floor(Number(conv.rawStepCount || 0)),
-        Math.floor(Number(cached?.rawStepCount || 0))
+  const probeOneCandidate = async ({ conv, cid, cidLower, baseStepCount, stepOffset }) => {
+    if (localLiveTailUnsupportedEndpoints.has(endpointKey)) return;
+    try {
+      const res = await rpcInvoker(
+        'GetCascadeTrajectorySteps',
+        { cascadeId: cid, stepOffset },
+        LOCAL_LIVE_TAIL_TIMEOUT_MS,
+        rpcEndpoint
       );
-      const stepOffset = Math.max(0, baseStepCount - LOCAL_LIVE_TAIL_LOOKBACK_STEPS);
-      try {
-        const res = await rpcInvoker(
-          'GetCascadeTrajectorySteps',
-          { cascadeId: cid, stepOffset },
-          LOCAL_LIVE_TAIL_TIMEOUT_MS,
-          rpcEndpoint
-        );
-        const rawTailSteps = Array.isArray(res?.steps) ? res.steps : [];
-        if (rawTailSteps.length === 0) return;
-        let derivedFirstIdx = undefined;
-        for (let k = 0; k < rawTailSteps.length; k += 1) {
-          const candStep = rawTailSteps[k];
-          const candOrigin = String(
-            candStep?.metadata?.sourceTrajectoryStepInfo?.cascadeId || ''
-          )
-            .trim()
-            .toLowerCase();
-          if (candOrigin && candOrigin !== cidLower) continue;
-          const candIdx =
-            candStep?.step_index ??
-            candStep?.stepIndex ??
-            candStep?.metadata?.sourceTrajectoryStepInfo?.stepIndex;
-          if (candIdx !== undefined && candIdx !== null && Number.isFinite(Number(candIdx))) {
-            derivedFirstIdx = Number(candIdx) - k;
-            break;
-          }
+      const rawTailSteps = Array.isArray(res?.steps) ? res.steps : [];
+      if (rawTailSteps.length === 0) return;
+      let derivedFirstIdx = undefined;
+      for (let k = 0; k < rawTailSteps.length; k += 1) {
+        const candStep = rawTailSteps[k];
+        const candOrigin = String(
+          candStep?.metadata?.sourceTrajectoryStepInfo?.cascadeId || ''
+        )
+          .trim()
+          .toLowerCase();
+        if (candOrigin && candOrigin !== cidLower) continue;
+        const candIdx =
+          candStep?.step_index ??
+          candStep?.stepIndex ??
+          candStep?.metadata?.sourceTrajectoryStepInfo?.stepIndex;
+        if (candIdx !== undefined && candIdx !== null && Number.isFinite(Number(candIdx))) {
+          derivedFirstIdx = Number(candIdx) - k;
+          break;
         }
-        const hasExplicitFirstIdx = derivedFirstIdx !== undefined;
-        if (stepOffset >= 8) {
-          if (hasExplicitFirstIdx) {
-            if (derivedFirstIdx === 0 && rawTailSteps.length >= baseStepCount) {
-              markLocalLiveTailEndpointUnsupported(endpointKey);
-              return;
-            }
-            if (derivedFirstIdx < stepOffset - 1) {
-              recordLocalLiveTailCooldown(cidLower, nowMs, LOCAL_LIVE_TAIL_SHORT_COOLDOWN_MS);
-              return;
-            }
-          } else if (rawTailSteps.length > LOCAL_LIVE_TAIL_MAX_STEPS) {
+      }
+      const hasExplicitFirstIdx = derivedFirstIdx !== undefined;
+      if (stepOffset >= 8) {
+        if (hasExplicitFirstIdx) {
+          if (derivedFirstIdx === 0 && rawTailSteps.length >= baseStepCount) {
+            markLocalLiveTailEndpointUnsupported(endpointKey);
+            return;
+          }
+          if (derivedFirstIdx < stepOffset - 1) {
             recordLocalLiveTailCooldown(cidLower, nowMs, LOCAL_LIVE_TAIL_SHORT_COOLDOWN_MS);
             return;
           }
-        }
-        const offsetShift =
-          rawTailSteps.length > LOCAL_LIVE_TAIL_MAX_STEPS
-            ? rawTailSteps.length - LOCAL_LIVE_TAIL_MAX_STEPS
-            : 0;
-        const boundedTailSteps = offsetShift > 0 ? rawTailSteps.slice(offsetShift) : rawTailSteps;
-        const normalized = [];
-        for (let localIdx = 0; localIdx < boundedTailSteps.length; localIdx += 1) {
-          const st = boundedTailSteps[localIdx];
-          if (!st || typeof st !== 'object') continue;
-          const originCid = String(st?.metadata?.sourceTrajectoryStepInfo?.cascadeId || '')
-            .trim()
-            .toLowerCase();
-          if (originCid && originCid !== cidLower) continue;
-          const existingDirect = st.step_index ?? st.stepIndex;
-          if (existingDirect !== undefined && existingDirect !== null) {
-            const numIdx = Number(existingDirect);
-            normalized.push(
-              st.idx !== undefined || !Number.isFinite(numIdx) ? st : { ...st, idx: numIdx }
-            );
-            continue;
-          }
-          const explicitMetaIdx = st?.metadata?.sourceTrajectoryStepInfo?.stepIndex;
-          const globalIdx =
-            explicitMetaIdx !== undefined && Number.isFinite(Number(explicitMetaIdx))
-              ? Number(explicitMetaIdx)
-              : stepOffset + offsetShift + localIdx;
-          normalized.push({
-            ...st,
-            stepIndex: globalIdx,
-            idx: globalIdx,
-          });
-        }
-        if (normalized.length > 0) {
-          results.set(cidLower, normalized);
-        }
-      } catch (err) {
-        const msg = String(err?.message || err || '');
-        if (
-          /\b501\b|unimplemented|not implemented|unknown method|method not found|404 page not found/i.test(
-            msg
-          )
-        ) {
-          markLocalLiveTailEndpointUnsupported(endpointKey);
-        } else {
-          recordLocalLiveTailCooldown(cidLower, nowMs);
+          markLocalLiveTailEndpointConfirmed(endpointKey);
+        } else if (rawTailSteps.length > LOCAL_LIVE_TAIL_MAX_STEPS) {
+          recordLocalLiveTailCooldown(cidLower, nowMs, LOCAL_LIVE_TAIL_SHORT_COOLDOWN_MS);
+          return;
         }
       }
-    })
-  );
+      const offsetShift =
+        rawTailSteps.length > LOCAL_LIVE_TAIL_MAX_STEPS
+          ? rawTailSteps.length - LOCAL_LIVE_TAIL_MAX_STEPS
+          : 0;
+      const boundedTailSteps = offsetShift > 0 ? rawTailSteps.slice(offsetShift) : rawTailSteps;
+      const normalized = [];
+      for (let localIdx = 0; localIdx < boundedTailSteps.length; localIdx += 1) {
+        const st = boundedTailSteps[localIdx];
+        if (!st || typeof st !== 'object') continue;
+        const originCid = String(st?.metadata?.sourceTrajectoryStepInfo?.cascadeId || '')
+          .trim()
+          .toLowerCase();
+        if (originCid && originCid !== cidLower) continue;
+        const existingDirect = st.step_index ?? st.stepIndex;
+        if (existingDirect !== undefined && existingDirect !== null) {
+          const numIdx = Number(existingDirect);
+          normalized.push(
+            st.idx !== undefined || !Number.isFinite(numIdx) ? st : { ...st, idx: numIdx }
+          );
+          continue;
+        }
+        const explicitMetaIdx = st?.metadata?.sourceTrajectoryStepInfo?.stepIndex;
+        const globalIdx =
+          explicitMetaIdx !== undefined && Number.isFinite(Number(explicitMetaIdx))
+            ? Number(explicitMetaIdx)
+            : stepOffset + offsetShift + localIdx;
+        normalized.push({
+          ...st,
+          stepIndex: globalIdx,
+          idx: globalIdx,
+        });
+      }
+      if (normalized.length > 0) {
+        results.set(cidLower, normalized);
+      }
+    } catch (err) {
+      const msg = String(err?.message || err || '');
+      if (
+        /\b501\b|unimplemented|not implemented|unknown method|method not found|404 page not found/i.test(
+          msg
+        )
+      ) {
+        markLocalLiveTailEndpointUnsupported(endpointKey);
+      } else {
+        recordLocalLiveTailCooldown(cidLower, nowMs);
+      }
+    }
+  };
+
+  const prepared = selected.map((item) => {
+    const cached = typeof getEntry === 'function' ? getEntry(item.cid) : null;
+    const baseStepCount = Math.max(
+      0,
+      Math.floor(Number(item.conv.rawStepCount || 0)),
+      Math.floor(Number(cached?.rawStepCount || 0))
+    );
+    const stepOffset = Math.max(0, baseStepCount - LOCAL_LIVE_TAIL_LOOKBACK_STEPS);
+    return { ...item, baseStepCount, stepOffset };
+  });
+
+  // 未确认偏移能力的端点先串行探测 1 个具非零偏移的候选，确认后再并发其余候选，避免不支持偏移时并发拉回多份完整轨迹
+  let remaining = prepared;
+  if (prepared.length > 1 && !localLiveTailConfirmedEndpoints.has(endpointKey)) {
+    const canaryIdx = prepared.findIndex((item) => item.stepOffset >= 8);
+    if (canaryIdx >= 0) {
+      await probeOneCandidate(prepared[canaryIdx]);
+      if (localLiveTailUnsupportedEndpoints.has(endpointKey)) {
+        return results;
+      }
+      remaining = prepared.filter((_, idx) => idx !== canaryIdx);
+    }
+  }
+
+  await Promise.all(remaining.map(probeOneCandidate));
 
   return results;
 }

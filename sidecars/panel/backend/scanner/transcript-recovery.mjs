@@ -150,7 +150,8 @@ function scanTranscriptBackfillLines(
     try {
       const chunkBuf = Buffer.allocUnsafe(TRANSCRIPT_BACKFILL_CHUNK_BYTES);
       let offset = startOffset;
-      let remainder = null;
+      let remainderChunks = null;
+      let remainderBytes = 0;
       while (offset < fileSize) {
         const toRead = Math.min(TRANSCRIPT_BACKFILL_CHUNK_BYTES, fileSize - offset);
         const bytesRead = readSync(fd, chunkBuf, 0, toRead, offset);
@@ -160,22 +161,33 @@ function scanTranscriptBackfillLines(
         for (let i = 0; i < bytesRead; i += 1) {
           if (chunkBuf[i] !== 0x0a) continue;
           const slice = chunkBuf.subarray(lineStart, i);
-          const lineStr = remainder
-            ? Buffer.concat([remainder, slice]).toString('utf8')
-            : slice.toString('utf8');
-          remainder = null;
+          let lineStr;
+          if (remainderChunks) {
+            remainderChunks.push(slice);
+            lineStr = Buffer.concat(remainderChunks, remainderBytes + slice.length).toString('utf8');
+            remainderChunks = null;
+            remainderBytes = 0;
+          } else {
+            lineStr = slice.toString('utf8');
+          }
           processLine(lineStr);
           lineStart = i + 1;
         }
         if (lineStart < bytesRead) {
           const tail = Buffer.from(chunkBuf.subarray(lineStart, bytesRead));
-          remainder = remainder ? Buffer.concat([remainder, tail]) : tail;
+          if (!remainderChunks) {
+            remainderChunks = [tail];
+            remainderBytes = tail.length;
+          } else {
+            remainderChunks.push(tail);
+            remainderBytes += tail.length;
+          }
         }
       }
-      if (remainder && remainder.length > 0) {
+      if (remainderChunks && remainderBytes > 0) {
         // 仅在文件完整读至尾部时消费最后一行；保留完整已换行位置作为安全续读偏移
-        scannedBytes = offset - remainder.length;
-        processLine(remainder.toString('utf8'));
+        scannedBytes = offset - remainderBytes;
+        processLine(Buffer.concat(remainderChunks, remainderBytes).toString('utf8'));
       } else {
         scannedBytes = offset;
       }

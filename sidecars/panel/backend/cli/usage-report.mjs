@@ -391,12 +391,12 @@ export function buildCliUsageReport({
         anomalyCount: 0,
         latestAnomaly: null,
         modelCounts: new Map(),
-        allSteps: [],
-        mainSteps: [],
+        memberEntries: [],
         selectedWindowMatched: false,
       };
       groupSessionsMap.set(groupCid, group);
     }
+    group.memberEntries.push({ entry, isSubagent });
     if (isSubagent) {
       group.subagentIds.add(cidLower);
     }
@@ -501,18 +501,14 @@ export function buildCliUsageReport({
       if (tMs > group.lastModifiedMs) group.lastModifiedMs = tMs;
       group.modelCounts.set(shortModel, (group.modelCounts.get(shortModel) || 0) + 1);
 
-      const enrichedStep = {
-        ...st,
-        _resolvedModel: shortModel,
-        _resolvedCostUsd: rawStepCost,
-        _isSubagentStep: isSubagent,
-      };
-      group.allSteps.push(enrichedStep);
-      if (locating) aroundSteps.push(enrichedStep);
-      if (!isSubagent) {
-        group.mainSteps.push(enrichedStep);
+      if (locating) {
+        aroundSteps.push({
+          ...st,
+          _resolvedModel: shortModel,
+          _resolvedCostUsd: rawStepCost,
+          _isSubagentStep: isSubagent,
+        });
       }
-
       if (!sourceMatches) continue;
 
       // 多时间窗全局累加（含 archived 历史账本记录，与桌面端消费统计口径 1:1 对齐）
@@ -745,10 +741,36 @@ export function buildCliUsageReport({
 
   let session = null;
   if (selectedGroup) {
-    const orderedSteps = [...selectedGroup.allSteps].sort(cliUsageCompareStepTime);
+    const selectedAllSteps = [];
+    const selectedMainSteps = [];
+    for (let mIdx = 0; mIdx < selectedGroup.memberEntries.length; mIdx += 1) {
+      const { entry: mEntry, isSubagent: mIsSub } = selectedGroup.memberEntries[mIdx];
+      const mSteps = Array.isArray(mEntry.steps) ? mEntry.steps : [];
+      for (let sIdx = 0; sIdx < mSteps.length; sIdx += 1) {
+        const st = mSteps[sIdx];
+        if (!st || typeof st !== 'object' || st.isFailedAttemptStep) continue;
+        const mInfo = resolveStepModel(st);
+        const rawModelLabel = String(
+          mInfo?.baseLabel || mInfo?.label || st.modelDisplayName || st.responseModel || 'Unknown'
+        ).trim();
+        const shortModel = String(mInfo?.shortName || rawModelLabel).trim();
+        const rawStepCost = computeStepCost(st, mInfo?.pricing || null);
+        const enrichedStep = {
+          ...st,
+          _resolvedModel: shortModel,
+          _resolvedCostUsd: rawStepCost,
+          _isSubagentStep: mIsSub,
+        };
+        selectedAllSteps.push(enrichedStep);
+        if (!mIsSub) {
+          selectedMainSteps.push(enrichedStep);
+        }
+      }
+    }
+    const orderedSteps = selectedAllSteps.sort(cliUsageCompareStepTime);
     const contextSourceSteps =
-      selectedGroup.mainSteps.length > 0
-        ? [...selectedGroup.mainSteps].sort(cliUsageCompareStepTime)
+      selectedMainSteps.length > 0
+        ? selectedMainSteps.sort(cliUsageCompareStepTime)
         : orderedSteps;
 
     let latestTps = null;

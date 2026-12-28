@@ -42,7 +42,11 @@ import {
   rmSync,
 } from 'node:fs';
 import { detectRunningClients } from '../storage/processes.mjs';
-import { expandStoreCascadeTargets } from '../cleanup/family.mjs';
+import {
+  buildStoreCascadeGraph,
+  expandStoreCascadeTargets,
+  invalidateCascadeGraphIds,
+} from '../cleanup/family.mjs';
 import { getLocalTrajectoryCacheStore } from '../../storage/cache/local-store.mjs';
 import { hasBuiltinNodeSqlite, normalizeSqliteIsoTime } from '../../storage/sqlite/client.mjs';
 import { join } from 'node:path';
@@ -252,6 +256,8 @@ export function migrateSessions(params = {}, options = {}) {
   const pendingSummaryInserts = [];
   const baseNowMs = Date.now();
   const batchStamp = new Date(baseNowMs).toISOString().replace(/[:.]/g, '-');
+  const srcCascadeGraph =
+    mode === 'move' && uniqueIds.length > 0 ? buildStoreCascadeGraph(srcRoot) : null;
 
   for (let i = 0; i < uniqueIds.length; i += 1) {
     const srcCid = uniqueIds[i];
@@ -347,7 +353,7 @@ export function migrateSessions(params = {}, options = {}) {
       mode === 'move' ? join(archiveSrcDir, `${srcCid}_${batchStamp}.db`) : '';
     const cascadeSubagentIds =
       mode === 'move'
-        ? expandStoreCascadeTargets(srcRoot, new Set([srcCid])).cascadeSubagentIds
+        ? expandStoreCascadeTargets(srcRoot, new Set([srcCid]), srcCascadeGraph).cascadeSubagentIds
         : [];
 
     try {
@@ -386,6 +392,7 @@ export function migrateSessions(params = {}, options = {}) {
       if (mode === 'move') {
         try {
           migratorRemoveMovedSourceArtifacts({ srcDbPath, srcRoot, srcCid, srcAnnCheck });
+          invalidateCascadeGraphIds(srcCascadeGraph, [srcCid]);
         } catch (unlinkErr) {
           migratorCleanupTargetArtifacts({
             dstDbPath,

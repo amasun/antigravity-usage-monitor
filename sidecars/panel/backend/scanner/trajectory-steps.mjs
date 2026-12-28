@@ -210,6 +210,46 @@ export function mergeRetainedRevertedSteps(liveSteps, prev) {
   const prevSteps = Array.isArray(prev.steps) ? prev.steps : [];
   if (prevSteps.length === 0) return safeLive;
 
+  // 快路径：无历史撤回、liveSteps 严格单调递增且完整覆盖 prevSteps 前缀时直接返回，零 Map/字符串分配
+  if (safeLive.length >= prevSteps.length) {
+    let fastOk = true;
+    let lastLiveIdx = -Infinity;
+    for (let i = 0; i < prevSteps.length; i += 1) {
+      const ps = prevSteps[i];
+      const ls = safeLive[i];
+      if (!ps || typeof ps !== 'object' || ps.isReverted || !ls || typeof ls !== 'object' || ls.isReverted) {
+        fastOk = false;
+        break;
+      }
+      const lIdx = Number(ls.stepIndex);
+      if (!Number.isFinite(lIdx) || lIdx <= lastLiveIdx) {
+        fastOk = false;
+        break;
+      }
+      lastLiveIdx = lIdx;
+      if (ls !== ps && !ps.isFailedAttemptStep && !isSameStepSlot(ls, ps)) {
+        fastOk = false;
+        break;
+      }
+    }
+    if (fastOk) {
+      for (let i = prevSteps.length; i < safeLive.length; i += 1) {
+        const ls = safeLive[i];
+        if (!ls || typeof ls !== 'object' || ls.isReverted) {
+          fastOk = false;
+          break;
+        }
+        const lIdx = Number(ls.stepIndex);
+        if (!Number.isFinite(lIdx) || lIdx <= lastLiveIdx) {
+          fastOk = false;
+          break;
+        }
+        lastLiveIdx = lIdx;
+      }
+      if (fastOk) return safeLive;
+    }
+  }
+
   const liveByIndex = new Map();
   const existingRevertedRefCounts = new Map();
   const existingRevertedSigCounts = new Map();
@@ -304,54 +344,65 @@ export function preserveCachedContextTelemetry(steps, prev) {
   let preservedSteps = steps;
   const prevSteps = Array.isArray(prev?.steps) ? prev.steps : [];
   if (prevSteps.length > 0) {
-    const prevWithBdByIdx = new Map();
-    for (const ps of prevSteps) {
-      if (!ps || typeof ps !== 'object' || !ps.contextBreakdown) continue;
-      const idx = Number(ps.stepIndex);
-      if (Number.isFinite(idx) && (!ps.isReverted || !prevWithBdByIdx.has(idx))) {
-        prevWithBdByIdx.set(idx, ps);
+    let lastCompIdx = -1;
+    for (let i = steps.length - 1; i >= 0; i -= 1) {
+      if (steps[i]?.isReverted) continue;
+      if (steps[i]?.isCompactionStep) {
+        lastCompIdx = i;
+        break;
       }
     }
+    let keepStartIdx = Math.max(0, steps.length - MAX_PRESERVED_BREAKDOWN_STEPS);
+    if (lastCompIdx >= 0) {
+      const anchorIdx = Math.max(0, lastCompIdx - 1);
+      keepStartIdx = Math.max(keepStartIdx, anchorIdx);
+    }
 
-    if (prevWithBdByIdx.size > 0) {
-      let lastCompIdx = -1;
-      for (let i = steps.length - 1; i >= 0; i -= 1) {
-        if (steps[i]?.isReverted) continue;
-        if (steps[i]?.isCompactionStep) {
-          lastCompIdx = i;
-          break;
+    let neededIndices = null;
+    for (let pos = keepStartIdx; pos < steps.length; pos += 1) {
+      const st = steps[pos];
+      if (!st || st.isReverted || st.isCompactionStep || st.contextBreakdown) continue;
+      const idx = Number(st.stepIndex);
+      if (!Number.isFinite(idx)) continue;
+      if (!neededIndices) neededIndices = new Set();
+      neededIndices.add(idx);
+    }
+
+    if (neededIndices) {
+      const prevWithBdByIdx = new Map();
+      for (let i = 0; i < prevSteps.length; i += 1) {
+        const ps = prevSteps[i];
+        if (!ps || typeof ps !== 'object' || !ps.contextBreakdown) continue;
+        const idx = Number(ps.stepIndex);
+        if (!neededIndices.has(idx)) continue;
+        if (!ps.isReverted || !prevWithBdByIdx.has(idx)) {
+          prevWithBdByIdx.set(idx, ps);
         }
       }
-      let keepStartIdx = Math.max(0, steps.length - MAX_PRESERVED_BREAKDOWN_STEPS);
-      if (lastCompIdx >= 0) {
-        const anchorIdx = Math.max(0, lastCompIdx - 1);
-        keepStartIdx = Math.max(keepStartIdx, anchorIdx);
-      }
 
-      let mutated = false;
-      const nextList = steps.map((st, pos) => {
-        if (!st || st.isReverted || st.isCompactionStep || st.contextBreakdown || pos < keepStartIdx) {
-          return st;
+      if (prevWithBdByIdx.size > 0) {
+        let nextList = null;
+        for (let pos = keepStartIdx; pos < steps.length; pos += 1) {
+          const st = steps[pos];
+          if (!st || st.isReverted || st.isCompactionStep || st.contextBreakdown) continue;
+          const idx = Number(st.stepIndex);
+          const matchedPrev = Number.isFinite(idx) ? prevWithBdByIdx.get(idx) : null;
+          if (!matchedPrev || !isSameHistoricalStep(st, matchedPrev)) continue;
+          if (!nextList) nextList = steps.slice();
+          nextList[pos] = {
+            ...st,
+            contextBreakdown: matchedPrev.contextBreakdown,
+            ...(!st.reportedContextLimitTokens && matchedPrev.reportedContextLimitTokens
+              ? {
+                  reportedContextLimitTokens: matchedPrev.reportedContextLimitTokens,
+                  maxContextBudgetTokens: matchedPrev.maxContextBudgetTokens,
+                }
+              : {}),
+          };
         }
-        const idx = Number(st.stepIndex);
-        const matchedPrev = Number.isFinite(idx) ? prevWithBdByIdx.get(idx) : null;
-        if (!matchedPrev || !isSameHistoricalStep(st, matchedPrev)) {
-          return st;
+        if (nextList) {
+          preservedSteps = nextList;
         }
-        mutated = true;
-        return {
-          ...st,
-          contextBreakdown: matchedPrev.contextBreakdown,
-          ...(!st.reportedContextLimitTokens && matchedPrev.reportedContextLimitTokens
-            ? {
-                reportedContextLimitTokens: matchedPrev.reportedContextLimitTokens,
-                maxContextBudgetTokens: matchedPrev.maxContextBudgetTokens,
-              }
-            : {}),
-        };
-      });
-      if (mutated) {
-        preservedSteps = nextList;
       }
     }
   }
@@ -455,6 +506,70 @@ export function attachStepAccountOwners(
       };
     });
     return changed ? mapped : steps;
+  }
+
+  // 增量追加快路径：当 steps 前缀与 prevSteps 按引用逐位一致且严格单调，仅处理尾部新增步，跳过全量 Map 与数组拷贝
+  if (steps.length >= prevSteps.length) {
+    let prefixFastOk = true;
+    let maxPrevStepIndex = -1;
+    let maxPrevCreatedAtMs = 0;
+    for (let i = 0; i < prevSteps.length; i += 1) {
+      const ps = prevSteps[i];
+      if (!ps || typeof ps !== 'object' || steps[i] !== ps || ps.isReverted) {
+        prefixFastOk = false;
+        break;
+      }
+      const idx = Number(ps.stepIndex);
+      if (!Number.isFinite(idx) || idx <= maxPrevStepIndex) {
+        prefixFastOk = false;
+        break;
+      }
+      maxPrevStepIndex = idx;
+      const cMs = Number(ps.createdAtMs || 0);
+      if (cMs > maxPrevCreatedAtMs) maxPrevCreatedAtMs = cMs;
+      const stepOwner = normalizeScannerOwnerAccount(ps.accountName) || prevOwner;
+      const storedAccount = stepOwner && stepOwner !== entryOwner ? stepOwner : undefined;
+      if (ps.accountName !== storedAccount) {
+        prefixFastOk = false;
+        break;
+      }
+    }
+    if (prefixFastOk) {
+      for (let i = prevSteps.length; i < steps.length; i += 1) {
+        const s = steps[i];
+        if (!s || s.isReverted) continue;
+        const idx = Number(s.stepIndex);
+        if (!Number.isFinite(idx) || idx <= maxPrevStepIndex) {
+          prefixFastOk = false;
+          break;
+        }
+      }
+    }
+    if (prefixFastOk) {
+      let nextList = null;
+      for (let i = prevSteps.length; i < steps.length; i += 1) {
+        const s = steps[i];
+        if (!s || s.isReverted) continue;
+        const cMs = Number(s.createdAtMs || 0);
+        const hasComparableTs = cMs > 0 && maxPrevCreatedAtMs > 0;
+        const isHistoricalBackfill = hasComparableTs ? cMs <= maxPrevCreatedAtMs : false;
+        const stepOwner = isHistoricalBackfill ? prevOwner || activeOwner : activeOwner || prevOwner;
+        let stepChannel = s.billingChannel || undefined;
+        if (!isHistoricalBackfill && !stepChannel && validLiveChannel) {
+          stepChannel = validLiveChannel;
+        }
+        const storedAccount = stepOwner && stepOwner !== entryOwner ? stepOwner : undefined;
+        if (s.accountName === storedAccount && s.billingChannel === stepChannel) continue;
+        if (!nextList) nextList = steps.slice();
+        const nextStep = { ...s };
+        if (storedAccount) nextStep.accountName = storedAccount;
+        else delete nextStep.accountName;
+        if (stepChannel) nextStep.billingChannel = stepChannel;
+        else delete nextStep.billingChannel;
+        nextList[i] = nextStep;
+      }
+      return nextList || steps;
+    }
   }
 
   const prevByIndex = new Map();

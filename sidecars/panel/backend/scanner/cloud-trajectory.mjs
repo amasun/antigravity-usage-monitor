@@ -129,44 +129,76 @@ export function getCloudRawStepsLatestTimestampMs(rawSteps = []) {
   return latest;
 }
 
+const cloudSwarmMetaIndexCache = new WeakMap();
+
+function getNormalizedCloudSwarmMetaIndex(swarmMeta) {
+  if (!swarmMeta || typeof swarmMeta !== 'object') return null;
+  const cached = cloudSwarmMetaIndexCache.get(swarmMeta);
+  if (cached) return cached;
+  const killedByMember = new Map();
+  const workerByCid = new Map();
+  if (swarmMeta.killedMembers && typeof swarmMeta.killedMembers === 'object') {
+    for (const [memberKey, killMs] of Object.entries(swarmMeta.killedMembers)) {
+      const norm = String(memberKey || '').trim().toLowerCase();
+      if (!norm) continue;
+      const numMs = Number(killMs || 0);
+      const prevMs = killedByMember.get(norm);
+      if (prevMs === undefined || numMs > prevMs) killedByMember.set(norm, numMs);
+    }
+  }
+  if (swarmMeta.workerMembers && typeof swarmMeta.workerMembers === 'object') {
+    for (const [workerCid, memberName] of Object.entries(swarmMeta.workerMembers)) {
+      const normCid = String(workerCid || '').trim().toLowerCase();
+      const cleanName = String(memberName || '').trim();
+      if (normCid && cleanName && !workerByCid.has(normCid)) {
+        workerByCid.set(normCid, cleanName);
+      }
+    }
+  }
+  const index = { killedByMember, workerByCid };
+  cloudSwarmMetaIndexCache.set(swarmMeta, index);
+  return index;
+}
+
 /**
  * 判断云端蜂群工蜂是否已在父/根会话的 `swarmMeta.killedMembers` 中被击杀。
  */
 export function isCloudSubagentKilledByParent(subConv, subCached, parentCached, rootCached) {
   if (!subConv) return false;
-  const killedByMember = new Map();
-  const workerByCid = new Map();
-  const absorb = (swarmMeta) => {
-    if (!swarmMeta || typeof swarmMeta !== 'object') return;
-    if (swarmMeta.killedMembers && typeof swarmMeta.killedMembers === 'object') {
-      for (const [memberKey, killMs] of Object.entries(swarmMeta.killedMembers)) {
-        const norm = String(memberKey || '').trim().toLowerCase();
-        if (!norm) continue;
-        const numMs = Number(killMs || 0);
-        const prevMs = killedByMember.get(norm);
-        if (prevMs === undefined || numMs > prevMs) killedByMember.set(norm, numMs);
-      }
-    }
-    if (swarmMeta.workerMembers && typeof swarmMeta.workerMembers === 'object') {
-      for (const [workerCid, memberName] of Object.entries(swarmMeta.workerMembers)) {
-        const normCid = String(workerCid || '').trim().toLowerCase();
-        const cleanName = String(memberName || '').trim();
-        if (normCid && cleanName && !workerByCid.has(normCid)) {
-          workerByCid.set(normCid, cleanName);
-        }
-      }
-    }
-  };
-  absorb(rootCached?.swarmMeta);
-  absorb(parentCached?.swarmMeta);
-  absorb(subCached?.swarmMeta);
-  if (killedByMember.size === 0) return false;
+  const rootMeta = rootCached?.swarmMeta;
+  const parentMeta = parentCached?.swarmMeta;
+  const subMeta = subCached?.swarmMeta;
+  const metas = [];
+  if (rootMeta && typeof rootMeta === 'object') metas.push(rootMeta);
+  if (parentMeta && typeof parentMeta === 'object' && parentMeta !== rootMeta) metas.push(parentMeta);
+  if (subMeta && typeof subMeta === 'object' && subMeta !== rootMeta && subMeta !== parentMeta) {
+    metas.push(subMeta);
+  }
+  if (metas.length === 0) return false;
+
+  const indices = [];
+  let hasAnyKilled = false;
+  for (let i = 0; i < metas.length; i += 1) {
+    const idx = getNormalizedCloudSwarmMetaIndex(metas[i]);
+    if (!idx) continue;
+    indices.push(idx);
+    if (idx.killedByMember.size > 0) hasAnyKilled = true;
+  }
+  if (!hasAnyKilled) return false;
 
   const subLower = String(subConv.cascadeId || '').trim().toLowerCase();
+  let mappedWorkerName = '';
+  for (let i = 0; i < indices.length; i += 1) {
+    const hit = indices[i].workerByCid.get(subLower);
+    if (hit) {
+      mappedWorkerName = hit;
+      break;
+    }
+  }
   const rpcMemberName =
-    workerByCid.get(subLower) ||
-    subCached?.swarmMeta?.selfMemberName ||
-    (subCached?.swarmMeta?.isWorkerSteps
+    mappedWorkerName ||
+    subMeta?.selfMemberName ||
+    (subMeta?.isWorkerSteps
       ? String(subConv.subagentSpec?.role || subCached?.subagentSpec?.role || subConv.title || '').trim()
       : '');
   const parsed = parseSwarmWorkerRole({
@@ -177,8 +209,18 @@ export function isCloudSubagentKilledByParent(subConv, subCached, parentCached, 
   });
   if (!parsed.isSwarmWorker || !parsed.memberName) return false;
   const memberKey = parsed.memberName.trim().toLowerCase();
-  if (!killedByMember.has(memberKey)) return false;
-  const rpcKilledAtMs = killedByMember.get(memberKey);
+  let foundKilled = false;
+  let rpcKilledAtMs = -Infinity;
+  for (let i = 0; i < indices.length; i += 1) {
+    const km = indices[i].killedByMember;
+    if (!km.has(memberKey)) continue;
+    const ms = km.get(memberKey);
+    if (!foundKilled || ms > rpcKilledAtMs) {
+      rpcKilledAtMs = ms;
+      foundKilled = true;
+    }
+  }
+  if (!foundKilled) return false;
   const subCreatedMs =
     subConv.createdTimeMs || subCached?.createdTimeMs || subCached?.steps?.[0]?.createdAtMs || 0;
   const subLastStepMs = subCached?.steps?.[subCached.steps.length - 1]?.createdAtMs || 0;

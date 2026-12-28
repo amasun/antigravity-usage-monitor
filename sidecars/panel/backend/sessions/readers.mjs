@@ -492,13 +492,11 @@ export function readClientSummarySnapshot(clientRoot, expectedAppDataDir) {
         const isNative = !rowDir || rowDir === expectedAppDataDir;
         const prev = summaryMap.get(cid);
         if (!prev || (isNative && !prev._isNative)) {
+          const relations = decodeSummaryRelationsLight(row);
+          const { raw_summary: _droppedRawSummary, ...slimRow } = row;
+          const nextEntry = { ...slimRow, _isNative: isNative, _relations: relations };
           const oldRow = cached?.snapshot.summaryMap.get(cid);
-          const same =
-            oldRow &&
-            oldRow._isNative === isNative &&
-            Object.keys(row).every((key) => isDeepStrictEqual(row[key], oldRow[key])) &&
-            Object.keys(oldRow).length === Object.keys(row).length + 2;
-          const entry = same ? oldRow : { ...row, _isNative: isNative, _relations: decodeSummaryRelationsLight(row) };
+          const entry = oldRow && isDeepStrictEqual(oldRow, nextEntry) ? oldRow : nextEntry;
           summaryMap.set(cid, entry);
           for (const sqId of entry._relations.sideQuestionChildren) {
             if (sqId !== cid) {
