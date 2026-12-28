@@ -236,7 +236,7 @@ export const ShareRecapModal = defineComponent({
     }
 
     function rerenderCard() {
-      if (!currentSpec) return;
+      if (!currentSpec || !currentSpec.input) return;
       const mountHost = backdropEl.parentNode || getHomeContainer?.() || null;
       const hostScheme = detectHostColorScheme(mountHost);
       const accentColor = resolveComputedPanelAccent(mountHost);
@@ -315,30 +315,37 @@ export const ShareRecapModal = defineComponent({
     function close() {
       if (!openState) return;
       openState = false;
+      if (currentSpec) {
+        currentSpec = {
+          mode: currentSpec.mode,
+          accentKey: currentSpec.accentKey,
+        };
+      }
       patchAttr(backdropEl, 'hidden', true);
       restoreHomeHost();
     }
 
     async function handleSavePng() {
-      if (isBusy || !currentCard) return;
+      const card = currentCard;
+      if (isBusy || !card) return;
       isBusy = true;
       syncBusyState();
       try {
-        const rendered = await renderSvgToPngBytes(currentCard.svg, {
-          width: currentCard.width,
-          height: currentCard.height,
+        const rendered = await renderSvgToPngBytes(card.svg, {
+          width: card.width,
+          height: card.height,
           scale: 2,
         });
         if (rendered.ok && rendered.bytes) {
-          const filename = sanitizeExportFilename(currentCard.fileBaseName, 'png');
+          const filename = sanitizeExportFilename(card.fileBaseName, 'png');
           await exportBinaryFileWithFeedback(filename, rendered.bytes, 'image/png');
           return;
         }
         // Graceful SVG fallback when Canvas/Image rendering is unavailable in restricted hosts
-        const svgName = sanitizeExportFilename(currentCard.fileBaseName, 'svg');
+        const svgName = sanitizeExportFilename(card.fileBaseName, 'svg');
         const res = await exportTextFileWithFeedback(
           svgName,
-          currentCard.svg,
+          card.svg,
           'image/svg+xml;charset=utf-8'
         );
         if (res.ok) {
@@ -364,19 +371,21 @@ export const ShareRecapModal = defineComponent({
     }
 
     async function handleSaveSvg() {
-      if (isBusy || !currentCard) return;
-      const svgName = sanitizeExportFilename(currentCard.fileBaseName, 'svg');
-      await exportTextFileWithFeedback(svgName, currentCard.svg, 'image/svg+xml;charset=utf-8');
+      const card = currentCard;
+      if (isBusy || !card) return;
+      const svgName = sanitizeExportFilename(card.fileBaseName, 'svg');
+      await exportTextFileWithFeedback(svgName, card.svg, 'image/svg+xml;charset=utf-8');
     }
 
     async function handleCopyImage() {
-      if (isBusy || !currentCard) return;
+      const card = currentCard;
+      if (isBusy || !card) return;
       isBusy = true;
       syncBusyState();
       try {
-        const rendered = await renderSvgToPngBytes(currentCard.svg, {
-          width: currentCard.width,
-          height: currentCard.height,
+        const rendered = await renderSvgToPngBytes(card.svg, {
+          width: card.width,
+          height: card.height,
           scale: 2,
         });
         if (rendered.ok && rendered.blob) {
@@ -391,7 +400,7 @@ export const ShareRecapModal = defineComponent({
           }
         }
         // Graceful fallback to copying clean SVG markup
-        await copyTextWithFeedback(currentCard.svg, t('shareCard.copiedSvgFallback'));
+        await copyTextWithFeedback(card.svg, t('shareCard.copiedSvgFallback'));
       } finally {
         isBusy = false;
         syncBusyState();

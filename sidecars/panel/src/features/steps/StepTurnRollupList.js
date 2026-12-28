@@ -917,6 +917,7 @@ export function createStepTurnRollupList({
       ...tableOpts,
       showStepTurnRail: false,
       allowNewRowFade: false,
+      disableNewRowFadeTracking: true,
     });
   }
 
@@ -1394,17 +1395,26 @@ export function createStepTurnRollupList({
     }
   }
 
-  function resetExpanded() {
+  function resetExpanded({ releaseData = true } = {}) {
     cancelPendingFrames();
     expandedTurnIds.clear();
     measuredDetailHeights.clear();
     for (const record of rowRecords.values()) {
-      releaseChildTable(record.refs);
-      patchAttr(record.refs.detailRowEl, 'hidden', true);
-      record.sig = '';
+      releaseRecord(record);
     }
+    rowRecords.clear();
+    clearMountedSpacers();
     drainChildPools();
     lastRenderCtxSig = '';
+    renderedSliceStart = -1;
+    renderedSliceEnd = -1;
+    renderedTopSpacerH = -1;
+    renderedBottomSpacerH = -1;
+    if (releaseData) {
+      lastTurns = [];
+      lastRenderCtx = null;
+      activeVirtualState = null;
+    }
   }
 
   function destroy() {

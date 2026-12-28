@@ -1233,5 +1233,18 @@ export function createSessionLineChart() {
     lastRenderedViewW = viewW;
   }
 
-  return { el: rootEl, update, clearHover, destroy };
+  function resetCache() {
+    cachedPrepared = null;
+    lastUpdateParams = null;
+    currentPoints = [];
+    lastInputKey = '';
+    lastSig = '';
+    lastLegendDataSig = '';
+    lastRenderedViewW = 0;
+    lastLineMode = '';
+    lastSingleLineKey = '';
+    clearHover();
+  }
+
+  return { el: rootEl, update, clearHover, resetCache, destroy };
 }

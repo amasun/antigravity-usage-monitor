@@ -829,10 +829,15 @@ function packLocale(source, orders) {
   if (!orders.has(order)) {
     orders.set(order, `bundleLocaleKeys${orders.size}`);
   }
-  return `const values = [${values.join(',')}];
+  return `let cached;
+const ${name} = () => {
+if (cached) return cached;
+const values = [${values.join(',')}];
 const messages = {};
 for (let i = 0; i < values.length; i++) messages[${orders.get(order)}[i]] = values[i];
-const ${name} = Object.freeze(messages);`;
+cached = Object.freeze(messages);
+return cached;
+};`;
 }
 
 export function generateBundle(panelDir = PANEL_DIR, { version = Date.now() } = {}) {

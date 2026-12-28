@@ -509,6 +509,12 @@ export const StepsDetailView = defineComponent({
         currentTableSteps = [];
         currentAllConvSteps = [];
         currentRenderedCascadeId = '';
+        cachedTurnsSrcSteps = null;
+        cachedTurnsSig = '';
+        cachedTurnsOut = null;
+        cachedSortSrc = null;
+        cachedSortSig = '';
+        cachedSortedOut = [];
         turnsList.resetExpanded();
       }
 

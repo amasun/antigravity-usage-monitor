@@ -14,9 +14,18 @@ export function createStepTableInteractions({ getBoundsEl }) {
   });
   let activeTurnTipAnchor = null;
   let activeTurnTipKey = '';
+  let lastHoverCell = null;
+  let lastHoverEntry = null;
+  let lastHoverRegion = '';
+  const clearHoverMemo = () => {
+    lastHoverCell = null;
+    lastHoverEntry = null;
+    lastHoverRegion = '';
+  };
   const hideTurnTip = () => {
     activeTurnTipAnchor = null;
     activeTurnTipKey = '';
+    if (lastHoverRegion === 'rail') clearHoverMemo();
     patchAttr(turnTipEl, 'hidden', true);
   };
 
@@ -37,7 +46,10 @@ export function createStepTableInteractions({ getBoundsEl }) {
     },
     [anomalyTipHeadEl, anomalyTipListEl, anomalyTipHintEl]
   );
-  const hideAnomalyTip = () => patchAttr(anomalyTipEl, 'hidden', true);
+  const hideAnomalyTip = () => {
+    if (lastHoverRegion === 'diag') clearHoverMemo();
+    patchAttr(anomalyTipEl, 'hidden', true);
+  };
 
   let boundsContainerGetter = getBoundsEl;
 
@@ -346,8 +358,20 @@ export function createStepTableInteractions({ getBoundsEl }) {
   function moveAlongTurnRail(event) {
     const entry = hoverRows.get(this);
     if (!entry) return;
+    const overRail = isEventOverTurnRail(this, entry, event);
+    const region = overRail ? 'rail' : 'diag';
+    if (this === lastHoverCell && entry === lastHoverEntry && region === lastHoverRegion) {
+      if (overRail) {
+        if (!turnTipEl.hasAttribute('hidden')) return;
+      } else if (
+        !anomalyTipEl.hasAttribute('hidden') ||
+        (!entry.timingDiagGetter && !entry.rowDiagGetter)
+      ) {
+        return;
+      }
+    }
     const { tipGetter, prompt, rowDiagGetter, timingDiagGetter } = entry;
-    if (isEventOverTurnRail(this, entry, event)) {
+    if (overRail) {
       showTurnTip(this, tipGetter || prompt);
     } else {
       hideTurnTip();
@@ -358,10 +382,14 @@ export function createStepTableInteractions({ getBoundsEl }) {
         hideAnomalyTip();
       }
     }
+    lastHoverCell = this;
+    lastHoverEntry = entry;
+    lastHoverRegion = region;
   }
 
   function leaveStepCell(event) {
     const entry = hoverRows.get(this);
+    if (this === lastHoverCell) clearHoverMemo();
     hideTurnTip();
     if (entry?.rowDiagGetter && entry.tr && event?.relatedTarget && entry.tr.contains?.(event.relatedTarget)) {
       showAnomalyTip(entry.rowAnchorEl || this, entry.rowDiagGetter());
@@ -371,6 +399,7 @@ export function createStepTableInteractions({ getBoundsEl }) {
   }
 
   function clearCellHover(cell) {
+    if (cell && cell === lastHoverCell) clearHoverMemo();
     if (!cell || !hoverRows.delete(cell)) return;
     cell.onmouseenter = null;
     cell.onmousemove = null;
@@ -416,6 +445,7 @@ export function createStepTableInteractions({ getBoundsEl }) {
 
 
   function bindTurnHover(cell, entry) {
+    if (cell === lastHoverCell) clearHoverMemo();
     hoverRows.set(cell, entry);
     cell.onmouseenter = moveAlongTurnRail;
     cell.onmousemove = moveAlongTurnRail;

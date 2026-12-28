@@ -10,6 +10,7 @@
  */
 
 import { tForLocale } from '../../i18n/index.js';
+import { buildModelDisplaySettingsSig } from '../../../shared/settings-normalization.mjs';
 import {
   formatDateSpanBadge,
   formatMetric,
@@ -692,7 +693,16 @@ export function buildPeriodRecapCardSvg(
   };
 }
 
+const receiptSummaryWeakCache = new WeakMap();
+
 function summarizeSessionStepsForReceipt(steps, activeConv, displaySettings, exportLocale, explicitSavedUsd) {
+  if (Array.isArray(steps)) {
+    const cacheKey = `${exportLocale}|${explicitSavedUsd ?? ''}|${buildModelDisplaySettingsSig(displaySettings)}`;
+    const hit = receiptSummaryWeakCache.get(steps);
+    if (hit && hit.key === cacheKey && hit.activeConv === activeConv) {
+      return hit.result;
+    }
+  }
   const list = Array.isArray(steps) ? steps.filter(Boolean) : [];
   let sumIn = 0;
   let sumCache = 0;
@@ -855,7 +865,7 @@ function summarizeSessionStepsForReceipt(steps, activeConv, displaySettings, exp
     if (ts > latestStepMs) latestStepMs = ts;
   }
 
-  return {
+  const result = {
     stepsCount: list.length || Math.max(0, Number(activeConv?.stepCount || 0)),
     inputTokens: effIn,
     cacheReadTokens: effCache,
@@ -872,6 +882,11 @@ function summarizeSessionStepsForReceipt(steps, activeConv, displaySettings, exp
     sortedModels,
     latestStepMs: latestStepMs || Number(activeConv?.lastModifiedMs || 0),
   };
+  if (Array.isArray(steps)) {
+    const cacheKey = `${exportLocale}|${explicitSavedUsd ?? ''}|${buildModelDisplaySettingsSig(displaySettings)}`;
+    receiptSummaryWeakCache.set(steps, { key: cacheKey, activeConv, result });
+  }
+  return result;
 }
 
 /**

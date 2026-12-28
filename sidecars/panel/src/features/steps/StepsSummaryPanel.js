@@ -719,7 +719,14 @@ export function createStepsSummaryPanel({ onChange, onLayoutChange }) {
     if (cascadeId === fitLockedCascadeId) return false;
     finishModeTransition();
     const hadPrevious = fitLockedCascadeId !== null;
-    if (hadPrevious) selectedLineModels = ['__all__'];
+    if (hadPrevious) {
+      selectedLineModels = ['__all__'];
+      cachedChronoSrc = null;
+      cachedChronoOut = [];
+      fallbackTtftCache = null;
+      sessionLineChart.resetCache?.();
+      modelFitChart.resetCache?.();
+    }
     fitLockedCascadeId = cascadeId;
     fitUserPicked = false;
     fitPinnedWhileVisible = false;

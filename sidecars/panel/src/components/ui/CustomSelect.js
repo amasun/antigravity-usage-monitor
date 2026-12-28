@@ -76,6 +76,12 @@ export function filterSelectOptionsByQuery(options = [], rawQuery = '') {
   return out;
 }
 
+const VIRTUAL_SELECT_THRESHOLD = 60;
+const VIRTUAL_SELECT_ROW_H = 30;
+const VIRTUAL_SELECT_DIVIDER_EXTRA_H = 9;
+const VIRTUAL_SELECT_OVERSCAN = 6;
+const VIRTUAL_SELECT_DEFAULT_VIEW_H = 228;
+
 export const CustomSelect = defineComponent({
   name: 'CustomSelect',
   setup({ getProps, setProps, emit, onCleanup }) {
@@ -83,6 +89,11 @@ export const CustomSelect = defineComponent({
     let focusedIndex = -1;
     let lastOpenMenuLayoutSig = '';
     let searchQuery = '';
+    let virtualScrollRafId = 0;
+    let virtualRenderedRange = null;
+    let virtualTopSpacerEl = null;
+    let virtualBottomSpacerEl = null;
+    let virtualModeActive = false;
 
     const initialIcon = getProps().icon;
     const leadIcon = createSvgIcon(initialIcon || 'bolt', { size: 13 });
@@ -224,8 +235,95 @@ export const CustomSelect = defineComponent({
       }
     }
 
+    function isVirtualizeEnabled(visibleOpts) {
+      return Boolean(getProps().virtualize) && visibleOpts.length > VIRTUAL_SELECT_THRESHOLD;
+    }
+
+    function getVirtualOptionTop(visibleOpts, idx) {
+      let top = idx * VIRTUAL_SELECT_ROW_H;
+      if (idx > 0 && visibleOpts[0]?.dividerAfter) {
+        top += VIRTUAL_SELECT_DIVIDER_EXTRA_H;
+      }
+      return top;
+    }
+
+    function getVirtualTotalHeight(visibleOpts) {
+      if (!visibleOpts.length) return 0;
+      let total = visibleOpts.length * VIRTUAL_SELECT_ROW_H;
+      if (visibleOpts[0]?.dividerAfter) {
+        total += VIRTUAL_SELECT_DIVIDER_EXTRA_H;
+      }
+      return total;
+    }
+
+    function ensureVirtualSpacers() {
+      if (!virtualTopSpacerEl) {
+        virtualTopSpacerEl = h('div', { className: 'select-vspacer', 'aria-hidden': 'true' });
+      }
+      if (!virtualBottomSpacerEl) {
+        virtualBottomSpacerEl = h('div', { className: 'select-vspacer', 'aria-hidden': 'true' });
+      }
+    }
+
+    function removeVirtualSpacers() {
+      if (virtualTopSpacerEl?.parentNode === optionsListEl) {
+        optionsListEl.removeChild(virtualTopSpacerEl);
+      }
+      if (virtualBottomSpacerEl?.parentNode === optionsListEl) {
+        optionsListEl.removeChild(virtualBottomSpacerEl);
+      }
+      virtualModeActive = false;
+      virtualRenderedRange = null;
+    }
+
+    function scrollFocusedOptionIntoView(visibleOpts) {
+      if (focusedIndex < 0 || focusedIndex >= visibleOpts.length) return;
+      if (isVirtualizeEnabled(visibleOpts)) {
+        const viewH = Math.max(
+          VIRTUAL_SELECT_ROW_H * 2,
+          Number(optionsListEl.clientHeight || 0) || VIRTUAL_SELECT_DEFAULT_VIEW_H
+        );
+        const curTop = Math.max(0, Number(optionsListEl.scrollTop || 0));
+        const optTop = getVirtualOptionTop(visibleOpts, focusedIndex);
+        const optH =
+          VIRTUAL_SELECT_ROW_H +
+          (focusedIndex === 0 && visibleOpts[0]?.dividerAfter ? VIRTUAL_SELECT_DIVIDER_EXTRA_H : 0);
+        const optBottom = optTop + optH;
+        if (optTop < curTop) {
+          optionsListEl.scrollTop = optTop;
+        } else if (optBottom > curTop + viewH) {
+          optionsListEl.scrollTop = Math.max(0, optBottom - viewH);
+        }
+        renderMenuOptions();
+        return;
+      }
+      optionsListEl.children[focusedIndex]?.scrollIntoView?.({ block: 'nearest' });
+    }
+
+    function handleVirtualListScroll() {
+      if (!isOpen || !virtualModeActive) return;
+      if (virtualScrollRafId) return;
+      const run = () => {
+        virtualScrollRafId = 0;
+        if (!isOpen || !virtualModeActive) return;
+        renderMenuOptions({ fromScroll: true });
+      };
+      if (typeof requestAnimationFrame === 'function') {
+        virtualScrollRafId = requestAnimationFrame(run);
+      } else {
+        run();
+      }
+    }
+
+    if (typeof optionsListEl.addEventListener === 'function') {
+      optionsListEl.addEventListener('scroll', handleVirtualListScroll, { passive: true });
+    }
+
     function buildMenuLayoutSig(options = [], labelText = '') {
       const searchShown = isSearchActiveForOptions(options) ? 1 : 0;
+      if (getProps().virtualize && options.length > VIRTUAL_SELECT_THRESHOLD) {
+        return `v|${labelText}|${searchShown}|${searchQuery}|${options.length}|${options[0]?.value ?? ''}`;
+      }
       let sig = `${labelText}|${searchShown}|${searchQuery}|${options.length}`;
       for (let i = 0; i < options.length; i++) {
         const o = options[i];
@@ -245,12 +343,28 @@ export const CustomSelect = defineComponent({
           0,
           opts.findIndex((o) => selSet.has(o.value))
         );
+        if (isVirtualizeEnabled(opts)) {
+          const targetTop = getVirtualOptionTop(opts, focusedIndex);
+          const halfView = Math.floor(VIRTUAL_SELECT_DEFAULT_VIEW_H / 2);
+          optionsListEl.scrollTop = Math.max(0, targetTop - halfView);
+        }
         renderMenuOptions();
         lastOpenMenuLayoutSig = buildMenuLayoutSig(opts, triggerLabel.textContent || '');
       } else {
         searchQuery = '';
         searchInput.value = '';
         lastOpenMenuLayoutSig = '';
+        if (virtualScrollRafId && typeof cancelAnimationFrame === 'function') {
+          cancelAnimationFrame(virtualScrollRafId);
+          virtualScrollRafId = 0;
+        }
+        if (getProps().virtualize) {
+          removeVirtualSpacers();
+          patchKeyedList(optionsListEl, [], {
+            keyFn: (opt) => opt.value,
+            createRow: () => ({ el: h('div'), refs: {} }),
+          });
+        }
       }
       patchClasses(rootEl, { 'is-open': isOpen });
       patchAttr(triggerBtn, 'aria-expanded', isOpen ? 'true' : 'false');
@@ -329,7 +443,7 @@ export const CustomSelect = defineComponent({
         } else if (visibleOpts.length > 0) {
           focusedIndex = (focusedIndex + 1) % visibleOpts.length;
           renderMenuOptions();
-          optionsListEl.children[focusedIndex]?.scrollIntoView?.({ block: 'nearest' });
+          scrollFocusedOptionIntoView(visibleOpts);
         }
       } else if (e.key === 'ArrowUp') {
         if (!visibleOpts.length && isOpen) return;
@@ -339,7 +453,7 @@ export const CustomSelect = defineComponent({
         } else if (visibleOpts.length > 0) {
           focusedIndex = (focusedIndex - 1 + visibleOpts.length) % visibleOpts.length;
           renderMenuOptions();
-          optionsListEl.children[focusedIndex]?.scrollIntoView?.({ block: 'nearest' });
+          scrollFocusedOptionIntoView(visibleOpts);
         }
       } else if (
         (e.key === 'Enter' || (!fromSearchInput && e.key === ' ' && isOpen && getProps().multiple)) &&
@@ -362,30 +476,86 @@ export const CustomSelect = defineComponent({
       }
     }
 
-    function renderMenuOptions() {
+    function renderMenuOptions({ fromScroll = false } = {}) {
       const { options = [], multiple = false, searchPlaceholder } = getProps();
       const showSearch = isSearchActiveForOptions(options);
       const visibleOpts = getVisibleOptions();
       if (focusedIndex >= visibleOpts.length) {
         focusedIndex = visibleOpts.length > 0 ? 0 : -1;
       }
-      patchAttr(searchWrap, 'hidden', !showSearch);
-      patchClasses(menuEl, { 'has-search': showSearch });
-      if (showSearch) {
-        patchAttr(searchInput, 'placeholder', searchPlaceholder || t('select.searchPlaceholder'));
-        patchAttr(searchClearBtn, 'hidden', !searchQuery);
-        patchAttr(searchClearBtn, 'aria-label', t('select.clearSearch'));
+      if (!fromScroll) {
+        patchAttr(searchWrap, 'hidden', !showSearch);
+        patchClasses(menuEl, { 'has-search': showSearch });
+        if (showSearch) {
+          patchAttr(searchInput, 'placeholder', searchPlaceholder || t('select.searchPlaceholder'));
+          patchAttr(searchClearBtn, 'hidden', !searchQuery);
+          patchAttr(searchClearBtn, 'aria-label', t('select.clearSearch'));
+        }
+        patchText(emptyHintEl, t('select.noMatches'));
+        const showEmpty = showSearch && visibleOpts.length === 0;
+        patchAttr(emptyHintEl, 'hidden', !showEmpty);
+        patchAttr(optionsScrollbar.el, 'hidden', showEmpty);
       }
-      patchText(emptyHintEl, t('select.noMatches'));
-      const showEmpty = showSearch && visibleOpts.length === 0;
-      patchAttr(emptyHintEl, 'hidden', !showEmpty);
-      patchAttr(optionsScrollbar.el, 'hidden', showEmpty);
       const selSet = getSelectedSet();
       patchAttr(menuEl, 'aria-multiselectable', multiple ? 'true' : null);
-      patchKeyedList(optionsListEl, visibleOpts, {
+
+      const useVirtual = isVirtualizeEnabled(visibleOpts);
+      let sliceOpts = visibleOpts;
+      let startIdx = 0;
+      let topSpacerH = 0;
+      let bottomSpacerH = 0;
+
+      if (useVirtual) {
+        const viewH = Math.max(
+          VIRTUAL_SELECT_ROW_H * 2,
+          Number(optionsListEl.clientHeight || 0) || VIRTUAL_SELECT_DEFAULT_VIEW_H
+        );
+        const scrollTop = Math.max(0, Number(optionsListEl.scrollTop || 0));
+        const dividerShift = visibleOpts[0]?.dividerAfter ? VIRTUAL_SELECT_DIVIDER_EXTRA_H : 0;
+        const firstVis =
+          scrollTop <= VIRTUAL_SELECT_ROW_H + dividerShift
+            ? 0
+            : Math.min(
+                visibleOpts.length - 1,
+                Math.floor((scrollTop - dividerShift) / VIRTUAL_SELECT_ROW_H)
+              );
+        const visibleCount = Math.ceil(viewH / VIRTUAL_SELECT_ROW_H) + 2;
+        startIdx = Math.max(0, firstVis - VIRTUAL_SELECT_OVERSCAN);
+        const endIdx = Math.min(
+          visibleOpts.length,
+          firstVis + visibleCount + VIRTUAL_SELECT_OVERSCAN
+        );
+        if (
+          fromScroll &&
+          virtualRenderedRange &&
+          virtualRenderedRange.startIdx === startIdx &&
+          virtualRenderedRange.endIdx === endIdx &&
+          virtualRenderedRange.total === visibleOpts.length
+        ) {
+          return;
+        }
+        virtualRenderedRange = { startIdx, endIdx, total: visibleOpts.length };
+        topSpacerH = getVirtualOptionTop(visibleOpts, startIdx);
+        const totalH = getVirtualTotalHeight(visibleOpts);
+        const endTop = endIdx < visibleOpts.length ? getVirtualOptionTop(visibleOpts, endIdx) : totalH;
+        bottomSpacerH = Math.max(0, totalH - endTop);
+        sliceOpts = visibleOpts.slice(startIdx, endIdx);
+        // Remove spacers temporarily so patchKeyedList sees pure option elements, then re-attach
+        if (virtualTopSpacerEl?.parentNode === optionsListEl) {
+          optionsListEl.removeChild(virtualTopSpacerEl);
+        }
+        if (virtualBottomSpacerEl?.parentNode === optionsListEl) {
+          optionsListEl.removeChild(virtualBottomSpacerEl);
+        }
+        virtualModeActive = true;
+      } else if (virtualModeActive) {
+        removeVirtualSpacers();
+      }
+
+      patchKeyedList(optionsListEl, sliceOpts, {
         keyFn: (opt) => opt.value,
         sigFn: (opt, idx) =>
-          `${multiple}::${opt.value}::${opt.label}::${opt.subLabel || ''}::${opt.meta || ''}::${Boolean(opt.dimMeta)}::${Boolean(opt.dividerAfter)}::${opt.title || ''}::${Boolean(opt.disabled)}::${selSet.has(opt.value)}::${idx === focusedIndex}`,
+          `${multiple}::${opt.value}::${opt.label}::${opt.subLabel || ''}::${opt.meta || ''}::${Boolean(opt.dimMeta)}::${Boolean(opt.dividerAfter)}::${opt.title || ''}::${Boolean(opt.disabled)}::${selSet.has(opt.value)}::${startIdx + idx === focusedIndex}`,
         createRow: (opt) => {
           const checkboxIcon = createSvgIcon('check', { size: 10 });
           const checkboxBox = h('span', { className: 'select-checkbox', hidden: true }, [
@@ -417,9 +587,10 @@ export const CustomSelect = defineComponent({
           };
         },
         updateRow: (refs, opt, idx, el) => {
+          const logicalIdx = startIdx + idx;
           const isMulti = Boolean(getProps().multiple);
           const selected = selSet.has(opt.value);
-          const focused = idx === focusedIndex;
+          const focused = logicalIdx === focusedIndex;
           const isDisabled = Boolean(opt.disabled && !selected);
           patchAttr(refs.checkboxBox, 'hidden', !isMulti);
           patchClasses(refs.checkboxBox, { 'is-checked': selected });
@@ -445,7 +616,20 @@ export const CustomSelect = defineComponent({
           patchAttr(el, 'data-value', opt.value);
         },
       });
-      if (isOpen) {
+
+      if (useVirtual) {
+        ensureVirtualSpacers();
+        if (topSpacerH > 0) {
+          virtualTopSpacerEl.style.height = `${topSpacerH}px`;
+          optionsListEl.insertBefore(virtualTopSpacerEl, optionsListEl.firstChild || null);
+        }
+        if (bottomSpacerH > 0) {
+          virtualBottomSpacerEl.style.height = `${bottomSpacerH}px`;
+          optionsListEl.appendChild(virtualBottomSpacerEl);
+        }
+      }
+
+      if (isOpen && !fromScroll) {
         optionsScrollbar.refresh();
       }
     }
@@ -518,18 +702,26 @@ export const CustomSelect = defineComponent({
       }
     };
 
+    const cleanupSelect = () => {
+      if (virtualScrollRafId && typeof cancelAnimationFrame === 'function') {
+        cancelAnimationFrame(virtualScrollRafId);
+        virtualScrollRafId = 0;
+      }
+      if (typeof optionsListEl.removeEventListener === 'function') {
+        optionsListEl.removeEventListener('scroll', handleVirtualListScroll);
+      }
+      setRepositionListeners(false);
+      optionsScrollbar.destroy();
+    };
+
     if (typeof document !== 'undefined' && document.addEventListener) {
       document.addEventListener('click', handleDocClick, true);
       onCleanup(() => {
-        setRepositionListeners(false);
         document.removeEventListener('click', handleDocClick, true);
-        optionsScrollbar.destroy();
+        cleanupSelect();
       });
     } else {
-      onCleanup(() => {
-        setRepositionListeners(false);
-        optionsScrollbar.destroy();
-      });
+      onCleanup(cleanupSelect);
     }
 
     syncTriggerAndMenu();

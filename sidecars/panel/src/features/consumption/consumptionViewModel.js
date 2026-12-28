@@ -117,6 +117,8 @@ export function createConsumptionViewModel() {
   let cachedMonthsMergedModels = null;
   let cachedAllMonthMergedModels = null;
   let cachedTrend = null;
+  let trendSlotCacheKey = '';
+  let trendSlotCache = new WeakMap();
 
 
   function prepare(slice, cons, modelsSortBy, localeSig, activeModules = null) {
@@ -245,17 +247,32 @@ export function createConsumptionViewModel() {
 
     const rawTrendSeries = needTrend ? cons.trendSeries || [] : [];
     const trendKey = JSON.stringify([localeSig, monthlyDisplayKey]);
+    if (trendSlotCacheKey !== trendKey) {
+      trendSlotCacheKey = trendKey;
+      trendSlotCache = new WeakMap();
+    }
     if (cachedTrend?.series !== rawTrendSeries || cachedTrend.key !== trendKey ||
         cachedTrend.trendMergedByIdx.length !== rawTrendSeries.length) {
       const trendSeeds = new Set();
-      const trendMergedByIdx = rawTrendSeries.map((slot) => {
-        if (!Array.isArray(slot?.models) || slot.models.length === 0) return null;
-        const merged = mergeAndSortBucketModels(slot.models);
-        for (const m of merged) {
-          trendSeeds.add(getCanonicalModelColorSeed(m));
+      const trendMergedByIdx = new Array(rawTrendSeries.length);
+      for (let i = 0; i < rawTrendSeries.length; i += 1) {
+        const slot = rawTrendSeries[i];
+        if (!Array.isArray(slot?.models) || slot.models.length === 0) {
+          trendMergedByIdx[i] = null;
+          continue;
         }
-        return merged;
-      });
+        let cachedSlot = trendSlotCache.get(slot);
+        if (!cachedSlot || cachedSlot.modelsRef !== slot.models) {
+          const merged = mergeAndSortBucketModels(slot.models);
+          const seeds = merged.map((m) => getCanonicalModelColorSeed(m));
+          cachedSlot = { modelsRef: slot.models, merged, seeds };
+          trendSlotCache.set(slot, cachedSlot);
+        }
+        trendMergedByIdx[i] = cachedSlot.merged;
+        for (let k = 0; k < cachedSlot.seeds.length; k += 1) {
+          trendSeeds.add(cachedSlot.seeds[k]);
+        }
+      }
       cachedTrend = { series: rawTrendSeries, key: trendKey, allTrendMergedModels: [...trendSeeds], trendMergedByIdx };
     }
     const { allTrendMergedModels, trendMergedByIdx } = cachedTrend;
