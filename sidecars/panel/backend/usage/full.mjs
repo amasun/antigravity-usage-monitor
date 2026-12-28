@@ -79,12 +79,12 @@ import {
   matchPartialFrozenRecord,
   recordTrendPreBucketStep,
   resolveFrozenTrendMode,
+  resolveRangeSession,
 } from './selected.mjs';
 
 const RECENT_10M_WINDOW_MS = 10 * 60 * 1000;
 const SUBAGENT_CONCURRENCY_WINDOW_MS = 3 * 60 * 1000;
 const USAGE_FROZEN_MIN_ENTRIES = 16;
-const USAGE_FROZEN_MAX_HOT_ENTRIES = 128;
 const USAGE_FROZEN_HOT_RECENCY_MS = 25 * 60 * 1000;
 const USAGE_FROZEN_SETTLE_SLACK_MS = 10 * 60 * 1000;
 const USAGE_FROZEN_PARTIAL_MIN_STEPS = 64;
@@ -406,17 +406,21 @@ export function aggregateMultiWindowUsage({
         previous.clampedLastActivityByPool,
         nowMs
       );
-      const baseHit = {
+      const { finalizedSelectedSession, finalizedPresets } = resolveRangeSession(previous.fullSessions, familySig, () => {
+        if (previous.familySig === familySig) return previous.result;
+        const { finalizedSelectedSession, sessionPresets } = computeCurrentSessionBucketsOnly();
+        const finalizedPresets = {};
+        for (const k of presetKeys) {
+          finalizedPresets[k] = { ...previous.result.finalizedPresets[k], session: sessionPresets[k] };
+        }
+        return { finalizedSelectedSession, finalizedPresets };
+      });
+      return {
         ...previous.result, usageRevision: snapshot.revision, selectedWindow: effectivePrevWin,
+        finalizedSelectedSession, finalizedPresets,
         trendStartMs: trend.start, trendEndMs: trend.end,
         ...(patchedPoolStats !== previous.result.poolCycleStats ? { poolCycleStats: patchedPoolStats } : {}),
       };
-      if (previous.familySig === familySig) return baseHit;
-      const { finalizedSelectedSession: nextSelSession, sessionPresets } = computeCurrentSessionBucketsOnly();
-      const prevPresets = previous.result.finalizedPresets || {};
-      const nextFinalizedPresets = {};
-      for (const k of presetKeys) nextFinalizedPresets[k] = { ...(prevPresets[k] || { label: presetWindows[k].label }), session: sessionPresets[k] };
-      return { ...baseHit, finalizedSelectedSession: nextSelSession, finalizedPresets: nextFinalizedPresets };
     }
   }
 
@@ -709,7 +713,7 @@ export function aggregateMultiWindowUsage({
         }
         nextHot.push(entry);
       }
-      if (!partialInvalid && matchedFrozen === frozenBase.frozenCount && matchedPartial === frozenBase.partialCount && nextHot.length <= USAGE_FROZEN_MAX_HOT_ENTRIES) {
+      if (!partialInvalid && matchedFrozen === frozenBase.frozenCount && matchedPartial === frozenBase.partialCount) {
         hotEntries = nextHot;
         epBaselines.delete(selectedRangeCacheKey);
         epBaselines.set(selectedRangeCacheKey, frozenBase);
@@ -972,6 +976,7 @@ export function aggregateMultiWindowUsage({
     ranges.delete(selectedRangeCacheKey);
     ranges.set(selectedRangeCacheKey, {
       familySig,
+      fullSessions: new Map([[familySig, result]]),
       windows,
       windowBounds: mergedOut.windowBounds,
       clampedLastActivityByPool: mergedOut.clampedLastActivityByPool,

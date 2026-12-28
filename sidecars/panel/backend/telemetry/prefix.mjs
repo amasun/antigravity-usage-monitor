@@ -4,12 +4,200 @@ import { isDeepStrictEqual } from 'node:util';
 import { computeStepCost, sameStableDynamicModelMap } from '../pricing/model-pricing.mjs';
 import { accumulateStepIntoModelMap, finalizeModelBreakdownMap } from '../usage/calculation.mjs';
 import { createSpeedAccumulator } from '../metrics/measurement.mjs';
+import { extractLiveActivity } from '../metrics/activity.mjs';
 
 export function sameTelemetryModelMap(a, b) {
-  if (a === b) return true;
-  if (!(a instanceof Map || b instanceof Map)) return sameStableDynamicModelMap(a, b);
-  return a instanceof Map && b instanceof Map && a.size === b.size &&
-    sameStableDynamicModelMap(Object.fromEntries(a), Object.fromEntries(b));
+  return sameStableDynamicModelMap(a, b);
+}
+
+export function createAssemblyModelMatcher(next) {
+  const matches = new Map();
+  return previous => {
+    if (previous === next) return true;
+    if (!matches.has(previous)) matches.set(previous, sameTelemetryModelMap(previous, next));
+    return matches.get(previous);
+  };
+}
+
+// 各端点保留最近一项。双窗口最多额外使用一份步骤预算，同一根会话的旧视图不计为第二个会话。
+export function pruneSessionStepCache(cache, maxEntries, maxSteps) {
+  while (cache.size > maxEntries) cache.delete(cache.keys().next().value);
+  let total = 0;
+  for (const entry of cache.values()) total += entry.stepCount;
+  if (total <= maxSteps) return;
+
+  const latest = new Map();
+  const second = new Map();
+  for (const entry of Array.from(cache.values()).reverse()) {
+    const first = latest.get(entry.endpointId);
+    if (!first) latest.set(entry.endpointId, entry);
+    else if (entry.rootKey !== first.rootKey && !second.has(entry.endpointId)) {
+      second.set(entry.endpointId, entry);
+    }
+  }
+  for (const [key, entry] of cache) {
+    if (total <= maxSteps) break;
+    if (entry === latest.get(entry.endpointId) || entry === second.get(entry.endpointId)) continue;
+    cache.delete(key);
+    total -= entry.stepCount;
+  }
+  for (const [key, entry] of cache) {
+    if (total <= 2 * maxSteps) break;
+    if (entry === latest.get(entry.endpointId)) continue;
+    cache.delete(key);
+    total -= entry.stepCount;
+  }
+}
+
+export function resolveAgentActivity(isRunning, liveActivity, lastModifiedMs) {
+  return isRunning ? liveActivity || extractLiveActivity([], true, lastModifiedMs) : null;
+}
+
+export function refreshAssemblyActivity(cached, activity, activitySig) {
+  if (cached.activitySig === activitySig) return cached.result;
+  const active = cached.result.activeConversation;
+  const agents = active.agents.map((agent, i) => {
+    const [lastModifiedMs, live] = activity[i];
+    const liveActivity = resolveAgentActivity(agent.isRunning, live, lastModifiedMs);
+    return { ...agent, lastModifiedMs, liveActivity };
+  });
+  const liveActivity = agents[0].liveActivity;
+  const activeConversation = {
+    ...active, agents, liveActivity,
+    promptCache: { ...active.promptCache, waitingApproval: Boolean(liveActivity?.waitingApproval) },
+    aggregated: cached.familyStats ? buildFamilyTelemetry(agents, cached.familyStats) : agents[0],
+  };
+  cached.activitySig = activitySig;
+  cached.result = { ...cached.result, activeConversation };
+  return cached.result;
+}
+
+export function buildFamilyTelemetry(allAgents, {
+  activeCascadeId, aggregatedRoleLabel, turnCount, combinedLastKnownTtftSec, combinedLastKnownTokPerSec,
+  combinedAvgTokPerSec, combinedSpeed, combinedTtft, totalCostUsd, totalUnpricedCalls, totalFamilyInputTokens,
+  totalFamilyCacheReadTokens, totalFamilyOutputTokens, combinedSessionCacheHitPct, cacheMissSummary, combinedModelBreakdown,
+}) {
+  const mainAgentTelemetry = allAgents[0];
+  const runningAgent = allAgents.find((a) => a.isRunning);
+  const latestActiveAgent =
+    runningAgent ||
+    allAgents
+      .slice()
+      .sort((a, b) => (b.lastModifiedMs || 0) - (a.lastModifiedMs || 0))[0] ||
+    mainAgentTelemetry;
+
+  const agentsWithSteps = allAgents.filter((a) => a.stepCount > 0);
+  const latestMetricAgent =
+    latestActiveAgent.stepCount > 0
+      ? latestActiveAgent
+      : agentsWithSteps.find((a) => a.isRunning) ||
+        agentsWithSteps
+          .slice()
+          .sort((a, b) => (b.lastModifiedMs || 0) - (a.lastModifiedMs || 0))[0] ||
+        latestActiveAgent;
+
+  // 汇总视图与自动跟随上下文始终锁定主线（主代理与常规子代理），防止旁路提问抽屉篡改主会话 10 通道上下文水位
+  const mainlineAgents = allAgents.filter((a) => !a.isSideQuestion);
+  const activeMainlineAgent = !latestActiveAgent.isSideQuestion
+    ? latestActiveAgent
+    : mainlineAgents.find((a) => a.isRunning) ||
+      mainlineAgents
+        .slice()
+        .sort((a, b) => (b.lastModifiedMs || 0) - (a.lastModifiedMs || 0))[0] ||
+      mainAgentTelemetry;
+  const mainlineWithSteps = mainlineAgents.filter((a) => a.stepCount > 0);
+  const contextMetricAgent = !latestMetricAgent.isSideQuestion
+    ? latestMetricAgent
+    : mainlineWithSteps.find((a) => a.isRunning) ||
+      mainlineWithSteps
+        .slice()
+        .sort((a, b) => (b.lastModifiedMs || 0) - (a.lastModifiedMs || 0))[0] ||
+      mainAgentTelemetry;
+
+  const runningSubs = allAgents.filter((a) => !a.isMain && a.isRunning);
+  const primaryRunningSub = runningSubs
+    .slice()
+    .sort((a, b) => (b.lastModifiedMs || 0) - (a.lastModifiedMs || 0))[0];
+  const activeActivityAgent =
+    primaryRunningSub || (mainAgentTelemetry.isRunning ? mainAgentTelemetry : null);
+  const aggregatedLiveActivity = activeActivityAgent?.liveActivity
+    ? {
+        ...activeActivityAgent.liveActivity,
+        agentId: activeActivityAgent.agentId,
+        agentKind: activeActivityAgent.agentKind || (activeActivityAgent.isMain ? 'main' : activeActivityAgent.isSideQuestion ? 'side_question' : 'subagent'),
+        agentOrdinal: activeActivityAgent.agentOrdinal || 0,
+        agentBadge: activeActivityAgent.badgeText,
+        agentShortLabel: activeActivityAgent.shortLabel,
+        agentRole: activeActivityAgent.role,
+        agentIndex: activeActivityAgent.index,
+        isMain: Boolean(activeActivityAgent.isMain),
+        ...(activeActivityAgent.isSideQuestion
+          ? { isSideQuestion: true, sideIndex: activeActivityAgent.sideIndex || 0 }
+          : {}),
+        parallelCount: runningSubs.length > 1 ? runningSubs.length : 1,
+      }
+    : null;
+
+  return {
+    agentId: 'all',
+    cascadeId: activeCascadeId,
+    isMain: false,
+    agentKind: 'all',
+    agentOrdinal: 0,
+    index: -1,
+    shortLabel: '全部汇总',
+    badgeText: '全部',
+    role: aggregatedRoleLabel,
+    typeName: 'all',
+    activeAgentId: activeMainlineAgent.agentId,
+    activeAgentKind: activeMainlineAgent.agentKind || (activeMainlineAgent.isMain ? 'main' : activeMainlineAgent.isSideQuestion ? 'side_question' : 'subagent'),
+    activeAgentOrdinal: activeMainlineAgent.agentOrdinal || 0,
+    activeAgentShortLabel: activeMainlineAgent.shortLabel,
+    activeAgentBadge: activeMainlineAgent.badgeText,
+    activeAgentRole: activeMainlineAgent.role,
+    isRunning: allAgents.some((a) => a.isRunning),
+    status: allAgents.some((a) => a.isRunning) ? 'CASCADE_RUN_STATUS_RUNNING' : 'IDLE',
+    liveActivity: aggregatedLiveActivity,
+    stepCount: allAgents.reduce((sum, a) => sum + Number(a.stepCount || 0), 0),
+    turnCount,
+    latestTokPerSec: latestMetricAgent.latestTokPerSec,
+    lastKnownTokPerSec: combinedLastKnownTokPerSec ?? latestMetricAgent.lastKnownTokPerSec ?? null,
+    latestStreamTokPerSec: latestMetricAgent.latestStreamTokPerSec ?? null,
+    latestStreamSec: latestMetricAgent.latestStreamSec ?? null,
+    latestDurationSec: latestMetricAgent.latestDurationSec ?? null,
+    latestStreamSpeedReason: latestMetricAgent.latestStreamSpeedReason ?? null,
+    latestStreamBufferedHint: Boolean(latestMetricAgent.latestStreamBufferedHint),
+    latestOutputTokens: latestMetricAgent.latestOutputTokens ?? null,
+    latestThinkingTokens: latestMetricAgent.latestThinkingTokens ?? null,
+    latestTtftSec: latestMetricAgent.latestTtftSec,
+    lastKnownTtftSec: combinedLastKnownTtftSec ?? latestMetricAgent.lastKnownTtftSec ?? null,
+    latestSpeedReason: latestMetricAgent.latestSpeedReason,
+    avgTokPerSec: combinedAvgTokPerSec,
+    speedSummary: combinedSpeed,
+    ttftSummary: combinedTtft,
+    latestStepCostUsd: latestMetricAgent.latestStepCostUsd,
+    sessionCostUsd: totalCostUsd,
+    sessionUnpricedCalls: totalUnpricedCalls,
+    inputTokens: totalFamilyInputTokens,
+    cacheReadTokens: totalFamilyCacheReadTokens,
+    outputTokens: totalFamilyOutputTokens,
+    totalTokens: totalFamilyInputTokens + totalFamilyCacheReadTokens + totalFamilyOutputTokens,
+    latestPromptTokens: latestMetricAgent.latestPromptTokens ?? 0,
+    latestCacheHitPct: latestMetricAgent.latestCacheHitPct,
+    sessionCacheHitPct: combinedSessionCacheHitPct,
+    cacheMissSummary,
+    hasKnownModel: Boolean(latestMetricAgent.hasKnownModel),
+    activeModelKey: latestMetricAgent.activeModelKey || '',
+    latestModelKey: latestMetricAgent.latestModelKey || latestMetricAgent.activeModelKey || '',
+    activeBaseModelShort: latestMetricAgent.activeBaseModelShort || '',
+    activeBaseModelLabel: latestMetricAgent.activeBaseModelLabel || '',
+    activeModelShort: latestMetricAgent.activeModelShort,
+    activeModelLabel: latestMetricAgent.activeModelLabel,
+    activeModelUpstream: latestMetricAgent.activeModelUpstream,
+    context: contextMetricAgent.context,
+    modelBreakdown: combinedModelBreakdown,
+    lastModifiedMs: latestActiveAgent.lastModifiedMs,
+  };
 }
 
 // 保留尾端和前一个块边界。仅当原步骤前缀完全一致时，才能延续累计浮点数和缓存诊断。

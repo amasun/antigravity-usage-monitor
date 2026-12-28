@@ -916,6 +916,42 @@ test('Wave 2D list transitions are scoped, bounded, dual-window safe and restore
   assert.equal(broad.conversations.length, rows.length);
 });
 
+test('agent patches compare each unchanged summary once without parsing either list or retaining steps', async (t) => {
+  const { resolveDisplayAgentEntry } = await import('../backend/api/display-lists.mjs');
+  const agents = Array.from({ length: 80 }, (_, i) => ({ agentId: 'a' + i, label: '工蜂'.repeat(30) }));
+  const changed = agents.with(3, { agentId: 'a3', label: 'changed', liveActivity: { phase: 'tool' } });
+  const entry = (prev, rows) => resolveDisplayAgentEntry(prev, [], rows, true, 2 * 1024 * 1024);
+  const first = entry(null, agents);
+  assert.equal(first.byteLen, Buffer.byteLength(JSON.stringify(agents)));
+  let reads = 0;
+  const counted = changed.with(0, { agentId: 'a0', get label() { reads++; return agents[0].label; } });
+  const parse = t.mock.method(JSON, 'parse', () => assert.fail('unexpected JSON.parse in agent patch'));
+  const next = entry({ ...first, rowsRef: { deref: () => undefined } }, counted);
+  parse.mock.restore();
+  assert.equal(reads, 1);
+  const ops = JSON.parse(next.patch.json).ops;
+  assert.deepEqual(ops, [[0, 3], changed[3], [4, 76]]);
+  assert.equal(entry(first, changed.with(0, changed[1])).patch, null);
+  assert.equal(entry(first, changed.map((row, i) => i < 65 ? { ...row, label: 'new' } : row)).patch, null);
+  assert.equal(entry(first, changed.with(0, { agentId: 'a0', label: 'x'.repeat(96 * 1024) })).patch, null);
+
+  const h = backendHarness();
+  const poll = (rows, revision = '') => JSON.parse(h.serializeDisplayTelemetry({
+    stepsUnchanged: true, activeConversation: { cascadeId: 'root', agents: rows },
+  }, undefined, undefined, {
+    displayDelta: true, listPatches: true, rawAgentsRef: rows, requestedAgentRevision: revision,
+  }));
+  const base = poll(agents);
+  const updated = changed.with(3, { ...changed[3], recentSteps: [{ stepIndex: 1 }] });
+  const wire = poll(updated, base.agentRevision);
+  assert.deepEqual(wire.agentSummariesPatch.ops, ops);
+  assert.equal(wire.activeConversation.agents, undefined);
+  const snapshot = structuredClone(changed);
+  updated[3].liveActivity.phase = 'waiting';
+  assert.deepEqual(poll(snapshot, base.agentRevision), wire);
+  assert.equal(poll(snapshot, wire.agentRevision).agentsUnchanged, true);
+});
+
 test('displayDelta=1 omits unchanged agent summaries and rankings while keeping legacy callers unchanged', async () => {
   const h = backendHarness({
     trajectories: { live: raw },
@@ -4967,6 +5003,92 @@ test('persistCliStatusSnapshot dual-track throttling, compact JSON output, and d
   });
 });
 
+test('CloudCode indexed correlation matches the naive three passes, ties, model penalties and forced bindings', async (t) => {
+  const { correlateUploadsToSteps } = await import('../backend/bridge/cloudcode-upload-tracker.mjs');
+  const normalize = value => String(value || '').trim().toLowerCase().replaceAll('_', '-');
+  const naive = (steps, uploads) => {
+    const matches = new Map();
+    const bound = [];
+    const used = new Set();
+    for (const mode of ['explicit', 'inferred', 'unbound']) {
+      const candidates = [];
+      for (const u of uploads) {
+        if (used.has(u) || !(u.totalBytes || u.uploadedBytes) || !(u.startedAtMs > 0)) continue;
+        const cid = (u.cascadeId || '').trim().toLowerCase();
+        const explicit = !!cid && u.cascadeIdExplicit === true;
+        if (mode === 'explicit' ? !explicit : explicit || (mode === 'inferred' && !cid)) continue;
+        for (const [step, owner] of steps) {
+          if (matches.has(step) || (mode !== 'unbound' && cid !== owner)) continue;
+          const delta = u.startedAtMs - step.createdAtMs;
+          const span = Math.min(180000, Math.max(0, (step.totalDurationSec || step.streamDurationSec || 0) * 1000));
+          if (delta < -15000 || delta > span + 15000) continue;
+          const model = normalize(u.model);
+          const names = [step.modelKey, step.modelUpstream, step.modelShort, step.responseModel].filter(Boolean).map(normalize);
+          const ok = !model || !names.length || names.some(n => n.includes(model) || model.includes(n));
+          if (mode === 'unbound' && cid && cid !== owner && (!ok || (delta > 15000 && delta > span))) continue;
+          candidates.push({ step, owner, u, dist: Math.abs(delta) + (ok ? 0 : 60000) });
+        }
+      }
+      candidates.sort((a, b) => a.dist - b.dist);
+      for (const { step, owner, u } of candidates) {
+        if (used.has(u) || matches.has(step)) continue;
+        used.add(u);
+        matches.set(step, u);
+        if (mode === 'unbound' && owner && u.id) bound.push([u.id, owner, { force: true }]);
+      }
+    }
+    return { pairs: [...matches], bound };
+  };
+  const run = (conversation, uploads) => {
+    const bound = [];
+    const matches = correlateUploadsToSteps(conversation, uploads, (...args) => bound.push(args));
+    return { pairs: [...matches], bound };
+  };
+  const step = (createdAtMs, extra) => ({ createdAtMs, modelKey: 'GEMINI_PRO', ...extra });
+  const upload = (id, startedAtMs, cascadeId = '', cascadeIdExplicit = false, model = 'gemini-pro') =>
+    ({ id, startedAtMs, cascadeId, cascadeIdExplicit, model, totalBytes: 10 });
+  const root = [step(100000), step(100000), step(500000, { totalDurationSec: 60 }), step(523000, { modelKey: 'claude' })];
+  const child = [step(100000), step(900000, { totalDurationSec: 300 }), step(1200000, { streamDurationSec: 30 })];
+  const extra = step(1500000, { agentCascadeId: 'CHILD' });
+  const conversation = {
+    cascadeId: 'Root', recentSteps: root, agents: [{ isMain: true, recentSteps: root }, { cascadeId: 'Child', recentSteps: child }],
+    aggregated: { recentSteps: [child[0], extra] },
+  };
+  const steps = [...root.map(s => [s, 'root']), ...child.map(s => [s, 'child']), [extra, 'child']];
+  const uploads = [
+    upload('unbound', 100000), upload('later-first', 115000, ' ROOT ', true),
+    upload('earlier-second', 85000, 'root', true), upload('inferred', 113000, 'child'),
+    upload('over-cap', 1095001, 'child', true), upload('at-cap', 1095000, 'child', true),
+    upload('retry', 1229000, 'wrong'), upload('wrong-model', 1200000, 'wrong', false, 'claude'),
+    upload('post-span', 1230001, 'wrong'), upload('force', 1485000), upload('invalid', 0),
+    upload('model-penalty', 510000, 'root', true, 'claude'),
+  ];
+  const actual = run(conversation, uploads);
+  assert.deepStrictEqual(actual, naive(steps, uploads));
+  assert.equal(new Map(actual.pairs).get(root[0]).id, 'later-first');
+  assert.equal(new Map(actual.pairs).get(root[3]).id, 'model-penalty');
+  assert.deepEqual(actual.bound.map(([id]) => id), ['force', 'retry']);
+  const outside = uploads.filter(u => ['over-cap', 'wrong-model', 'post-span'].includes(u.id));
+  assert.equal(correlateUploadsToSteps(conversation, outside), null);
+
+  const recentSteps = Array.from({ length: 10000 }, (_, i) => step(100000 + i * 60000));
+  const many = Array.from({ length: 200 }, (_, i) =>
+    upload(String(i), recentSteps[9999 - i * 47].createdAtMs, i % 3 ? 'root' : '', i % 3 === 1));
+  const large = { cascadeId: 'root', recentSteps };
+  const start = performance.now();
+  const expected = naive(recentSteps.map(s => [s, 'root']), many);
+  const baselineMs = performance.now() - start;
+  let bestMs = Infinity;
+  for (let i = 0; i < 3; i++) {
+    const before = performance.now();
+    const result = run(large, many);
+    bestMs = Math.min(bestMs, performance.now() - before);
+    assert.deepStrictEqual(result, expected);
+  }
+  t.diagnostic('10000 steps / 200 uploads, naive and indexed ms ' + baselineMs.toFixed(1) + ' / ' + bestMs.toFixed(1));
+  assert.ok(bestMs < baselineMs);
+});
+
 test('Wave 3 active checkpoints match fresh family assembly without mutating published steps', async (t) => {
   const { buildActiveConversationAssembly, clearConversationAssemblyMemo } = await import('../backend/telemetry/agents.mjs');
   const { createStepModelResolver } = await import('../backend/pricing/model-pricing.mjs');
@@ -5025,7 +5147,7 @@ test('Wave 3 active checkpoints match fresh family assembly without mutating pub
   assert.equal(list([{ ...rows[1], lastModifiedMs: 3, title: 'new' }, rows[0]], first)[0].title, 'new');
 });
 
-test('Wave 3 alternating 5970/3990 sessions retain exact warm assembly and display revisions', async (t) => {
+test('alternating 7000/6000 sessions on one endpoint retain warm assembly, display revisions and step patches', async (t) => {
   const { buildActiveConversationAssembly, clearConversationAssemblyMemo } = await import('../backend/telemetry/agents.mjs');
   const { createStepModelResolver } = await import('../backend/pricing/model-pricing.mjs');
   const h = backendHarness();
@@ -5045,14 +5167,14 @@ test('Wave 3 alternating 5970/3990 sessions retain exact warm assembly and displ
     const start = performance.now();
     const assembled = buildActiveConversationAssembly(request);
     const ms = performance.now() - start;
-    const result = h.projectDisplayTelemetry({ activeConversation: assembled.activeConversation }, revision,
+    const result = h.projectDisplayTelemetry({ endpoint: { id: request.endpointId }, activeConversation: assembled.activeConversation }, revision,
       { displayDelta: true, pending });
     const wire = JSON.stringify(result);
     pending.commit?.(wire);
     return { assembled, result, ms, size: Buffer.byteLength(wire) };
   };
-  const a = create('first', 5970);
-  const b = create('second', 3990);
+  const a = create('first', 7000);
+  const b = create('second', 6000);
   const a0 = poll(a);
   const b0 = poll(b);
   const a1 = poll(a, a0.result.stepRevision);
@@ -5067,16 +5189,19 @@ test('Wave 3 alternating 5970/3990 sessions retain exact warm assembly and displ
   let prev = a1;
   for (let i = 0; i < 7; i++) {
     const last = a.activeEntry.steps.at(-1);
-    a.activeEntry.steps = [...a.activeEntry.steps, { ...last, stepIndex: 5970 + i, createdAtMs: last.createdAtMs + 1000 }];
+    a.activeEntry.steps = [...a.activeEntry.steps, { ...last, stepIndex: last.stepIndex + 1, createdAtMs: last.createdAtMs + 1000 }];
     const next = poll(a, prev.result.stepRevision);
     assert.equal(next.result.stepPatch.baseRevision, prev.result.stepRevision);
     assert.equal(next.assembled.activeConversation.recentSteps[1], prev.assembled.activeConversation.recentSteps[0]);
+    const other = poll(b, b0.result.stepRevision);
+    assert.strictEqual(other.assembled, b0.assembled);
+    assert.equal(other.result.stepsUnchanged, true);
     times.push(next.ms);
     prev = next;
   }
   const fresh = buildActiveConversationAssembly({ ...a, endpointId: 'large-oracle' });
   assert.deepStrictEqual(prev.assembled, fresh);
-  t.diagnostic('synthetic 5970 assembly cold/warm/append median ms ' +
+  t.diagnostic('synthetic 7000 assembly cold/warm/append median ms ' +
     [a0.ms, a1.ms, times.sort((x, y) => x - y)[3]].map(x => x.toFixed(2)).join('/') +
     ', display full/warm/patch bytes ' + [a0.size, a1.size, prev.size].join('/'));
 });

@@ -874,3 +874,71 @@ test('review regressions: pool order swap, cachedFull per-pool cycle reset, expl
     clearUsageAggregatorMemo();
   }
 });
+
+test('150 hot sessions reuse frozen history when new steps invalidate the range snapshot', (t) => {
+  const id = 'large-hot-set';
+  const now = new Date(2026, 11, 18, 15, 20).getTime();
+  t.mock.method(Date, 'now', () => now);
+  t.after(() => clearUsageAggregatorMemo(id));
+  const entries = Array.from({ length: 170 }, (_, i) => [
+    'session-' + i, { steps: [makeRichStep(i, now - (i < 20 ? 48 * 3600_000 : 60_000))] },
+  ]);
+  const modelInputs = makeModelInputs();
+  const args = {
+    endpoint: { id, isRemote: true, store: { listCachedTrajectoryEntries: () => entries } },
+    modelInputs, resolveStepModel: createStepModelResolver(modelInputs.dynamicModelMap),
+  };
+  const first = aggregateMultiWindowUsage(args);
+  const baseline = () => lastFrozenUsageBaselinesByEndpoint.get(id).get('all');
+  const frozen = baseline();
+  assert.equal(frozen.frozenCount, 20);
+  const hot = entries.at(-1)[1];
+  hot.steps = [...hot.steps, makeRichStep(170, now - 5000)];
+  const next = aggregateMultiWindowUsage(args);
+  assert.ok(next.usageRevision > first.usageRevision);
+  assert.strictEqual(baseline(), frozen);
+  assert.equal(next.finalizedSelectedAccount.calls, 171);
+  assert.deepEqual(next.finalizedPresets, aggregateMultiWindowUsage({ ...args, modelInputs: null }).finalizedPresets);
+});
+
+test('full and selected range hits reuse the two most recently selected families and advance the clock', (t) => {
+  let now = new Date(2026, 11, 18, 15, 20).getTime();
+  t.mock.method(Date, 'now', () => now);
+  const entries = ['a', 'b', 'c'].map((cid, i) => [cid, {
+    steps: Array.from({ length: i + 1 }, (_, j) => makeRichStep(j, now - 60_000 + j * 1000)),
+  }]);
+  const modelInputs = makeModelInputs();
+  const resolve = createStepModelResolver(modelInputs.dynamicModelMap);
+  for (const id of ['full', 'selected', 'selected-from-full']) {
+    t.after(() => clearUsageAggregatorMemo(id));
+    let calls = 0;
+    const args = {
+      endpoint: { id, isRemote: true, store: { listCachedTrajectoryEntries: () => entries } },
+      modelInputs, resolveStepModel: st => { calls++; return resolve(st); },
+    };
+    const aggregate = id === 'full' ? aggregateMultiWindowUsage : aggregateSelectedWindowUsage;
+    const read = activeCascadeId => aggregate({ ...args, activeCascadeId, filterOpts: { range: '7d' } });
+    const first = aggregateMultiWindowUsage({ ...args, activeCascadeId: 'a', filterOpts: { range: id === 'selected' ? 'all' : '7d' } });
+    const a = read('a');
+    calls = 0;
+    const b = read('b');
+    assert.equal(calls, 2, id);
+    assert.equal(b.finalizedSelectedSession.calls, 2);
+    if (id === 'full') assert.equal(b.finalizedPresets.today.session.calls, 2);
+    calls = 0;
+    now += 2000;
+    const again = read('b');
+    assert.equal(again.usageRevision, first.usageRevision);
+    assert.equal(again.selectedWindow.endMs, now);
+    assert.strictEqual(again.finalizedSelectedSession, b.finalizedSelectedSession);
+    assert.strictEqual(again.finalizedPresets, b.finalizedPresets);
+    assert.strictEqual(read('a').finalizedSelectedSession, a.finalizedSelectedSession);
+    assert.equal(calls, 0, id);
+    read('c');
+    calls = 0;
+    read('a');
+    assert.equal(calls, 0, id);
+    read('b');
+    assert.equal(calls, 2, id + ' evicts B after A was touched');
+  }
+});

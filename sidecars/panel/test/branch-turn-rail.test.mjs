@@ -1095,6 +1095,69 @@ test('large-session branch rail layout stays fast with sweep-line and caches unc
   );
 });
 
+test('activity-only polls reuse family turns, rails and metrics while refreshing the active agent', async (t) => {
+  const { buildActiveConversationAssembly, clearConversationAssemblyMemo } = await import('../backend/telemetry/agents.mjs');
+  const { createStepModelResolver } = await import('../backend/pricing/model-pricing.mjs');
+  t.after(clearConversationAssemblyMemo);
+  const running = 'CASCADE_RUN_STATUS_RUNNING';
+  const start = 1795600000000;
+  const step = (i, delta) => makeStep({
+    stepIndex: i, createdAtMs: start + delta, isTurnStart: i === 0, modelKey: 'MODEL_PLACEHOLDER_M26', nativeTtftSec: 1,
+  });
+  const root = { steps: [step(0, 0), step(1, 10000)] };
+  const worker = { steps: [step(0, 3000)] };
+  const empty = { steps: [] };
+  const summary = {
+    status: running, liveActivity: { phase: 'thinking' },
+    subagents: [
+      { cascadeId: 'worker', status: running, parentConversationId: 'root', liveActivity: { phase: 'tool' } },
+      { cascadeId: 'empty', status: running, lastModifiedMs: start + 1000 },
+    ],
+  };
+  const modelInputs = { dynamicModelMap: new Map() };
+  const read = (endpointId, omitSteps = false) => buildActiveConversationAssembly({
+    endpointId, activeCascadeId: 'root', activeConvSummary: summary, activeEntry: root,
+    knownUpstreamByModelKey: new Map(), modelInputs, resolveStepModel: createStepModelResolver(modelInputs.dynamicModelMap),
+    cacheStore: { getHydratedTrajectoryEntryByLower: cid => ({ entry: cid === 'worker' ? worker : empty }) },
+    omitSteps,
+  }).activeConversation;
+  const first = read('hot');
+  assert.equal(first.aggregated.liveActivity.agentId, 'worker');
+  assert.equal(first.agents[1].recentSteps[0].parentAgentId, 'main');
+  assert.equal(first.agents[1].recentSteps[0].rootTurnIndex, 1);
+  summary.liveActivity = { phase: 'waiting', waitingApproval: true };
+  summary.subagents[0].liveActivity = { phase: 'thinking', detail: 'working' };
+  summary.subagents[1].lastModifiedMs = start + 15000;
+  const updated = read('hot', true);
+  assert.deepStrictEqual(updated, read('fresh'));
+  assert.strictEqual(read('hot'), updated);
+  assert.strictEqual(updated.recentSteps, first.recentSteps);
+  assert.strictEqual(updated.agents[1].recentSteps, first.agents[1].recentSteps);
+  for (const key of ['speedSummary', 'ttftSummary', 'modelBreakdown']) {
+    assert.strictEqual(updated.aggregated[key], first.aggregated[key]);
+  }
+  assert.equal(updated.promptCache.waitingApproval, true);
+  assert.equal(first.promptCache.waitingApproval, false);
+  assert.equal(updated.agents[1].liveActivity.detail, 'working');
+  assert.equal(updated.aggregated.liveActivity.agentId, 'empty');
+  assert.equal(updated.aggregated.liveActivity.startedAtMs, start + 15000);
+  assert.equal(updated.aggregated.liveActivity.parallelCount, 2);
+
+  summary.status = summary.subagents[0].status = summary.subagents[1].status = 'IDLE';
+  const idle = read('hot');
+  assert.notStrictEqual(idle.recentSteps, updated.recentSteps);
+  assert.equal(idle.aggregated.activeAgentId, 'empty');
+  summary.subagents[1].lastModifiedMs = start;
+  const moved = read('hot');
+  assert.strictEqual(moved.recentSteps, idle.recentSteps);
+  assert.equal(moved.aggregated.activeAgentId, 'main');
+  assert.deepStrictEqual(moved, read('fresh-idle'));
+  summary.subagents[0].parentConversationId = 'empty';
+  const reparented = read('hot');
+  assert.equal(reparented.agents[1].recentSteps[0].parentAgentId, 'empty');
+  assert.notStrictEqual(reparented.recentSteps, moved.recentSteps);
+});
+
 test('multi-agent backend rebuild preserves reduceActiveModels prefix cache and accurate modelBreakdown', async () => {
   const rootId = 'eeeeeeee-eeee-4eee-8eee-eeeeeeeeeeee';
   const subId = 'ffffffff-ffff-4fff-8fff-ffffffffffff';

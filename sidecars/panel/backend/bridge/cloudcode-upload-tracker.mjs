@@ -704,6 +704,17 @@ function ccUploadModelsCompatible(uploadModel, step) {
   return candidates.some((cm) => cm === um || cm.includes(um) || um.includes(cm));
 }
 
+function firstUploadAtOrAfter(uploads, startMs) {
+  let lo = 0;
+  let hi = uploads.length;
+  while (lo < hi) {
+    const mid = (lo + hi) >>> 1;
+    if (uploads[mid].uStart < startMs) lo = mid + 1;
+    else hi = mid;
+  }
+  return lo;
+}
+
 export function correlateUploadsToSteps(activeConversation, uploadRecords, bindCascadeId = null) {
   if (!activeConversation || !Array.isArray(uploadRecords) || uploadRecords.length === 0) return null;
   const usableUploads = uploadRecords.filter(
@@ -744,28 +755,34 @@ export function correlateUploadsToSteps(activeConversation, uploadRecords, bindC
 
   const matchedByStep = new Map();
   const usedUploadIdx = new Set();
+  const byTime = usableUploads.map((u, uIdx) => ({
+    uIdx, uStart: Number(u.startedAtMs), uCid: String(u.cascadeId || '').trim().toLowerCase(),
+  })).sort((a, b) => a.uStart - b.uStart);
   const matchPass = (mode) => {
-    const candidates = [];
-    for (let uIdx = 0; uIdx < usableUploads.length; uIdx += 1) {
+    const byCid = new Map();
+    for (const upload of byTime) {
+      const { uIdx, uCid } = upload;
       if (usedUploadIdx.has(uIdx)) continue;
-      const u = usableUploads[uIdx];
-      const uCid = String(u.cascadeId || '').trim().toLowerCase();
-      const isExplicit = Boolean(uCid && u.cascadeIdExplicit === true);
+      const isExplicit = Boolean(uCid && usableUploads[uIdx].cascadeIdExplicit === true);
       if (mode === 'explicit' && !isExplicit) continue;
       if (mode === 'inferred' && (isExplicit || !uCid)) continue;
       if (mode === 'unbound' && isExplicit) continue;
-      const uStart = Number(u.startedAtMs || 0);
-      for (let sIdx = 0; sIdx < stepEntries.length; sIdx += 1) {
-        const entry = stepEntries[sIdx];
-        if (matchedByStep.has(entry.step)) continue;
-        if ((mode === 'explicit' || mode === 'inferred') && entry.cidLower !== uCid) continue;
-        if (
-          uStart < entry.createdAtMs - CC_UPLOAD_STEP_PRE_WINDOW_MS ||
-          uStart > entry.spanEndMs + CC_UPLOAD_STEP_POST_WINDOW_MS
-        ) {
-          continue;
-        }
-        const modelOk = ccUploadModelsCompatible(u.model, entry.step);
+      const key = mode === 'unbound' ? '' : uCid;
+      if (!byCid.has(key)) byCid.set(key, []);
+      byCid.get(key).push(upload);
+    }
+    if (!byCid.size) return;
+    const candidates = [];
+    for (let sIdx = 0; sIdx < stepEntries.length; sIdx += 1) {
+      const entry = stepEntries[sIdx];
+      const uploads = byCid.get(mode === 'unbound' ? '' : entry.cidLower);
+      if (!uploads || matchedByStep.has(entry.step)) continue;
+      const start = entry.createdAtMs - CC_UPLOAD_STEP_PRE_WINDOW_MS;
+      const end = entry.spanEndMs + CC_UPLOAD_STEP_POST_WINDOW_MS;
+      for (let i = firstUploadAtOrAfter(uploads, start); i < uploads.length; i += 1) {
+        const { uStart, uIdx, uCid } = uploads[i];
+        if (uStart > end) break;
+        const modelOk = ccUploadModelsCompatible(usableUploads[uIdx].model, entry.step);
         const startDist = Math.abs(uStart - entry.createdAtMs);
         if (mode === 'unbound' && uCid && uCid !== entry.cidLower) {
           if (!modelOk) continue;
@@ -776,7 +793,7 @@ export function correlateUploadsToSteps(activeConversation, uploadRecords, bindC
         candidates.push({ uIdx, sIdx, dist });
       }
     }
-    candidates.sort((a, b) => a.dist - b.dist);
+    candidates.sort((a, b) => a.dist - b.dist || a.uIdx - b.uIdx || a.sIdx - b.sIdx);
     for (let i = 0; i < candidates.length; i += 1) {
       const { uIdx, sIdx } = candidates[i];
       if (usedUploadIdx.has(uIdx)) continue;

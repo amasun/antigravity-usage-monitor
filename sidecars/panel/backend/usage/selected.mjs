@@ -60,6 +60,14 @@ import {
 } from './snapshots.mjs';
 import { getEndpointCacheStore, isTrueRemoteEndpoint } from '../upstream/endpoints.mjs';
 
+export function resolveRangeSession(sessions, familySig, compute) {
+  const session = sessions.get(familySig) ?? compute();
+  sessions.delete(familySig);
+  sessions.set(familySig, session);
+  if (sessions.size > 2) sessions.delete(sessions.keys().next().value);
+  return session;
+}
+
 /**
  * 轻量级单时间窗口剪枝聚合器（专为 `scope=consumption` / `scope=consumption-presets` 瞬切服务）：
  * 1. 跳过 12 个月年度柱、9 预设桶与配额池 5h/周统计；
@@ -212,7 +220,8 @@ export function aggregateSelectedWindowUsage({
             ))
       ) {
         const res = candidate.result;
-        const resolvedSelectedSession =
+        const selectedSessions = candidate.selectedSessions ??= new Map([[candidate.familySig, res.finalizedSelectedSession]]);
+        const resolvedSelectedSession = resolveRangeSession(selectedSessions, familySig, () =>
           candidate.familySig === familySig
             ? res.finalizedSelectedSession
             : computeFamilySessionBuckets({
@@ -228,7 +237,8 @@ export function aggregateSelectedWindowUsage({
                 nowMs,
                 resolveStepModel,
                 weekStartMs,
-              }).finalizedSelectedSession;
+              }).finalizedSelectedSession
+        );
         return {
           usageRevision: snapshot.revision,
           selectedWindow: effectivePrevWin,

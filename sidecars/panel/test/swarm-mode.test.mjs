@@ -1491,6 +1491,38 @@ test('Pending swarm_add and invoke_subagent spawns increment runCounters ordinal
   assert.equal(pendingSub.isRunning, true);
 });
 
+test('swarm assembly compares each pair of dynamic model Maps once across subagents', async (t) => {
+  const { sameTelemetryModelMap } = await import('../backend/telemetry/prefix.mjs');
+  const { buildActiveConversationAssembly, clearConversationAssemblyMemo } = await import('../backend/telemetry/agents.mjs');
+  const { createStepModelResolver } = await import('../backend/pricing/model-pricing.mjs');
+  t.after(clearConversationAssemblyMemo);
+  const previous = new Map([['model', { label: 'Pro', quotaInfo: { remaining: 1 } }]]);
+  const next = new Map([['model', { label: 'Pro', quotaInfo: { remaining: 0.5 } }]]);
+  t.mock.method(previous, Symbol.iterator, () => assert.fail('unexpected conversion of Map to object'));
+  assert.equal(sameTelemetryModelMap(previous, next), true);
+  assert.equal(sameTelemetryModelMap(previous, new Map([['model', { label: 'Other' }]])), false);
+  assert.equal(sameTelemetryModelMap(previous, { model: { label: 'Pro' } }), false);
+
+  const subagents = Array.from({ length: 12 }, (_, i) => ({ cascadeId: 'worker-' + i, isSwarmWorker: true }));
+  const entries = new Map(subagents.map(sub => [sub.cascadeId, { steps: [] }]));
+  const modelInputs = { dynamicModelMap: previous };
+  const args = {
+    endpointId: 'map-test', activeCascadeId: 'root', activeConvSummary: { subagents }, activeEntry: { steps: [] },
+    cacheStore: { getHydratedTrajectoryEntryByLower: cid => ({ entry: entries.get(cid) }) },
+    knownUpstreamByModelKey: new Map(), resolveStepModel: createStepModelResolver(new Map()), modelInputs,
+  };
+  buildActiveConversationAssembly(args);
+  const comparison = t.mock.method(previous, 'entries');
+  modelInputs.dynamicModelMap = next;
+  subagents[0].status = 'CASCADE_RUN_STATUS_RUNNING';
+  const updated = buildActiveConversationAssembly(args);
+  assert.equal(updated.activeConversation.agents[1].isRunning, true);
+  assert.equal(comparison.mock.callCount(), 1);
+  next.get('model').label = 'Changed';
+  modelInputs.dynamicModelMap = previous;
+  assert.notStrictEqual(buildActiveConversationAssembly(args), updated);
+});
+
 test('Large Swarm selective hydration (real SQLite dehydration), 6001-step dual-view cache stability, Full/Slim metric equivalence, and CLI anomaly count', async (t) => {
   const sqliteMod =
     typeof process.getBuiltinModule === 'function' ? process.getBuiltinModule('node:sqlite') : null;

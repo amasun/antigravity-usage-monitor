@@ -24,6 +24,7 @@ import {
   inFlightRequests,
 } from '../telemetry/service.mjs';
 import { projectDisplayStep, resolveDisplayStepTransition } from '../telemetry/steps.mjs';
+import { pruneSessionStepCache } from '../telemetry/prefix.mjs';
 import { buildSlimSparklineSteps } from '../telemetry/views.mjs';
 import { clearScannerRuntimeMemos, collectAuthoritativeLiveCascadeIds } from '../scanner/scan-conversations.mjs';
 import { cloudSyncState, getCloudStatus } from '../pricing/catalog.mjs';
@@ -37,7 +38,7 @@ import { lsRuntimeEndpoint } from '../core/environment.mjs';
 import { randomUUID } from 'node:crypto';
 import { scheduleSidecarRestart, syncCloudCatalog } from '../updater/plugin-updater.mjs';
 import { syncFxRates } from '../pricing/fx-rates.mjs';
-import { buildDisplayListPatch, requestedDisplayPatch, resolveDisplayListEntry } from './display-lists.mjs';
+import { buildDisplayListPatch, pruneDisplayCacheBytes, requestedDisplayPatch, resolveDisplayAgentEntry, resolveDisplayListEntry } from './display-lists.mjs';
 
 export const bootBundleVersion = computeRuntimeCodeVersion();
 
@@ -80,42 +81,6 @@ function countProjectedDisplaySteps(stepLists) {
   return total;
 }
 
-function endpointPrefixOfCacheKey(k) {
-  const str = String(k || '');
-  const sep = str.indexOf('::');
-  return sep >= 0 ? str.slice(0, sep) : str;
-}
-
-function pruneBoundedEndpointCache(cacheMap, maxEntries, maxWeight, getWeight, { preserveLastPerEndpoint = true } = {}) {
-  let totalWeight = 0;
-  const endpointEntryCounts = new Map();
-  for (const [k, rec] of cacheMap.entries()) {
-    totalWeight += Number(getWeight(rec) || 0);
-    const ep = endpointPrefixOfCacheKey(k);
-    endpointEntryCounts.set(ep, (endpointEntryCounts.get(ep) || 0) + 1);
-  }
-  while (cacheMap.size > maxEntries) {
-    const oldestKey = cacheMap.keys().next().value;
-    if (oldestKey === undefined) break;
-    const evicted = cacheMap.get(oldestKey);
-    cacheMap.delete(oldestKey);
-    totalWeight -= Number(getWeight(evicted) || 0);
-    const ep = endpointPrefixOfCacheKey(oldestKey);
-    endpointEntryCounts.set(ep, Math.max(0, (endpointEntryCounts.get(ep) || 1) - 1));
-  }
-  if (totalWeight > maxWeight) {
-    for (const key of Array.from(cacheMap.keys())) {
-      if (totalWeight <= maxWeight) break;
-      const ep = endpointPrefixOfCacheKey(key);
-      if (preserveLastPerEndpoint && (endpointEntryCounts.get(ep) || 0) <= 1) continue;
-      const evicted = cacheMap.get(key);
-      cacheMap.delete(key);
-      totalWeight -= Number(getWeight(evicted) || 0);
-      endpointEntryCounts.set(ep, Math.max(0, (endpointEntryCounts.get(ep) || 1) - 1));
-    }
-  }
-}
-
 function cacheProjectedSteps(key, entry, previous, patch, body) {
   // 完整响应字节数是投影的上界。差量仅加新增数据，接近上限时才重新精确计量。
   entry.byteLen = patch ? previous.byteLen + Buffer.byteLength(JSON.stringify(patch)) : Buffer.byteLength(body);
@@ -123,12 +88,12 @@ function cacheProjectedSteps(key, entry, previous, patch, body) {
   displayStepsCache.delete(key);
   if (entry.byteLen > MAX_DISPLAY_STEP_CACHE_BYTES) return;
   displayStepsCache.set(key, entry);
-  pruneBoundedEndpointCache(displayStepsCache, MAX_DISPLAY_STEP_CACHE_ENTRIES, MAX_DISPLAY_STEP_CACHE_TOTAL_STEPS, (rec) => rec?.stepCount, { preserveLastPerEndpoint: true });
-  pruneBoundedEndpointCache(displayStepsCache, MAX_DISPLAY_STEP_CACHE_ENTRIES, MAX_DISPLAY_STEP_CACHE_BYTES, rec => rec.byteLen, { preserveLastPerEndpoint: false });
+  pruneSessionStepCache(displayStepsCache, MAX_DISPLAY_STEP_CACHE_ENTRIES, MAX_DISPLAY_STEP_CACHE_TOTAL_STEPS);
+  pruneDisplayCacheBytes(displayStepsCache, MAX_DISPLAY_STEP_CACHE_ENTRIES, MAX_DISPLAY_STEP_CACHE_BYTES);
 }
 
 function pruneSerializedDisplayCache(cacheMap) {
-  pruneBoundedEndpointCache(cacheMap, MAX_DISPLAY_STEP_CACHE_ENTRIES, MAX_DISPLAY_SERIALIZED_CACHE_BYTES, (rec) => rec?.byteLen, { preserveLastPerEndpoint: false });
+  pruneDisplayCacheBytes(cacheMap, MAX_DISPLAY_STEP_CACHE_ENTRIES, MAX_DISPLAY_SERIALIZED_CACHE_BYTES);
 }
 
 function makeWeakObjRef(val) {
@@ -160,10 +125,10 @@ function resolveDisplayAgentSummariesCache(endpointKey, payload, rawAgents, endp
     payload.account?.email || payload.account?.name || '',
     active.cascadeId || '',
   ];
-  const previous = displayAgentSummaries.get(cacheKey);
+  const cached = displayAgentSummaries.get(cacheKey);
+  const previous = cached && isDeepStrictEqual(scope, cached.scope) ? cached : null;
   if (
     previous &&
-    isDeepStrictEqual(scope, previous.scope) &&
     rawAgents &&
     sameWeakObjRef(previous.rawAgentsRef, rawAgents)
   ) {
@@ -172,16 +137,8 @@ function resolveDisplayAgentSummariesCache(endpointKey, payload, rawAgents, endp
     return previous;
   }
   const summaries = active.agents.map(stripAgentRecentSteps);
-  const json = JSON.stringify(summaries);
-  const byteLen = Buffer.byteLength(json, 'utf8');
-  const entry = previous && isDeepStrictEqual(scope, previous.scope) && previous.json === json
-    ? { ...previous, rawAgentsRef: makeWeakObjRef(rawAgents) }
-    : { scope, json, byteLen, revision: randomUUID(), rawAgentsRef: makeWeakObjRef(rawAgents) };
-  if (patches && previous && entry.revision !== previous.revision &&
-      byteLen <= MAX_DISPLAY_SINGLE_ENTRY_BYTES && isDeepStrictEqual(scope, previous.scope)) {
-    entry.patch = buildDisplayListPatch(previous, entry, 'agents');
-    if (entry.patch) entry.byteLen += Buffer.byteLength(JSON.stringify(entry.patch));
-  }
+  const entry = resolveDisplayAgentEntry(previous, scope, summaries, patches, MAX_DISPLAY_SINGLE_ENTRY_BYTES);
+  entry.rawAgentsRef = makeWeakObjRef(rawAgents);
   if (allowCacheWrite && entry.byteLen <= MAX_DISPLAY_SINGLE_ENTRY_BYTES) {
     displayAgentSummaries.delete(cacheKey);
     displayAgentSummaries.set(cacheKey, entry);
@@ -318,6 +275,7 @@ function projectDisplayTelemetry(payload, requestedRevision, { omitSteps = false
       stepPatch = resolved.stepPatch;
       if (allowCacheWrite) {
         pending.commit = body => cacheProjectedSteps(cacheKey, {
+          endpointId: endpointKey, rootKey: cacheKey.toLowerCase(),
           scope,
           steps: projected,
           stepCount: resolved.totalSteps ?? countProjectedDisplaySteps(projected),
@@ -502,6 +460,7 @@ function serializeDisplayTelemetry(
     }
   }
 
+  let agentPatchJson;
   if (negotiateAgents) {
     const agentEntry = resolveDisplayAgentSummariesCache(key, payload, rawAgentsRef, endpointGen, allowCacheWrite, patches);
     if (agentEntry) {
@@ -511,13 +470,12 @@ function serializeDisplayTelemetry(
           projectedPayload.stepPatch
       );
       const agentsUnchanged = canOmitAgents && requestedAgentRevision === agentEntry.revision;
-      const agentSummariesPatch = requestedDisplayPatch(agentEntry, requestedAgentRevision, patches && canOmitAgents);
+      agentPatchJson = requestedDisplayPatch(agentEntry, requestedAgentRevision, patches && canOmitAgents)?.json;
       projectedPayload = {
         ...projectedPayload,
         agentRevision: agentEntry.revision,
         agentsUnchanged,
-        ...(agentSummariesPatch ? { agentSummariesPatch } : {}),
-        ...(agentsUnchanged || agentSummariesPatch
+        ...(agentsUnchanged || agentPatchJson
           ? {
               activeConversation: {
                 ...projectedPayload.activeConversation,
@@ -529,19 +487,17 @@ function serializeDisplayTelemetry(
     }
   }
 
-  if (!negotiateList) {
-    return JSON.stringify(projectedPayload);
-  }
   const conversationsPatch = requestedDisplayPatch(list, requestedListRevision, patches);
-  const body = JSON.stringify({
+  let body = JSON.stringify(negotiateList ? {
     ...projectedPayload,
     conversations: undefined,
     conversationsRevision: list.revision,
     conversationsUnchanged,
     ...(conversationsPatch ? { conversationsPatch } : {}),
-  });
+  } : projectedPayload);
+  if (agentPatchJson) body = `${body.slice(0, -1)},"agentSummariesPatch":${agentPatchJson}}`;
   // 列表有变化时复用上面已序列化的数组，避免再遍历整份列表。
-  return conversationsUnchanged || conversationsPatch ? body : `${body.slice(0, -1)},"conversations":${list.json}}`;
+  return !negotiateList || conversationsUnchanged || conversationsPatch ? body : `${body.slice(0, -1)},"conversations":${list.json}}`;
 }
 
 const MAX_PROMPT_CACHE_DESKTOP_TIMERS = 8;
