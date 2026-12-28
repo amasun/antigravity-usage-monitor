@@ -1,6 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { backendHarness } from './backend-harness.mjs';
+import { readFileSync } from 'node:fs';
+import { BACKEND_MODULE_FILES, backendHarness } from './backend-harness.mjs';
 import { createMockDom } from './mock-dom.mjs';
 
 import {
@@ -1287,6 +1288,245 @@ test('dispatchLocalPromptCacheCompactViaLsRpc enforces 6-layer live safety guard
   assert.deepEqual(sentOk[0].customAgentSpec, sampleAgentSpec);
 });
 
+const compactPath = '/api/prompt-cache/auto-compact';
+const compactId = 'cabc0000-1234-4444-aaaa-123456789012';
+const manualCompactSettings = {
+  developerModeEnabled: true,
+  riskyFeaturesEnabled: true,
+  riskyAutoCompactEnabled: true,
+  promptCacheAutoCompactRiskAccepted: true,
+  promptCacheAutoCompactEnabled: false,
+};
+
+function compactHarnessSource(setup) {
+  const source = BACKEND_MODULE_FILES.map((rel) => readFileSync(new URL(rel, import.meta.url), 'utf8')).join('\n');
+  return `${source}\n${setup}`;
+}
+
+async function requestCompact(h, data, opts, expectedStatus = 200) {
+  const response = await h.dispatchBridgeApiRequest(compactPath, 'POST', { action: 'compact_now', ...data }, opts);
+  assert.equal(response.status, expectedStatus, response.body);
+  assert.equal(response.contentType, 'application/json');
+  assert.equal(response.headers['Cache-Control'], 'no-store');
+  return JSON.parse(response.body);
+}
+
+test('compact_now dispatches the native command with the timer off and never falls back to chat', async () => {
+  const cascadeConfig = { plannerConfig: { planModel: 'MODEL_CLAUDE_SONNET_4' } };
+  const customAgentSpec = { builtinAgent: { defaultAgent: { isInteractive: true } } };
+  const info = { name: 'compact', type: 'SLASH_COMMAND_TYPE_SYSTEM', icon: 'collapse_all' };
+  const replies = {
+    GetAllCascadeTrajectories: {
+      trajectorySummaries: { [compactId]: { status: 'IDLE', stepCount: 2, lastUserInputStepIndex: 0 } },
+    },
+    GetCascadeTrajectorySteps: {
+      steps: [
+        { type: 'CORTEX_STEP_TYPE_USER_INPUT', userInput: { userConfig: cascadeConfig, userAgentSpec: customAgentSpec } },
+        { type: 'CORTEX_STEP_TYPE_PLANNER_RESPONSE' },
+      ],
+    },
+    GetSlashCommands: { commands: [{ info }] },
+    SendUserCascadeMessage: {},
+  };
+  const calls = [];
+  const h = backendHarness({
+    settings: manualCompactSettings,
+    sourceText: compactHarnessSource("setLsRuntimeEndpoint('compact.test', 'test');"),
+    remoteFetch: async (url, options) => {
+      const method = url.split('/').pop();
+      calls.push({ method, body: JSON.parse(options.body) });
+      return { ok: true, json: async () => replies[method] };
+    },
+  });
+  assert.equal(h.loadSettings().promptCacheAutoCompactEnabled, false);
+  const result = await requestCompact(h, { cascadeId: compactId });
+  assert.deepEqual(result, {
+    ok: true, status: 'triggered', reason: 'dispatched', cycleKey: `${compactId}:manual`,
+    cascadeId: compactId, hasPreservedConfig: true,
+  });
+  const checks = ['GetAllCascadeTrajectories', 'GetCascadeTrajectorySteps', 'GetSlashCommands'];
+  assert.deepEqual(calls.map((c) => c.method), [...checks, 'SendUserCascadeMessage']);
+  assert.deepEqual(calls[2].body, { cascadeId: compactId });
+  assert.deepEqual(calls[3].body, {
+    cascadeId: compactId, items: [{ item: { slashCommand: { info } } }], cascadeConfig, customAgentSpec,
+  });
+  assert.equal((await requestCompact(h, { cascadeId: compactId })).status, 'already_handled');
+  assert.equal(calls.length, 4);
+
+  calls.length = 0;
+  replies.GetSlashCommands.commands = [{ info: { ...info, name: 'plan' } }];
+  const unsupported = await requestCompact(h, { cascadeId: compactId, lastTouchMs: 1000 });
+  assert.deepEqual(unsupported, {
+    ok: false, status: 'unsupported', reason: 'compact_command_unavailable',
+    cycleKey: `${compactId}:1000`, cascadeId: compactId,
+  });
+  assert.deepEqual(calls.map((c) => c.method), checks);
+});
+
+test('compact_now checks endpoint, risk acceptance and UUID before any dispatch', async () => {
+  const h = backendHarness({ settings: { ...manualCompactSettings, promptCacheAutoCompactRiskAccepted: false } });
+  let dispatched = 0;
+  const opts = { dispatchCompactFn: () => { dispatched += 1; } };
+  const remote = h.registerRemoteEndpoint({ id: 'remote:compact' });
+  assert.deepEqual(await requestCompact(h, { cascadeId: compactId }, { ...opts, endpointId: remote.id }, 403), {
+    ok: false, status: 'skipped', reason: 'remote_not_supported',
+  });
+  assert.deepEqual(await requestCompact(h, { cascadeId: compactId }, opts, 403), {
+    ok: false, status: 'blocked', error: 'riskNotAccepted', reason: 'risk_not_accepted',
+  });
+  h.state.settings.promptCacheAutoCompactRiskAccepted = true;
+  const localHub = h.registerRemoteEndpoint({ id: 'remote:hub', isLocalVsCode: true });
+  assert.deepEqual(await requestCompact(h, { cascadeId: compactId, endpointId: localHub.id }, opts, 403), {
+    ok: false, status: 'skipped', reason: 'remote_not_supported',
+  });
+  for (const cascadeId of [undefined, 'not-a-uuid', [compactId]]) {
+    assert.deepEqual(await requestCompact(h, { cascadeId }, opts, 400), {
+      ok: false, status: 'skipped', reason: 'missing_cascade_id',
+    });
+  }
+  const skipped = await requestCompact(h, { cascadeId: compactId });
+  assert.equal(skipped.status, 'skipped_test_env');
+  assert.equal(dispatched, 0);
+  assert.equal(h.state.calls.length, 0);
+});
+
+test('compact_now rejects cached child, busy family and stale targets without any RPC', async () => {
+  const busyMain = 'bbbbbbbb-bbbb-bbbb-bbbb-bbbbbbbbbbbb';
+  const parent = 'cccccccc-cccc-cccc-cccc-cccccccccccc';
+  const child = 'dddddddd-dddd-dddd-dddd-dddddddddddd';
+  const createdAt = new Date().toISOString();
+  const lastTouchMs = Date.parse(createdAt);
+  const idle = { summary: 'Main', stepCount: 1, lastModifiedTime: createdAt, status: 'IDLE' };
+  const busy = { ...idle, status: 'CASCADE_RUN_STATUS_RUNNING' };
+  const step = {
+    type: 'CORTEX_STEP_TYPE_PLANNER_RESPONSE',
+    metadata: { createdAt, modelUsage: { model: 'MODEL_CLAUDE_SONNET_4', inputTokens: 500, outputTokens: 20 } },
+    plannerResponse: { response: 'Ready.' },
+  };
+  const h = backendHarness({
+    settings: manualCompactSettings,
+    summaries: {
+      [compactId]: idle,
+      [busyMain]: busy,
+      [parent]: idle,
+      [child]: { ...busy, trajectoryMetadata: { parentConversationId: parent } },
+    },
+    trajectories: { [compactId]: { trajectory: { steps: [step] } } },
+  });
+  const payload = await h.buildTelemetryPayloadInternal(compactId);
+  assert.equal(payload.activeConversation.promptCache.lastTouchMs, lastTouchMs);
+  h.state.calls.length = 0;
+  let dispatched = 0;
+  const opts = {
+    dispatchCompactFn: async () => {
+      dispatched += 1;
+      return { ok: true, status: 'triggered', reason: 'dispatched' };
+    },
+  };
+  for (const [data, reason] of [
+    [{ cascadeId: child.toUpperCase() }, 'not_main_session'],
+    [{ cascadeId: busyMain }, 'running'],
+    [{ cascadeId: parent }, 'running'],
+    [{ cascadeId: compactId, lastTouchMs: lastTouchMs - 1 }, 'stale_target'],
+  ]) {
+    assert.deepEqual(await requestCompact(h, data, opts, 409), { ok: false, status: 'skipped', reason });
+  }
+  // A TTL change invalidates the fast conversation view but leaves the main steps cached.
+  h.state.settings = { ...manualCompactSettings, promptCacheFamilyTtlSec: { Claude: 450 } };
+  const stale = await requestCompact(h, { cascadeId: compactId, lastTouchMs: lastTouchMs - 1 }, opts, 409);
+  assert.equal(stale.reason, 'stale_target');
+  h.state.settings = manualCompactSettings;
+  assert.equal(dispatched, 0);
+  assert.equal(h.state.calls.length, 0);
+
+  const result = await requestCompact(h, { cascadeId: compactId }, opts);
+  assert.equal(result.cycleKey, `${compactId}:${lastTouchMs}`);
+  assert.equal(result.status, 'triggered');
+  assert.deepEqual(await requestCompact(h, { cascadeId: compactId }, opts), {
+    ok: false, status: 'already_handled', reason: 'already_handled', cycleKey: result.cycleKey,
+  });
+  assert.equal(dispatched, 1);
+});
+
+test('compact_now shares the timer lock, overrides a synchronous skip and cancels pending timers', async () => {
+  let nowMs = Date.now();
+  let timer = null;
+  const h = backendHarness({
+    settings: {
+      ...manualCompactSettings,
+      promptCacheAutoCompactEnabled: true,
+      promptCacheAutoCompactBeforeSec: 30,
+      promptCacheFamilyTtlSec: { Claude: 300 },
+    },
+    clock: () => nowMs,
+    timerApi: {
+      setTimeout(callback) { timer = callback; return callback; },
+      clearTimeout(callback) { if (timer === callback) timer = null; },
+    },
+    sourceText: compactHarnessSource(`Object.assign(dispatchBridgeApiRequest, {
+      syncPromptCacheAutoCompactTimer, executePromptCacheAutoCompactAction, getPromptCacheAutoCompactSnapshot,
+    });`),
+  });
+  const api = h.dispatchBridgeApiRequest;
+  const settings = h.loadSettings();
+  const anchor = { cascadeId: compactId, lastTouchMs: nowMs - 250_000, contextPct: 95, modelFamily: 'Claude' };
+  let dispatched = 0;
+  let finish;
+  const pending = new Promise((resolve) => { finish = resolve; });
+  const opts = { dispatchCompactFn: () => { dispatched += 1; return pending; } };
+  const schedule = () => api.syncPromptCacheAutoCompactTimer(anchor, settings, opts);
+  const scheduled = schedule();
+  assert.equal(scheduled.action, 'scheduled');
+  const data = { cascadeId: compactId.toUpperCase(), lastTouchMs: anchor.lastTouchMs };
+  const manual = requestCompact(h, data, opts);
+  nowMs += scheduled.delayMs;
+  timer();
+  assert.deepEqual(await requestCompact(h, data, opts), {
+    ok: false, status: 'already_handled', reason: 'already_handled', cycleKey: scheduled.cycleKey,
+  });
+  finish({ ok: true, status: 'triggered', reason: 'dispatched' });
+  assert.equal((await manual).status, 'triggered');
+  assert.equal(schedule().action, 'already_handled');
+  assert.equal(dispatched, 1);
+
+  anchor.lastTouchMs = nowMs - 250_000;
+  const next = schedule();
+  assert.equal(next.action, 'scheduled');
+  const skipped = api.executePromptCacheAutoCompactAction({ action: 'skip_cycle', cycleKey: next.cycleKey });
+  assert.equal(skipped.status, 200);
+  assert.equal(JSON.parse(skipped.body).result.reason, 'user_skipped');
+  assert.equal(timer, null);
+  assert.equal(schedule().action, 'already_handled');
+  assert.equal((await requestCompact(h, anchor, opts)).status, 'triggered');
+  const snapshot = api.getPromptCacheAutoCompactSnapshot(anchor, settings);
+  assert.equal(snapshot.skipped, false);
+  assert.equal(snapshot.lastResult.status, 'triggered');
+  assert.equal(dispatched, 2);
+
+  anchor.lastTouchMs += 1000;
+  assert.equal(schedule().action, 'scheduled');
+  assert.equal(typeof timer, 'function');
+  assert.equal((await requestCompact(h, anchor, opts)).status, 'triggered');
+  assert.equal(timer, null);
+  assert.equal(dispatched, 3);
+
+  const cascadeId = 'eeeeeeee-eeee-eeee-eeee-eeeeeeeeeeee';
+  assert.equal(api.syncPromptCacheAutoCompactTimer({ ...anchor, cascadeId }, settings, opts).action, 'scheduled');
+  assert.equal((await requestCompact(h, { cascadeId }, opts)).cycleKey, `${cascadeId}:manual`);
+  assert.equal(timer, null);
+  assert.equal(dispatched, 4);
+});
+
+test('compact_now returns structured live skips and dispatch failures', async () => {
+  const h = backendHarness({ settings: manualCompactSettings });
+  const data = { cascadeId: compactId, lastTouchMs: 1000 };
+  const target = { cascadeId: compactId, cycleKey: `${compactId}:1000` };
+  const skipped = { ok: false, status: 'skipped', reason: 'step_busy_or_waiting' };
+  assert.deepEqual(await requestCompact(h, data, { dispatchCompactFn: async () => skipped }), { ...target, ...skipped });
+  const failed = await requestCompact(h, data, { dispatchCompactFn: async () => { throw new Error('offline'); } });
+  assert.deepEqual(failed, { ...target, ok: false, status: 'failed', reason: 'offline' });
+});
+
 test('syncPromptCacheAutoCompactTimer fires once per cycle, honors skip_cycle API, and PromptCacheAutoCompactCard enforces risk mask UI', async () => {
   resetPromptCacheAutoCompactState();
   const origDocument = globalThis.document;
@@ -1495,5 +1735,120 @@ test('syncPromptCacheAutoCompactTimer fires once per cycle, honors skip_cycle AP
     resetPromptCacheAutoCompactState();
     globalThis.document = origDocument;
     globalThis.window = origWindow;
+  }
+});
+
+test('ContextWindowWidget manual /compact button gates by risk/scope/remote, disables while running, and enforces 2-step inline confirmation', async () => {
+  const { document } = createMockDom();
+  const origDocument = globalThis.document;
+  const origWindow = globalThis.window;
+  globalThis.document = document;
+  globalThis.window = {
+    location: { origin: 'http://127.0.0.1:41234', href: 'http://127.0.0.1:41234/' },
+    addEventListener() {},
+    removeEventListener() {},
+  };
+  let setI18nLanguage;
+  try {
+    const { ContextWindowWidget } = await import('../src/components/widgets/ContextWindowWidget.js');
+    const { dismissUiToast, uiStore } = await import('../src/store/uiStore.js');
+    ({ setI18nLanguage } = await import('../src/i18n/index.js'));
+    setI18nLanguage('zh-CN');
+
+    const calls = [];
+    const widget = ContextWindowWidget({
+      mode: 'overview',
+      interactiveInspector: true,
+      onManualCompact: async (cid, touchMs) => {
+        calls.push({ cid, touchMs });
+        return { ok: true, status: 'triggered', cycleKey: `${cid}:${touchMs}` };
+      },
+    });
+
+    const cid = 'aaaaaaaa-1111-4222-8333-444444444444';
+    const touchMs = 1_796_000_000_000;
+    const baseData = {
+      endpoint: { id: 'local', isRemote: false },
+      settings: normalizeFullSettings({
+        developerModeEnabled: true,
+        riskyFeaturesEnabled: true,
+        riskyAutoCompactEnabled: true,
+        promptCacheAutoCompactRiskAccepted: true,
+        promptCacheAutoCompactEnabled: false,
+      }),
+      activeConversation: {
+        cascadeId: cid,
+        isRunning: false,
+        promptCache: { cascadeId: cid, lastTouchMs: touchMs },
+        context: { totalTokens: 120_000, limitTokens: 256_000 },
+        agents: [{ agentId: 'main', cascadeId: cid, isMain: true, isRunning: false }],
+      },
+    };
+
+    // 1. Hidden when risk gate is closed
+    widget.refs.update({
+      data: {
+        ...baseData,
+        settings: normalizeFullSettings({ developerModeEnabled: false }),
+      },
+    });
+    assert.equal(widget.refs.ctxCompactBtnEl.hasAttribute('hidden'), true);
+
+    // 2. Hidden on remote endpoint
+    widget.refs.update({
+      data: { ...baseData, endpoint: { id: 'ssh-1', isRemote: true } },
+    });
+    assert.equal(widget.refs.ctxCompactBtnEl.hasAttribute('hidden'), true);
+
+    // 3. Visible when gate is open even with auto-compact timer OFF; disabled while running
+    widget.refs.update({
+      data: {
+        ...baseData,
+        activeConversation: { ...baseData.activeConversation, isRunning: true },
+      },
+    });
+    assert.equal(widget.refs.ctxCompactBtnEl.hasAttribute('hidden'), false);
+    assert.equal(widget.refs.ctxCompactBtnEl.hasAttribute('disabled'), true);
+
+    // 4. Idle main session: 1st click arms inline confirm (0 dispatches), Escape cancels, 2nd click dispatches once
+    const clickCompact = () =>
+      widget.refs.ctxCompactBtnEl.dispatchEvent({
+        type: 'click',
+        preventDefault() {},
+        stopPropagation() {},
+      });
+    widget.refs.update({ data: baseData });
+    assert.equal(widget.refs.ctxCompactBtnEl.hasAttribute('disabled'), false);
+    clickCompact();
+    assert.equal(calls.length, 0, 'first click only arms confirmation');
+    assert.equal(widget.refs.ctxCompactBtnEl.classList.contains('is-confirming'), true);
+
+    widget.refs.ctxCompactBtnEl.dispatchEvent({ type: 'keydown', key: 'Escape' });
+    assert.equal(widget.refs.ctxCompactBtnEl.classList.contains('is-confirming'), false);
+
+    clickCompact();
+    assert.equal(widget.refs.ctxCompactBtnEl.classList.contains('is-confirming'), true);
+    clickCompact();
+    await new Promise((r) => setTimeout(r, 10));
+    assert.equal(calls.length, 1);
+    assert.deepEqual(calls[0], { cid, touchMs });
+    assert.equal(uiStore.getState().toast?.tone, 'ok');
+
+    // 5. Preview / hover non-interactive widget never shows manual compact button
+    const previewWidget = ContextWindowWidget({
+      mode: 'hover',
+      interactiveInspector: false,
+      preview: true,
+    });
+    previewWidget.refs.update({ data: baseData });
+    assert.equal(previewWidget.refs.ctxCompactBtnEl.hasAttribute('hidden'), true);
+
+    dismissUiToast();
+    previewWidget.destroy();
+    widget.destroy();
+  } finally {
+    globalThis.document = origDocument;
+    globalThis.window = origWindow;
+    setI18nLanguage?.('zh-CN');
   }
 });

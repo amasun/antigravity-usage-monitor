@@ -16,6 +16,11 @@ export function postModelContextWindow(modelId, option, context) {
 export function cacheHostThemeSnapshot(snapshot, context) {
   return postSettingsPatch({ __hostThemeAction: 'cache', payload: snapshot }, context);
 }
-export function postPromptCacheAutoCompactAction(payload, context) {
-  return callSidecarApi('/api/prompt-cache/auto-compact', { method: 'POST', body: payload, context });
+export function postPromptCacheAutoCompactAction(payload, context, opts = {}) {
+  return callSidecarApi('/api/prompt-cache/auto-compact', {
+    method: 'POST',
+    body: payload,
+    context,
+    ...(Number(opts?.cdpTimeoutMs) > 0 ? { cdpTimeoutMs: Number(opts.cdpTimeoutMs) } : {}),
+  });
 }

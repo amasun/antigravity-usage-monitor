@@ -5655,6 +5655,48 @@ html[data-standalone="true"] .app-shell {
   flex-shrink: 0;
 }
 
+.ctx-compact-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 3px;
+  padding: 1px 7px;
+  border: 1px solid var(--border-subtle);
+  border-radius: var(--radius-pill);
+  background: var(--modern-surface-subtle);
+  color: var(--text-secondary);
+  font-size: var(--fs-2xs);
+  line-height: 1.4;
+  white-space: nowrap;
+  flex-shrink: 0;
+  cursor: pointer;
+  transition: background-color 0.14s ease, border-color 0.14s ease, color 0.14s ease;
+}
+
+.ctx-compact-btn[hidden] {
+  display: none !important;
+}
+
+.ctx-compact-btn:hover:not(:disabled) {
+  background: color-mix(in srgb, var(--accent-primary) 14%, var(--modern-surface-subtle));
+  border-color: color-mix(in srgb, var(--accent-primary) 38%, transparent);
+  color: var(--accent-primary);
+}
+
+.ctx-compact-btn.is-confirming {
+  background: color-mix(in srgb, var(--metric-warn) 16%, var(--modern-surface-subtle));
+  border-color: color-mix(in srgb, var(--metric-warn) 46%, transparent);
+  color: var(--metric-warn);
+}
+
+.ctx-compact-btn:disabled {
+  opacity: 0.48;
+  cursor: not-allowed;
+}
+
+.ctx-compact-btn > .svg-icon {
+  flex-shrink: 0;
+}
+
 /* --- src/styles/views-consumption.css --- */
 .cons-overview-head {
   flex-wrap: wrap;
