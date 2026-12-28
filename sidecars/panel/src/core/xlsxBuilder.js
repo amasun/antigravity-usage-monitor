@@ -80,9 +80,11 @@ function computeCrc32(bytes) {
   return (crc ^ 0xffffffff) >>> 0;
 }
 
+const SHARED_TEXT_ENCODER = typeof TextEncoder !== 'undefined' ? new TextEncoder() : null;
+
 function encodeUtf8Bytes(str) {
-  if (typeof TextEncoder !== 'undefined') {
-    return new TextEncoder().encode(String(str ?? ''));
+  if (SHARED_TEXT_ENCODER) {
+    return SHARED_TEXT_ENCODER.encode(String(str ?? ''));
   }
   if (typeof Buffer !== 'undefined') {
     return new Uint8Array(Buffer.from(String(str ?? ''), 'utf8'));
@@ -407,13 +409,22 @@ function sanitizeExcelCellText(val) {
   return `${clean.slice(0, cut)}…`;
 }
 
+const NEEDS_XML_ESCAPE_OR_SANITIZE_RE =
+  /[&<>"'\x00-\x08\x0B\x0C\x0E-\x1F\uD800-\uDFFF\uFFFE\uFFFF]/;
+const XML_ENTITY_MAP = Object.freeze({
+  '&': '&amp;',
+  '<': '&lt;',
+  '>': '&gt;',
+  '"': '&quot;',
+  "'": '&apos;',
+});
+
 function escapeXmlText(val) {
-  return sanitizeExcelCellText(val)
-    .replace(/&/g, '&amp;')
-    .replace(/</g, '&lt;')
-    .replace(/>/g, '&gt;')
-    .replace(/"/g, '&quot;')
-    .replace(/'/g, '&apos;');
+  const s = typeof val === 'string' ? val : String(val ?? '');
+  if (s.length <= MAX_EXCEL_CELL_CHARS && !NEEDS_XML_ESCAPE_OR_SANITIZE_RE.test(s)) {
+    return s;
+  }
+  return sanitizeExcelCellText(s).replace(/[&<>"']/g, (ch) => XML_ENTITY_MAP[ch]);
 }
 
 function columnIndexToLetter(index) {
@@ -451,26 +462,49 @@ function measureExcelVisualWidth(str) {
   return w;
 }
 
+function countDecimalIntDigits(absInt) {
+  if (absInt < 10) return 1;
+  if (absInt < 100) return 2;
+  if (absInt < 1000) return 3;
+  if (absInt < 10000) return 4;
+  if (absInt < 100000) return 5;
+  if (absInt < 1000000) return 6;
+  return String(Math.floor(absInt)).length;
+}
+
 function estimateFormattedValueWidth(val, colType) {
   if (val === null || val === undefined || val === '') return 0;
   if (typeof val === 'number' && Number.isFinite(val)) {
+    const signLen = val < 0 ? 1 : 0;
+    const absVal = Math.abs(val);
     if (colType === 'int') {
-      return Math.round(val).toLocaleString('en-US').length * 1.1;
+      const d = countDecimalIntDigits(Math.round(absVal));
+      return (signLen + d + Math.floor((d - 1) / 3)) * 1.1;
     }
     if (colType === 'usd2') {
-      return (`$${val.toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`).length * 1.1;
+      const intPart = Math.floor(Math.round(absVal * 100) / 100);
+      const d = countDecimalIntDigits(intPart);
+      return (1 + signLen + d + Math.floor((d - 1) / 3) + 3) * 1.1;
     }
     if (colType === 'usd4') {
-      return (`$${val.toLocaleString('en-US', { minimumFractionDigits: 4, maximumFractionDigits: 4 })}`).length * 1.1;
+      const intPart = Math.floor(Math.round(absVal * 10000) / 10000);
+      const d = countDecimalIntDigits(intPart);
+      return (1 + signLen + d + Math.floor((d - 1) / 3) + 5) * 1.1;
     }
     if (colType === 'pct') {
-      return (`${(val * 100).toFixed(1)}%`).length * 1.1;
+      const intPart = Math.floor(Math.round(absVal * 1000) / 10);
+      const d = countDecimalIntDigits(intPart);
+      return (signLen + d + 3) * 1.1;
     }
     if (colType === 'dec1') {
-      return (`${val.toFixed(1)}`).length * 1.1;
+      const intPart = Math.floor(Math.round(absVal * 10) / 10);
+      const d = countDecimalIntDigits(intPart);
+      return (signLen + d + 2) * 1.1;
     }
     if (colType === 'dec2') {
-      return (`${val.toFixed(2)}`).length * 1.1;
+      const intPart = Math.floor(Math.round(absVal * 100) / 100);
+      const d = countDecimalIntDigits(intPart);
+      return (signLen + d + 3) * 1.1;
     }
   }
   return measureExcelVisualWidth(String(val));
@@ -747,55 +781,84 @@ function buildWorksheetXml(sheet, isFirstSheet) {
     return Math.max(Number(col.minWidth || 9), headerW);
   });
 
-  const rowXmls = [];
-  // Row 1: Header
-  const headerCells = [];
-  for (let c = 0; c < columns.length; c += 1) {
-    const ref = `${columnIndexToLetter(c)}1`;
-    const styleId = resolveHeaderStyle(columns[c]);
-    headerCells.push(
-      `<c r="${ref}" t="inlineStr" s="${styleId}"><is><t xml:space="preserve">${escapeXmlText(columns[c].header || '')}</t></is></c>`
-    );
+  const colCount = columns.length;
+  const colLetters = new Array(colCount);
+  const colMaxWidths = new Array(colCount);
+  const colStyleNormal = new Array(colCount);
+  const colStyleAlt = new Array(colCount);
+  const colStyleDanger = new Array(colCount);
+  const colStyleInfo = new Array(colCount);
+  const colStyleSummary = new Array(colCount);
+  for (let c = 0; c < colCount; c += 1) {
+    const col = columns[c];
+    colLetters[c] = columnIndexToLetter(c);
+    colMaxWidths[c] = Number(col.maxWidth || 52);
+    colStyleNormal[c] = resolveCellStyle(col, false, '');
+    colStyleAlt[c] = resolveCellStyle(col, true, '');
+    colStyleDanger[c] = resolveCellStyle(col, false, 'danger');
+    colStyleInfo[c] = resolveCellStyle(col, false, 'info');
+    colStyleSummary[c] = resolveCellStyle(col, false, 'summary');
   }
-  rowXmls.push(`<row r="1" ht="26" customHeight="1">${headerCells.join('')}</row>`);
+
+  const rowXmls = new Array(rows.length + 1);
+  // Row 1: Header
+  const headerCells = new Array(colCount);
+  for (let c = 0; c < colCount; c += 1) {
+    const ref = `${colLetters[c]}1`;
+    const styleId = resolveHeaderStyle(columns[c]);
+    headerCells[c] = `<c r="${ref}" t="inlineStr" s="${styleId}"><is><t xml:space="preserve">${escapeXmlText(columns[c].header || '')}</t></is></c>`;
+  }
+  rowXmls[0] = `<row r="1" ht="26" customHeight="1">${headerCells.join('')}</row>`;
 
   // Data Rows
+  const cellXmls = new Array(colCount);
   for (let r = 0; r < rows.length; r += 1) {
     const rowObj = rows[r];
     const rowValues = Array.isArray(rowObj) ? rowObj : Array.isArray(rowObj?.values) ? rowObj.values : [];
     const rowTone = !Array.isArray(rowObj) && rowObj?.tone ? rowObj.tone : '';
-    const isAlt = r % 2 === 1;
+    const isAlt = (r & 1) === 1;
     const excelRowIdx = r + 2;
-    const cellXmls = [];
+    const rowStyles =
+      rowTone === 'summary'
+        ? colStyleSummary
+        : rowTone === 'danger'
+          ? colStyleDanger
+          : rowTone === 'info'
+            ? colStyleInfo
+            : isAlt
+              ? colStyleAlt
+              : colStyleNormal;
 
-    for (let c = 0; c < columns.length; c += 1) {
+    for (let c = 0; c < colCount; c += 1) {
       const col = columns[c];
       const rawVal = rowValues[c];
-      const ref = `${columnIndexToLetter(c)}${excelRowIdx}`;
-      const isCellObj = rawVal && typeof rawVal === 'object' && !Array.isArray(rawVal);
+      const ref = `${colLetters[c]}${excelRowIdx}`;
+      const isCellObj = rawVal !== null && typeof rawVal === 'object' && !Array.isArray(rawVal);
       const val = isCellObj ? rawVal.value : rawVal;
-      const cellCol = isCellObj && rawVal.type ? { ...col, type: rawVal.type } : col;
-      const styleId = resolveCellStyle(cellCol, isAlt, rowTone);
+      const hasOverrideType = Boolean(isCellObj && rawVal.type);
+      const styleId = hasOverrideType
+        ? resolveCellStyle({ ...col, type: rawVal.type }, isAlt, rowTone)
+        : rowStyles[c];
 
-      const estW = estimateFormattedValueWidth(val, cellCol.type) + 3.8;
-      const maxW = Number(col.maxWidth || 52);
-      if (estW > colWidths[c]) {
-        colWidths[c] = Math.min(maxW, estW);
+      const maxW = colMaxWidths[c];
+      if (colWidths[c] < maxW) {
+        const estW = estimateFormattedValueWidth(val, hasOverrideType ? rawVal.type : col.type) + 3.8;
+        if (estW > colWidths[c]) {
+          colWidths[c] = estW > maxW ? maxW : estW;
+        }
       }
 
       if (val === null || val === undefined || val === '') {
-        cellXmls.push(`<c r="${ref}" s="${styleId}"/>`);
+        cellXmls[c] = `<c r="${ref}" s="${styleId}"/>`;
       } else if (typeof val === 'number' && Number.isFinite(val)) {
-        cellXmls.push(`<c r="${ref}" s="${styleId}"><v>${val}</v></c>`);
+        cellXmls[c] = `<c r="${ref}" s="${styleId}"><v>${val}</v></c>`;
       } else {
-        const textVal = String(val);
-        cellXmls.push(
-          `<c r="${ref}" t="inlineStr" s="${styleId}"><is><t xml:space="preserve">${escapeXmlText(textVal)}</t></is></c>`
-        );
+        const textVal = typeof val === 'string' ? val : String(val);
+        cellXmls[c] = `<c r="${ref}" t="inlineStr" s="${styleId}"><is><t xml:space="preserve">${escapeXmlText(textVal)}</t></is></c>`;
       }
     }
     const rowHeight = rowTone === 'summary' ? 24 : 21;
-    rowXmls.push(`<row r="${excelRowIdx}" ht="${rowHeight}" customHeight="1">${cellXmls.join('')}</row>`);
+    rowXmls[r + 1] = `<row r="${excelRowIdx}" ht="${rowHeight}" customHeight="1">${cellXmls.join('')}</row>`;
   }
 
   const colsXml = columns

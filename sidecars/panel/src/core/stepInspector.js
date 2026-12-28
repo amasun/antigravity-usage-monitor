@@ -78,7 +78,57 @@ export function isCacheAnomalyStep(st) {
  * @returns {{ anomaly: number, compaction: number, cache_miss: number, slow_ttft: number }}
  */
 const chipCountsMemo = new WeakMap();
+const stepSearchHaystackCache = new WeakMap();
 let lastFilterMemo = null;
+
+function getStepSearchHaystack(st, displaySettings, settingsSig) {
+  const cached = stepSearchHaystackCache.get(st);
+  if (cached && cached.settingsSig === settingsSig) {
+    return cached.text;
+  }
+  const modelInfo = resolveModelDisplayInfo(st, displaySettings);
+  const anomalyKinds = st.anomaly?.kinds ? Object.keys(st.anomaly.kinds).join(' ') : '';
+  const anomalyEventsText = Array.isArray(st.anomaly?.events)
+    ? st.anomaly.events
+        .map((ev) => `${ev?.kind || ''} ${ev?.attempt ?? ''} ${ev?.message || ''}`)
+        .join(' ')
+    : '';
+  const anomalyItemsText = Array.isArray(st.anomaly?.items)
+    ? st.anomaly.items
+        .map((it) => `${it?.kind || ''} ${it?.httpStatus || ''} ${it?.detail || ''}`)
+        .join(' ')
+    : '';
+  const text = [
+    `#${st.stepIndex ?? ''}`,
+    String(st.stepIndex ?? ''),
+    modelInfo.text,
+    modelInfo.title,
+    st.modelLabel || '',
+    st.modelShort || '',
+    st.modelKey || '',
+    st.modelUpstream || '',
+    st.responseModel || '',
+    st.rawModelId || '',
+    st.upstreamName || '',
+    st.turnPrompt || '',
+    st.turnPromptClean || '',
+    st.rootTurnPrompt || '',
+    st.rootTurnPromptClean || '',
+    st.agentLabel || '',
+    st.agentRole || '',
+    st.agentBadge || '',
+    st.isCompactionStep ? 'compaction 压缩' : '',
+    st.cacheDiagnosis?.kind || '',
+    st.cacheDiagnosis?.changedStaticChannel || '',
+    anomalyKinds,
+    anomalyEventsText,
+    anomalyItemsText,
+  ]
+    .join(' ')
+    .toLowerCase();
+  stepSearchHaystackCache.set(st, { settingsSig, text });
+  return text;
+}
 
 function buildInspectorSettingsSig(settings) {
   return JSON.stringify([getEffectiveLocale(), buildModelDisplaySettingsSig(settings), settings?.metricStageRules]);
@@ -174,46 +224,7 @@ export function filterStepsBySearchAndChip(
     }
 
     if (rawTerms.length > 0) {
-      const modelInfo = resolveModelDisplayInfo(st, displaySettings);
-      const anomalyKinds = st.anomaly?.kinds ? Object.keys(st.anomaly.kinds).join(' ') : '';
-      const anomalyEventsText = Array.isArray(st.anomaly?.events)
-        ? st.anomaly.events
-            .map((ev) => `${ev?.kind || ''} ${ev?.attempt ?? ''} ${ev?.message || ''}`)
-            .join(' ')
-        : '';
-      const anomalyItemsText = Array.isArray(st.anomaly?.items)
-        ? st.anomaly.items
-            .map((it) => `${it?.kind || ''} ${it?.httpStatus || ''} ${it?.detail || ''}`)
-            .join(' ')
-        : '';
-      const haystack = [
-        `#${st.stepIndex ?? ''}`,
-        String(st.stepIndex ?? ''),
-        modelInfo.text,
-        modelInfo.title,
-        st.modelLabel || '',
-        st.modelShort || '',
-        st.modelKey || '',
-        st.modelUpstream || '',
-        st.responseModel || '',
-        st.rawModelId || '',
-        st.upstreamName || '',
-        st.turnPrompt || '',
-        st.turnPromptClean || '',
-        st.rootTurnPrompt || '',
-        st.rootTurnPromptClean || '',
-        st.agentLabel || '',
-        st.agentRole || '',
-        st.agentBadge || '',
-        st.isCompactionStep ? 'compaction 压缩' : '',
-        st.cacheDiagnosis?.kind || '',
-        st.cacheDiagnosis?.changedStaticChannel || '',
-        anomalyKinds,
-        anomalyEventsText,
-        anomalyItemsText,
-      ]
-        .join(' ')
-        .toLowerCase();
+      const haystack = getStepSearchHaystack(st, displaySettings, settingsSig);
 
       let matchedAll = true;
       for (let tIdx = 0; tIdx < rawTerms.length; tIdx += 1) {

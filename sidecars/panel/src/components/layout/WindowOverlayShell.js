@@ -1633,8 +1633,17 @@ export function mountWindowOverlay() {
       hostDomRafId = 0;
     });
     let hostDomMicrotaskPending = false;
+    let hostDomNeedsFullCheck = false;
     function flushHostDomMutationCheck() {
       if (disposed) return;
+      const runFull = hostDomNeedsFullCheck;
+      hostDomNeedsFullCheck = false;
+      if (!runFull) {
+        // 已确认的纯流式文本更新仅同步宿主边界与告警定位，跳过 10+ 次全局锚点/模型按钮重查
+        placement.syncHostLayout();
+        positionCacheAlertElements();
+        return;
+      }
       syncHostRouteIfChanged();
       syncHostSelectedModel({ renderIfChanged: true, allowFallbackScan: false });
       if (!theme.hasObservedWorkbench()) {
@@ -1648,8 +1657,9 @@ export function mountWindowOverlay() {
       }
       positionCacheAlertElements();
     }
-    function scheduleHostDomMutationCheck() {
+    function scheduleHostDomMutationCheck({ full = true } = {}) {
       if (disposed) return;
+      if (full) hostDomNeedsFullCheck = true;
       const rafFn =
         (typeof window !== 'undefined' && typeof window.requestAnimationFrame === 'function'
           ? window.requestAnimationFrame.bind(window)
@@ -1690,16 +1700,8 @@ export function mountWindowOverlay() {
       }
       return true;
     }
-    function isPureBenignStreamingMutationBatch(records) {
+    function isPureBenignStreamingContent(records) {
       if (!Array.isArray(records) || records.length === 0) return false;
-      if (
-        panels.popoverOpen ||
-        panels.tooltipOpen ||
-        panels.multiOpen ||
-        !cacheAlertToastEl.hasAttribute('hidden')
-      ) {
-        return false;
-      }
       if (
         records.some(
           (r) =>
@@ -1744,7 +1746,6 @@ export function mountWindowOverlay() {
       theme.start();
       if (document.body) {
         hostDomObserver = new MutationObserver((records) => {
-          if (hostDomRafId || hostDomMicrotaskPending) return;
           if (
             Array.isArray(records) &&
             records.length > 0 &&
@@ -1757,10 +1758,20 @@ export function mountWindowOverlay() {
           ) {
             return;
           }
-          if (isPureBenignStreamingMutationBatch(records)) {
+          const isStreamingOnly = isPureBenignStreamingContent(records);
+          if (isStreamingOnly) {
+            const hasVisiblePopup =
+              panels.popoverOpen ||
+              panels.tooltipOpen ||
+              panels.multiOpen ||
+              !cacheAlertToastEl.hasAttribute('hidden');
+            if (!hasVisiblePopup) return;
+            if (!hostDomRafId && !hostDomMicrotaskPending) {
+              scheduleHostDomMutationCheck({ full: false });
+            }
             return;
           }
-          scheduleHostDomMutationCheck();
+          scheduleHostDomMutationCheck({ full: true });
         });
         scope.add(() => hostDomObserver.disconnect());
         hostDomObserver.observe(document.body, {

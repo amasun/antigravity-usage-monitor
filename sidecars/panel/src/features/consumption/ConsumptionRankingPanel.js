@@ -510,32 +510,24 @@ export function createConsumptionRankingPanel({
     const rowCfgSig = `${rowConfig.showSharePill ? 1 : 0}${rowConfig.showTotalTokens ? 1 : 0}${rowConfig.showCost ? 1 : 0}${rowConfig.showSegBar ? 1 : 0}${rowConfig.showTokenFoot ? 1 : 0}${rowConfig.showPerfFoot ? 1 : 0}`;
     const { models, modelsTotalTok, modelsTotalCost, modelsTotalCalls, modelsMaxAvgTps, modelsTotalsCtx, modelsCurrencySig, topConvsWithModels, topWorkspacesWithModels, localeSig, modelColorMap } = model;
     // 3. 同步统一排行卡片（分段切换「模型排行 | 项目排行 | 会话排行」及对应排序控制）
-    const sortedTopConvs = [...topConvsWithModels].sort((a, b) =>
-      topConvsSortBy === 'tokens'
-        ? (b.totalTokens || 0) - (a.totalTokens || 0) || (b.costUsd || 0) - (a.costUsd || 0)
-        : (b.costUsd || 0) - (a.costUsd || 0) || (b.totalTokens || 0) - (a.totalTokens || 0)
-    );
-    const sortedTopWorkspaces = [...topWorkspacesWithModels].sort((a, b) =>
-      topConvsSortBy === 'tokens'
-        ? (b.totalTokens || 0) - (a.totalTokens || 0) || (b.costUsd || 0) - (a.costUsd || 0)
-        : (b.costUsd || 0) - (a.costUsd || 0) || (b.totalTokens || 0) - (a.totalTokens || 0)
-    );
+    const convsCount = topConvsWithModels.length;
+    const workspacesCount = topWorkspacesWithModels.length;
     const tabOpts = getRankingTabOptions(
       models.length,
-      sortedTopConvs.length,
-      sortedTopWorkspaces.length,
+      convsCount,
+      workspacesCount,
       visibleTabs
     );
     const allowedValues = tabOpts.map((o) => o.value);
     if (!allowedValues.includes(activeRankingTab)) {
       activeRankingTab = allowedValues[0] || 'models';
     }
-    if (activeRankingTab === 'workspaces' && sortedTopWorkspaces.length === 0 && !previewEditable) {
+    if (activeRankingTab === 'workspaces' && workspacesCount === 0 && !previewEditable) {
       activeRankingTab = allowedValues.find((v) => v !== 'workspaces') || 'models';
     }
     lastModelsCount = models.length;
-    lastWorkspacesCount = sortedTopWorkspaces.length;
-    lastConvsCount = sortedTopConvs.length;
+    lastWorkspacesCount = workspacesCount;
+    lastConvsCount = convsCount;
     patchAttr(rankingHeaderEl, 'hidden', !showHeader);
     rankingPanel.classList?.toggle?.('is-headerless', !showHeader);
     const isSingleTab = tabOpts.length <= 1;
@@ -552,7 +544,7 @@ export function createConsumptionRankingPanel({
     }
     const showSessionsTab = activeRankingTab === 'sessions';
     const showWorkspacesTab =
-      activeRankingTab === 'workspaces' && (sortedTopWorkspaces.length > 0 || previewEditable);
+      activeRankingTab === 'workspaces' && (workspacesCount > 0 || previewEditable);
     const showModelsTab = !showSessionsTab && !showWorkspacesTab;
 
     const nextRangeSig = `${slice.range || ''}:${activePoolFilter || 'all'}:${slice.customStartMs || 0}:${slice.customEndMs || 0}`;
@@ -591,8 +583,8 @@ export function createConsumptionRankingPanel({
       'hidden',
       !showSortBar ||
         showModelsTab ||
-        (showSessionsTab && sortedTopConvs.length === 0) ||
-        (showWorkspacesTab && sortedTopWorkspaces.length === 0)
+        (showSessionsTab && convsCount === 0) ||
+        (showWorkspacesTab && workspacesCount === 0)
     );
     patchAttr(modelsListEl, 'hidden', !showModelsTab);
     if (modelsLimit === 0 || models.length <= modelsLimit) {
@@ -613,9 +605,9 @@ export function createConsumptionRankingPanel({
       );
       patchSvgIcon(modelsMoreIconEl, modelsShowAll ? 'chevron-up' : 'chevron-down');
     }
-    patchAttr(topConvsListEl, 'hidden', !showSessionsTab || sortedTopConvs.length === 0);
+    patchAttr(topConvsListEl, 'hidden', !showSessionsTab || convsCount === 0);
     patchAttr(workspacesListEl, 'hidden', !showWorkspacesTab);
-    patchAttr(topConvsEmptyEl, 'hidden', !showSessionsTab || sortedTopConvs.length > 0);
+    patchAttr(topConvsEmptyEl, 'hidden', !showSessionsTab || convsCount > 0);
     patchText(topConvsEmptyEl, t('cons.topConvsEmpty'));
     if (modelsLimit > 0 && lastModelsCount > modelsLimit) {
       const hiddenCount = modelsShowAll ? 0 : Math.max(0, lastModelsCount - modelsLimit);
@@ -630,79 +622,91 @@ export function createConsumptionRankingPanel({
     const activeRankingEl = showWorkspacesTab
       ? workspacesListEl
       : showSessionsTab
-        ? sortedTopConvs.length > 0
+        ? convsCount > 0
           ? topConvsListEl
           : topConvsEmptyEl
         : modelsListEl;
 
-    patchKeyedList(modelsListEl, visibleModels, {
-      keyFn: (m) => m.displayText || m.label || m.shortName,
-      sigFn: (m) =>
-        `${rowCfgSig}:${localeSig}:${modelsCurrencySig}:${modelsSortBy}:${m.displayText}:${m.displayTitle}:${m.totalTokens}:${m.inputTokens}:${m.cacheReadTokens}:${m.responseTokens}:${m.thinkingTokens}:${m.costUsd}:${m.unpricedCalls}:${m.calls}:${m.avgTokPerSec ?? ''}:${m.avgTtftSec ?? ''}:${m.cacheHitPct ?? ''}:${m.isSafetyMonitor ? 1 : 0}:${m.safetyBlockedMs || 0}:${m.estInputTokensUpper || 0}:${m.estOutputTokensUpper || 0}:${modelsTotalTok}:${modelsTotalCost.toFixed(4)}:${modelsTotalCalls}:${modelsMaxAvgTps}`,
-      createRow: () =>
-        createBreakdownItemRow(
-          previewEditable ? { previewEditable: true, onClickSubElement } : null
-        ),
-      updateRow: (refs, m) => {
-        updateBreakdownItemRow(
-          refs,
-          { ...m, label: m.displayText, title: m.displayTitle },
-          modelsTotalsCtx,
-          modelsSortBy,
-          rowConfig
-        );
-      },
-    });
-
-    const topConvsBaseTokens =
-      totalTokens > 0
-        ? totalTokens
-        : sortedTopConvs.reduce((s, c) => s + Number(c.totalTokens || 0), 0);
-    const topConvsBaseCost =
-      costUsd > 0
-        ? costUsd
-        : sortedTopConvs.reduce((s, c) => s + Math.max(0, Number(c.costUsd || 0)), 0);
-    const topConvsBases = { tokens: topConvsBaseTokens, cost: topConvsBaseCost };
-    patchKeyedList(topConvsListEl, sortedTopConvs, {
-      keyFn: (c) => c.cascadeId,
-      sigFn: (c) => {
-        const modelsSig = c.mergedModels
-          .map((m) => {
-            const seed = getCanonicalModelColorSeed(m);
-            return `${m.displayText}:${m.totalTokens}:${m.inputTokens || 0}:${m.cacheReadTokens || 0}:${m.thinkingTokens || 0}:${m.responseTokens || 0}:${m.calls}:${modelColorMap.get(seed) || ''}`;
-          })
-          .join('|');
-        return `${rowCfgSig}:${localeSig}:${topConvsSortBy}:${c.cascadeId}:${c.title}:${c.totalTokens}:${c.inputTokens || 0}:${c.cacheReadTokens || 0}:${c.thinkingTokens || 0}:${c.responseTokens || 0}:${c.costUsd}:${c.unpricedCalls}:${c.calls}:${c.cacheHitPct}:${c.sourceName}:${c.canJump ? 1 : 0}:${topConvsBaseTokens}:${topConvsBaseCost.toFixed(4)}:${modelsSig}`;
-      },
-      createRow: createTopConversationRow,
-      updateRow: (refs, c) =>
-        updateTopConversationRow(refs, c, topConvsBases, modelColorMap, topConvsSortBy, rowConfig),
-    });
-
-    const topWsBaseTokens =
-      totalTokens > 0
-        ? totalTokens
-        : sortedTopWorkspaces.reduce((s, w) => s + Number(w.totalTokens || 0), 0);
-    const topWsBaseCost =
-      costUsd > 0
-        ? costUsd
-        : sortedTopWorkspaces.reduce((s, w) => s + Math.max(0, Number(w.costUsd || 0)), 0);
-    const topWsBases = { tokens: topWsBaseTokens, cost: topWsBaseCost };
-    patchKeyedList(workspacesListEl, sortedTopWorkspaces, {
-      keyFn: (w) => w.workspaceKey,
-      sigFn: (w) => {
-        const modelsSig = w.mergedModels
-          .map((m) => {
-            const seed = getCanonicalModelColorSeed(m);
-            return `${m.displayText}:${m.totalTokens}:${m.inputTokens || 0}:${m.cacheReadTokens || 0}:${m.thinkingTokens || 0}:${m.responseTokens || 0}:${m.calls}:${modelColorMap.get(seed) || ''}`;
-          })
-          .join('|');
-        return `${rowCfgSig}:${localeSig}:${topConvsSortBy}:${w.workspaceKey}:${w.label}:${w.sessionCount}:${w.totalTokens}:${w.inputTokens || 0}:${w.cacheReadTokens || 0}:${w.thinkingTokens || 0}:${w.responseTokens || 0}:${w.costUsd}:${w.unpricedCalls}:${w.calls}:${w.cacheHitPct}:${w.latestCascadeId}:${w.canJump ? 1 : 0}:${topWsBaseTokens}:${topWsBaseCost.toFixed(4)}:${modelsSig}`;
-      },
-      createRow: createTopConversationRow,
-      updateRow: (refs, w) =>
-        updateTopConversationRow(refs, w, topWsBases, modelColorMap, topConvsSortBy, rowConfig),
-    });
+    if (showModelsTab) {
+      patchKeyedList(modelsListEl, visibleModels, {
+        keyFn: (m) => m.displayText || m.label || m.shortName,
+        sigFn: (m) =>
+          `${rowCfgSig}:${localeSig}:${modelsCurrencySig}:${modelsSortBy}:${m.displayText}:${m.displayTitle}:${m.totalTokens}:${m.inputTokens}:${m.cacheReadTokens}:${m.responseTokens}:${m.thinkingTokens}:${m.costUsd}:${m.unpricedCalls}:${m.calls}:${m.avgTokPerSec ?? ''}:${m.avgTtftSec ?? ''}:${m.cacheHitPct ?? ''}:${m.isSafetyMonitor ? 1 : 0}:${m.safetyBlockedMs || 0}:${m.estInputTokensUpper || 0}:${m.estOutputTokensUpper || 0}:${modelsTotalTok}:${modelsTotalCost.toFixed(4)}:${modelsTotalCalls}:${modelsMaxAvgTps}`,
+        createRow: () =>
+          createBreakdownItemRow(
+            previewEditable ? { previewEditable: true, onClickSubElement } : null
+          ),
+        updateRow: (refs, m) => {
+          updateBreakdownItemRow(
+            refs,
+            { ...m, label: m.displayText, title: m.displayTitle },
+            modelsTotalsCtx,
+            modelsSortBy,
+            rowConfig
+          );
+        },
+      });
+    } else if (showSessionsTab) {
+      const sortedTopConvs = [...topConvsWithModels].sort((a, b) =>
+        topConvsSortBy === 'tokens'
+          ? (b.totalTokens || 0) - (a.totalTokens || 0) || (b.costUsd || 0) - (a.costUsd || 0)
+          : (b.costUsd || 0) - (a.costUsd || 0) || (b.totalTokens || 0) - (a.totalTokens || 0)
+      );
+      const topConvsBaseTokens =
+        totalTokens > 0
+          ? totalTokens
+          : sortedTopConvs.reduce((s, c) => s + Number(c.totalTokens || 0), 0);
+      const topConvsBaseCost =
+        costUsd > 0
+          ? costUsd
+          : sortedTopConvs.reduce((s, c) => s + Math.max(0, Number(c.costUsd || 0)), 0);
+      const topConvsBases = { tokens: topConvsBaseTokens, cost: topConvsBaseCost };
+      patchKeyedList(topConvsListEl, sortedTopConvs, {
+        keyFn: (c) => c.cascadeId,
+        sigFn: (c) => {
+          const modelsSig = c.mergedModels
+            .map((m) => {
+              const seed = getCanonicalModelColorSeed(m);
+              return `${m.displayText}:${m.totalTokens}:${m.inputTokens || 0}:${m.cacheReadTokens || 0}:${m.thinkingTokens || 0}:${m.responseTokens || 0}:${m.calls}:${modelColorMap.get(seed) || ''}`;
+            })
+            .join('|');
+          return `${rowCfgSig}:${localeSig}:${topConvsSortBy}:${c.cascadeId}:${c.title}:${c.totalTokens}:${c.inputTokens || 0}:${c.cacheReadTokens || 0}:${c.thinkingTokens || 0}:${c.responseTokens || 0}:${c.costUsd}:${c.unpricedCalls}:${c.calls}:${c.cacheHitPct}:${c.sourceName}:${c.canJump ? 1 : 0}:${topConvsBaseTokens}:${topConvsBaseCost.toFixed(4)}:${modelsSig}`;
+        },
+        createRow: createTopConversationRow,
+        updateRow: (refs, c) =>
+          updateTopConversationRow(refs, c, topConvsBases, modelColorMap, topConvsSortBy, rowConfig),
+      });
+    } else if (showWorkspacesTab) {
+      const sortedTopWorkspaces = [...topWorkspacesWithModels].sort((a, b) =>
+        topConvsSortBy === 'tokens'
+          ? (b.totalTokens || 0) - (a.totalTokens || 0) || (b.costUsd || 0) - (a.costUsd || 0)
+          : (b.costUsd || 0) - (a.costUsd || 0) || (b.totalTokens || 0) - (a.totalTokens || 0)
+      );
+      const topWsBaseTokens =
+        totalTokens > 0
+          ? totalTokens
+          : sortedTopWorkspaces.reduce((s, w) => s + Number(w.totalTokens || 0), 0);
+      const topWsBaseCost =
+        costUsd > 0
+          ? costUsd
+          : sortedTopWorkspaces.reduce((s, w) => s + Math.max(0, Number(w.costUsd || 0)), 0);
+      const topWsBases = { tokens: topWsBaseTokens, cost: topWsBaseCost };
+      patchKeyedList(workspacesListEl, sortedTopWorkspaces, {
+        keyFn: (w) => w.workspaceKey,
+        sigFn: (w) => {
+          const modelsSig = w.mergedModels
+            .map((m) => {
+              const seed = getCanonicalModelColorSeed(m);
+              return `${m.displayText}:${m.totalTokens}:${m.inputTokens || 0}:${m.cacheReadTokens || 0}:${m.thinkingTokens || 0}:${m.responseTokens || 0}:${m.calls}:${modelColorMap.get(seed) || ''}`;
+            })
+            .join('|');
+          return `${rowCfgSig}:${localeSig}:${topConvsSortBy}:${w.workspaceKey}:${w.label}:${w.sessionCount}:${w.totalTokens}:${w.inputTokens || 0}:${w.cacheReadTokens || 0}:${w.thinkingTokens || 0}:${w.responseTokens || 0}:${w.costUsd}:${w.unpricedCalls}:${w.calls}:${w.cacheHitPct}:${w.latestCascadeId}:${w.canJump ? 1 : 0}:${topWsBaseTokens}:${topWsBaseCost.toFixed(4)}:${modelsSig}`;
+        },
+        createRow: createTopConversationRow,
+        updateRow: (refs, w) =>
+          updateTopConversationRow(refs, w, topWsBases, modelColorMap, topConvsSortBy, rowConfig),
+      });
+    }
 
     if (restoreBarEl) {
       const hiddenItems = [];

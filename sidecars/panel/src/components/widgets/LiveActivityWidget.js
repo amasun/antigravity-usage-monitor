@@ -763,12 +763,15 @@ export const LiveActivityWidget = defineComponent({
               ));
           const stepsSig = getTaskStepsSignature(item.mainActivity?.taskSteps);
           const isStepsExp = Boolean(manualStepsExpandMap.get(item.cascadeId));
-          const subSig = (item.subagents || [])
-            .map(
-              (s) =>
-                `${s.cascadeId}:${s.agentKind || ''}:${s.isSideQuestion ? 1 : 0}:${s.customRole || s.role || ''}:${s.isRunning}:${s.swarmState || ''}:${s.stepCount}:${s.contextUsedPct ?? ''}:${s.liveActivity?.signature || ''}:${s.liveActivity?.startedAtMs || 0}:${getLatestUploadSignature(s.latestUpload)}`
-            )
-            .join('|');
+          const subSig =
+            isExp && liveCfg.showSubagents !== false
+              ? (item.subagents || [])
+                  .map(
+                    (s) =>
+                      `${s.cascadeId}:${s.agentKind || ''}:${s.isSideQuestion ? 1 : 0}:${s.customRole || s.role || ''}:${s.isRunning}:${s.swarmState || ''}:${s.stepCount}:${s.contextUsedPct ?? ''}:${s.liveActivity?.signature || ''}:${s.liveActivity?.startedAtMs || 0}:${getLatestUploadSignature(s.latestUpload)}`
+                  )
+                  .join('|')
+              : '';
           return `${locale}:${liveCfgSig}:${stageSig}:${item.cascadeId}:${item.title}:${isHere}:${item.isMainRunning}:${item.subagentCount}:${item.swarmCount || 0}:${item.sideQuestionCount || 0}:${item.runningSubagentCount}:${item.runningSideQuestionCount || 0}:${isExp}:${isStepsExp}:${stepsSig}:${item.latestTokPerSec ?? ''}:${item.contextUsedPct ?? ''}:${item.mainActivity?.signature || ''}:${item.mainActivity?.startedAtMs || 0}:${getLatestUploadSignature(item.latestUpload)}:${subSig}`;
         },
         createRow: createLiveTaskCard,
@@ -1263,129 +1266,227 @@ export const LiveActivityWidget = defineComponent({
                         Number(a?.index || 0) - Number(b?.index || 0)
                     )
                 : rawSubItems;
-            patchKeyedList(refs.subListEl, subItems, {
-              keyFn: (sub) => sub.cascadeId,
-              sigFn: (sub) =>
-                `${locale}:${stageSig}:${sub.cascadeId}:${sub.agentKind || ''}:${sub.swarmState || ''}:${sub.role}:${sub.isRunning}:${sub.stepCount}:${sub.contextUsedPct ?? ''}:${sub.liveActivity?.signature || ''}:${getLatestUploadSignature(sub.latestUpload)}:${sub.isRunning ? activityTimersMap.has(`sub:${sub.cascadeId}`) : true}`,
-              createRow: createLiveSubRow,
-              updateRow: (subRefs, sub) => {
-                patchLiveMiniContextRing(subRefs.subCtxRing, sub.contextUsedPct, effSettings);
-                const subAct = sub.liveActivity || {
-                  phase: sub.isRunning ? 'thinking' : 'done',
-                  actionKey: sub.isRunning ? 'thinking' : 'done',
-                  label: sub.isRunning ? t('live.thinking') : t('live.done'),
-                  detail: '',
-                  stepProgress: '',
-                  startedAtMs: sub.lastModifiedMs || 0,
-                };
-                const isWaitingSub =
-                  !sub.isRunning &&
-                  (sub.swarmState === 'waiting' || subAct.actionKey === 'swarm_waiting');
-                const isKilledSub =
-                  !sub.isRunning &&
-                  (sub.swarmState === 'killed' || subAct.actionKey === 'swarm_killed');
-                patchClasses(subRefs.rowEl, {
-                  'is-done': !sub.isRunning && !isWaitingSub,
-                  'is-waiting-sub': isWaitingSub,
-                  'is-killed-sub': isKilledSub,
-                });
-
-                const badgeCls = getAgentBadgeClass(sub.index || 1, false);
-                const subBadgeText = formatAgentBadgeText({
-                  ...sub,
-                  isMain: false,
-                  index: sub.index || 1,
-                });
-                patchAttr(subRefs.subBadge, 'class', `agent-badge ${badgeCls}`);
-                patchText(subRefs.subBadge, subBadgeText);
-
-                const fallbackRole =
-                  sub.agentKind === 'side_question' || sub.isSideQuestion
-                    ? `${t('fmt.sideQuestion')}${sub.agentOrdinal || sub.sideIndex ? ` #${sub.agentOrdinal || sub.sideIndex}` : ''}`
-                    : sub.agentKind === 'swarm_worker'
-                      ? `${t('fmt.swarmAgent')}${sub.agentOrdinal || sub.index ? ` #${sub.agentOrdinal || sub.index}` : ''}`
-                      : `${t('fmt.subAgent')}${sub.agentOrdinal || sub.index ? ` #${sub.agentOrdinal || sub.index}` : ''}`;
-                const rawFallbackRole = String(sub.role || sub.shortLabel || '').trim();
-                const isGenericBackendRole =
-                  !rawFallbackRole ||
-                  /^(?:主代理|子代理(?:\s*#\d+)?|蜂群(?:\s*#\d+)?|旁路提问(?:\s*#\d+)?|Main Agent|Subagent(?:\s*#\d+)?|Swarm(?:\s*#\d+)?|Side Question(?:\s*#\d+)?)$/i.test(
-                    rawFallbackRole
-                  );
-                const roleText =
-                  sub.customRole !== undefined
-                    ? sub.customRole || fallbackRole
-                    : isGenericBackendRole
-                      ? fallbackRole
-                      : rawFallbackRole;
-                patchText(subRefs.subRole, roleText);
-
-                const idleFallbackKey = isKilledSub
-                  ? 'live.killed'
-                  : isWaitingSub
-                    ? 'live.waiting'
-                    : 'live.done';
-                const subLabel = sub.isRunning
-                  ? formatLiveActivityLabel(subAct, 'live.running')
-                  : t(idleFallbackKey);
-                const subDetail = formatLiveActivityDetail(subAct);
-                const subProgClean = subAct.stepProgress
-                  ? String(subAct.stepProgress).replace(/^\[|\]$/g, '').trim()
-                  : '';
-                const subProg = subProgClean ? ` ${subProgClean}` : '';
-                const summaryStr = sub.isRunning
-                  ? showSessionExtras
-                    ? `${subLabel}${subProg}${subDetail ? ` · ${subDetail}` : ''}`
-                    : [`${subLabel}${subProg}`.trim(), subDetail].filter(Boolean).join(' ')
-                  : subLabel;
-                patchAttr(subRefs.subSummary, 'hidden', !summaryStr);
-                patchText(subRefs.subSummary, summaryStr);
-
-                if (interactive && !showSessionExtras) {
-                  patchAttr(
-                    subRefs.rowEl,
-                    'title',
-                    `[${subBadgeText}] ${roleText}${summaryStr ? ` ${summaryStr}` : ''}`
-                  );
+            const SUB_WINDOW_THRESHOLD = 24;
+            const SUB_ROW_H = 26;
+            const SUB_OVERSCAN = 3;
+            const renderSubSlice = ({ fromScroll = false } = {}) => {
+              const list = refs._latestSubItems || [];
+              const useSubWindow = list.length > SUB_WINDOW_THRESHOLD;
+              let visibleSubs = list;
+              let topH = 0;
+              let bottomH = 0;
+              if (useSubWindow) {
+                const viewH = Math.max(SUB_ROW_H * 4, Number(refs.subListEl.clientHeight || 0) || 196);
+                const scrollTop = Math.max(0, Number(refs.subListEl.scrollTop || 0));
+                const firstVis = Math.max(0, Math.floor(scrollTop / SUB_ROW_H));
+                const visCount = Math.ceil(viewH / SUB_ROW_H) + 1;
+                const start = Math.max(0, firstVis - SUB_OVERSCAN);
+                const end = Math.min(list.length, firstVis + visCount + SUB_OVERSCAN);
+                if (
+                  fromScroll &&
+                  refs._subWinRange &&
+                  refs._subWinRange.start === start &&
+                  refs._subWinRange.end === end &&
+                  refs._subWinRange.len === list.length
+                ) {
+                  return;
                 }
-
-                const subUploadText = sub.isRunning ? formatLiveUploadBadge(sub.latestUpload) : '';
-                patchAttr(subRefs.subUploadBadge, 'hidden', !subUploadText);
-                if (subUploadText) {
-                  patchText(subRefs.subUploadBadge, subUploadText);
-                  patchClasses(subRefs.subUploadBadge, {
-                    'is-uploading': sub.latestUpload?.phase === 'uploading',
+                refs._subWinRange = { start, end, len: list.length };
+                topH = start * SUB_ROW_H;
+                bottomH = Math.max(0, (list.length - end) * SUB_ROW_H);
+                visibleSubs = list.slice(start, end);
+                if (refs._subTopSpacer?.parentNode === refs.subListEl) {
+                  refs.subListEl.removeChild(refs._subTopSpacer);
+                }
+                if (refs._subBottomSpacer?.parentNode === refs.subListEl) {
+                  refs.subListEl.removeChild(refs._subBottomSpacer);
+                }
+              } else {
+                refs._subWinRange = null;
+                if (refs._subTopSpacer?.parentNode === refs.subListEl) {
+                  refs.subListEl.removeChild(refs._subTopSpacer);
+                }
+                if (refs._subBottomSpacer?.parentNode === refs.subListEl) {
+                  refs.subListEl.removeChild(refs._subBottomSpacer);
+                }
+              }
+              const mountedRunningKeys = useSubWindow ? new Set() : null;
+              patchKeyedList(refs.subListEl, visibleSubs, {
+                keyFn: (sub) => sub.cascadeId,
+                sigFn: (sub) =>
+                  `${locale}:${stageSig}:${sub.cascadeId}:${sub.agentKind || ''}:${sub.swarmState || ''}:${sub.role}:${sub.isRunning}:${sub.stepCount}:${sub.contextUsedPct ?? ''}:${sub.liveActivity?.signature || ''}:${getLatestUploadSignature(sub.latestUpload)}:${sub.isRunning ? activityTimersMap.has(`sub:${sub.cascadeId}`) : true}`,
+                createRow: createLiveSubRow,
+                updateRow: (subRefs, sub) => {
+                  patchLiveMiniContextRing(subRefs.subCtxRing, sub.contextUsedPct, effSettings);
+                  const subAct = sub.liveActivity || {
+                    phase: sub.isRunning ? 'thinking' : 'done',
+                    actionKey: sub.isRunning ? 'thinking' : 'done',
+                    label: sub.isRunning ? t('live.thinking') : t('live.done'),
+                    detail: '',
+                    stepProgress: '',
+                    startedAtMs: sub.lastModifiedMs || 0,
+                  };
+                  const isWaitingSub =
+                    !sub.isRunning &&
+                    (sub.swarmState === 'waiting' || subAct.actionKey === 'swarm_waiting');
+                  const isKilledSub =
+                    !sub.isRunning &&
+                    (sub.swarmState === 'killed' || subAct.actionKey === 'swarm_killed');
+                  patchClasses(subRefs.rowEl, {
+                    'is-done': !sub.isRunning && !isWaitingSub,
+                    'is-waiting-sub': isWaitingSub,
+                    'is-killed-sub': isKilledSub,
                   });
-                  patchAttr(
-                    subRefs.subUploadBadge,
-                    'title',
-                    formatLiveUploadTooltip(sub.latestUpload) || null
-                  );
-                } else {
-                  patchAttr(subRefs.subUploadBadge, 'title', null);
-                }
 
-                if (sub.isRunning) {
-                  const subTimerKey = `sub:${sub.cascadeId}`;
-                  activeTimerKeys.add(subTimerKey);
-                  bindLiveElapsedTimer(
-                    subTimerKey,
-                    `${sub.cascadeId}:${subAct.signature || subLabel}`,
-                    subAct.startedAtMs || sub.lastModifiedMs,
-                    subRefs.subElapsed
-                  );
-                } else {
-                  activityTimersMap.delete(`sub:${sub.cascadeId}`);
-                  patchText(
-                    subRefs.subElapsed,
-                    t('header.convMetaSteps', { count: sub.stepCount || 0 })
-                  );
+                  const badgeCls = getAgentBadgeClass(sub.index || 1, false);
+                  const subBadgeText = formatAgentBadgeText({
+                    ...sub,
+                    isMain: false,
+                    index: sub.index || 1,
+                  });
+                  patchAttr(subRefs.subBadge, 'class', `agent-badge ${badgeCls}`);
+                  patchText(subRefs.subBadge, subBadgeText);
+
+                  const fallbackRole =
+                    sub.agentKind === 'side_question' || sub.isSideQuestion
+                      ? `${t('fmt.sideQuestion')}${sub.agentOrdinal || sub.sideIndex ? ` #${sub.agentOrdinal || sub.sideIndex}` : ''}`
+                      : sub.agentKind === 'swarm_worker'
+                        ? `${t('fmt.swarmAgent')}${sub.agentOrdinal || sub.index ? ` #${sub.agentOrdinal || sub.index}` : ''}`
+                        : `${t('fmt.subAgent')}${sub.agentOrdinal || sub.index ? ` #${sub.agentOrdinal || sub.index}` : ''}`;
+                  const rawFallbackRole = String(sub.role || sub.shortLabel || '').trim();
+                  const isGenericBackendRole =
+                    !rawFallbackRole ||
+                    /^(?:主代理|子代理(?:\s*#\d+)?|蜂群(?:\s*#\d+)?|旁路提问(?:\s*#\d+)?|Main Agent|Subagent(?:\s*#\d+)?|Swarm(?:\s*#\d+)?|Side Question(?:\s*#\d+)?)$/i.test(
+                      rawFallbackRole
+                    );
+                  const roleText =
+                    sub.customRole !== undefined
+                      ? sub.customRole || fallbackRole
+                      : isGenericBackendRole
+                        ? fallbackRole
+                        : rawFallbackRole;
+                  patchText(subRefs.subRole, roleText);
+
+                  const idleFallbackKey = isKilledSub
+                    ? 'live.killed'
+                    : isWaitingSub
+                      ? 'live.waiting'
+                      : 'live.done';
+                  const subLabel = sub.isRunning
+                    ? formatLiveActivityLabel(subAct, 'live.running')
+                    : t(idleFallbackKey);
+                  const subDetail = formatLiveActivityDetail(subAct);
+                  const subProgClean = subAct.stepProgress
+                    ? String(subAct.stepProgress).replace(/^\[|\]$/g, '').trim()
+                    : '';
+                  const subProg = subProgClean ? ` ${subProgClean}` : '';
+                  const summaryStr = sub.isRunning
+                    ? showSessionExtras
+                      ? `${subLabel}${subProg}${subDetail ? ` · ${subDetail}` : ''}`
+                      : [`${subLabel}${subProg}`.trim(), subDetail].filter(Boolean).join(' ')
+                    : subLabel;
+                  patchAttr(subRefs.subSummary, 'hidden', !summaryStr);
+                  patchText(subRefs.subSummary, summaryStr);
+
+                  if (interactive && !showSessionExtras) {
+                    patchAttr(
+                      subRefs.rowEl,
+                      'title',
+                      `[${subBadgeText}] ${roleText}${summaryStr ? ` ${summaryStr}` : ''}`
+                    );
+                  }
+
+                  const subUploadText = sub.isRunning ? formatLiveUploadBadge(sub.latestUpload) : '';
+                  patchAttr(subRefs.subUploadBadge, 'hidden', !subUploadText);
+                  if (subUploadText) {
+                    patchText(subRefs.subUploadBadge, subUploadText);
+                    patchClasses(subRefs.subUploadBadge, {
+                      'is-uploading': sub.latestUpload?.phase === 'uploading',
+                    });
+                    patchAttr(
+                      subRefs.subUploadBadge,
+                      'title',
+                      formatLiveUploadTooltip(sub.latestUpload) || null
+                    );
+                  } else {
+                    patchAttr(subRefs.subUploadBadge, 'title', null);
+                  }
+
+                  if (sub.isRunning) {
+                    const subTimerKey = `sub:${sub.cascadeId}`;
+                    activeTimerKeys.add(subTimerKey);
+                    if (mountedRunningKeys) mountedRunningKeys.add(subTimerKey);
+                    bindLiveElapsedTimer(
+                      subTimerKey,
+                      `${sub.cascadeId}:${subAct.signature || subLabel}`,
+                      subAct.startedAtMs || sub.lastModifiedMs,
+                      subRefs.subElapsed
+                    );
+                  } else {
+                    activityTimersMap.delete(`sub:${sub.cascadeId}`);
+                    patchText(
+                      subRefs.subElapsed,
+                      t('header.convMetaSteps', { count: sub.stepCount || 0 })
+                    );
+                  }
+                },
+              });
+              if (useSubWindow) {
+                if (!refs._subTopSpacer) {
+                  refs._subTopSpacer = h('div', { className: 'live-sub-vspacer', 'aria-hidden': 'true' });
                 }
-              },
-            });
+                if (!refs._subBottomSpacer) {
+                  refs._subBottomSpacer = h('div', { className: 'live-sub-vspacer', 'aria-hidden': 'true' });
+                }
+                if (topH > 0) {
+                  refs._subTopSpacer.style.height = `${topH}px`;
+                  refs.subListEl.insertBefore(refs._subTopSpacer, refs.subListEl.firstChild || null);
+                }
+                if (bottomH > 0) {
+                  refs._subBottomSpacer.style.height = `${bottomH}px`;
+                  refs.subListEl.appendChild(refs._subBottomSpacer);
+                }
+                if (fromScroll) {
+                  for (const sub of list) {
+                    if (!sub?.isRunning) continue;
+                    const k = `sub:${sub.cascadeId}`;
+                    if (!mountedRunningKeys.has(k)) activityTimersMap.delete(k);
+                  }
+                  updateLiveElapsedDisplay();
+                }
+              }
+            };
+            refs._latestSubItems = subItems;
+            refs._renderSubSlice = renderSubSlice;
+            if (!refs._subScrollBound && typeof refs.subListEl.addEventListener === 'function') {
+              refs._subScrollBound = true;
+              refs._onSubScroll = () => {
+                if (refs._subScrollRafId || !(refs._latestSubItems?.length > SUB_WINDOW_THRESHOLD)) return;
+                const run = () => {
+                  refs._subScrollRafId = 0;
+                  refs._renderSubSlice?.({ fromScroll: true });
+                };
+                if (typeof requestAnimationFrame === 'function') {
+                  refs._subScrollRafId = requestAnimationFrame(run);
+                } else {
+                  run();
+                }
+              };
+              refs.subListEl.addEventListener('scroll', refs._onSubScroll, { passive: true });
+            }
+            renderSubSlice({ fromScroll: false });
             refs.subScroll.refresh();
           }
         },
         destroyRow: (refs) => {
+          if (refs?._subScrollRafId && typeof cancelAnimationFrame === 'function') {
+            cancelAnimationFrame(refs._subScrollRafId);
+            refs._subScrollRafId = 0;
+          }
+          if (refs?._subScrollBound && refs?._onSubScroll) {
+            refs.subListEl?.removeEventListener?.('scroll', refs._onSubScroll);
+            refs._subScrollBound = false;
+          }
           clearStepsExpandAnim(refs);
           clearSubExpandAnim(refs);
           refs?.subScroll?.destroy?.();

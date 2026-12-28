@@ -552,16 +552,9 @@ export const SessionMigrationCard = defineComponent({
       props?.onLayoutChange?.();
     }
 
-    function renderSessionList() {
-      const all = getCurrentSourceSessions();
-      const filtered = getFilteredSessions();
+    const rowSelectionRefs = new WeakMap();
 
-      // 清理已不在当前来源中的选中 ID
-      const validSet = new Set(all.filter((s) => !s.isRunning).map((s) => s.cascadeId));
-      for (const id of [...selectedIds]) {
-        if (!validSet.has(id)) selectedIds.delete(id);
-      }
-
+    function syncMigrationSelectionUi(filtered) {
       const selectableFiltered = filtered.filter((s) => !s.isRunning);
       const allSelected =
         selectableFiltered.length > 0 &&
@@ -578,20 +571,47 @@ export const SessionMigrationCard = defineComponent({
           total: filtered.length,
         })
       );
-
-      virtualList.setRows(filtered, () =>
-        h('div', {
-          className: 'smig-empty',
-          text: t(all.length ? 'settings.oth.migNoMatch' : 'settings.oth.migEmpty'),
-        })
-      );
-
       patchAttr(migrateBtn, 'disabled', isMigrating || selectedIds.size === 0 || !targetClient);
       patchText(
         migrateBtnText,
         isMigrating
           ? t('settings.oth.migRunningBtn')
           : t('settings.oth.migActionBtn', { count: selectedIds.size })
+      );
+    }
+
+    function syncMigrationSelectionInPlace(filtered) {
+      syncMigrationSelectionUi(filtered);
+      virtualList.forEachMountedRow((item, rowEl) => {
+        const refs = rowSelectionRefs.get(rowEl);
+        if (!refs || !item) return;
+        const checked = selectedIds.has(item.cascadeId);
+        if (refs.checked === checked) return;
+        refs.checked = checked;
+        patchClasses(rowEl, { 'is-selected': checked });
+        patchAttr(rowEl, 'aria-checked', checked ? 'true' : 'false');
+        patchClasses(refs.checkboxEl, { 'is-checked': checked });
+        patchAttr(refs.checkIcon, 'hidden', !checked);
+      });
+    }
+
+    function renderSessionList() {
+      const all = getCurrentSourceSessions();
+      const filtered = getFilteredSessions();
+
+      // 清理已不在当前来源中的选中 ID
+      const validSet = new Set(all.filter((s) => !s.isRunning).map((s) => s.cascadeId));
+      for (const id of [...selectedIds]) {
+        if (!validSet.has(id)) selectedIds.delete(id);
+      }
+
+      syncMigrationSelectionUi(filtered);
+
+      virtualList.setRows(filtered, () =>
+        h('div', {
+          className: 'smig-empty',
+          text: t(all.length ? 'settings.oth.migNoMatch' : 'settings.oth.migEmpty'),
+        })
       );
     }
 
@@ -625,7 +645,7 @@ export const SessionMigrationCard = defineComponent({
               if (willSelect) selectedIds.add(candidate.cascadeId);
               else selectedIds.delete(candidate.cascadeId);
             }
-            renderSessionList();
+            syncMigrationSelectionInPlace(filtered);
             return;
           }
         }
@@ -635,7 +655,7 @@ export const SessionMigrationCard = defineComponent({
           selectedIds.delete(item.cascadeId);
         }
         lastAnchorId = item.cascadeId;
-        renderSessionList();
+        syncMigrationSelectionInPlace(filtered);
       };
 
       const metaParts = [t('settings.oth.migStepsUnit', { count: item.stepCount })];
@@ -693,6 +713,7 @@ export const SessionMigrationCard = defineComponent({
           ]),
         ]
       );
+      rowSelectionRefs.set(rowEl, { checkboxEl, checkIcon, checked });
       return rowEl;
     }
 

@@ -212,6 +212,9 @@ export function extractOverviewMetricSeries(
   const series = [];
 
   if (metricKey === 'avg_tps') {
+    const ring = new Array(cap);
+    let ringCount = 0;
+    let ringHead = 0;
     let sum = 0;
     let count = 0;
     for (let i = steps.length - 1; i >= 0; i -= 1) {
@@ -219,25 +222,47 @@ export function extractOverviewMetricSeries(
       if (Number.isFinite(v) && v > 0) {
         sum += v;
         count += 1;
-        series.push(+(sum / count).toFixed(2));
+        ring[ringHead] = sum / count;
+        ringHead = (ringHead + 1) % cap;
+        ringCount += 1;
       }
     }
-    return series.slice(-cap);
+    const outLen = Math.min(cap, ringCount);
+    const out = new Array(outLen);
+    const startIdx = ringCount >= cap ? ringHead : 0;
+    for (let j = 0; j < outLen; j += 1) {
+      out[j] = +ring[(startIdx + j) % cap].toFixed(2);
+    }
+    return out;
   }
 
   if (metricKey === 'session_cost') {
+    const ring = new Array(cap);
+    let ringCount = 0;
+    let ringHead = 0;
     let acc = 0;
     for (let i = steps.length - 1; i >= 0; i -= 1) {
       const raw = steps[i]?.costUsd;
       if (raw != null && Number.isFinite(Number(raw)) && Number(raw) >= 0) {
         acc += Number(raw);
-        series.push(+acc.toFixed(4));
+        ring[ringHead] = acc;
+        ringHead = (ringHead + 1) % cap;
+        ringCount += 1;
       }
     }
-    return series.slice(-cap);
+    const outLen = Math.min(cap, ringCount);
+    const out = new Array(outLen);
+    const startIdx = ringCount >= cap ? ringHead : 0;
+    for (let j = 0; j < outLen; j += 1) {
+      out[j] = +ring[(startIdx + j) % cap].toFixed(4);
+    }
+    return out;
   }
 
   if (metricKey === 'session_tokens') {
+    const ring = new Array(cap);
+    let ringCount = 0;
+    let ringHead = 0;
     let acc = 0;
     for (let i = steps.length - 1; i >= 0; i -= 1) {
       const s = steps[i];
@@ -248,10 +273,18 @@ export function extractOverviewMetricSeries(
       const stepTotal = inTok + cacheTok + outTok || Math.max(0, Number(s.contextTokens || 0));
       if (stepTotal > 0) {
         acc += stepTotal;
-        series.push(acc);
+        ring[ringHead] = acc;
+        ringHead = (ringHead + 1) % cap;
+        ringCount += 1;
       }
     }
-    return series.slice(-cap);
+    const outLen = Math.min(cap, ringCount);
+    const out = new Array(outLen);
+    const startIdx = ringCount >= cap ? ringHead : 0;
+    for (let j = 0; j < outLen; j += 1) {
+      out[j] = ring[(startIdx + j) % cap];
+    }
+    return out;
   }
 
   // Non-cumulative per-step metrics: collect at most `cap` most recent valid points in O(cap)

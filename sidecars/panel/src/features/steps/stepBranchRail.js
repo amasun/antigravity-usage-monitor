@@ -665,6 +665,42 @@ export function computeStepBranchRailLayout(tableSteps, { isBranchMode = false, 
     else if (isMain && isStart) nodeKind = 'origin';
     else if (!myHasUp && myHasDown) nodeKind = 'cap';
 
+    if (!ev && connectors.length === 0) {
+      let plainPool = computeStepBranchRailLayout._plainRowPool;
+      if (!plainPool) {
+        plainPool = new Map();
+        computeStepBranchRailLayout._plainRowPool = plainPool;
+      }
+      const plainKey = `${upMask}|${downMask}|${myLane}|${myColor}|${nodeKind}`;
+      let plainDesc = plainPool.get(plainKey);
+      if (!plainDesc) {
+        let maxRowLane = myLane;
+        if (upPacked.maxLane > maxRowLane) maxRowLane = upPacked.maxLane;
+        if (downPacked.maxLane > maxRowLane) maxRowLane = downPacked.maxLane;
+        const rowLaneSpan = Math.min(MAX_RAIL_LANES, Math.max(1, maxRowLane + 1));
+        const rowRailWidthPx = RAIL_PAD_X * 2 + (rowLaneSpan - 1) * LANE_SPACING_PX;
+        plainDesc = Object.freeze({
+          lane: myLane,
+          rowLaneSpan,
+          rowRailWidthPx,
+          colorSlot: myColor,
+          upEntries: upPacked.entries,
+          downEntries: downPacked.entries,
+          connectors: EMPTY_ARRAY,
+          nodeKind,
+          event: null,
+          relationLine: '',
+          svgSig: `${rowLaneSpan}|${myLane}:${myColor}:${nodeKind}|u:${upPacked.sig}|d:${downPacked.sig}|c:`,
+        });
+        if (plainPool.size >= 512) {
+          plainPool.delete(plainPool.keys().next().value);
+        }
+        plainPool.set(plainKey, plainDesc);
+      }
+      rows[idx] = plainDesc;
+      continue;
+    }
+
     const relationLine = ev ? buildRelationSummary(ev) : '';
     let maxRowLane = myLane;
     if (upPacked.maxLane > maxRowLane) maxRowLane = upPacked.maxLane;

@@ -78,6 +78,12 @@ export function createSessionVirtualList(listEl, defaultPitch, createRow, refres
 
   return {
     setRows,
+    forEachMountedRow(cb) {
+      if (typeof cb !== 'function') return;
+      for (const [index, node] of mounted) {
+        cb(windowRows[index], node, index);
+      }
+    },
     destroy() {
       listEl.removeEventListener('scroll', scheduleWindow);
       viewportObserver?.disconnect();
