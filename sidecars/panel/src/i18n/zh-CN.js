@@ -442,7 +442,7 @@ export const I18N_MESSAGES_ZH_CN = Object.freeze({
   'steps.tabTurns': '按轮',
   'steps.tabSteps': '按步查看 ({count})',
   'steps.tabStepsFiltered': '按步查看 ({filtered}/{total})',
-  'steps.tabModels': '总汇总',
+  'steps.tabModels': '汇总',
   'steps.allAgents': '全部汇总',
   'steps.allModels': '全部模型',
   'steps.selectModel': '选择模型',

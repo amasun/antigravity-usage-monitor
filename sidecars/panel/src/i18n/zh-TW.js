@@ -417,7 +417,7 @@ export const I18N_MESSAGES_ZH_TW = Object.freeze({
   "steps.tabTurns": "按輪",
   "steps.tabSteps": "按步檢視 ({count})",
   "steps.tabStepsFiltered": "按步檢視 ({filtered}/{total})",
-  "steps.tabModels": "總彙總",
+  "steps.tabModels": "彙總",
   "steps.allAgents": "全部彙總",
   "steps.allModels": "全部模型",
   "steps.selectModel": "選擇模型",

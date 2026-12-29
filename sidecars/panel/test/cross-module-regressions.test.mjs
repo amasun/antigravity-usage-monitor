@@ -3867,7 +3867,7 @@ test('SessionLineChart & ModelFitChart project directly to target popover morph 
     fitChart.update({ steps, metric: 'tps', _skipMorph: true });
 
     // Frame 0 projects directly to target width: 732 + (540 - 780) = 492
-    assert.equal(lineSvg.getAttribute('viewBox'), '0 0 492 106');
+    assert.equal(lineSvg.getAttribute('viewBox'), '0 0 492 136');
     assert.equal(fitSvg.getAttribute('viewBox'), '0 0 492 136');
     assert.equal(lineSvg.getAttribute('preserveAspectRatio'), 'none');
     assert.equal(fitSvg.getAttribute('preserveAspectRatio'), 'none');
@@ -3881,7 +3881,7 @@ test('SessionLineChart & ModelFitChart project directly to target popover morph 
       lineStage.clientWidth = midW;
       fitStage.clientWidth = midW;
       for (const cb of [...resizeCallbacks]) cb();
-      assert.equal(lineSvg.getAttribute('viewBox'), '0 0 492 106');
+      assert.equal(lineSvg.getAttribute('viewBox'), '0 0 492 136');
       assert.equal(fitSvg.getAttribute('viewBox'), '0 0 492 136');
     }
 
@@ -3895,7 +3895,7 @@ test('SessionLineChart & ModelFitChart project directly to target popover morph 
 
     assert.equal(lineSvg.hasAttribute('preserveAspectRatio'), false);
     assert.equal(fitSvg.hasAttribute('preserveAspectRatio'), false);
-    assert.equal(lineSvg.getAttribute('viewBox'), '0 0 492 106');
+    assert.equal(lineSvg.getAttribute('viewBox'), '0 0 492 136');
     assert.equal(fitSvg.getAttribute('viewBox'), '0 0 492 136');
     assert.strictEqual(scatterGroup.children[0], initialDots[0], 'Settling at predicted width reuses existing dots without rebuild');
 
@@ -3903,7 +3903,7 @@ test('SessionLineChart & ModelFitChart project directly to target popover morph 
     lineStage.clientWidth = 620;
     fitStage.clientWidth = 620;
     for (const cb of [...resizeCallbacks]) cb();
-    assert.equal(lineSvg.getAttribute('viewBox'), '0 0 620 106');
+    assert.equal(lineSvg.getAttribute('viewBox'), '0 0 620 136');
     assert.equal(fitSvg.getAttribute('viewBox'), '0 0 620 136');
     const resizedDots = Array.from(scatterGroup.children);
     const sharedCount = Math.min(initialDots.length, resizedDots.length);
@@ -3923,4 +3923,288 @@ test('SessionLineChart & ModelFitChart project directly to target popover morph 
     globalThis.window = prevWin;
     globalThis.ResizeObserver = prevRO;
   }
+});
+
+test('StepsSummaryPanel skips hidden chart during isWidthMorphing, refreshes model table on tokenUnitMode toggle, and guards short-viewport/narrow-sidebar CSS', async (t) => {
+  const { createMockDom } = await import('./mock-dom.mjs');
+  const { uiStore } = await import('../src/store/uiStore.js');
+  const { telemetryStore } = await import('../src/store/telemetryState.js');
+  const { getTokenUnitMode, setTokenUnitMode } = await import('../src/core/formatters.js');
+
+  const prevDoc = globalThis.document;
+  const prevWin = globalThis.window;
+  const prevRO = globalThis.ResizeObserver;
+  const prevLocale = i18nStore.getState().locale;
+  const prevUi = { ...uiStore.getState() };
+  const prevTel = { ...telemetryStore.getState() };
+  const prevTokenUnit = getTokenUnitMode();
+
+  const { document, makeElement } = createMockDom();
+  globalThis.document = document;
+  globalThis.window = {
+    innerWidth: 1280,
+    innerHeight: 800,
+    matchMedia: () => ({ matches: true }),
+    requestAnimationFrame: () => 0,
+    cancelAnimationFrame: () => {},
+    addEventListener() {},
+    removeEventListener() {},
+    getComputedStyle: () => ({ getPropertyValue: () => '' }),
+  };
+  globalThis.ResizeObserver = class {
+    observe() {}
+    unobserve() {}
+    disconnect() {}
+  };
+
+  let view = null;
+  t.after(() => {
+    view?.destroy();
+    setTokenUnitMode(prevTokenUnit);
+    setI18nLanguage(prevLocale);
+    uiStore.setState(prevUi, { sync: true });
+    telemetryStore.setState(prevTel, { sync: true });
+    globalThis.document = prevDoc;
+    globalThis.window = prevWin;
+    globalThis.ResizeObserver = prevRO;
+  });
+
+  const { POPOVER_WIDTH_SETTLED_EVENT } = await import('../src/core/geometry.js');
+  const { StepsDetailView } = await import('../src/views/StepsDetailView.js');
+
+  setI18nLanguage('zh-CN');
+  setTokenUnitMode('compact');
+  uiStore.setState(
+    { monitorVisible: true, activeView: 'steps', stepsSubTab: 'steps', selectedAgentScope: 'all' },
+    { sync: true }
+  );
+
+  const makeStep = (idx) => ({
+    stepIndex: idx,
+    modelKey: 'gemini-4-neon',
+    modelShort: '4-neon',
+    modelLabel: 'Gemini 4 Neon',
+    inputTokens: 100_000,
+    cacheReadTokens: 600_000,
+    outputTokens: 100_000,
+    contextTokens: 700_000,
+    tokPerSec: 60 + (idx % 10),
+    ttftSec: 1.1,
+    cacheHitPct: 85.7,
+    costUsd: 0.4,
+  });
+
+  const sharedBreakdown = [
+    {
+      label: 'Gemini 4 Neon',
+      shortName: '4-neon',
+      upstreamName: 'gemini-4-neon',
+      calls: 4,
+      inputTokens: 100_000,
+      cacheReadTokens: 600_000,
+      thinkingTokens: 50_000,
+      responseTokens: 50_000,
+      outputTokens: 100_000,
+      totalTokens: 800_000,
+      costUsd: 2.4,
+      avgTokPerSec: 64.0,
+      avgTtftSec: 1.1,
+      cacheHitPct: 85.7,
+    },
+  ];
+
+  const popEl = makeElement('div');
+  popEl.classList.add('wm-popover-panel');
+  popEl.offsetWidth = 680;
+  document.body.appendChild(popEl);
+
+  const initialSteps = [makeStep(1), makeStep(2), makeStep(3), makeStep(4)];
+  telemetryStore.setState(
+    {
+      telemetry: {
+        settings: { language: 'zh-CN', tokenUnitMode: 'compact', modelDisplayMode: 'short' },
+        activeConversation: {
+          cascadeId: 'cid-summary-audit-fixes',
+          stepCount: initialSteps.length,
+          recentSteps: initialSteps,
+          modelBreakdown: sharedBreakdown,
+        },
+      },
+    },
+    { sync: true }
+  );
+
+  let morphOnNextSyncLayout = true;
+  view = StepsDetailView({
+    onLayoutChange: (opts) => {
+      if (morphOnNextSyncLayout && opts?.sync) {
+        morphOnNextSyncLayout = false;
+        popEl.classList.add('is-width-morphing');
+        popEl.setAttribute('data-target-popover-w', '540');
+      }
+    },
+  });
+  popEl.appendChild(view.el);
+
+  // Switch from Steps -> Summary while popover activates .is-width-morphing
+  uiStore.setState({ stepsSubTab: 'models' }, { sync: true });
+
+  // 1) P1 #1: In line mode during width morph, ONLY the visible line chart updates & binds aspect stretch; hidden fit chart is skipped
+  const lineCard = view.el.querySelector('.sstep-line-card');
+  const fitCard = view.el.querySelector('.sstep-fit-card');
+  const lineSvg = lineCard.querySelector('.sstep-svg');
+  const fitSvg = fitCard.querySelector('.sstep-svg');
+  const lineBadge = view.el.querySelector('.sstep-line-badge');
+  const fitBadge = view.el.querySelector('.sstep-fit-badge');
+  const fitScatterGroup = fitSvg.querySelector('.sstep-scatter-group');
+
+  assert.equal(lineCard.hasAttribute('hidden'), false);
+  assert.equal(fitCard.hasAttribute('hidden'), true);
+  assert.equal(lineSvg.getAttribute('preserveAspectRatio'), 'none');
+  assert.match(lineBadge.textContent, /3\.2M/);
+  assert.equal(
+    fitSvg.hasAttribute('preserveAspectRatio'),
+    false,
+    'Hidden fit chart must not receive preserveAspectRatio="none" during width morph'
+  );
+  assert.equal(
+    fitScatterGroup.children.length,
+    0,
+    'Hidden fit chart must not compute scatter points while hidden during width morph'
+  );
+  assert.equal(
+    fitBadge.textContent,
+    '0步',
+    'Hidden fit chart badge stays untouched until switched to'
+  );
+
+  // Settle morph -> switch to fit mode -> fit chart lazily computes its data now
+  popEl.classList.remove('is-width-morphing');
+  popEl.removeAttribute('data-target-popover-w');
+  popEl.offsetWidth = 540;
+  popEl.dispatchEvent({ type: POPOVER_WIDTH_SETTLED_EVENT });
+  assert.equal(lineSvg.hasAttribute('preserveAspectRatio'), false);
+
+  const chartModeBtns = view.refs.chartModeSwitch.el.querySelectorAll('.seg-btn');
+  chartModeBtns[1].dispatchEvent({ type: 'click', stopPropagation() {} });
+  assert.equal(fitCard.hasAttribute('hidden'), false);
+  assert.equal(lineCard.hasAttribute('hidden'), true);
+  assert.equal(fitScatterGroup.children.length, 4, 'Fit chart computes lazily upon becoming visible');
+  assert.match(fitBadge.textContent, /4步/);
+
+  // Start another width morph while in fit mode & push a 5th step -> ONLY fit chart updates, hidden line chart stays at 4步
+  popEl.classList.add('is-width-morphing');
+  popEl.setAttribute('data-target-popover-w', '610');
+  const fiveSteps = [...initialSteps, makeStep(5)];
+  telemetryStore.setState(
+    {
+      telemetry: {
+        ...telemetryStore.getState().telemetry,
+        activeConversation: {
+          ...telemetryStore.getState().telemetry.activeConversation,
+          stepCount: fiveSteps.length,
+          recentSteps: fiveSteps,
+        },
+      },
+    },
+    { sync: true }
+  );
+  assert.equal(fitSvg.getAttribute('preserveAspectRatio'), 'none');
+  assert.match(fitBadge.textContent, /5步/);
+  assert.equal(
+    lineSvg.hasAttribute('preserveAspectRatio'),
+    false,
+    'Hidden line chart must not bind morph stretch while in fit mode'
+  );
+  assert.match(
+    lineBadge.textContent,
+    /3\.2M/,
+    'Hidden line chart must skip recomputation while hidden during width morph'
+  );
+
+  // Settle and switch back to line mode -> line chart lazily catches up to 5 steps (4.0M)
+  popEl.classList.remove('is-width-morphing');
+  popEl.removeAttribute('data-target-popover-w');
+  popEl.dispatchEvent({ type: POPOVER_WIDTH_SETTLED_EVENT });
+  chartModeBtns[0].dispatchEvent({ type: 'click', stopPropagation() {} });
+  assert.match(lineBadge.textContent, /4\.0M/, 'Line chart lazily catches up to 5 steps on switch');
+
+  // 2) P2 #4: Toggling tokenUnitMode ('compact' <-> 'cjk') immediately refreshes .smodel-table cells & breakdown tooltips
+  const rowEl = view.refs.modelsListEl.querySelector('.smodel-card');
+  const tokCellEl = rowEl.querySelector('.smodel-tok');
+  const metaEl = view.el.querySelector('.smodel-section-head .panel-meta');
+  assert.equal(tokCellEl.textContent, '800.0k');
+  assert.match(tokCellEl.getAttribute('title') || '', /输入 100\.0k.*缓存 600\.0k/);
+  assert.match(metaEl.textContent, /800\.0k/);
+
+  setTokenUnitMode('cjk');
+  telemetryStore.setState(
+    {
+      telemetry: {
+        ...telemetryStore.getState().telemetry,
+        settings: {
+          ...telemetryStore.getState().telemetry.settings,
+          tokenUnitMode: 'cjk',
+        },
+      },
+    },
+    { sync: true }
+  );
+  assert.equal(tokCellEl.textContent, '80万', 'Model table token cell switches immediately to 万/亿');
+  assert.match(
+    tokCellEl.getAttribute('title') || '',
+    /输入 10万.*缓存 60万/,
+    'Model table breakdown tooltip switches immediately to 万/亿'
+  );
+  assert.match(metaEl.textContent, /80万/);
+
+  setTokenUnitMode('compact');
+  telemetryStore.setState(
+    {
+      telemetry: {
+        ...telemetryStore.getState().telemetry,
+        settings: {
+          ...telemetryStore.getState().telemetry.settings,
+          tokenUnitMode: 'compact',
+        },
+      },
+    },
+    { sync: true }
+  );
+  assert.equal(tokCellEl.textContent, '800.0k', 'Model table token cell switches back to K/M');
+
+  // 3) P1 #2 & #3: Short-viewport .is-summary-mode class + scrollTop reset + responsive narrow-sidebar CSS rules
+  assert.equal(view.el.classList.contains('is-summary-mode'), true);
+  view.el.scrollTop = 120;
+  uiStore.setState({ stepsSubTab: 'steps' }, { sync: true });
+  assert.equal(view.el.classList.contains('is-summary-mode'), false);
+  assert.equal(
+    view.el.scrollTop,
+    0,
+    'Leaving summary mode resets root scrollTop so steps/turns tabs never inherit scrolled offset behind overflow:hidden'
+  );
+  uiStore.setState({ stepsSubTab: 'models' }, { sync: true });
+  assert.equal(view.el.classList.contains('is-summary-mode'), true);
+
+  const builtStyles = fs.readFileSync(new URL('../styles.css', import.meta.url), 'utf8');
+  assert.match(
+    builtStyles,
+    /\.steps-view-root\.is-summary-mode\s*\{[^}]*overflow-y:\s*auto;[^}]*overflow-x:\s*hidden;/s,
+    'Summary mode enables outer vertical scroll on short viewports so chart and model table remain reachable'
+  );
+  assert.match(
+    builtStyles,
+    /\.steps-view-root\.is-summary-mode\s*>\s*\.table-scroll-host\s*\{[^}]*min-height:\s*min\(calc\(132px \* var\(--ui-font-scale,\s*1\)\),\s*100%\);/s,
+    'Model summary scroll host keeps a usable min-height in short viewports instead of collapsing to 0px'
+  );
+  assert.match(
+    builtStyles,
+    /\.steps-panel-header\s*\{[^}]*container-type:\s*inline-size;[^}]*container-name:\s*steps-header;/s,
+    'Steps header establishes an inline-size container for responsive narrow-sidebar wrapping'
+  );
+  assert.match(
+    builtStyles,
+    /@container\s+steps-header\s*\(max-width:\s*459px\)\s*\{[\s\S]*?\.steps-header-controls\s*\{[^}]*flex-wrap:\s*wrap;/s,
+    'Narrow sidebars (<=459px header width) wrap steps header controls safely without clipping behind overflow:hidden'
+  );
 });

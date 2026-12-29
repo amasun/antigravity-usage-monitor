@@ -3004,12 +3004,12 @@ test('Compiled app.js mounts dual Shadow DOM hosts, tracks /c/<uuid> routes, pro
     stepRows[0].children[0].onmouseleave();
     assert.equal(turnPromptTipEl.hasAttribute('hidden'), true, 'Leaving cell hides turn prompt preview');
 
-    // Verify 3-segment sub-tab ('按轮', '按步查看', '总汇总') & multi-select model filter (visible when >1 model)
+    // Verify 3-segment sub-tab ('按轮', '按步查看', '汇总') & multi-select model filter (visible when >1 model)
     const stepsHeaderSegBtns = stepsPane.querySelector('.steps-header-controls').querySelectorAll('.seg-btn');
     assert.equal(stepsHeaderSegBtns.length, 3);
     assert.equal(stepsHeaderSegBtns[0].textContent, '按轮');
     assert.equal(stepsHeaderSegBtns[1].textContent, '按步查看 (2)');
-    assert.equal(stepsHeaderSegBtns[2].textContent, '总汇总', 'Third sub-tab cleanly labeled 总汇总');
+    assert.equal(stepsHeaderSegBtns[2].textContent, '汇总', 'Third sub-tab cleanly labeled 汇总');
 
     const stepsModelSelectEl = stepsPane.querySelector('.steps-inline-model-select');
     assert.ok(stepsModelSelectEl, 'Inline model multi-select mounted in 按步查看 header');
@@ -3039,13 +3039,13 @@ test('Compiled app.js mounts dual Shadow DOM hosts, tracks /c/<uuid> routes, pro
     stepsModelSelectEl.querySelector('.select-trigger').dispatchEvent({ type: 'click', stopPropagation() {} });
     assert.equal(stepsPane.querySelectorAll('.data-table')[0].children[1].children.length, 2);
 
-    // Switch to '总汇总' sub-tab and verify top SessionLineChart + ModelFitChart + minimalist model cards
+    // Switch to '汇总' sub-tab and verify top SessionLineChart + ModelFitChart + minimalist model cards
     stepsHeaderSegBtns[2].dispatchEvent({ type: 'click', stopPropagation() {} });
     await new Promise((r) => setTimeout(r, 25));
     assert.equal(
       stepsModelSelectEl.hasAttribute('hidden'),
       true,
-      'Header model dropdown for 按步查看 hides when switching to 总汇总'
+      'Header model dropdown for 按步查看 hides when switching to 汇总'
     );
 
     const modelsAnalyticsPane = stepsPane.querySelector('.models-analytics-pane');
@@ -3056,65 +3056,108 @@ test('Compiled app.js mounts dual Shadow DOM hosts, tracks /c/<uuid> routes, pro
       'Old 5-column model table replaced by minimalist model cards'
     );
 
-    const lineCard = modelsAnalyticsPane.querySelector('.sstep-line-card');
-    const fitCard = modelsAnalyticsPane.querySelector('.sstep-fit-card');
-    assert.ok(lineCard && fitCard, 'Both top session line chart and top model fit chart mounted');
+    const chartPanel = stepsPane.querySelector('.sstep-chart-panel');
+    const lineCard = stepsPane.querySelector('.sstep-line-card');
+    const fitCard = stepsPane.querySelector('.sstep-fit-card');
+    assert.ok(chartPanel && lineCard && fitCard, 'Unified chart .panel mounts both line and fit panes');
+    assert.equal(lineCard.hasAttribute('hidden'), false, 'SessionLineChart pane visible by default');
+    assert.equal(fitCard.hasAttribute('hidden'), true, 'ModelFitChart pane hidden until switched');
 
-    const lineModelSelectEl = lineCard.querySelector('.sstep-line-model-select');
-    assert.ok(lineModelSelectEl, 'SessionLineChart has its own multi-select model dropdown');
+    const chartModeBtns = chartPanel.querySelector('.sstep-chart-head-left').querySelectorAll('.seg-btn');
+    assert.deepEqual(
+      chartModeBtns.map((b) => b.textContent),
+      ['会话走势', '趋势拟合']
+    );
+
+    const headerFiltersEl = stepsPane.querySelector('.steps-header-filters');
+    const lineControlsEl = chartPanel.querySelector('.sstep-line-controls');
+    const fitControlsEl = chartPanel.querySelector('.sstep-fit-mode-controls');
+    const lineBadgeEl = chartPanel.querySelector('.sstep-line-badge');
+    const fitBadgeEl = chartPanel.querySelector('.sstep-fit-badge');
+    const lineModelSelectEl = headerFiltersEl.querySelector('.sstep-line-model-select');
+    assert.ok(lineModelSelectEl, 'SessionLineChart model selector lives in unified top .steps-header-filters');
     assert.equal(
       lineModelSelectEl.hasAttribute('hidden'),
       false,
       'SessionLineChart model dropdown visible when >1 model exists'
     );
+    assert.equal(lineModelSelectEl.classList.contains('steps-inline-model-select'), true);
     assert.equal(lineModelSelectEl.classList.contains('is-multi'), true);
     assert.equal(lineModelSelectEl.querySelector('.select-label').textContent, '全部模型');
 
     // Verify SessionLineChart 5 metrics ('总Token', '上下文', 'TPS', '首字', '费用')
-    const lineSegBtns = lineCard.querySelectorAll('.seg-btn');
+    const lineSegBtns = lineControlsEl.querySelectorAll('.seg-btn');
     assert.deepEqual(
       lineSegBtns.map((b) => b.textContent),
       ['总Token', '上下文', 'TPS', '首字', '费用']
     );
-    assert.match(lineCard.querySelector('.cons-badge').textContent, /^累计 155\.5k$/);
+    assert.match(lineBadgeEl.textContent, /^累计 155\.5k$/);
     lineSegBtns[1].dispatchEvent({ type: 'click', stopPropagation() {} }); // 上下文
-    assert.match(lineCard.querySelector('.cons-badge').textContent, /^当前 37\.8k$/);
+    assert.match(lineBadgeEl.textContent, /^当前 37\.8k$/);
     lineSegBtns[2].dispatchEvent({ type: 'click', stopPropagation() {} }); // TPS
-    assert.match(lineCard.querySelector('.cons-badge').textContent, /^均值 72\.3 tok\/s$/);
+    assert.match(lineBadgeEl.textContent, /^均值 72\.3 tok\/s$/);
     lineSegBtns[3].dispatchEvent({ type: 'click', stopPropagation() {} }); // 首字
-    assert.match(lineCard.querySelector('.cons-badge').textContent, /^均值 10\.2s$/);
+    assert.match(lineBadgeEl.textContent, /^均值 10\.2s$/);
     lineSegBtns[4].dispatchEvent({ type: 'click', stopPropagation() {} }); // 费用
-    assert.match(lineCard.querySelector('.cons-badge').textContent, /^累计 \$0\.046$/);
+    assert.match(lineBadgeEl.textContent, /^累计 \$0\.046$/);
 
-    // Verify ModelFitChart defaults to current calling model ('Gemini 4 Hydrogen') on view entry
-    const fitModelSelectEl = fitCard.querySelector('.sstep-fit-model-select');
+    // Verify minimalist aligned summary table rows inside native .panel.smodel-section
+    let smodelCards = modelsAnalyticsPane.querySelectorAll('.smodel-card');
+    assert.equal(smodelCards.length, 2, 'Two aligned model summary table rows rendered');
+    assert.equal(smodelCards[0].classList.contains('is-fit-active'), false, 'No row highlighted while line chart shows all models');
+    assert.equal(smodelCards[0].classList.contains('is-interactive'), true);
+    assert.equal(
+      smodelCards[0].querySelector('.smodel-color-dot'),
+      null,
+      'Model summary table omits decorative color dot before model name'
+    );
+    assert.equal(
+      smodelCards[0].querySelector('.smodel-anomaly-tag'),
+      null,
+      'Model summary table omits inline anomaly tags'
+    );
+    assert.equal(smodelCards[0].querySelector('.smodel-name').textContent, 'Gemini 4 Hydrogen');
+    assert.equal(smodelCards[0].querySelector('.smodel-calls').textContent, '1');
+    assert.equal(smodelCards[0].querySelector('.smodel-perf').textContent, '92.3 tok/s');
+    assert.equal(smodelCards[0].querySelector('.smodel-ttft').textContent, '5.6s');
+    assert.equal(smodelCards[0].querySelector('.smodel-cache').textContent, '93.3%');
+    assert.match(
+      smodelCards[0].querySelector('.smodel-tok').getAttribute('title') || '',
+      /输入 2\.5k.*缓存 34\.6k.*思考 420.*输出 265/
+    );
+
+    // Clicking a model row in line mode filters SessionLineChart; clicking again resets to 全部模型
+    smodelCards[0].onclick();
+    assert.equal(lineModelSelectEl.querySelector('.select-label').textContent, 'Gemini 4 Hydrogen');
+    assert.equal(smodelCards[0].classList.contains('is-fit-active'), true);
+    smodelCards[0].onclick();
+    assert.equal(lineModelSelectEl.querySelector('.select-label').textContent, '全部模型');
+    assert.equal(smodelCards[0].classList.contains('is-fit-active'), false);
+
+    // Switch unified chart panel to '趋势拟合' -> ModelFitChart defaults to active calling model ('Gemini 4 Hydrogen')
+    chartModeBtns[1].dispatchEvent({ type: 'click', stopPropagation() {} });
+    assert.equal(lineCard.hasAttribute('hidden'), true, 'Line pane hides when fit mode active');
+    assert.equal(fitCard.hasAttribute('hidden'), false, 'Fit pane visible when fit mode active');
+
+    const fitModelSelectEl = headerFiltersEl.querySelector('.sstep-fit-model-select');
+    assert.equal(lineModelSelectEl.hasAttribute('hidden'), true, 'Line model dropdown hides in fit mode');
     assert.equal(fitModelSelectEl.hasAttribute('hidden'), false, 'Fit model dropdown visible when >1 model');
     assert.equal(fitModelSelectEl.classList.contains('is-multi'), true);
     assert.equal(
       fitModelSelectEl.querySelector('.select-label').textContent,
       'Gemini 4 Hydrogen',
-      'Fit chart defaults to active calling model upon entering 总汇总'
+      'Fit chart defaults to active calling model upon entering 汇总'
     );
-    const fitSegBtns = fitCard.querySelectorAll('.seg-btn');
+    const fitSegBtns = fitControlsEl.querySelectorAll('.seg-btn');
     assert.deepEqual(
       fitSegBtns.map((b) => b.textContent),
       ['TPS', '首字', '缓存', '费用']
     );
-
-    // Verify minimalist model summary cards (.smodel-card)
-    let smodelCards = modelsAnalyticsPane.querySelectorAll('.smodel-card');
-    assert.equal(smodelCards.length, 2, 'Two minimalist model summary cards rendered');
+    smodelCards = modelsAnalyticsPane.querySelectorAll('.smodel-card');
     assert.equal(smodelCards[0].classList.contains('is-fit-active'), true);
-    assert.equal(smodelCards[0].querySelector('.smodel-name').textContent, 'Gemini 4 Hydrogen');
-    assert.match(smodelCards[0].querySelector('.cons-share-pill').textContent, /%/);
-    assert.match(smodelCards[0].querySelector('.smodel-perf').textContent, /均速 92\.3 tok\/s · 首字 5\.6s · 缓存 93\.3%/);
-    assert.match(
-      smodelCards[0].querySelector('.smodel-foot').textContent,
-      /输入 2\.5k.*缓存 34\.6k.*思考 420.*输出 265.*调用 1/
-    );
 
     // Simulate live telemetry poll where a subagent spawns on 'Gemini 3 Flash' (changing activeModelLabel)
-    // while the user remains inside 总汇总 -> fit model MUST NOT jump!
+    // while the user remains inside 汇总 -> fit model MUST NOT jump!
     liveSubagentPollActive = true;
     const headerRefreshBtn = popoverEl.querySelector('.session-header').querySelector('.icon-btn');
     headerRefreshBtn.dispatchEvent({ type: 'click', stopPropagation() {} });
@@ -3128,7 +3171,8 @@ test('Compiled app.js mounts dual Shadow DOM hosts, tracks /c/<uuid> routes, pro
       'Fit chart model remains pinned and does NOT jump when activeModelShort switches to subagent model during polling'
     );
 
-    // Verify checking 2 and all 3 models in SessionLineChart (会话走势) renders independent colored series without collapsing back to 全部模型
+    // Switch back to 会话走势 and verify checking all 3 models renders independent colored series without collapsing back to 全部模型
+    chartModeBtns[0].dispatchEvent({ type: 'click', stopPropagation() {} });
     lineModelSelectEl.querySelector('.select-trigger').dispatchEvent({ type: 'click', stopPropagation() {} });
     for (const modelKey of ['Gemini Hydrogen', 'Claude Opus 4.6', 'Gemini 3 Flash']) {
       const opt = lineModelSelectEl
@@ -3160,7 +3204,9 @@ test('Compiled app.js mounts dual Shadow DOM hosts, tracks /c/<uuid> routes, pro
     lineModelSelectEl.querySelector('.select-trigger').dispatchEvent({ type: 'click', stopPropagation() {} });
     assert.equal(lineModelSelectEl.querySelector('.select-label').textContent, '全部模型');
 
-    // Clicking another model card ('Claude Opus 4.6') updates fit target; multi-checking a second model draws 2 independent colored fit curves!
+    // Switch back to 趋势拟合: clicking another model row ('Claude Opus 4.6') updates fit target; multi-checking a second model draws 2 independent colored fit curves!
+    chartModeBtns[1].dispatchEvent({ type: 'click', stopPropagation() {} });
+    smodelCards = modelsAnalyticsPane.querySelectorAll('.smodel-card');
     smodelCards[1].onclick();
     assert.equal(fitModelSelectEl.querySelector('.select-label').textContent, 'Claude Opus 4.6');
     assert.equal(smodelCards[1].classList.contains('is-fit-active'), true);
@@ -3192,7 +3238,7 @@ test('Compiled app.js mounts dual Shadow DOM hosts, tracks /c/<uuid> routes, pro
     allModelsOpt.dispatchEvent({ type: 'click', stopPropagation() {} });
     fitModelSelectEl.querySelector('.select-trigger').dispatchEvent({ type: 'click', stopPropagation() {} });
     assert.equal(fitModelSelectEl.querySelector('.select-label').textContent, '全部模型');
-    assert.match(fitCard.querySelector('.cons-badge').textContent, /^3步 · 均 96\.5 tok\/s$/);
+    assert.match(fitBadgeEl.textContent, /^3步 · 均 96\.5 tok\/s$/);
     assert.ok(fitCard.querySelector('.sstep-sci-axes'), 'Scientific L-shaped coordinate axes mounted');
     assert.ok(
       fitCard.querySelectorAll('.sstep-axis-label').length >= 5,
@@ -3259,8 +3305,10 @@ test('Compiled app.js mounts dual Shadow DOM hosts, tracks /c/<uuid> routes, pro
     await new Promise((r) => setTimeout(r, 20));
     smodelCards = modelsAnalyticsPane.querySelectorAll('.smodel-card');
     assert.equal(smodelCards.length, 1, 'Scoped to subagent #1 model only');
+    assert.equal(smodelCards[0].classList.contains('is-interactive'), false);
+    assert.equal(smodelCards[0].querySelector('.smodel-color-dot'), null);
     assert.equal(smodelCards[0].querySelector('.smodel-name').textContent, 'Gemini 3 Flash');
-    assert.match(fitCard.querySelector('.cons-badge').textContent, /^1步 · 均 145 tok\/s$/);
+    assert.match(fitBadgeEl.textContent, /^1步 · 均 145 tok\/s$/);
     assert.equal(
       lineModelSelectEl.hasAttribute('hidden'),
       true,
@@ -5844,6 +5892,22 @@ test('WindowOverlayShell adaptive popover width handles virtualized .is-cols-loc
       latestTtftSec: 44.3,
       context: { totalTokens: 312200, compactionLimitTokens: 512000, limitTokens: 512000 },
       recentSteps: makeSteps(138),
+      modelBreakdown: [
+        {
+          label: 'Gemini 4 Carbon',
+          shortName: '4-carbon',
+          upstreamModel: 'gemini-4-carbon',
+          calls: 138,
+          inputTokens: 138000,
+          cacheReadTokens: 42642000,
+          outputTokens: 307050,
+          totalTokens: 43087050,
+          avgTokPerSec: 32.6,
+          avgTtftSec: 44.3,
+          cacheHitPct: 98.9,
+          costUsd: 85.56,
+        },
+      ],
       agents: [],
     },
     consumption: {
@@ -6039,31 +6103,97 @@ test('WindowOverlayShell adaptive popover width handles virtualized .is-cols-loc
       '540',
       'Popover exposes target width during width morph so charts project directly to final width'
     );
-    const summarySvgs = popEl.querySelectorAll('.sstep-svg');
-    assert.ok(summarySvgs.length >= 2, 'Summary panel mounts both line and fit chart SVGs');
-    for (const chartSvg of summarySvgs) {
-      assert.equal(
-        chartSvg.getAttribute('preserveAspectRatio'),
-        'none',
-        'Chart SVGs use preserveAspectRatio="none" while popover width morph is active'
-      );
-    }
+    const lineCardEl = popEl.querySelector('.sstep-line-card');
+    const fitCardEl = popEl.querySelector('.sstep-fit-card');
+    const lineSvg = lineCardEl?.querySelector('.sstep-svg');
+    const fitSvg = fitCardEl?.querySelector('.sstep-svg');
+    assert.ok(lineSvg && fitSvg, 'Summary panel mounts both line and fit chart SVGs');
+    assert.equal(lineCardEl.hasAttribute('hidden'), false, 'Line chart card is active by default');
+    assert.equal(fitCardEl.hasAttribute('hidden'), true, 'Fit chart card stays hidden by default');
+    assert.equal(
+      lineSvg.getAttribute('preserveAspectRatio'),
+      'none',
+      'Visible chart SVG uses preserveAspectRatio="none" while popover width morph is active'
+    );
+    assert.equal(
+      fitSvg.hasAttribute('preserveAspectRatio'),
+      false,
+      'Hidden chart SVG must NOT be stretched or updated during popover width morph'
+    );
+    assert.equal(
+      fitSvg.querySelector('.sstep-scatter-group')?.children?.length || 0,
+      0,
+      'Hidden fit chart skips scatter/LOESS computation during popover width morph'
+    );
     popEl.offsetWidth = 540;
     popEl.dispatchEvent({ type: 'transitionend', target: popEl, propertyName: 'width' });
     assert.equal(popEl.classList.contains('is-width-morphing'), false);
     assert.equal(popEl.getAttribute('data-target-popover-w'), null);
-    for (const chartSvg of summarySvgs) {
-      assert.equal(
-        chartSvg.hasAttribute('preserveAspectRatio'),
-        false,
-        'Chart SVGs restore default aspect ratio once width morph settles'
-      );
-    }
+    assert.equal(
+      lineSvg.hasAttribute('preserveAspectRatio'),
+      false,
+      'Visible chart SVG restores default aspect ratio once width morph settles'
+    );
+
+    // When the Summary model table naturally needs more than 540px, auto-width expands cleanly using dynamic header column count
+    const smodelTableEl = popEl.querySelector('.smodel-table');
+    const smodelWrapEl = popEl.querySelector('.smodel-table-wrap');
+    const smodelHeadEl = smodelTableEl?.querySelector('.smodel-table-head');
+    assert.ok(smodelTableEl && smodelWrapEl && smodelHeadEl, 'Summary model table, head and wrap mounted');
+    assert.equal(smodelWrapEl.hasAttribute('hidden'), false, 'Summary model table visible');
+    const observedGridTemplates = [];
+    let currentGridTemplate = smodelTableEl.style.gridTemplateColumns || '';
+    Object.defineProperty(smodelTableEl.style, 'gridTemplateColumns', {
+      configurable: true,
+      get() {
+        return currentGridTemplate;
+      },
+      set(v) {
+        currentGridTemplate = String(v ?? '');
+        if (currentGridTemplate) observedGridTemplates.push(currentGridTemplate);
+      },
+    });
+    stepsTabBtn.dispatchEvent({ type: 'click', stopPropagation() {} });
+    await new Promise((r) => setTimeout(r, 30));
+    popEl.offsetWidth = 612;
+    popEl.dispatchEvent({ type: 'transitionend', target: popEl, propertyName: 'width' });
+    smodelWrapEl.clientWidth = 536; // 612 - 76 chrome
+    smodelTableEl.scrollWidth = 530;
+    modelsTabBtn.dispatchEvent({ type: 'click', stopPropagation() {} });
+    await new Promise((r) => setTimeout(r, 10));
+    assert.equal(
+      popEl.style.width,
+      '610px',
+      'Summary tab auto-widens popover to natural .smodel-table width instead of clipping long model names'
+    );
+    assert.equal(
+      observedGridTemplates.at(-1),
+      'repeat(7, max-content)',
+      'Auto-width derives column count from visible .smodel-table-head cells (7)'
+    );
+    // Hiding a header column dynamically updates the repeat(N, max-content) measurement template
+    const lastHeadCell = smodelHeadEl.children[smodelHeadEl.children.length - 1];
+    lastHeadCell.setAttribute('hidden', '');
+    popEl.offsetWidth = 610;
+    popEl.dispatchEvent({ type: 'transitionend', target: popEl, propertyName: 'width' });
+    popEl.dispatchEvent({ type: 'animationend', target: popEl });
+    await new Promise((r) => setTimeout(r, 10));
+    assert.equal(
+      observedGridTemplates.at(-1),
+      'repeat(6, max-content)',
+      'Auto-width dynamically adjusts repeat(N, max-content) when header column count changes'
+    );
+    lastHeadCell.removeAttribute('hidden');
+    delete smodelTableEl.style.gridTemplateColumns;
+    smodelTableEl.style.gridTemplateColumns = '';
+    tableViewport.clientWidth = 568; // 610 - 52 + 10
+    smodelTableEl.scrollWidth = 0;
 
     // Switching back to Steps widens cleanly back to 612px before verifying turns follow Steps
     stepsTabBtn.dispatchEvent({ type: 'click', stopPropagation() {} });
     await new Promise((r) => setTimeout(r, 30));
     popEl.offsetWidth = 612;
+    tableViewport.clientWidth = 570; // 612 - 52 + 10
     popEl.dispatchEvent({ type: 'transitionend', target: popEl, propertyName: 'width' });
     assert.equal(popEl.style.width, '612px', 'Returning to Steps restores 612px auto width');
 
