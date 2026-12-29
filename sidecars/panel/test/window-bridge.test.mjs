@@ -2670,7 +2670,7 @@ test('Compiled app.js mounts dual Shadow DOM hosts, tracks /c/<uuid> routes, pro
     assert.equal(otherPane.hasAttribute('hidden'), false);
     assert.equal(thirdNavBar.hasAttribute('hidden'), true, '3rd-level menu hidden when switching to Other tab');
     const otherSelects = otherPane.querySelectorAll('.custom-select');
-    assert.equal(otherSelects.length, 10);
+    assert.equal(otherSelects.length, 11);
     assert.equal(autoCompactPanel.hasAttribute('hidden'), false, 'Auto-compact section visible inside PromptCacheAlertConfig');
     const autoCompactRiskMask = autoCompactPanel.querySelector('.ctx-risk-mask');
     const autoCompactControlsBody = autoCompactPanel.querySelector('.ctx-controls-body');

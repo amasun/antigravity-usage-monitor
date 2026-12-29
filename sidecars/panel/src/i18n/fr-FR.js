@@ -1211,6 +1211,7 @@ export const I18N_MESSAGES_FR_FR = Object.freeze({
   "settings.oth.proxySystemMissing": "Aucun proxy système actif détecté. Activez votre client proxy ou passez en mode manuel",
   "settings.oth.proxyServerLabel": "Serveur proxy",
   "settings.oth.proxyProtocolAria": "Protocole proxy",
+  "settings.oth.proxyProbeTargetAria": "Service cible du test",
   "settings.oth.proxyHostPlaceholder": "127.0.0.1 (ou coller une URL complète)",
   "settings.oth.proxyPortPlaceholder": "Port",
   "settings.oth.proxyBypassLabel": "Liste d’exclusion (séparés par des virgules)",

@@ -125,11 +125,13 @@ export function resolveCurrencyRateInfo(currencyCode, fxStatus = null, rateOverr
       date: null,
     };
   }
+  const entry = fxStatus?.byCode?.[code];
+  const { source, date } = entry?.source ? entry : fxStatus || {};
   const liveCandidate = Number(fxStatus?.rates?.[code]);
   const hasLiveRate =
     code !== 'USD' &&
-    fxStatus?.source &&
-    fxStatus.source !== 'builtin' &&
+    source &&
+    source !== 'builtin' &&
     Number.isFinite(liveCandidate) &&
     liveCandidate > 0;
   return {
@@ -138,8 +140,8 @@ export function resolveCurrencyRateInfo(currencyCode, fxStatus = null, rateOverr
     zeroDecimal: profile.zeroDecimal,
     rate: hasLiveRate ? liveCandidate : profile.fallbackRate,
     isLive: Boolean(hasLiveRate),
-    source: hasLiveRate ? String(fxStatus.source) : 'builtin',
-    date: hasLiveRate && typeof fxStatus.date === 'string' && fxStatus.date ? fxStatus.date : null,
+    source: hasLiveRate ? String(source) : 'builtin',
+    date: hasLiveRate && typeof date === 'string' && date ? date : null,
   };
 }
 

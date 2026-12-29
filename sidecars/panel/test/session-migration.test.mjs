@@ -21,6 +21,7 @@ import {
 import {
   migrateSessions,
 } from '../backend/sessions/migration/migrate.mjs';
+import { clearSessionManagerScanCaches } from '../backend/sessions/readers.mjs';
 import { readLocalSqliteTrajectory } from '../backend/storage/sqlite/native-trajectory.mjs';
 import { createMockDom } from './mock-dom.mjs';
 
@@ -190,6 +191,145 @@ function createConvDb(
   }
   db.close();
 }
+
+function createMigrationBatch(t, stepCounts) {
+  const geminiDir = mkdtempSync(join(tmpdir(), 'ag-mig-receipt-'));
+  t.after(() => rmSync(geminiDir, { recursive: true, force: true }));
+  const sourceDir = join(geminiDir, 'antigravity', 'conversations');
+  const targetRoot = join(geminiDir, 'antigravity-cli');
+  const summaryPath = join(targetRoot, 'conversation_summaries.db');
+  mkdirSync(sourceDir, { recursive: true });
+  mkdirSync(targetRoot, { recursive: true });
+  initSummaryDb(summaryPath).close();
+  const cascadeIds = stepCounts.map((stepCount, i) => {
+    const cid = `55555555-5555-4555-8555-${String(i + 1).padStart(12, '0')}`;
+    createConvDb(join(sourceDir, `${cid}.db`), { cid, tid: cid, source: 1, stepCount });
+    return cid;
+  });
+  return {
+    sourceDir,
+    targetRoot,
+    summaryPath,
+    params: { sourceClient: 'desktop', targetClient: 'cli', cascadeIds },
+    options: { geminiDir, backupDir: join(geminiDir, 'backups') },
+  };
+}
+
+test('Migration receipt includes all eight source and target IDs with their committed step counts', (t) => {
+  const stepCounts = [2, 4, 6, 8, 10, 12, 14, 16];
+  const { params, options, summaryPath } = createMigrationBatch(t, stepCounts);
+  const result = migrateSessions({ ...params, mode: 'clone' }, options);
+  assert.equal(result.migratedCount, 8);
+  assert.deepEqual(result.failed, []);
+  assert.deepEqual(result.migrated, result.results);
+  assert.deepEqual(result.migrated.map((item) => item.sourceCascadeId), params.cascadeIds);
+  assert.equal(new Set(result.migrated.map((item) => item.newCascadeId)).size, 8);
+
+  const summary = new DatabaseSync(summaryPath, { readOnly: true });
+  try {
+    const lookup = summary.prepare('SELECT step_count FROM conversation_summaries WHERE conversation_id = ?');
+    for (const [i, item] of result.migrated.entries()) {
+      assert.ok(!params.cascadeIds.includes(item.newCascadeId));
+      assert.equal(item.stepCount, stepCounts[i]);
+      assert.equal(lookup.get(item.newCascadeId).step_count, item.stepCount);
+      assert.equal(item.resumeCommand, `agy --conversation ${item.newCascadeId}`);
+    }
+  } finally {
+    summary.close();
+  }
+});
+
+test('Partial clone and move receipts keep stable failure and warning codes separate from diagnostics', (t) => {
+  const { params, options, sourceDir } = createMigrationBatch(t, [2, 4, 0, 6]);
+  const [ok, running, empty, broken] = params.cascadeIds;
+  const missing = '55555555-5555-4555-8555-000000000005';
+  const directory = '55555555-5555-4555-8555-000000000006';
+  mkdirSync(join(sourceDir, `${directory}.db`));
+  const diagnostic = 'Private prompt C:/private/session.db\n    at rewrite (private.mjs:1:2)';
+  const db = new DatabaseSync(join(sourceDir, `${broken}.db`));
+  db.exec(`CREATE TRIGGER reject_rewrite BEFORE UPDATE ON trajectory_meta
+    BEGIN SELECT RAISE(ABORT, '${diagnostic}'); END;`);
+  db.close();
+
+  const rekeys = [];
+  const cacheStore = {
+    rekeyConversations(items) {
+      rekeys.push(...items);
+      throw new Error(diagnostic);
+    },
+  };
+  for (const mode of ['clone', 'move']) {
+    const result = migrateSessions(
+      { ...params, mode, cascadeIds: [...params.cascadeIds, missing, directory] },
+      { ...options, runningCascadeIds: [running], cacheStore }
+    );
+    assert.equal(result.ok, true);
+    assert.equal(result.migratedCount, 1);
+    assert.equal(result.failedCount, 5);
+    assert.deepEqual(result.migrated, result.results.filter((item) => item.ok));
+    assert.deepEqual(result.failed, result.results.filter((item) => !item.ok));
+    assert.deepEqual(result.failed.map((item) => [item.sourceCascadeId, item.errorCode]), [
+      [running, 'session_running'],
+      [empty, 'empty_session'],
+      [broken, 'migrate_failed'],
+      [missing, 'source_not_found'],
+      [directory, 'not_a_regular_file'],
+    ]);
+    assert.equal(result.failed.find((item) => item.sourceCascadeId === broken).error, diagnostic);
+    assert.equal(existsSync(join(sourceDir, `${ok}.db`)), mode === 'clone');
+    assert.equal(existsSync(join(sourceDir, `${broken}.db`)), true);
+    if (mode === 'clone') {
+      assert.equal(rekeys.length, 0);
+    } else {
+      assert.deepEqual(
+        rekeys.map((item) => [item.fromCascadeId, item.toCascadeId]),
+        [[ok, result.migrated[0].newCascadeId]]
+      );
+      assert.deepEqual(result.warnings, [`ledger_rekey_failed: ${diagnostic}`]);
+      assert.deepEqual(result.warningCodes, ['ledger_rekey_failed']);
+    }
+  }
+});
+
+test('Summary write failure rolls back the whole move, retains archives and skips ledger rekeying', (t) => {
+  const stepCounts = [2, 4];
+  const { params, options, sourceDir, targetRoot, summaryPath } = createMigrationBatch(t, stepCounts);
+  const db = new DatabaseSync(summaryPath);
+  db.exec(`CREATE TRIGGER reject_second BEFORE INSERT ON conversation_summaries WHEN NEW.step_count = 4
+    BEGIN SELECT RAISE(ABORT, 'Private title /private/summary.db'); END;`);
+  db.close();
+  const rekeys = [];
+  const cacheStore = { rekeyConversations: (items) => rekeys.push(...items) };
+  const result = migrateSessions({ ...params, mode: 'move' }, { ...options, cacheStore });
+  assert.equal(result.ok, false);
+  assert.equal(result.error, 'Private title /private/summary.db');
+  assert.equal(result.errorCode, 'summary_write_failed');
+  assert.deepEqual(result.migrated, []);
+  assert.deepEqual(result.failed, result.results);
+  assert.deepEqual(result.failed.map((item) => item.sourceCascadeId), params.cascadeIds);
+  for (const item of result.failed) {
+    assert.equal(item.errorCode, 'summary_write_failed');
+    assert.equal(item.error, result.error);
+  }
+  assert.deepEqual(rekeys, []);
+  const archiveDir = join(options.backupDir, 'archived-sources', 'desktop');
+  const archives = readdirSync(archiveDir);
+  for (const [i, cid] of params.cascadeIds.entries()) {
+    const archive = archives.find((name) => name.startsWith(`${cid}_`) && name.endsWith('.db'));
+    assert.ok(archive);
+    for (const path of [join(sourceDir, `${cid}.db`), join(archiveDir, archive)]) {
+      assert.equal(readLocalSqliteTrajectory(path, { cascadeId: cid })?.numTotalSteps, stepCounts[i]);
+    }
+  }
+  assert.deepEqual(readdirSync(join(targetRoot, 'conversations')), []);
+  assert.deepEqual(readdirSync(join(targetRoot, 'annotations')), []);
+  const summary = new DatabaseSync(summaryPath, { readOnly: true });
+  try {
+    assert.equal(summary.prepare('SELECT count(*) AS n FROM conversation_summaries').get().n, 0);
+  } finally {
+    summary.close();
+  }
+});
 
 test('Cross-client session migration clones CLI/Legacy-IDE/Desktop SQLite sessions safely with fork dedup and rolling backups', () => {
   const tempRoot = mkdtempSync(join(tmpdir(), 'ag-mig-test-'));
@@ -558,11 +698,13 @@ test('Cross-client session migration clones CLI/Legacy-IDE/Desktop SQLite sessio
       { geminiDir, backupDir }
     );
     assert.equal(nonRootMigRes.ok, false);
+    assert.equal(nonRootMigRes.errorCode, 'non_root_session');
     assert.equal(nonRootMigRes.migratedCount, 0);
     assert.equal(nonRootMigRes.results.length, 4);
     for (const r of nonRootMigRes.results) {
       assert.equal(r.ok, false);
       assert.equal(r.error, 'non_root_session');
+      assert.equal(r.errorCode, 'non_root_session');
     }
 
     // /fork session migrates cleanly instead of being rejected as a subagent
@@ -1400,6 +1542,7 @@ test('Session migration re-keys permanent SQLite ledger, blocks running/locked s
     assert.equal(blockedRun.ok, false);
     assert.equal(blockedRun.status, 409);
     assert.equal(blockedRun.error, 'source_locked');
+    assert.equal(blockedRun.errorCode, 'source_locked');
 
     // 2. Store lock guard blocks concurrent move with 409 store_locked
     const releaseCliLock = acquireStoreLock(cliRoot);
@@ -1411,6 +1554,7 @@ test('Session migration re-keys permanent SQLite ledger, blocks running/locked s
     assert.equal(blockedLock.ok, false);
     assert.equal(blockedLock.status, 409);
     assert.equal(blockedLock.error, 'store_locked');
+    assert.equal(blockedLock.errorCode, 'store_locked');
 
     // 3. Move parentCid -> Desktop while Desktop is open and CLI is idle: re-keys ledger & cleans nested subagent + history + sidecar
     const moveRes = migrateSessions(
@@ -1424,6 +1568,7 @@ test('Session migration re-keys permanent SQLite ledger, blocks running/locked s
     );
     assert.equal(moveRes.ok, true);
     const newParentCid = moveRes.results[0].newCascadeId;
+    assert.equal(moveRes.migrated[0].newCascadeId, newParentCid);
     assert.equal(ledgerStore.getCachedTrajectory(parentCid), undefined);
     assert.ok(ledgerStore.getCachedTrajectory(newParentCid));
     ledgerStore.clearCache({ liveCascadeIds: [newParentCid] });
@@ -1458,6 +1603,195 @@ test('Session migration re-keys permanent SQLite ledger, blocks running/locked s
     assert.equal(withBounds?.hasForeignOriginSteps, true);
     assert.ok(Number(withBounds?.maxForeignOriginStepIndex) >= 1);
   } finally {
+    clearSessionManagerScanCaches();
     rmSync(tempRoot, { recursive: true, force: true });
+  }
+});
+
+test('SessionMigrationCard Copy JSON receipt covers >6 items, 51+ multi-batch, partial failures, interrupted chunks, clipboard denial, stale reset, and strips sensitive strings', async () => {
+  const { document } = createMockDom();
+  const origDocument = globalThis.document;
+  const origWindow = globalThis.window;
+  globalThis.document = document;
+  globalThis.window = {
+    location: { origin: 'http://127.0.0.1:41234', href: 'http://127.0.0.1:41234/' },
+    addEventListener() {},
+    removeEventListener() {},
+  };
+
+  let setI18nLanguage;
+  try {
+    const [
+      { SessionMigrationCard, buildSessionMigrationReceipt },
+      i18nMod,
+    ] = await Promise.all([
+      import('../src/components/settings/SessionMigrationCard.js'),
+      import('../src/i18n/index.js'),
+    ]);
+    setI18nLanguage = i18nMod.setI18nLanguage;
+    setI18nLanguage('zh-CN');
+
+    // Pure helper sanitizes error codes & omits titles/prompts/paths/raw exceptions
+    const pureReceipt = buildSessionMigrationReceipt({
+      mode: 'clone',
+      sourceClient: 'desktop',
+      targetClient: 'cli',
+      errorCode: 'store_locked',
+      backupPath: 'C:\\Users\\secret\\backup',
+      warningCodes: ['ledger_rekey_failed', 'C:\\unsafe\\raw warning'],
+      requestedCascadeIds: ['cid-1', 'cid-2', 'cid-3'],
+      results: [
+        {
+          ok: true,
+          sourceCascadeId: 'cid-1',
+          newCascadeId: 'new-1',
+          stepCount: 42,
+          title: 'SUPER SECRET TITLE',
+          resumeCommand: 'agy --resume new-1',
+        },
+        {
+          ok: false,
+          sourceCascadeId: 'cid-2',
+          error: 'ENOENT: C:\\Users\\secret\\cid-2.db stack trace',
+          errorCode: 'source_db_missing',
+        },
+      ],
+    });
+    assert.deepEqual(pureReceipt, {
+      mode: 'clone',
+      sourceClient: 'desktop',
+      targetClient: 'cli',
+      migratedCount: 1,
+      failedCount: 1,
+      unresolvedCount: 1,
+      warningCodes: ['ledger_rekey_failed'],
+      results: [
+        { sourceCascadeId: 'cid-1', newCascadeId: 'new-1', stepCount: 42, status: 'migrated' },
+        { sourceCascadeId: 'cid-2', status: 'failed', errorCode: 'source_db_missing' },
+        { sourceCascadeId: 'cid-3', status: 'unresolved', errorCode: 'store_locked' },
+      ],
+    });
+    const pureJson = JSON.stringify(pureReceipt);
+    assert.equal(pureJson.includes('SECRET'), false);
+    assert.equal(pureJson.includes('C:\\\\Users'), false);
+
+    // 53-session multi-batch UI flow: chunk 1 (50 items -> 49 migrated + 1 failed), chunk 2 throws mid-way -> 3 unresolved
+    const sessions = Array.from({ length: 53 }, (_, i) => ({
+      cascadeId: `src-${String(i + 1).padStart(2, '0')}`,
+      title: `Secret Session Title #${i + 1}`,
+      stepCount: i + 10,
+      lastModifiedMs: 1_796_000_000_000 - i * 1000,
+      isRunning: false,
+    }));
+    const catalog = {
+      available: true,
+      clients: [
+        { id: 'desktop', exists: true, canBeSource: true, canBeTarget: true, sessionCount: 53 },
+        { id: 'cli', exists: true, canBeSource: true, canBeTarget: true, sessionCount: 0 },
+      ],
+      sessionsByClient: {
+        desktop: sessions,
+        cli: [],
+      },
+      desktopProjects: [{ projectId: 'outside-of-project', name: '', isOutsideProject: true }],
+    };
+
+    const copiedTexts = [];
+    let allowCopy = false;
+    let batchCall = 0;
+    const card = SessionMigrationCard({
+      loadCatalog: async () => catalog,
+      copyText: async (text) => {
+        if (!allowCopy) return false;
+        copiedTexts.push(text);
+        return true;
+      },
+      runMigrate: async (payload) => {
+        batchCall += 1;
+        if (batchCall === 1) {
+          const results = payload.cascadeIds.map((cid, idx) =>
+            idx === 49
+              ? {
+                  ok: false,
+                  sourceCascadeId: cid,
+                  error: 'C:\\Users\\alice\\secret\\fail.db: disk error',
+                  errorCode: 'summary_write_failed',
+                }
+              : {
+                  ok: true,
+                  sourceCascadeId: cid,
+                  newCascadeId: `dst-${cid}`,
+                  stepCount: idx + 1,
+                  resumeCommand: `agy --resume dst-${cid}`,
+                }
+          );
+          return {
+            ok: true,
+            mode: payload.mode,
+            sourceClient: payload.sourceClient,
+            targetClient: payload.targetClient,
+            migratedCount: 49,
+            failedCount: 1,
+            warningCodes: ['ledger_rekey_failed'],
+            warnings: ['ledger_rekey_failed: C:\\Users\\alice\\secret'],
+            results,
+          };
+        }
+        throw new Error('network dropped at C:\\Users\\alice\\pipe');
+      },
+    });
+
+    await card.refs.ensureLoaded();
+    const selectAllBtn = card.el.querySelector('.smig-toggle-all-btn');
+    assert.ok(selectAllBtn, 'Select all button rendered');
+    selectAllBtn.dispatchEvent({ type: 'click', stopPropagation() {}, preventDefault() {} });
+    const migrateBtn = card.el.querySelector('.smig-migrate-btn');
+    assert.ok(migrateBtn, 'Migrate action button rendered');
+    migrateBtn.dispatchEvent({ type: 'click', stopPropagation() {}, preventDefault() {} });
+    await new Promise((r) => setTimeout(r, 30));
+
+    // Only 6 individual resume buttons rendered, while Copy JSON button exports all 53 items
+    assert.equal(card.el.querySelectorAll('.smig-cmd-row').length, 6);
+    const copyReceiptBtn = card.el.querySelector('.smig-copy-receipt-btn');
+    assert.ok(copyReceiptBtn, 'Copy JSON receipt button rendered');
+    assert.equal(copyReceiptBtn.textContent.trim(), '复制 JSON');
+
+    // Clipboard denial keeps label unchanged without throwing
+    copyReceiptBtn.dispatchEvent({ type: 'click', stopPropagation() {}, preventDefault() {} });
+    await new Promise((r) => setTimeout(r, 15));
+    assert.equal(copiedTexts.length, 0);
+    assert.equal(copyReceiptBtn.textContent.trim(), '复制 JSON');
+
+    // Clipboard allowed copies complete 53-item sanitized JSON receipt
+    allowCopy = true;
+    copyReceiptBtn.dispatchEvent({ type: 'click', stopPropagation() {}, preventDefault() {} });
+    await new Promise((r) => setTimeout(r, 15));
+    assert.equal(copiedTexts.length, 1);
+    const parsed = JSON.parse(copiedTexts[0]);
+    assert.equal(parsed.mode, 'move');
+    assert.equal(parsed.sourceClient, 'desktop');
+    assert.equal(parsed.targetClient, 'cli');
+    assert.equal(parsed.migratedCount, 49);
+    assert.equal(parsed.failedCount, 1);
+    assert.equal(parsed.unresolvedCount, 3);
+    assert.equal(parsed.results.length, 53);
+    assert.deepEqual(parsed.warningCodes, ['ledger_rekey_failed']);
+    assert.equal(parsed.results[49].status, 'failed');
+    assert.equal(parsed.results[49].errorCode, 'summary_write_failed');
+    assert.equal(parsed.results[52].status, 'unresolved');
+    assert.equal(parsed.results[52].errorCode, 'request_failed');
+    assert.equal(copiedTexts[0].includes('Secret Session Title'), false);
+    assert.equal(copiedTexts[0].includes('C:\\\\Users\\\\alice'), false);
+    assert.equal(card.el.querySelector('.smig-copy-receipt-btn').textContent.trim(), '已复制');
+
+    // Stale endpoint reset clears result box & receipt
+    card.refs.markStale();
+    assert.equal(card.el.querySelector('.smig-copy-receipt-btn'), null);
+
+    card.destroy();
+  } finally {
+    globalThis.document = origDocument;
+    globalThis.window = origWindow;
+    setI18nLanguage?.('zh-CN');
   }
 });

@@ -1252,6 +1252,7 @@ export const I18N_MESSAGES_VI_VN = Object.freeze({
   'settings.oth.proxySystemMissing': 'Không tìm thấy proxy hệ thống đang hoạt động. Hãy bật ứng dụng proxy hoặc chuyển sang chế độ Thủ công',
   'settings.oth.proxyServerLabel': 'Máy chủ Proxy',
   'settings.oth.proxyProtocolAria': 'Giao thức Proxy',
+  'settings.oth.proxyProbeTargetAria': 'Dịch vụ đích kiểm tra',
   'settings.oth.proxyHostPlaceholder': '127.0.0.1 (hoặc dán URL đầy đủ)',
   'settings.oth.proxyPortPlaceholder': 'Cổng',
   'settings.oth.proxyBypassLabel': 'Danh sách bỏ qua (phân tách bằng dấu phẩy)',

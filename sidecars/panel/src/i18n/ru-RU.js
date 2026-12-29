@@ -1252,6 +1252,7 @@ export const I18N_MESSAGES_RU_RU = Object.freeze({
   'settings.oth.proxySystemMissing': 'Активный системный прокси не обнаружен. Включите клиент прокси или переключитесь в ручной режим',
   'settings.oth.proxyServerLabel': 'Прокси-сервер',
   'settings.oth.proxyProtocolAria': 'Протокол прокси',
+  'settings.oth.proxyProbeTargetAria': 'Целевой сервис проверки',
   'settings.oth.proxyHostPlaceholder': '127.0.0.1 (или вставьте полный URL)',
   'settings.oth.proxyPortPlaceholder': 'Порт',
   'settings.oth.proxyBypassLabel': 'Список исключений (через запятую)',

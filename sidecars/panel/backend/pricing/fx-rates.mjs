@@ -35,6 +35,7 @@ const FX_FETCH_TIMEOUT_MS = 6000;
 const FX_MAX_REASONABLE_RATE = 1_000_000;
 
 const ALLOWED_FX_HOSTS = new Set(['api.frankfurter.dev', 'open.er-api.com']);
+const FX_RATE_SOURCES = new Set(['builtin', 'frankfurter', 'er-api', 'mixed']);
 const TRACKED_NON_USD_CODES = Object.freeze(
   SUPPORTED_CURRENCY_CODES.filter((code) => code !== 'USD')
 );
@@ -211,6 +212,7 @@ export function createFxRatesManager({
     isSyncing: false,
     lastError: null,
     rates: {},
+    byCode: {},
     inFlight: null,
   };
 
@@ -222,19 +224,42 @@ export function createFxRatesManager({
     const rates = sanitizeFxRatesMap(cached.rates);
     if (Object.keys(rates).length === 0) return;
     const src = String(cached.source || '').trim();
-    state.source =
-      src === 'frankfurter' || src === 'er-api' || src === 'mixed' ? src : 'frankfurter';
+    state.source = FX_RATE_SOURCES.has(src) ? src : 'mixed';
     state.date = normalizeIsoDate(cached.date);
-    state.fetchedAtMs = Number.isFinite(Number(cached.fetchedAtMs)) ? Number(cached.fetchedAtMs) : 0;
+    const fetchedAtMs = Number(cached.fetchedAtMs ?? cached.updatedAtMs);
+    state.fetchedAtMs = Number.isFinite(fetchedAtMs) ? fetchedAtMs : 0;
     state.rates = rates;
+    for (const code of Object.keys(rates)) {
+      const entry = cached.byCode?.[code];
+      // 旧缓存只记录整体来源，不能据币种或汇率数值反推供应商。
+      const { source, date } = FX_RATE_SOURCES.has(entry?.source) ? entry : state;
+      state.byCode[code] = { source, date: source === 'builtin' ? null : normalizeIsoDate(date) };
+    }
+  }
+
+  function getFreshUntilMs() {
+    return state.source !== 'builtin' && state.fetchedAtMs > 0 ? state.fetchedAtMs + ttlMs : null;
+  }
+
+  function getRateMetadata() {
+    const byCode = {};
+    for (const code of SUPPORTED_CURRENCY_CODES) {
+      const entry = state.byCode[code];
+      byCode[code] = entry ? { ...entry } : { source: 'builtin', date: null };
+    }
+    return {
+      source: state.source,
+      date: state.date,
+      fetchedAtMs: state.fetchedAtMs,
+      freshUntilMs: getFreshUntilMs(),
+      byCode,
+    };
   }
 
   function getStatus() {
     ensureLoadedFromDisk();
     return {
-      source: state.source,
-      date: state.date,
-      fetchedAtMs: state.fetchedAtMs,
+      ...getRateMetadata(),
       isSyncing: Boolean(state.isSyncing),
       lastError: state.lastError || null,
       rates: {
@@ -253,7 +278,8 @@ export function createFxRatesManager({
     if (state.inFlight) return state.inFlight;
     const now = nowFn();
     if (!force) {
-      if (state.fetchedAtMs > 0 && now - state.fetchedAtMs < ttlMs) {
+      const freshUntilMs = getFreshUntilMs();
+      if (freshUntilMs !== null && now < freshUntilMs) {
         return getStatus();
       }
       if (state.lastAttemptMs > 0 && now - state.lastAttemptMs < retryCooldownMs) {
@@ -297,37 +323,28 @@ export function createFxRatesManager({
 
       try {
         if (primaryRes || fallbackRes) {
-          const mergedRates = {
-            ...(fallbackRes?.rates || {}),
-            ...(primaryRes?.rates || {}),
-          };
-          const usedBoth = Boolean(
-            primaryRes &&
-              fallbackRes &&
-              TRACKED_NON_USD_CODES.some(
-                (code) => primaryRes.rates[code] === undefined && fallbackRes.rates[code] !== undefined
-              )
-          );
-          const nextSource = usedBoth
-            ? 'mixed'
-            : primaryRes
-              ? 'frankfurter'
-              : 'er-api';
-          const nextDate = primaryRes?.date || fallbackRes?.date || null;
-          const fetchedAtMs = nowFn();
+          const mergedRates = {};
+          const byCode = {};
+          let usedFallback = false;
+          for (const code of TRACKED_NON_USD_CODES) {
+            const provider = primaryRes?.rates[code] !== undefined ? primaryRes : fallbackRes;
+            if (provider?.rates[code] === undefined) continue;
+            mergedRates[code] = provider.rates[code];
+            byCode[code] = { source: provider.source, date: provider.date };
+            if (provider === fallbackRes) usedFallback = true;
+          }
 
-          state.source = nextSource;
-          state.date = nextDate;
-          state.fetchedAtMs = fetchedAtMs;
+          state.source = primaryRes && usedFallback ? 'mixed' : (primaryRes || fallbackRes).source;
+          state.date = primaryRes?.date || fallbackRes?.date || null;
+          state.fetchedAtMs = nowFn();
           state.rates = mergedRates;
+          state.byCode = byCode;
           state.lastError = null;
 
           saveJsonFn(cacheFile, {
             version: 1,
             base: 'USD',
-            source: nextSource,
-            date: nextDate,
-            fetchedAtMs,
+            ...getRateMetadata(),
             rates: mergedRates,
           });
         } else {

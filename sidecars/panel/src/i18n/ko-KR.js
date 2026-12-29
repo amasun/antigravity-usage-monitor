@@ -1211,6 +1211,7 @@ export const I18N_MESSAGES_KO_KR = Object.freeze({
   "settings.oth.proxySystemMissing": "활성화된 시스템 프록시를 찾을 수 없습니다. 프록시 앱을 확인하거나 수동 모드를 사용하세요",
   "settings.oth.proxyServerLabel": "프록시 서버",
   "settings.oth.proxyProtocolAria": "프록시 프로토콜",
+  "settings.oth.proxyProbeTargetAria": "연결 테스트 대상 서비스",
   "settings.oth.proxyHostPlaceholder": "127.0.0.1 (전체 URL 붙여넣기 지원)",
   "settings.oth.proxyPortPlaceholder": "포트",
   "settings.oth.proxyBypassLabel": "우회 목록 (쉼표로 구분)",
