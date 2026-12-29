@@ -16,6 +16,7 @@ import { UUID_FILE_RE, pickReadOnlySqliteOpts } from './native-summary.mjs';
 import { toUint8Array } from '../proto-wire.mjs';
 import { decodeProtoGeneratorMeta, decodeProtoTrajectoryMetadataSlice } from './native-metadata.mjs';
 import { extractActiveBackgroundTasks } from '../../metrics/activity.mjs';
+import { inspectLiveTailOwnRunState } from '../../metrics/measurement.mjs';
 
 export const ACTIVE_TASK_STEP_STATUS_NUMS = new Set([1, 2, 8, 9, 11]);
 
@@ -761,4 +762,197 @@ export function resolveLocalSideQuestionSqliteRunProbe({
     return sqProbe;
   }
   return null;
+}
+
+export function detectSideQuestionScanMeta({
+  cidLower,
+  sqParentInfo,
+  item,
+  localSum,
+  cached,
+  reqLower,
+  nowSweepMs,
+}) {
+  const isSideQuestion = Boolean(
+    sqParentInfo ||
+      item?.isSideQuestion ||
+      Number(item?.trajectoryType) === 22 ||
+      item?.trajectoryType === 'CORTEX_TRAJECTORY_TYPE_SIDE_QUESTION' ||
+      localSum?.isSideQuestion ||
+      Number(localSum?.trajectoryType) === 22 ||
+      cached?.isSideQuestion ||
+      cached?.subagentSpec?.typeName === 'side_question'
+  );
+  const sqParentLower = isSideQuestion
+    ? String(
+        sqParentInfo?.parentConversationId ||
+          cached?.rootConversationId ||
+          cached?.parentConversationId ||
+          ''
+      )
+        .trim()
+        .toLowerCase()
+    : '';
+  const needsSideQuestionFreshDisk = Boolean(
+    isSideQuestion &&
+      (!cached ||
+        (reqLower && sqParentLower === reqLower) ||
+        isRpcPromotedSideQuestion(cidLower, nowSweepMs))
+  );
+  return { isSideQuestion, needsSideQuestionFreshDisk };
+}
+
+export function applyFirstPassSideQuestionRunningState(
+  conv,
+  cidLower,
+  rawSteps,
+  resolvedLastModMs,
+  isRemote
+) {
+  if (
+    isRemote ||
+    conv.killed ||
+    conv.inSummaries ||
+    !conv.isSideQuestion ||
+    conv.status === 'CASCADE_RUN_STATUS_RUNNING'
+  ) {
+    return;
+  }
+  const nowEvalMs = Date.now();
+  const latestTouchMs = Math.max(conv.diskMtimeMs || 0, resolvedLastModMs || 0);
+  if (!(latestTouchMs > 0) || nowEvalMs - latestTouchMs > SIDE_QUESTION_STALE_RUNNING_MAX_AGE_MS) {
+    return;
+  }
+  const sqTail = inspectLiveTailOwnRunState(rawSteps, {
+    nowMs: nowEvalMs,
+    pendingGraceMs: SIDE_QUESTION_PENDING_USER_INPUT_MAX_AGE_MS,
+  });
+  if (
+    (sqTail.state === 'active' ||
+      sqTail.state === 'pending_user_input' ||
+      sqTail.state === 'pending_tool') &&
+    !isSideQuestionSqlProbeSuppressed(cidLower, conv.dbPath, conv.diskFileSig, sqTail.lastIdx)
+  ) {
+    if (sqTail.state === 'pending_tool' && conv.dbPath && conv.diskFileSig) {
+      cacheLocalSideQuestionRunningProbe(cidLower, conv.dbPath, conv.diskFileSig, {
+        state: 'pending_tool',
+        lastOwnStepIdx: sqTail.lastIdx,
+        createdAtMs: sqTail.refMs || latestTouchMs,
+      });
+    }
+    conv.status = 'CASCADE_RUN_STATUS_RUNNING';
+    conv.sideQuestionInferredRunning = true;
+    conv.sideQuestionInferredStepIdx = sqTail.lastIdx;
+  }
+}
+
+export function selectLocalLiveTailCandidates({
+  rawConversations,
+  getEntry,
+  reqLower,
+  nowMs,
+  isInCooldown,
+  maxConvs,
+  maxSpeculativeSide,
+  maxTailSteps,
+}) {
+  const targetReqLower = String(reqLower || '').trim().toLowerCase();
+  const parentRawStepCountByLower = new Map();
+  const rootGroupModMsByLower = new Map();
+  for (let i = 0; i < rawConversations.length; i += 1) {
+    const c = rawConversations[i];
+    if (!c) continue;
+    const lower = String(c.cascadeId || '').trim().toLowerCase();
+    if (!lower) continue;
+    const modMs = Number(c.lastModifiedMs || 0);
+    if (!c.isSubagent && !c.isSideQuestion) {
+      const cachedRoot = typeof getEntry === 'function' ? getEntry(c.cascadeId) : null;
+      parentRawStepCountByLower.set(
+        lower,
+        Math.max(
+          0,
+          Math.floor(Number(c.rawStepCount || 0)),
+          Math.floor(Number(cachedRoot?.rawStepCount || 0))
+        )
+      );
+      if (!c.killed) {
+        const prevMod = rootGroupModMsByLower.get(lower) ?? -1;
+        if (modMs > prevMod) rootGroupModMsByLower.set(lower, modMs);
+      }
+    } else if (!c.killed) {
+      const rootKey = String(c.rootConversationId || c.parentConversationId || '')
+        .trim()
+        .toLowerCase();
+      if (rootKey && rootKey !== lower) {
+        const prevMod = rootGroupModMsByLower.get(rootKey) ?? -1;
+        if (modMs > prevMod) rootGroupModMsByLower.set(rootKey, modMs);
+      }
+    }
+  }
+  let autoFocusRootLower = '';
+  let autoFocusRootModMs = -1;
+  for (const [rootLower, groupModMs] of rootGroupModMsByLower.entries()) {
+    if (!parentRawStepCountByLower.has(rootLower)) continue;
+    if (groupModMs >= autoFocusRootModMs) {
+      autoFocusRootModMs = groupModMs;
+      autoFocusRootLower = rootLower;
+    }
+  }
+  const effectiveFocusLower = targetReqLower || autoFocusRootLower;
+
+  const candidates = [];
+  const speculativeSideCandidates = [];
+  for (let i = 0; i < rawConversations.length; i += 1) {
+    const conv = rawConversations[i];
+    if (!conv || conv.killed) continue;
+    if (conv.isBackgroundTaskOnly || conv.isCloud) continue;
+    if (conv.appSource === 'cli' && !conv.inSummaries) continue;
+    const cid = String(conv.cascadeId || '').trim();
+    if (!cid) continue;
+    const cidLower = cid.toLowerCase();
+    if (typeof isInCooldown === 'function' && isInCooldown(cidLower, nowMs)) continue;
+    const parentOrRoot = String(conv.rootConversationId || conv.parentConversationId || '')
+      .trim()
+      .toLowerCase();
+    const isTrackedRpcSide = Boolean(conv.isSideQuestion && isRpcPromotedSideQuestion(cidLower, nowMs));
+    if (conv.status === 'CASCADE_RUN_STATUS_RUNNING' || isTrackedRpcSide) {
+      const priority =
+        effectiveFocusLower && cidLower === effectiveFocusLower
+          ? 0
+          : effectiveFocusLower && parentOrRoot === effectiveFocusLower
+            ? 1
+            : 2;
+      candidates.push({ conv, cid, cidLower, priority, isSpeculative: false });
+    } else if (
+      conv.isSideQuestion &&
+      !conv.inSummaries &&
+      effectiveFocusLower &&
+      (cidLower === effectiveFocusLower || parentOrRoot === effectiveFocusLower)
+    ) {
+      const cached = typeof getEntry === 'function' ? getEntry(cid) : null;
+      const baseStepCount = Math.max(
+        0,
+        Math.floor(Number(conv.rawStepCount || 0)),
+        Math.floor(Number(cached?.rawStepCount || 0))
+      );
+      const parentRawSteps = parentRawStepCountByLower.get(parentOrRoot) ?? Infinity;
+      if (baseStepCount > 0 || parentRawSteps <= maxTailSteps) {
+        speculativeSideCandidates.push({ conv, cid, cidLower, priority: 3, isSpeculative: true });
+      }
+    }
+  }
+  if (candidates.length === 0 && speculativeSideCandidates.length === 0) return [];
+  candidates.sort((a, b) => {
+    if (a.priority !== b.priority) return a.priority - b.priority;
+    return Number(b.conv.lastModifiedMs || 0) - Number(a.conv.lastModifiedMs || 0);
+  });
+  const selected = candidates.slice(0, maxConvs);
+  const remainingSlots = Math.min(maxSpeculativeSide, maxConvs - selected.length);
+  if (remainingSlots > 0 && speculativeSideCandidates.length > 0) {
+    speculativeSideCandidates.sort(
+      (a, b) => Number(b.conv.lastModifiedMs || 0) - Number(a.conv.lastModifiedMs || 0)
+    );
+    selected.push(...speculativeSideCandidates.slice(0, remainingSlots));
+  }
+  return selected;
 }

@@ -213,6 +213,10 @@
       "wave": 4,
       "loader": "native"
     },
+    "backend/cli/usage-render-copy.mjs": {
+      "wave": 4,
+      "loader": "native"
+    },
     "backend/cli/usage-render.mjs": {
       "wave": 4,
       "loader": "native"
@@ -974,6 +978,7 @@
     "backend/cli/statusline.mjs",
     "backend/cli/usage-dataset.mjs",
     "backend/cli/usage-report.mjs",
+    "backend/cli/usage-render-copy.mjs",
     "backend/cli/usage-render.mjs",
     "backend/api/local-files.mjs",
     "backend/host/vscode-support.mjs",

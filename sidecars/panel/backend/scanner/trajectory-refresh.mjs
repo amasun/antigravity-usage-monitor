@@ -47,13 +47,7 @@ import {
   extractSwarmMetaFromSteps,
   isParkedOnSwarmWait,
 } from '../metrics/activity.mjs';
-import { inspectLiveTailOwnRunState } from '../metrics/measurement.mjs';
-import {
-  SIDE_QUESTION_PENDING_USER_INPUT_MAX_AGE_MS,
-  SIDE_QUESTION_STALE_RUNNING_MAX_AGE_MS,
-  cacheLocalSideQuestionRunningProbe,
-  isSideQuestionSqlProbeSuppressed,
-} from '../storage/sqlite/native-live.mjs';
+import { applyFirstPassSideQuestionRunningState } from '../storage/sqlite/native-live.mjs';
 import { extractModelSteps } from '../metrics/model-steps.mjs';
 import {
   findTranscriptPath,
@@ -735,48 +729,7 @@ export function createTrajectoryBatchFetcher({
               conv.isBackgroundTaskOnly = true;
               conv.activeBackgroundTasks = detectedBgTasks.map((t) => t.step);
             }
-            if (
-              !isRemote &&
-              !conv.killed &&
-              !conv.inSummaries &&
-              conv.isSideQuestion &&
-              conv.status !== 'CASCADE_RUN_STATUS_RUNNING'
-            ) {
-              const nowEvalMs = Date.now();
-              const latestTouchMs = Math.max(conv.diskMtimeMs || 0, resolvedLastModMs || 0);
-              if (
-                latestTouchMs > 0 &&
-                nowEvalMs - latestTouchMs <= SIDE_QUESTION_STALE_RUNNING_MAX_AGE_MS
-              ) {
-                const sqTail = inspectLiveTailOwnRunState(rawSteps, {
-                  nowMs: nowEvalMs,
-                  pendingGraceMs: SIDE_QUESTION_PENDING_USER_INPUT_MAX_AGE_MS,
-                });
-                if (
-                  (sqTail.state === 'active' ||
-                    sqTail.state === 'pending_user_input' ||
-                    sqTail.state === 'pending_tool') &&
-                  !isSideQuestionSqlProbeSuppressed(
-                    cidLower,
-                    conv.dbPath,
-                    conv.diskFileSig,
-                    sqTail.lastIdx
-                  )
-                ) {
-                  if (sqTail.state === 'pending_tool' && conv.dbPath && conv.diskFileSig) {
-                    cacheLocalSideQuestionRunningProbe(cidLower, conv.dbPath, conv.diskFileSig, {
-                      state: 'pending_tool',
-                      lastOwnStepIdx: sqTail.lastIdx,
-                      createdAtMs: sqTail.refMs || latestTouchMs,
-                    });
-                  }
-                  conv.status = 'CASCADE_RUN_STATUS_RUNNING';
-                  conv.sideQuestionInferredRunning = true;
-                  conv.sideQuestionInferredStepIdx = sqTail.lastIdx;
-                }
-              }
-            }
-            const isRunningAfterBg = conv.status === 'CASCADE_RUN_STATUS_RUNNING';
+            applyFirstPassSideQuestionRunningState(conv, cidLower, rawSteps, resolvedLastModMs, isRemote);
             const hasActiveBgTasks =
               detectedBgTasks.length > 0 ||
               (Array.isArray(conv.activeBackgroundTasks) && conv.activeBackgroundTasks.length > 0);

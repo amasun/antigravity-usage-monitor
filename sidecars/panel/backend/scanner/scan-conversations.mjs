@@ -31,6 +31,8 @@ import {
   lsScanCanYieldMacrotask,
   lsScanCreateTimeSliceYielder,
   lsScanYieldMacrotask,
+  partitionProgressiveLocalQueue,
+  promoteDeferredAncestors,
   resetLocalCacheRebuildState,
   scheduleScannerBackgroundDrain,
 } from './background-drain.mjs';
@@ -45,7 +47,7 @@ import {
   sqliteReconciledInputSigMap,
 } from './incremental-activity.mjs';
 import {
-  isRpcPromotedSideQuestion,
+  detectSideQuestionScanMeta,
   resolveLocalSideQuestionSqliteRunProbe,
 } from '../storage/sqlite/native-live.mjs';
 import {
@@ -352,35 +354,19 @@ export async function enumerateAndSyncConversations({
     let cached = getEntry(cascadeId);
     const diskFiles = diskConvMap.get(cidLower) || [];
     const sqParentInfo = mergedSideQuestionParents[cidLower] || null;
-    const isSideQuestion = Boolean(
-      sqParentInfo ||
-        item?.isSideQuestion ||
-        Number(item?.trajectoryType) === 22 ||
-        item?.trajectoryType === 'CORTEX_TRAJECTORY_TYPE_SIDE_QUESTION' ||
-        localSum?.isSideQuestion ||
-        Number(localSum?.trajectoryType) === 22 ||
-        cached?.isSideQuestion ||
-        cached?.subagentSpec?.typeName === 'side_question'
-    );
-    const sqParentLower = isSideQuestion
-      ? String(
-          sqParentInfo?.parentConversationId ||
-            cached?.rootConversationId ||
-            cached?.parentConversationId ||
-            ''
-        )
-          .trim()
-          .toLowerCase()
-      : '';
+    const { isSideQuestion, needsSideQuestionFreshDisk } = detectSideQuestionScanMeta({
+      cidLower,
+      sqParentInfo,
+      item,
+      localSum,
+      cached,
+      reqLower,
+      nowSweepMs,
+    });
     const needsFreshDiskInfo =
       forceRefresh ||
       cidLower === reqLower ||
-      Boolean(
-        isSideQuestion &&
-          (!cached ||
-            (reqLower && sqParentLower === reqLower) ||
-            isRpcPromotedSideQuestion(cidLower, nowSweepMs))
-      ) ||
+      needsSideQuestionFreshDisk ||
       Boolean(cached?.wasRunning || item?.notFullyIdle || localSum?.notFullyIdle) ||
       item?.status === 'CASCADE_RUN_STATUS_RUNNING' ||
       localSum?.status === 'CASCADE_RUN_STATUS_RUNNING';
@@ -1000,74 +986,27 @@ export async function enumerateAndSyncConversations({
     }
     fetchQueue = [...priorityConvs, ...backgroundConvs];
   } else if (useProgressiveLocal && toFetch.length > 0) {
-    const priorityConvs = [];
-    const nonPriorityConvs = [];
-    for (const conv of toFetch) {
-      const lowerCid = conv.cascadeId.toLowerCase();
-      const parentLower = String(conv.parentConversationId || '').toLowerCase();
-      const rootLower = String(conv.rootConversationId || '').toLowerCase();
-      const isPriority =
-        conv.status === 'CASCADE_RUN_STATUS_RUNNING' ||
-        lowerCid === reqLower ||
-        lowerCid === contextTelemetryCascadeId ||
-        lowerCid === selectedRootId ||
-        Boolean(parentLower && parentLower === selectedRootId) ||
-        Boolean(rootLower && rootLower === selectedRootId);
-      if (isPriority) {
-        priorityConvs.push(conv);
-      } else {
-        nonPriorityConvs.push(conv);
-      }
-    }
-    const drainAlreadyRunning =
-      Boolean(activeLocalBackgroundDrain) && localRebuildState.generation === scanGeneration;
-    if (drainAlreadyRunning) {
-      fetchQueue = priorityConvs;
-      deferredConvs = nonPriorityConvs;
-    } else if (nonPriorityConvs.length > LS_SCAN_FOREGROUND_BUDGET) {
-      fetchQueue = [
-        ...priorityConvs,
-        ...nonPriorityConvs.slice(0, LS_SCAN_FOREGROUND_BUDGET),
-      ];
-      deferredConvs = nonPriorityConvs.slice(LS_SCAN_FOREGROUND_BUDGET);
-    } else {
-      fetchQueue = toFetch;
-    }
-    for (const dc of deferredConvs) {
-      deferredCidSet.add(dc.cascadeId.toLowerCase());
-    }
+    ({ fetchQueue, deferredConvs } = partitionProgressiveLocalQueue({
+      toFetch,
+      reqLower,
+      contextTelemetryCascadeId,
+      selectedRootId,
+      scanGeneration,
+      foregroundBudget: LS_SCAN_FOREGROUND_BUDGET,
+      deferredCidSet,
+    }));
   }
 
   await fetchTrajectoryBatch(fetchQueue, { shouldAbort: fgShouldAbort });
 
-  if (deferredCidSet.size > 0 && reqLower && !isStaleLocalGeneration()) {
-    const rawByLower = new Map(rawConversations.map((c) => [c.cascadeId.toLowerCase(), c]));
-    const visitedAnc = new Set([reqLower]);
-    let frontier = [rawByLower.get(reqLower)].filter(Boolean);
-    for (let hop = 0; hop < 8 && frontier.length > 0 && deferredCidSet.size > 0; hop++) {
-      if (isStaleLocalGeneration()) break;
-      const promotedBatch = [];
-      const nextFrontier = [];
-      for (const cur of frontier) {
-        for (const rawAnc of [cur.parentConversationId, cur.rootConversationId]) {
-          const cleanAnc = String(rawAnc || '').trim().toLowerCase();
-          if (!cleanAnc || visitedAnc.has(cleanAnc)) continue;
-          visitedAnc.add(cleanAnc);
-          const ancConv = rawByLower.get(cleanAnc);
-          if (!ancConv) continue;
-          nextFrontier.push(ancConv);
-          if (deferredCidSet.has(cleanAnc)) {
-            deferredCidSet.delete(cleanAnc);
-            promotedBatch.push(ancConv);
-          }
-        }
-      }
-      if (promotedBatch.length > 0) {
-        await fetchTrajectoryBatch(promotedBatch, { shouldAbort: fgShouldAbort });
-      }
-      frontier = nextFrontier;
-    }
-  }
+  await promoteDeferredAncestors({
+    rawConversations,
+    deferredCidSet,
+    reqLower,
+    isStaleLocalGeneration,
+    fetchTrajectoryBatch,
+    shouldAbort: fgShouldAbort,
+  });
 
   const reconcileParentSubagentRefs = createParentSubagentReconciler({
     rawConversations,
