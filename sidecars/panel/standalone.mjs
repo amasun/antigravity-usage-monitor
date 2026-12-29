@@ -8,6 +8,7 @@
  * - `node sidecars/panel/standalone.mjs --host 0.0.0.0 --port 8787 --token <secret>`（带访问令牌保护）
  */
 
+import { parseArgs } from 'node:util';
 import { isDirectEntryScript } from './backend/core/paths.mjs';
 
 function applyPreImportEnvOverrides(argv) {
@@ -43,7 +44,40 @@ function applyPreImportEnvOverrides(argv) {
   }
 }
 
+async function runLedgerBackupCli(args) {
+  try {
+    const { values } = parseArgs({
+      args,
+      options: {
+        out: { type: 'string' },
+        'data-dir': { type: 'string' },
+        help: { type: 'boolean', short: 'h' },
+      },
+    });
+    if (values.help) {
+      console.log([
+        'Usage: node standalone.mjs backup-ledger --out <dir> [--data-dir <dir>]',
+        '  --out <dir>       New directory for the standalone trajectory_store.sqlite snapshot',
+        '  --data-dir <dir>  Source directory (defaults to the panel data directory)',
+        '  -h, --help        Show this help message',
+      ].join('\n'));
+      return null;
+    }
+    const dataDir = values['data-dir'];
+    if (dataDir !== undefined && !dataDir.trim()) throw new Error('Missing value for --data-dir');
+
+    const { backupTrajectoryLedgerSnapshot } = await import('./backend/storage/ledger/read.mjs');
+    const { sourcePath, ...receipt } = backupTrajectoryLedgerSnapshot({ dataDir, outputDir: values.out });
+    console.log(JSON.stringify({ ok: true, ...receipt }));
+  } catch (err) {
+    console.error(JSON.stringify({ ok: false, code: err.code || 'LEDGER_BACKUP_FAILED', error: err.message }));
+    process.exitCode = 1;
+  }
+  return null;
+}
+
 export async function runStandaloneCli(argv = process.argv.slice(2)) {
+  if (argv[0] === 'backup-ledger') return runLedgerBackupCli(argv.slice(1));
   applyPreImportEnvOverrides(argv);
 
   const {

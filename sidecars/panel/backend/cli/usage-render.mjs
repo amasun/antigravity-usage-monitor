@@ -64,6 +64,8 @@ const CLI_USAGE_RENDER_COPY = Object.freeze({
     sources: '客户端来源',
     workspaces: '高频项目',
     historyTitle: '历史会话记录',
+    statement: '用量对账单', total: '合计', unbound: '未绑定工作区',
+    failed: '末次调用失败（按已采集记录）', missingStep: '未找到步骤',
     stepsTitle: '最近调用明细',
     quotaTitle: '实时配额池',
     quotaMissing: '暂无配额快照（打开桌面端/IDE 插件或等待后台守护同步后显示）。',
@@ -113,6 +115,8 @@ const CLI_USAGE_RENDER_COPY = Object.freeze({
     sources: '用戶端來源',
     workspaces: '高頻專案',
     historyTitle: '歷史對話紀錄',
+    statement: '用量對帳單', total: '合計', unbound: '未綁定工作區',
+    failed: '最後一次呼叫失敗（依已收集的紀錄）', missingStep: '找不到步驟',
     stepsTitle: '最近呼叫明細',
     quotaTitle: '即時配額池',
     quotaMissing: '尚無配額快照。',
@@ -162,6 +166,8 @@ const CLI_USAGE_RENDER_COPY = Object.freeze({
     sources: 'Clients',
     workspaces: 'Workspaces',
     historyTitle: 'Recent Sessions',
+    statement: 'Usage Statement', total: 'Total', unbound: 'No workspace',
+    failed: 'Last recorded call failed', missingStep: 'Step not found',
     stepsTitle: 'Recent Steps',
     quotaTitle: 'Quota Pools',
     quotaMissing: 'No cached quota snapshot yet.',
@@ -211,6 +217,8 @@ const CLI_USAGE_RENDER_COPY = Object.freeze({
     sources: 'クライアント',
     workspaces: 'ワークスペース',
     historyTitle: '最近のセッション履歴',
+    statement: '利用明細', total: '合計', unbound: 'ワークスペースなし',
+    failed: '記録された最後の呼び出しが失敗', missingStep: 'ステップが見つかりません',
     stepsTitle: '最近のステップ詳細',
     quotaTitle: 'クォータ残量',
     quotaMissing: 'クォータのスナップショットがありません。',
@@ -260,6 +268,8 @@ const CLI_USAGE_RENDER_COPY = Object.freeze({
     sources: '클라이언트',
     workspaces: '워크스페이스',
     historyTitle: '최근 세션 기록',
+    statement: '사용 명세서', total: '합계', unbound: '작업 공간 없음',
+    failed: '마지막으로 기록된 호출 실패', missingStep: '단계를 찾을 수 없음',
     stepsTitle: '최근 호출 상세',
     quotaTitle: '할당량 풀',
     quotaMissing: '캐시된 할당량 스냅샷이 없습니다.',
@@ -309,6 +319,8 @@ const CLI_USAGE_RENDER_COPY = Object.freeze({
     sources: 'Clients',
     workspaces: 'Projekte',
     historyTitle: 'Letzte Sitzungen',
+    statement: 'Abrechnung', total: 'Gesamt', unbound: 'Kein Projekt',
+    failed: 'Letzter erfasster Aufruf fehlgeschlagen', missingStep: 'Schritt nicht gefunden',
     stepsTitle: 'Letzte Schritte',
     quotaTitle: 'Kontingente',
     quotaMissing: 'Noch kein Kontingent-Snapshot vorhanden.',
@@ -358,6 +370,8 @@ const CLI_USAGE_RENDER_COPY = Object.freeze({
     sources: 'Clients',
     workspaces: 'Projets',
     historyTitle: 'Sessions récentes',
+    statement: 'Relevé de consommation', total: 'Total', unbound: 'Sans projet',
+    failed: 'Échec du dernier appel enregistré', missingStep: 'Étape introuvable',
     stepsTitle: 'Étapes récentes',
     quotaTitle: 'Quotas',
     quotaMissing: 'Aucun instantané de quota en cache.',
@@ -407,6 +421,8 @@ const CLI_USAGE_RENDER_COPY = Object.freeze({
     sources: 'Nguồn',
     workspaces: 'Dự án',
     historyTitle: 'Phiên gần đây',
+    statement: 'Bảng kê sử dụng', total: 'Tổng', unbound: 'Chưa gắn dự án',
+    failed: 'Lần gọi cuối được ghi nhận đã thất bại', missingStep: 'Không tìm thấy bước',
     stepsTitle: 'Bước gần đây',
     quotaTitle: 'Hạn mức',
     quotaMissing: 'Chưa có ảnh chụp hạn mức trong bộ nhớ đệm.',
@@ -456,6 +472,8 @@ const CLI_USAGE_RENDER_COPY = Object.freeze({
     sources: 'Клиенты',
     workspaces: 'Проекты',
     historyTitle: 'Недавние сессии',
+    statement: 'Детализация расходов', total: 'Итого', unbound: 'Без проекта',
+    failed: 'Последний записанный вызов не удался', missingStep: 'Шаг не найден',
     stepsTitle: 'Последние шаги',
     quotaTitle: 'Пулы квот',
     quotaMissing: 'Кэшированный снимок квот отсутствует.',
@@ -505,6 +523,8 @@ const CLI_USAGE_RENDER_COPY = Object.freeze({
     sources: 'Client',
     workspaces: 'Progetti',
     historyTitle: 'Sessioni recenti',
+    statement: 'Rendiconto', total: 'Totale', unbound: 'Nessun progetto',
+    failed: 'Ultima chiamata registrata non riuscita', missingStep: 'Passo non trovato',
     stepsTitle: 'Passi recenti',
     quotaTitle: 'Quote',
     quotaMissing: 'Nessuna istantanea quota in cache.',
@@ -722,7 +742,7 @@ export function renderCliUsageReport(
     dim('─'.repeat(ruleWidth)),
   ];
 
-  if (!report?.hasData && view !== 'quota') {
+  if (!report?.hasData && view !== 'quota' && !report?.statement && !report?.failedSessions) {
     lines.push(w.noData);
     if (forHook) {
       lines.push('', dim(w.hookFooter));
@@ -751,7 +771,11 @@ export function renderCliUsageReport(
     const srcTag = w.srcLabels[sess.appSource] || sess.appSource;
     lines.push(`${bold(heading)} ${muted(`[${srcTag}]`)}${dim(titlePart)}`);
 
-    if (!(Number(sess.stepCount) > 0)) {
+    if (sess.aroundFound === false) {
+      lines.push(paint(`  ${w.missingStep} #${sess.aroundStepIndex} (${sess.rawTargetCid})`, pal.warn));
+      return;
+    }
+    if (!(Number(sess.stepCount) > 0) && !sess.aroundFound) {
       lines.push(`  ${muted(w.sessionNotFound)}`);
       return;
     }
@@ -827,7 +851,17 @@ export function renderCliUsageReport(
       const idxW = Math.max(4, maxIdxW + 1);
       const cacheW = cliUsageColWidth(6, w.cache);
       const costW = cliUsageColWidth(8, w.cost);
-      lines.push('', bold(`${w.stepsTitle} (${sess.recentSteps.length})`));
+      const stepsTitle = sess.aroundFound
+        ? `${w.context} · ${sess.rawTargetCid.slice(0, 8)} #${sess.aroundStepIndex}`
+        : w.stepsTitle;
+      lines.push('', bold(`${stepsTitle} (${sess.recentSteps.length})`));
+      if (sess.aroundMatches?.length > 1) {
+        const matches = sess.aroundMatches.map((m) => {
+          const time = cliUsageFormatShortDateTime(m.createdAtMs, report.nowMs);
+          return `${m.isAroundTarget ? '> ' : ''}#${m.stepIndex} ${time}${m.isReverted ? ' [rev]' : ''}`;
+        });
+        lines.push(dim(matches.join(' · ')));
+      }
       lines.push(
         dim(
           `  ${cliUsagePadRightCols('#', idxW)}${cliUsagePadRightCols('Model', 18)}${cliUsagePadLeftCols('TPS', 7)}${cliUsagePadLeftCols('TTFT', 7)}${cliUsagePadLeftCols('Tok', 8)}${cliUsagePadLeftCols(w.cache, cacheW)}${cliUsagePadLeftCols(w.cost, costW)}`
@@ -864,7 +898,8 @@ export function renderCliUsageReport(
           : st.isReverted
             ? dim(' [rev]')
             : '';
-        lines.push(`  ${idxCol}${modCol}${tpsCol}${ttftCol}${tokCol}${cacheCol}${costCol}${tail}`);
+        const marker = st.isAroundTarget ? bold('> ', pal.accent) : '  ';
+        lines.push(`${marker}${idxCol}${modCol}${tpsCol}${ttftCol}${tokCol}${cacheCol}${costCol}${tail}`);
       }
     }
   };
@@ -1084,7 +1119,33 @@ export function renderCliUsageReport(
     }
   };
 
-  if (view === 'history') {
+  if (view === 'statement') {
+    const { rows, summary } = report.statement;
+    const visible = rows.slice(0, report.limit || 12);
+    const metrics = (r) => [
+      `${w.calls} ${r.calls}`, `↑${fmtTok(r.inputTokens)}`, `${w.cache} ${fmtTok(r.cacheReadTokens)}`,
+      `↓${fmtTok(r.outputTokens)}`, paint(fmtBucketCost(r.costUsd, r.calls, r.unpricedCalls, true), pal.cost),
+    ].join(' · ');
+    lines.push(bold(`${w.statement} (${visible.length}/${summary.rowCount})`));
+    for (const r of visible) {
+      const label = r.archived ? w.deleted : r.title || w.untitled;
+      const workspace = cliUsageTruncateCols(r.workspaceLabel || w.unbound, 22);
+      lines.push(`  ${bold(workspace)}  ${dim(r.cascadeId.slice(0, 8))}  ${cliUsageTruncateCols(label, maxWidth - 36)}`);
+      lines.push(`    ${cliUsageTruncateCols(r.model, 24)} · ${metrics(r)}`);
+    }
+    lines.push('', `${bold(w.total)}  ${metrics(summary)}`);
+  } else if (view === 'history' && report.failedSessions) {
+    const list = report.failedSessions;
+    lines.push(bold(`${w.failed} (${list.length}/${report.failedSessionsTotalCount})`));
+    for (const r of list) {
+      const time = cliUsageFormatShortDateTime(r.failedAtMs, report.nowMs);
+      const agent = r.isSubagent ? ` → ${w.subagents} ${r.cascadeId.slice(0, 8)}` : '';
+      const src = w.srcLabels[r.appSource] || r.appSource;
+      lines.push(`  ${dim(time)}  [${src}] ${r.rootCascadeId.slice(0, 8)}${agent}  #${r.stepIndex ?? '--'}`);
+      const model = cliUsageTruncateCols(r.model, 22);
+      lines.push(`    ${bold(r.anomalyCategory, pal.warn)} · ${model}  ${cliUsageTruncateCols(r.title, maxWidth - 38)}`);
+    }
+  } else if (view === 'history') {
     pushHistorySection();
   } else if (view === 'models') {
     pushModelsSection(report.limit || 12, true);
