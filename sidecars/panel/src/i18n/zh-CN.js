@@ -1696,6 +1696,8 @@ export const I18N_MESSAGES_ZH_CN = Object.freeze({
   'settings.str.capsuleHoverModeLabel': '胶囊悬停弹窗',
   'settings.str.hoverModeOverview': '悬浮窗全景',
   'settings.str.hoverModeSlot': '单项按槽聚焦',
+  'settings.str.sidePanelComposerLabel': '分屏输入框胶囊',
+  'settings.str.sidePanelComposerHint': '在支线提问、子代理和蜂群右侧分屏输入框中显示独立胶囊',
   'settings.str.hoverInteractiveLabel': '允许移入悬浮窗交互',
   'settings.str.capsuleClickActionLabel': '点击胶囊行为',
   'settings.str.clickActionToggle': '开关完整面板',

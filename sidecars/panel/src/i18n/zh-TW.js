@@ -1647,6 +1647,8 @@ export const I18N_MESSAGES_ZH_TW = Object.freeze({
   'settings.str.capsuleHoverModeLabel': '膠囊懸停彈窗',
   'settings.str.hoverModeOverview': '懸浮窗全景',
   'settings.str.hoverModeSlot': '單項按槽聚焦',
+  'settings.str.sidePanelComposerLabel': '分屏輸入框膠囊',
+  'settings.str.sidePanelComposerHint': '在旁路提問、子代理和蜂群右側分屏輸入框中顯示獨立膠囊',
   'settings.str.hoverInteractiveLabel': '允許移入懸浮窗互動',
   'settings.str.capsuleClickActionLabel': '點擊膠囊行為',
   'settings.str.clickActionToggle': '開關完整面板',

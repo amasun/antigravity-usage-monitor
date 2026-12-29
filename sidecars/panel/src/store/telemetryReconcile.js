@@ -14,6 +14,7 @@ import {
   normalizeConsumptionDefaultRange,
   normalizeContextAgentMode,
   normalizeEnableRemoteSshTelemetry,
+  normalizeEnableSidePanelComposerCapsule,
   normalizeEnableVsCodeIntegration,
   normalizeExperimentalQuotaReservation,
   normalizeHoverInteractive,
@@ -476,6 +477,12 @@ export function isEquivalentTelemetry(prev, next) {
   if (
     normalizeHoverInteractive(pSet?.hoverInteractive) !==
     normalizeHoverInteractive(nSet?.hoverInteractive)
+  ) {
+    return false;
+  }
+  if (
+    normalizeEnableSidePanelComposerCapsule(pSet?.enableSidePanelComposerCapsule) !==
+    normalizeEnableSidePanelComposerCapsule(nSet?.enableSidePanelComposerCapsule)
   ) {
     return false;
   }

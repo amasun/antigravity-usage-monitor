@@ -1647,6 +1647,8 @@ export const I18N_MESSAGES_DE_DE = Object.freeze({
   'settings.str.capsuleHoverModeLabel': 'Kapsel-Hover-Popup',
   'settings.str.hoverModeOverview': 'Gesamtübersicht',
   'settings.str.hoverModeSlot': 'Pro Slot',
+  'settings.str.sidePanelComposerLabel': 'Geteilte Eingabefeld-Kapsel',
+  'settings.str.sidePanelComposerHint': 'Zeigt isolierte Kapseln in rechten Eingabefeldern für Nebenfragen, Subagenten und Swarm',
   'settings.str.hoverInteractiveLabel': 'Interaktives Hover-Popup',
   'settings.str.capsuleClickActionLabel': 'Kapsel-Klickaktion',
   'settings.str.clickActionToggle': 'Panel umschalten',

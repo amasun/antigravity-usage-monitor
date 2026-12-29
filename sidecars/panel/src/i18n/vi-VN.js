@@ -1696,6 +1696,8 @@ export const I18N_MESSAGES_VI_VN = Object.freeze({
   'settings.str.capsuleHoverModeLabel': 'Cửa sổ nổi khi di chuột',
   'settings.str.hoverModeOverview': 'Toàn cảnh',
   'settings.str.hoverModeSlot': 'Tập trung từng ô',
+  'settings.str.sidePanelComposerLabel': 'Viên nang khung nhập phụ',
+  'settings.str.sidePanelComposerHint': 'Hiển thị viên nang riêng trong khung nhập bảng phụ (hỏi phụ, tác nhân phụ và Swarm)',
   'settings.str.hoverInteractiveLabel': 'Cho phép tương tác cửa sổ nổi',
   'settings.str.capsuleClickActionLabel': 'Hành động khi nhấp',
   'settings.str.clickActionToggle': 'Đóng/mở bảng chính',

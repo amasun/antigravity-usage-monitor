@@ -1647,6 +1647,8 @@ export const I18N_MESSAGES_FR_FR = Object.freeze({
   'settings.str.capsuleHoverModeLabel': 'Infobulle au survol',
   'settings.str.hoverModeOverview': 'Vue complète',
   'settings.str.hoverModeSlot': 'Focus par slot',
+  'settings.str.sidePanelComposerLabel': 'Capsule du panneau latéral',
+  'settings.str.sidePanelComposerHint': 'Affiche une capsule dédiée dans les champs de saisie latéraux (questions annexes, sous-agents et Swarm)',
   'settings.str.hoverInteractiveLabel': 'Infobulle interactive',
   'settings.str.capsuleClickActionLabel': 'Action au clic',
   'settings.str.clickActionToggle': 'Ouvrir/fermer panneau',

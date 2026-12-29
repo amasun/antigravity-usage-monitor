@@ -2023,6 +2023,7 @@ export const QUOTA_LEGEND_ITEM_KEYS = Object.freeze([
 export const CAPSULE_HOVER_MODES = Object.freeze(['overview', 'slot', 'off']);
 export const DEFAULT_CAPSULE_HOVER_MODE = 'slot';
 export const DEFAULT_HOVER_INTERACTIVE = true;
+export const DEFAULT_ENABLE_SIDE_PANEL_COMPOSER_CAPSULE = true;
 export const CAPSULE_CLICK_ACTIONS = Object.freeze(['toggle_panel', 'slot_target', 'none']);
 export const DEFAULT_CAPSULE_CLICK_ACTION = 'toggle_panel';
 export const MULTI_SESSION_CAPSULE_STYLES = Object.freeze(['full', 'compact_count', 'dot_only']);
@@ -2288,6 +2289,18 @@ export function normalizeCapsuleHoverMode(raw) {
 
 export function normalizeHoverInteractive(raw) {
   if (raw === undefined || raw === null || raw === '') return DEFAULT_HOVER_INTERACTIVE;
+  if (typeof raw === 'string') {
+    const lower = raw.trim().toLowerCase();
+    if (lower === 'false' || lower === '0' || lower === 'off') return false;
+    return true;
+  }
+  return Boolean(raw);
+}
+
+export function normalizeEnableSidePanelComposerCapsule(raw) {
+  if (raw === undefined || raw === null || raw === '') {
+    return DEFAULT_ENABLE_SIDE_PANEL_COMPOSER_CAPSULE;
+  }
   if (typeof raw === 'string') {
     const lower = raw.trim().toLowerCase();
     if (lower === 'false' || lower === '0' || lower === 'off') return false;

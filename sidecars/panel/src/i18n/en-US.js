@@ -1696,6 +1696,8 @@ export const I18N_MESSAGES_EN_US = Object.freeze({
   'settings.str.capsuleHoverModeLabel': 'Capsule Hover Popup',
   'settings.str.hoverModeOverview': 'Full Overview',
   'settings.str.hoverModeSlot': 'Per-Slot Focus',
+  'settings.str.sidePanelComposerLabel': 'Split-Pane Composer Capsule',
+  'settings.str.sidePanelComposerHint': 'Show isolated capsules in right-pane Side Question, Subagent, and Swarm composers',
   'settings.str.hoverInteractiveLabel': 'Interactive Hover Popup',
   'settings.str.capsuleClickActionLabel': 'Capsule Click Action',
   'settings.str.clickActionToggle': 'Toggle Panel',

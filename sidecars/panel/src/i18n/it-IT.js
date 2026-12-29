@@ -1696,6 +1696,8 @@ export const I18N_MESSAGES_IT_IT = Object.freeze({
   'settings.str.capsuleHoverModeLabel': 'Popup hover capsula',
   'settings.str.hoverModeOverview': 'Panoramica completa',
   'settings.str.hoverModeSlot': 'Focus per slot',
+  'settings.str.sidePanelComposerLabel': 'Capsula riquadro laterale',
+  'settings.str.sidePanelComposerHint': 'Mostra capsule dedicate nei campi di input laterali per domande laterali, subagenti e Swarm',
   'settings.str.hoverInteractiveLabel': 'Popup hover interattivo',
   'settings.str.capsuleClickActionLabel': 'Azione clic capsula',
   'settings.str.clickActionToggle': 'Apri/chiudi pannello',

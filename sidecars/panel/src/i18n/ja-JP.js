@@ -1647,6 +1647,8 @@ export const I18N_MESSAGES_JA_JP = Object.freeze({
   'settings.str.capsuleHoverModeLabel': 'ホバーポップアップ',
   'settings.str.hoverModeOverview': '全体ホバー',
   'settings.str.hoverModeSlot': 'スロット別フォーカス',
+  'settings.str.sidePanelComposerLabel': '分割ペイン入力欄カプセル',
+  'settings.str.sidePanelComposerHint': 'サイド質問・サブエージェント・Swarm の右側分割入力欄に独立カプセルを表示',
   'settings.str.hoverInteractiveLabel': 'ホバー内操作を許可',
   'settings.str.capsuleClickActionLabel': 'カプセルクリック動作',
   'settings.str.clickActionToggle': 'パネル開閉',

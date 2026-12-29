@@ -23,6 +23,7 @@ import {
   normalizeDeveloperExperimentOverrides,
   normalizeDeveloperModeEnabled,
   normalizeEnableRemoteSshTelemetry,
+  normalizeEnableSidePanelComposerCapsule,
   normalizeEnableVsCodeIntegration,
   normalizeExperimentalQuotaReservation,
   normalizeExtraScanRoots,
@@ -783,6 +784,11 @@ export async function saveSettingsPatch(patch, { debounceMs = 0, immediate = fal
   }
   if (Object.prototype.hasOwnProperty.call(safePatch, 'vsCodeMountMode')) {
     safePatch.vsCodeMountMode = normalizeVsCodeMountMode(safePatch.vsCodeMountMode);
+  }
+  if (Object.prototype.hasOwnProperty.call(safePatch, 'enableSidePanelComposerCapsule')) {
+    safePatch.enableSidePanelComposerCapsule = normalizeEnableSidePanelComposerCapsule(
+      safePatch.enableSidePanelComposerCapsule
+    );
   }
   if (Object.prototype.hasOwnProperty.call(safePatch, 'developerExperimentOverrides')) {
     safePatch.developerExperimentOverrides = normalizeDeveloperExperimentOverrides(

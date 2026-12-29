@@ -818,9 +818,101 @@ test('MountSettingsSection replaces Desktop/IDE mount dropdown with binary enabl
       multi: 'composer_left_end',
       context: 'composer_right_after_mode',
     });
+
+    // Side-panel composer capsule toggle is visible on Desktop/IDE, defaults ON, and persists clean boolean patch
+    const sideRowEl = section.refs.sidePanelComposerRowEl;
+    const sideToggleEl = section.refs.sidePanelComposerToggle.el;
+    assert.equal(sideRowEl.hasAttribute('hidden'), false, 'Side-panel composer toggle row visible on Desktop/IDE');
+    const [sideOnBtn, sideOffBtn] = sideToggleEl.querySelectorAll('.seg-btn');
+    assert.equal(sideOnBtn.classList.contains('is-active'), true, 'Side-panel composer toggle defaults ON');
+    sideOffBtn.dispatchEvent({ type: 'click', stopPropagation() {} });
+    assert.equal(patches.length, 3);
+    assert.deepEqual(patches[2], { enableSidePanelComposerCapsule: false });
+    assert.equal(section.getDraftSettings().enableSidePanelComposerCapsule, false);
+    sideOnBtn.dispatchEvent({ type: 'click', stopPropagation() {} });
+    assert.equal(patches.length, 4);
+    assert.deepEqual(patches[3], { enableSidePanelComposerCapsule: true });
+    assert.equal(section.getDraftSettings().enableSidePanelComposerCapsule, true);
   } finally {
     section?.destroy?.();
     globalThis.document = prevDoc;
+    globalThis.window = prevWin;
+  }
+});
+
+test('enableSidePanelComposerCapsule normalizes cleanly across schema, portable backup, and telemetry reconciliation', async () => {
+  const { DEFAULT_SETTINGS_SCHEMA, normalizeFullSettings } = await import(
+    '../backend/settings/schema.mjs'
+  );
+  const { buildExportableSettingsJson, parseImportedSettingsJson } = await import(
+    '../src/core/settingsBackup.js'
+  );
+  const { isEquivalentTelemetry } = await import('../src/store/telemetryReconcile.js');
+
+  assert.equal(DEFAULT_SETTINGS_SCHEMA.enableSidePanelComposerCapsule, true);
+  assert.equal(normalizeFullSettings({}).enableSidePanelComposerCapsule, true);
+  assert.equal(
+    normalizeFullSettings({ enableSidePanelComposerCapsule: false }).enableSidePanelComposerCapsule,
+    false
+  );
+  assert.equal(
+    normalizeFullSettings({ enableSidePanelComposerCapsule: 'off' }).enableSidePanelComposerCapsule,
+    false
+  );
+
+  const exportedOff = buildExportableSettingsJson({ enableSidePanelComposerCapsule: false });
+  const parsedOff = parseImportedSettingsJson(exportedOff);
+  assert.equal(parsedOff.ok, true);
+  assert.equal(parsedOff.patch.enableSidePanelComposerCapsule, false);
+
+  const baseTel = {
+    settings: { enableSidePanelComposerCapsule: true },
+    activeConversation: { cascadeId: 'c1', stepCount: 1 },
+  };
+  const offTel = {
+    settings: { enableSidePanelComposerCapsule: false },
+    activeConversation: { cascadeId: 'c1', stepCount: 1 },
+  };
+  assert.equal(
+    isEquivalentTelemetry(baseTel, offTel),
+    false,
+    'isEquivalentTelemetry must detect enableSidePanelComposerCapsule toggles'
+  );
+
+  // resolveSideComposerZones honors isVsCodeExtensionHost() to stay aligned with MountSettingsSection
+  const { resolveSideComposerZones } = await import(
+    '../src/components/layout/overlay/overlaySideComposerManager.js'
+  );
+  const prevWin = globalThis.window;
+  try {
+    globalThis.window = {
+      location: { href: 'http://localhost/', search: '' },
+      __AGUsageMonitorBridge: { isVsCodeHost: true, forceTopbarMode: false },
+    };
+    assert.deepEqual(
+      resolveSideComposerZones({
+        enableSidePanelComposerCapsule: true,
+        windowMountMode: 'dual',
+        vsCodeMountMode: 'dual',
+        topbarCapsuleSlots: ['tps', 'context'],
+        capsuleItemZones: { context: 'composer_right_start' },
+      }),
+      [],
+      'VS Code extension host must suppress side-panel composer capsules'
+    );
+
+    globalThis.window = {
+      location: { href: 'http://localhost/', search: '' },
+      __AGUsageMonitorBridge: { isVsCodeHost: false, forceTopbarMode: false },
+    };
+    const desktopZones = resolveSideComposerZones({
+      enableSidePanelComposerCapsule: true,
+      windowMountMode: 'dual',
+      topbarCapsuleSlots: ['tps', 'context'],
+      capsuleItemZones: { context: 'composer_right_start' },
+    });
+    assert.deepEqual(desktopZones, [{ zoneId: 'composer_right_start', slots: ['context'] }]);
+  } finally {
     globalThis.window = prevWin;
   }
 });

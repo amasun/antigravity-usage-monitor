@@ -16,6 +16,7 @@ import {
   DEFAULT_CAPSULE_CLICK_ACTION,
   DEFAULT_CAPSULE_HOVER_MODE,
   DEFAULT_CONTEXT_AGENT_MODE as DEFAULT_CLIENT_CONTEXT_AGENT_MODE,
+  DEFAULT_ENABLE_SIDE_PANEL_COMPOSER_CAPSULE,
   DEFAULT_HOVER_INTERACTIVE,
   DEFAULT_MULTI_SESSION_CAPSULE_STYLE,
   DEFAULT_POPOVER_WIDTH as DEFAULT_CLIENT_POPOVER_WIDTH,
@@ -30,6 +31,7 @@ import {
   normalizeCapsuleItemZones,
   normalizeCapsuleSlotConfigs,
   normalizeContextAgentMode as normalizeClientContextAgentMode,
+  normalizeEnableSidePanelComposerCapsule,
   normalizeHoverInteractive,
   normalizeHoverModules,
   normalizeMultiSessionCapsuleStyle,
@@ -184,6 +186,7 @@ export function MountSettingsSection({
   let draftMultiSessionCapsuleStyle = DEFAULT_MULTI_SESSION_CAPSULE_STYLE;
   let draftContextAgentMode = DEFAULT_CLIENT_CONTEXT_AGENT_MODE;
   let draftTopbarSlots = [...DEFAULT_CLIENT_TOPBAR_SLOTS];
+  let draftEnableSidePanelComposerCapsule = DEFAULT_ENABLE_SIDE_PANEL_COMPOSER_CAPSULE;
   let draftCapsuleHoverMode = DEFAULT_CAPSULE_HOVER_MODE;
   let draftHoverInteractive = DEFAULT_HOVER_INTERACTIVE;
   let draftCapsuleClickAction = DEFAULT_CAPSULE_CLICK_ACTION;
@@ -908,6 +911,11 @@ export function MountSettingsSection({
     className: 'form-label',
     text: vsCodeHostInitial ? t('settings.str.mountMode') : t('settings.str.mountEnabledLabel'),
   });
+  const sidePanelComposerLabelEl = h('span', {
+    className: 'form-label',
+    text: t('settings.str.sidePanelComposerLabel'),
+    title: t('settings.str.sidePanelComposerHint'),
+  });
   const capsuleHoverModeLabelEl = h('span', {
     className: 'form-label',
     text: t('settings.str.capsuleHoverModeLabel'),
@@ -1085,6 +1093,32 @@ export function MountSettingsSection({
     },
   });
 
+  const sidePanelComposerToggle = ToggleSwitch({
+    ariaLabelKey: 'settings.str.sidePanelComposerLabel',
+    preset: 'enable',
+    modelValue: draftEnableSidePanelComposerCapsule ? 'on' : 'off',
+    onUpdateModelValue: (val) => {
+      draftEnableSidePanelComposerCapsule = val !== 'off';
+      sharedStyleBus?.markCustomMutated?.();
+      syncMountSectionMeta();
+      onLayoutChange?.();
+      void persistStructurePatch(mountSection, {
+        enableSidePanelComposerCapsule: draftEnableSidePanelComposerCapsule,
+      });
+    },
+  });
+  patchAttr(sidePanelComposerToggle.el, 'data-mount-toggle', 'side-panel-composer');
+
+  const sidePanelComposerRowEl = h(
+    'div',
+    {
+      className: 'settings-inline-row',
+      title: t('settings.str.sidePanelComposerHint'),
+      hidden: vsCodeHostInitial,
+    },
+    [sidePanelComposerLabelEl, sidePanelComposerToggle.el]
+  );
+
   const capsuleClickActionToggle = SegmentedControl({
     ariaLabel: t('settings.str.capsuleClickActionLabel'),
     modelValue: draftCapsuleClickAction,
@@ -1118,6 +1152,7 @@ export function MountSettingsSection({
       draftMultiSessionCapsuleStyle = DEFAULT_MULTI_SESSION_CAPSULE_STYLE;
       draftContextAgentMode = DEFAULT_CLIENT_CONTEXT_AGENT_MODE;
       draftTopbarSlots = [...DEFAULT_CLIENT_TOPBAR_SLOTS];
+      draftEnableSidePanelComposerCapsule = DEFAULT_ENABLE_SIDE_PANEL_COMPOSER_CAPSULE;
       draftCapsuleHoverMode = DEFAULT_CAPSULE_HOVER_MODE;
       draftHoverInteractive = DEFAULT_HOVER_INTERACTIVE;
       draftCapsuleClickAction = DEFAULT_CAPSULE_CLICK_ACTION;
@@ -1141,6 +1176,7 @@ export function MountSettingsSection({
           multiSessionCapsuleStyle: DEFAULT_MULTI_SESSION_CAPSULE_STYLE,
           contextAgentMode: DEFAULT_CLIENT_CONTEXT_AGENT_MODE,
           topbarCapsuleSlots: [...DEFAULT_CLIENT_TOPBAR_SLOTS],
+          enableSidePanelComposerCapsule: DEFAULT_ENABLE_SIDE_PANEL_COMPOSER_CAPSULE,
           capsuleHoverMode: DEFAULT_CAPSULE_HOVER_MODE,
           hoverInteractive: DEFAULT_HOVER_INTERACTIVE,
           capsuleClickAction: DEFAULT_CAPSULE_CLICK_ACTION,
@@ -1159,6 +1195,7 @@ export function MountSettingsSection({
         windowMountSelect.el,
       ]),
       mountBridgeNotice.el,
+      sidePanelComposerRowEl,
       h('div', { className: 'settings-inline-row' }, [
         hoverInteractiveLabelEl,
         hoverInteractiveToggle.el,
@@ -1209,6 +1246,10 @@ export function MountSettingsSection({
     );
     patchAttr(windowMountToggle.el, 'hidden', vsCodeHost);
     patchAttr(windowMountSelect.el, 'hidden', !vsCodeHost);
+    patchAttr(sidePanelComposerRowEl, 'hidden', vsCodeHost);
+    sidePanelComposerToggle.setProps({
+      modelValue: draftEnableSidePanelComposerCapsule ? 'on' : 'off',
+    });
     windowMountToggle.setProps({
       modelValue: effectiveDraftMountMode !== 'sidebar' ? 'on' : 'off',
     });
@@ -1272,6 +1313,7 @@ export function MountSettingsSection({
       draftTopbarMultiSessionMode === DEFAULT_CLIENT_TOPBAR_MULTI_SESSION_MODE &&
       draftMultiSessionCapsuleStyle === DEFAULT_MULTI_SESSION_CAPSULE_STYLE &&
       draftContextAgentMode === DEFAULT_CLIENT_CONTEXT_AGENT_MODE &&
+      draftEnableSidePanelComposerCapsule === DEFAULT_ENABLE_SIDE_PANEL_COMPOSER_CAPSULE &&
       draftCapsuleHoverMode === DEFAULT_CAPSULE_HOVER_MODE &&
       draftHoverInteractive === DEFAULT_HOVER_INTERACTIVE &&
       draftCapsuleClickAction === DEFAULT_CAPSULE_CLICK_ACTION &&
@@ -1294,6 +1336,7 @@ export function MountSettingsSection({
       multiSessionCapsuleStyle: draftMultiSessionCapsuleStyle,
       contextAgentMode: draftContextAgentMode,
       topbarCapsuleSlots: draftTopbarSlots,
+      enableSidePanelComposerCapsule: draftEnableSidePanelComposerCapsule,
       capsuleHoverMode: draftCapsuleHoverMode,
       hoverInteractive: draftHoverInteractive,
       capsuleClickAction: draftCapsuleClickAction,
@@ -1329,6 +1372,9 @@ export function MountSettingsSection({
     );
     draftContextAgentMode = normalizeClientContextAgentMode(settings.contextAgentMode);
     draftTopbarSlots = normalizeClientTopbarSlots(settings.topbarCapsuleSlots);
+    draftEnableSidePanelComposerCapsule = normalizeEnableSidePanelComposerCapsule(
+      settings.enableSidePanelComposerCapsule
+    );
     draftCapsuleHoverMode = normalizeCapsuleHoverMode(settings.capsuleHoverMode);
     draftHoverInteractive = normalizeHoverInteractive(settings.hoverInteractive);
     draftCapsuleClickAction = normalizeCapsuleClickAction(settings.capsuleClickAction);
@@ -1343,6 +1389,9 @@ export function MountSettingsSection({
       mountModeLabelEl,
       isVsCodeExtensionHost() ? t('settings.str.mountMode') : t('settings.str.mountEnabledLabel')
     );
+    patchText(sidePanelComposerLabelEl, t('settings.str.sidePanelComposerLabel'));
+    patchAttr(sidePanelComposerLabelEl, 'title', t('settings.str.sidePanelComposerHint'));
+    patchAttr(sidePanelComposerRowEl, 'title', t('settings.str.sidePanelComposerHint'));
     patchText(capsuleHoverModeLabelEl, t('settings.str.capsuleHoverModeLabel'));
     patchText(hoverInteractiveLabelEl, t('settings.str.hoverInteractiveLabel'));
     patchText(capsuleClickActionLabelEl, t('settings.str.capsuleClickActionLabel'));
@@ -1365,6 +1414,7 @@ export function MountSettingsSection({
     capsulePreviewWidget.destroy();
     capsuleHoverModeToggle.destroy();
     hoverInteractiveToggle.destroy();
+    sidePanelComposerToggle.destroy();
     capsuleClickActionToggle.destroy();
     windowMountToggle.destroy();
     windowMountSelect.destroy();
@@ -1390,6 +1440,8 @@ export function MountSettingsSection({
       mountBridgeNotice,
       windowMountToggle,
       windowMountSelect,
+      sidePanelComposerToggle,
+      sidePanelComposerRowEl,
       contextAgentModeToggle,
       capsuleHoverModeToggle,
       hoverInteractiveToggle,

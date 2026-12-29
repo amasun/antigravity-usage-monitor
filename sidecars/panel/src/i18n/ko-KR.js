@@ -1647,6 +1647,8 @@ export const I18N_MESSAGES_KO_KR = Object.freeze({
   'settings.str.capsuleHoverModeLabel': '캡슐 호버 팝업',
   'settings.str.hoverModeOverview': '전체 호버',
   'settings.str.hoverModeSlot': '슬롯별 단독 표시',
+  'settings.str.sidePanelComposerLabel': '분할 창 입력창 캡슐',
+  'settings.str.sidePanelComposerHint': '사이드 질문, 서브에이전트, 스웜 오른쪽 분할 입력창에 독립 캡슐 표시',
   'settings.str.hoverInteractiveLabel': '호버 팝업 상호작용 허용',
   'settings.str.capsuleClickActionLabel': '캡슐 클릭 동작',
   'settings.str.clickActionToggle': '패널 열기/닫기',

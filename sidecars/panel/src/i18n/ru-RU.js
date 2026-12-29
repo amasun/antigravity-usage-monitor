@@ -1696,6 +1696,8 @@ export const I18N_MESSAGES_RU_RU = Object.freeze({
   'settings.str.capsuleHoverModeLabel': 'Всплывашка капсулы',
   'settings.str.hoverModeOverview': 'Полный обзор',
   'settings.str.hoverModeSlot': 'Фокус по слоту',
+  'settings.str.sidePanelComposerLabel': 'Капсула боковой панели',
+  'settings.str.sidePanelComposerHint': 'Показывать отдельные капсулы в полях ввода боковых вопросов, субагентов и Swarm',
   'settings.str.hoverInteractiveLabel': 'Интерактивное окно наведения',
   'settings.str.capsuleClickActionLabel': 'Действие по клику',
   'settings.str.clickActionToggle': 'Открыть/закрыть панель',
