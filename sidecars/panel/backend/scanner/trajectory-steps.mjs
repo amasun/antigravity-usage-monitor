@@ -211,20 +211,57 @@ export function mergeRetainedRevertedSteps(liveSteps, prev) {
   if (prevSteps.length === 0) return safeLive;
 
   const liveByIndex = new Map();
+  const existingRevertedRefCounts = new Map();
+  const existingRevertedSigCounts = new Map();
+  const makeRevertedSig = (s) =>
+    `${Number(s?.stepIndex ?? -1)}|${Number(s?.createdAtMs || 0)}|${Number(s?.inputTokens || 0)}|${Number(s?.cacheReadTokens || 0)}|${Number(s?.outputTokens || 0)}|${s?.isCompactionStep ? 1 : 0}|${s?.isImageGenStep ? 1 : 0}|${String(s?.modelKey || '')}|${normalizeScannerOwnerAccount(s?.accountName)}`;
   for (const st of safeLive) {
     if (!st || typeof st !== 'object') continue;
+    if (st.isReverted) {
+      existingRevertedRefCounts.set(st, (existingRevertedRefCounts.get(st) || 0) + 1);
+      const sig = makeRevertedSig(st);
+      existingRevertedSigCounts.set(sig, (existingRevertedSigCounts.get(sig) || 0) + 1);
+      continue;
+    }
     const idx = Number(st.stepIndex);
     if (Number.isFinite(idx)) {
       liveByIndex.set(idx, st);
     }
   }
 
+  // 先为精确对象引用匹配扣减签名计数，避免同一批重复零时间戳撤回步被引用匹配和签名匹配双重消费或误吞
+  const matchedPrevRevertedIdx = new Set();
+  if (existingRevertedRefCounts.size > 0) {
+    for (let i = 0; i < prevSteps.length; i += 1) {
+      const ps = prevSteps[i];
+      if (!ps || typeof ps !== 'object' || ps.isFailedAttemptStep || !ps.isReverted) continue;
+      const refRem = existingRevertedRefCounts.get(ps) || 0;
+      if (refRem > 0) {
+        existingRevertedRefCounts.set(ps, refRem - 1);
+        const sig = makeRevertedSig(ps);
+        const sigRem = existingRevertedSigCounts.get(sig) || 0;
+        if (sigRem > 0) existingRevertedSigCounts.set(sig, sigRem - 1);
+        matchedPrevRevertedIdx.add(i);
+      }
+    }
+  }
+
   const retainedReverted = [];
-  for (const ps of prevSteps) {
+  for (let i = 0; i < prevSteps.length; i += 1) {
+    const ps = prevSteps[i];
     if (!ps || typeof ps !== 'object' || ps.isFailedAttemptStep) continue;
     const idx = Number(ps.stepIndex);
     const liveMatch = Number.isFinite(idx) ? liveByIndex.get(idx) : null;
     if (ps.isReverted) {
+      if (matchedPrevRevertedIdx.has(i)) {
+        continue;
+      }
+      const sig = makeRevertedSig(ps);
+      const sigRem = existingRevertedSigCounts.get(sig) || 0;
+      if (sigRem > 0) {
+        existingRevertedSigCounts.set(sig, sigRem - 1);
+        continue;
+      }
       if (liveMatch && isSameHistoricalStep(liveMatch, ps)) {
         continue;
       }
@@ -279,6 +316,7 @@ export function preserveCachedContextTelemetry(steps, prev) {
     if (prevWithBdByIdx.size > 0) {
       let lastCompIdx = -1;
       for (let i = steps.length - 1; i >= 0; i -= 1) {
+        if (steps[i]?.isReverted) continue;
         if (steps[i]?.isCompactionStep) {
           lastCompIdx = i;
           break;
@@ -292,7 +330,7 @@ export function preserveCachedContextTelemetry(steps, prev) {
 
       let mutated = false;
       const nextList = steps.map((st, pos) => {
-        if (!st || st.isCompactionStep || st.contextBreakdown || pos < keepStartIdx) {
+        if (!st || st.isReverted || st.isCompactionStep || st.contextBreakdown || pos < keepStartIdx) {
           return st;
         }
         const idx = Number(st.stepIndex);
@@ -334,11 +372,16 @@ export function preserveCachedContextTelemetry(steps, prev) {
     let compBoundary = -1;
     for (let p = i - 1; p >= 0; p -= 1) {
       const prevSt = preservedSteps[p];
-      if (!prevSt || prevSt.isCompactionStep) {
+      if (!prevSt) {
         compBoundary = p;
         break;
       }
-      if (prevSt.isImageGenStep || prevSt.isFailedAttemptStep || prevSt.isReverted) continue;
+      if (prevSt.isReverted) continue;
+      if (prevSt.isCompactionStep) {
+        compBoundary = p;
+        break;
+      }
+      if (prevSt.isImageGenStep || prevSt.isFailedAttemptStep) continue;
       if (prevPrompt === 0) {
         const pt = Number(prevSt.inputTokens || 0) + Number(prevSt.cacheReadTokens || 0);
         if (pt > 0) prevPrompt = pt;
@@ -399,6 +442,7 @@ export function attachStepAccountOwners(
     if (!needOwner && !validLiveChannel) return steps;
     let changed = false;
     const mapped = steps.map((s) => {
+      if (!s || s.isReverted) return s;
       const cMs = Number(s?.createdAtMs || 0);
       const isFreshLiveStep =
         validLiveChannel && !s?.billingChannel && cMs > 0 && nowMs - cMs <= TS_LIVE_CHANNEL_STAMP_MAX_AGE_MS;
@@ -431,6 +475,7 @@ export function attachStepAccountOwners(
 
   let mutated = false;
   const out = steps.map((s) => {
+    if (!s || s.isReverted) return s;
     const idx = Number(s?.stepIndex);
     const candidatePrev = Number.isFinite(idx) ? prevByIndex.get(idx) : null;
     const matchedPrev = candidatePrev && isSameStepSlot(s, candidatePrev) ? candidatePrev : null;
@@ -544,6 +589,7 @@ export function findLastExplicitDonorStep(steps, maxCount) {
     const st = steps[i];
     if (
       st &&
+      !st.isReverted &&
       !st.isImageGenStep &&
       st.modelKey &&
       st.modelKey !== 'unknown' &&

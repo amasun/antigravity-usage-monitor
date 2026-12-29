@@ -99,9 +99,28 @@ export function buildSqliteIncrementalCursor({
   if (!Array.isArray(extractedSteps) || extractedSteps.length < 8) {
     return null;
   }
-  if (!Array.isArray(mergedSteps) || mergedSteps.some((st) => Boolean(st?.isReverted))) {
+  if (!Array.isArray(mergedSteps) || mergedSteps.length < 8) {
     return null;
   }
+
+  // 允许前缀中已封存的历史回退步骤，但切点必须严格落在所有回退步骤之后（按索引和时间戳双重约束）
+  let lastRevertedMergedPos = -1;
+  let maxRevertedStepIdx = -1;
+  let maxRevertedCreatedAtMs = -1;
+  for (let i = 0; i < mergedSteps.length; i += 1) {
+    const st = mergedSteps[i];
+    if (!st?.isReverted) continue;
+    lastRevertedMergedPos = i;
+    const sIdx = Number(st.stepIndex);
+    if (Number.isFinite(sIdx) && sIdx > maxRevertedStepIdx) {
+      maxRevertedStepIdx = sIdx;
+    }
+    const ts = Number(st.createdAtMs);
+    if (Number.isFinite(ts) && ts > maxRevertedCreatedAtMs) {
+      maxRevertedCreatedAtMs = ts;
+    }
+  }
+  const hasHistoricalReverts = lastRevertedMergedPos >= 0;
 
   // 仅当存在至少 2 条后续模型步保护切点且切点与下一模型步之间无悬挂错误步时才切分，保证前缀 100% 不可变
   const errorRawIdxSet = new Set();
@@ -129,6 +148,43 @@ export function buildSqliteIncrementalCursor({
 
   const cutStep = extractedSteps[cutModelPos];
   const stableRawIdx = Math.floor(Number(cutStep.stepIndex));
+
+  // 将切点精确映射到 mergedSteps 索引，确保所有历史回退步骤严格封存在前缀 [0..cutMergedPos] 内
+  let cutMergedPos = cutModelPos;
+  if (hasHistoricalReverts) {
+    cutMergedPos = -1;
+    const cutTs = Number(cutStep.createdAtMs || 0);
+    for (let i = mergedSteps.length - 1; i > lastRevertedMergedPos; i -= 1) {
+      const st = mergedSteps[i];
+      if (!st || st.isReverted) continue;
+      if (
+        st === cutStep ||
+        (Number(st.stepIndex) === stableRawIdx && Number(st.createdAtMs || 0) === cutTs)
+      ) {
+        cutMergedPos = i;
+        break;
+      }
+    }
+    if (cutMergedPos < 4 || cutMergedPos <= lastRevertedMergedPos) return null;
+  }
+
+  const mergedTailLen = mergedSteps.length - 1 - cutMergedPos;
+  const extractedTailLen = extractedSteps.length - 1 - cutModelPos;
+  if (mergedTailLen !== extractedTailLen) return null;
+  for (let offset = 0; offset <= extractedTailLen; offset += 1) {
+    const mStep = mergedSteps[cutMergedPos + offset];
+    const eStep = extractedSteps[cutModelPos + offset];
+    if (
+      !mStep ||
+      !eStep ||
+      Boolean(mStep.isReverted) ||
+      Boolean(eStep.isReverted) ||
+      Number(mStep.stepIndex) !== Number(eStep.stepIndex) ||
+      Number(mStep.createdAtMs || 0) !== Number(eStep.createdAtMs || 0)
+    ) {
+      return null;
+    }
+  }
 
   // 统计 rawSteps 中 idx <= stableRawIdx 的精确行数及切点前的原始信息
   let stableRawRowCount = 0;
@@ -198,14 +254,14 @@ export function buildSqliteIncrementalCursor({
     prefixSubagentRefs = extractSubagentRefsFromSteps(prefixRaw);
   }
 
-  for (let i = 0; i <= cutModelPos; i += 1) {
-    const st = extractedSteps[i];
-    if (st?.isCompactionStep && Number.isFinite(Number(st.stepIndex))) {
+  for (let i = 0; i <= cutMergedPos; i += 1) {
+    const st = mergedSteps[i];
+    if (st && !st.isReverted && st.isCompactionStep && Number.isFinite(Number(st.stepIndex))) {
       lastCompactionStepIdx = Math.max(lastCompactionStepIdx, Number(st.stepIndex));
     }
   }
 
-  const stableModelStepsCount = cutModelPos + 1;
+  const stableModelStepsCount = cutMergedPos + 1;
   const turnCounter = Number.isFinite(Number(cutStep.turnIndex)) ? Number(cutStep.turnIndex) : 0;
   const activeTurnIndex = cutStep.turnIndex ?? null;
   const orchSet = new Set([
@@ -232,7 +288,7 @@ export function buildSqliteIncrementalCursor({
     lastCompactionStepIdx,
     lastKnownGmStepIdx: stableRawIdx,
     orchestratorExecModels: Array.from(orchSet),
-    lastExplicitDonorStep: findLastExplicitDonorStep(extractedSteps, stableModelStepsCount),
+    lastExplicitDonorStep: findLastExplicitDonorStep(mergedSteps, stableModelStepsCount),
     lastTaskSteps,
     prefixSubagentRefs,
     isChildTrajectory: Boolean(trajRes.isChildTrajectory),
@@ -249,15 +305,29 @@ export function buildSqliteIncrementalCursor({
     for (let i = extractedSteps.length - 3; i >= 0; i -= 1) {
       const cand = extractedSteps[i];
       const nextModel = extractedSteps[i + 1];
+      if (!cand || cand.isReverted) continue;
+      if (!nextModel || nextModel.isReverted) continue;
+      const candIdx = Number(cand.stepIndex);
+      const nextIdx = Number(nextModel.stepIndex);
       if (
-        cand &&
         cand.isComplete === true &&
         !cand.isCompactionStep &&
         !cand.isFailedAttemptStep &&
-        Number.isFinite(Number(cand.stepIndex)) &&
-        Number.isFinite(Number(nextModel?.stepIndex)) &&
-        !hasErrorBetween(Number(cand.stepIndex), Number(nextModel.stepIndex))
+        Number.isFinite(candIdx) &&
+        Number.isFinite(nextIdx) &&
+        (!hasHistoricalReverts ||
+          (candIdx > maxRevertedStepIdx &&
+            Number(cand.createdAtMs || 0) > maxRevertedCreatedAtMs)) &&
+        !hasErrorBetween(candIdx, nextIdx)
       ) {
+        let tailHasReverted = false;
+        for (let k = i + 1; k < extractedSteps.length; k += 1) {
+          if (extractedSteps[k]?.isReverted) {
+            tailHasReverted = true;
+            break;
+          }
+        }
+        if (tailHasReverted) continue;
         cutModelPos = i;
         break;
       }
