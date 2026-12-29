@@ -960,3 +960,58 @@ export async function skipPromptCacheAutoCompactCycle(cycleKey, cascadeId = '') 
   }
   return res;
 }
+
+export async function triggerManualPromptCacheCompact(cascadeId, lastTouchMs = 0) {
+  const context = captureEndpointContext();
+  const payload = {
+    action: 'compact_now',
+    cascadeId: String(cascadeId || ''),
+    ...(Number.isFinite(Number(lastTouchMs)) && Number(lastTouchMs) > 0
+      ? { lastTouchMs: Math.floor(Number(lastTouchMs)) }
+      : {}),
+  };
+  let res;
+  try {
+    res = await postPromptCacheAutoCompactAction(payload, context, { cdpTimeoutMs: 30000 });
+  } catch (err) {
+    if (err?.name === 'AbortError') throw err;
+    if (err?.data && typeof err.data === 'object') {
+      res = err.data;
+    } else {
+      return { ok: false, status: 'failed', reason: String(err?.message || 'request_failed') };
+    }
+  }
+  assertRequestContext(context);
+  if (res?.ok || res?.status === 'triggered') {
+    const prevTelemetry = telemetryStore.getState().telemetry;
+    const activeConv = prevTelemetry?.activeConversation;
+    if (activeConv?.promptCache) {
+      const prevAc = activeConv.promptCache.autoCompact || {};
+      telemetryStore.setState({
+        telemetry: {
+          ...prevTelemetry,
+          activeConversation: {
+            ...activeConv,
+            promptCache: {
+              ...activeConv.promptCache,
+              autoCompact: {
+                ...prevAc,
+                state: 'triggered',
+                skipped: false,
+                lastResult: {
+                  status: 'triggered',
+                  reason: res.reason || '',
+                  cycleKey: res.cycleKey || prevAc.cycleKey || '',
+                  atMs: Date.now(),
+                },
+              },
+            },
+          },
+        },
+      });
+    }
+    invalidateTelemetryPoll();
+    void fetchTelemetry({ force: false });
+  }
+  return res;
+}

@@ -877,6 +877,39 @@ export function getPromptCacheAutoCompactSnapshot(promptCache, settings, { endpo
   };
 }
 
+function isPromptCacheCompactCycleHandled(cycleKey) {
+  return triggeredAutoCompactCycles.has(cycleKey) || skippedAutoCompactCycles.has(cycleKey) || inFlightAutoCompactCycles.has(cycleKey);
+}
+
+export async function executePromptCacheCompactCycle({ cycleKey, cascadeId }, { dispatchCompactFn, manual = false } = {}) {
+  if (manual) skippedAutoCompactCycles.delete(cycleKey);
+  if (!cycleKey || isPromptCacheCompactCycleHandled(cycleKey)) {
+    return { ok: false, status: 'already_handled', reason: 'already_handled', cycleKey };
+  }
+  inFlightAutoCompactCycles.add(cycleKey);
+  const timerKey = manual && `${LOCAL_ENDPOINT_ID}::${cascadeId.toLowerCase()}`;
+  const pendingTimer = manual && promptCacheAutoCompactTimers.get(timerKey);
+  let result;
+  try {
+    const dispatch = dispatchCompactFn || dispatchLocalPromptCacheCompactViaLsRpc;
+    result = await dispatch({ cascadeId, endpoint: null });
+  } catch (err) {
+    result = { ok: false, status: 'failed', reason: String(err?.message || err || 'unknown').slice(0, 140) };
+  } finally {
+    inFlightAutoCompactCycles.delete(cycleKey);
+  }
+  if (!result || typeof result !== 'object') result = { ok: false, status: 'failed', reason: 'invalid_result' };
+  if (['triggered', 'unsupported', 'failed'].includes(result.status)) {
+    rememberBoundedSetEntry(triggeredAutoCompactCycles, cycleKey, MAX_AUTO_COMPACT_CYCLE_HISTORY);
+  }
+  recordAutoCompactResult(cycleKey, cascadeId, result);
+  if (pendingTimer && result.status === 'triggered' && promptCacheAutoCompactTimers.get(timerKey) === pendingTimer) {
+    clearPromptCacheAutoCompactTimerForKey(timerKey);
+  }
+  if (result.ok) clearTelemetryBuilderMemo();
+  return result;
+}
+
 export function syncPromptCacheAutoCompactTimer(
   promptCache,
   settings,
@@ -898,44 +931,14 @@ export function syncPromptCacheAutoCompactTimer(
     return { action: 'skipped_test_env' };
   }
   const evalRes = evaluatePromptCacheAutoCompactStatus(promptCache, settings, nowMs);
-  if (!evalRes.cycleKey) {
+  const { cycleKey } = evalRes;
+  if (!cycleKey || isPromptCacheCompactCycleHandled(cycleKey)) {
     clearPromptCacheAutoCompactTimerForKey(timerKey);
-    return { action: 'empty' };
+    return cycleKey ? { action: 'already_handled', cycleKey } : { action: 'empty' };
   }
-  if (triggeredAutoCompactCycles.has(evalRes.cycleKey) || skippedAutoCompactCycles.has(evalRes.cycleKey) || inFlightAutoCompactCycles.has(evalRes.cycleKey)) {
-    clearPromptCacheAutoCompactTimerForKey(timerKey);
-    return { action: 'already_handled', cycleKey: evalRes.cycleKey };
-  }
-
-  const runCompactNow = (currentEval) => {
-    const cKey = currentEval.cycleKey;
-    if (!cKey || triggeredAutoCompactCycles.has(cKey) || skippedAutoCompactCycles.has(cKey) || inFlightAutoCompactCycles.has(cKey)) {
-      return Promise.resolve({ action: 'already_handled', cycleKey: cKey });
-    }
-    inFlightAutoCompactCycles.add(cKey);
-    return Promise.resolve()
-      .then(() => dispatchCompactFn({ cascadeId: currentEval.cascadeId, endpoint: null }))
-      .then((res) => {
-        const normalized = res && typeof res === 'object' ? res : { ok: false, status: 'failed', reason: 'invalid_result' };
-        if (normalized.status === 'triggered' || normalized.status === 'unsupported' || normalized.status === 'failed') {
-          rememberBoundedSetEntry(triggeredAutoCompactCycles, cKey, MAX_AUTO_COMPACT_CYCLE_HISTORY);
-        }
-        recordAutoCompactResult(cKey, currentEval.cascadeId, normalized, Date.now());
-        if (normalized.ok) clearTelemetryBuilderMemo();
-        return normalized;
-      })
-      .catch((err) => {
-        rememberBoundedSetEntry(triggeredAutoCompactCycles, cKey, MAX_AUTO_COMPACT_CYCLE_HISTORY);
-        return recordAutoCompactResult(cKey, currentEval.cascadeId, { status: 'failed', reason: String(err?.message || err || 'unknown').slice(0, 140) }, Date.now());
-      })
-      .finally(() => {
-        inFlightAutoCompactCycles.delete(cKey);
-      });
-  };
-
   if (evalRes.shouldTriggerNow) {
     clearPromptCacheAutoCompactTimerForKey(timerKey);
-    return { action: 'triggered', cycleKey: evalRes.cycleKey, promise: runCompactNow(evalRes) };
+    return { action: 'triggered', cycleKey, promise: executePromptCacheCompactCycle(evalRes, { dispatchCompactFn }) };
   }
   if (evalRes.state === 'scheduled') {
     const delayMs = Math.max(0, evalRes.triggerAtMs - nowMs);
@@ -953,7 +956,7 @@ export function syncPromptCacheAutoCompactTimer(
         latestSettings,
         resolvePromptCacheTimerFireNowMs(evalRes.triggerAtMs)
       );
-      if (firedEval.shouldTriggerNow) void runCompactNow(firedEval);
+      if (firedEval.shouldTriggerNow) void executePromptCacheCompactCycle(firedEval, { dispatchCompactFn });
     }, delayMs);
     timer?.unref?.();
     promptCacheAutoCompactTimers.set(timerKey, { cycleKey: evalRes.cycleKey, triggerAtMs: evalRes.triggerAtMs, timer });

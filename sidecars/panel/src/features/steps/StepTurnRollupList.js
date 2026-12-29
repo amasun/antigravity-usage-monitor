@@ -198,7 +198,149 @@ function createSpacerGroup(kind) {
   return { tbody, td };
 }
 
-function buildTurnDisplayData(turn, { locale, displayCurrency, fxStatus }) {
+const COMPACTION_BOUNDARY_CACHE = new WeakMap();
+
+function resolveCompactionAgentKey(st) {
+  const realId = String(st?.agentId || st?.agentCascadeId || '').trim();
+  if (realId) return realId;
+  if (st?.isSideQuestion) return `side:${Number(st?.sideIndex || st?.agentOrdinal || 0)}`;
+  if (st?.isSubagent) return `sub:${Number(st?.agentIndex || st?.agentOrdinal || 0)}`;
+  return 'main';
+}
+
+function resolveActualPromptInputTokens(st) {
+  if (!st || st.isCompactionStep || st.isFailedAttemptStep || st.isReverted) return 0;
+  const inTok = Math.max(0, Number(st.inputTokens || 0));
+  const cacheTok = Math.max(0, Number(st.cacheReadTokens || 0));
+  return inTok + cacheTok;
+}
+
+/**
+ * 为整段会话的所有压缩步骤建立按代理隔离的前后有效请求水位边界索引（按步骤数组引用缓存）。
+ * 仅使用真实请求输入 `inputTokens + cacheReadTokens`，跳过失败和已回退步，允许跨轮次匹配。
+ *
+ * @param {Array<object>} allSteps
+ * @returns {Map<string, {
+ *   stepIndex: number,
+ *   agentKey: string,
+ *   before: { stepIndex: number, promptTokens: number } | null,
+ *   after: { stepIndex: number, promptTokens: number } | null,
+ *   deltaTokens: number | null,
+ *   deltaPct: number | null,
+ * }>}
+ */
+export function buildCompactionBoundaryMap(allSteps = []) {
+  if (!Array.isArray(allSteps) || allSteps.length === 0) return new Map();
+  const cached = COMPACTION_BOUNDARY_CACHE.get(allSteps);
+  if (cached) return cached;
+
+  const byAgent = new Map();
+  for (const st of allSteps) {
+    if (!st || st.isFailedAttemptStep || st.isReverted) continue;
+    const stepIndex = Number(st.stepIndex);
+    if (!Number.isFinite(stepIndex)) continue;
+    const agentKey = resolveCompactionAgentKey(st);
+    let list = byAgent.get(agentKey);
+    if (!list) {
+      list = [];
+      byAgent.set(agentKey, list);
+    }
+    list.push({
+      stepIndex,
+      isCompaction: Boolean(st.isCompactionStep),
+      promptTokens: resolveActualPromptInputTokens(st),
+    });
+  }
+
+  const result = new Map();
+  for (const [agentKey, list] of byAgent.entries()) {
+    list.sort((a, b) => a.stepIndex - b.stepIndex);
+    let lastValid = null;
+    const pendingCompactions = [];
+    for (const item of list) {
+      if (item.isCompaction) {
+        pendingCompactions.push({
+          stepIndex: item.stepIndex,
+          agentKey,
+          before: lastValid ? { stepIndex: lastValid.stepIndex, promptTokens: lastValid.promptTokens } : null,
+          after: null,
+          deltaTokens: null,
+          deltaPct: null,
+        });
+      } else if (item.promptTokens > 0) {
+        if (pendingCompactions.length > 0) {
+          const after = { stepIndex: item.stepIndex, promptTokens: item.promptTokens };
+          for (const rec of pendingCompactions) {
+            rec.after = after;
+            if (rec.before) {
+              rec.deltaTokens = after.promptTokens - rec.before.promptTokens;
+              rec.deltaPct =
+                rec.before.promptTokens > 0
+                  ? +((rec.deltaTokens / rec.before.promptTokens) * 100).toFixed(1)
+                  : null;
+            }
+            result.set(`${agentKey}:${rec.stepIndex}`, rec);
+          }
+          pendingCompactions.length = 0;
+        }
+        lastValid = item;
+      }
+    }
+    for (const rec of pendingCompactions) {
+      result.set(`${agentKey}:${rec.stepIndex}`, rec);
+    }
+  }
+
+  COMPACTION_BOUNDARY_CACHE.set(allSteps, result);
+  return result;
+}
+
+/**
+ * 格式化某轮次内每次压缩的前后请求水位对比段落（保留既有整轮净变化，不推测缺失后续请求）。
+ *
+ * @param {object} turn
+ * @param {Map<string, object> | null | undefined} boundaryMap
+ * @returns {string}
+ */
+export function formatCompactionBoundariesTooltip(turn, boundaryMap) {
+  if (!turn || !Array.isArray(turn.steps) || !boundaryMap || boundaryMap.size === 0) return '';
+  const compactions = turn.steps
+    .filter((st) => st && st.isCompactionStep && !st.isFailedAttemptStep && !st.isReverted)
+    .sort((a, b) => Number(a.stepIndex || 0) - Number(b.stepIndex || 0));
+  if (compactions.length === 0) return '';
+
+  const chipLabel = t('steps.turnCompactionChip');
+  const blocks = [];
+  const seen = new Set();
+  for (const st of compactions) {
+    const stepIndex = Number(st.stepIndex);
+    if (!Number.isFinite(stepIndex)) continue;
+    const key = `${resolveCompactionAgentKey(st)}:${stepIndex}`;
+    if (seen.has(key)) continue;
+    seen.add(key);
+    const rec = boundaryMap.get(key);
+    if (!rec) continue;
+    const beforeIdx = rec.before ? `#${rec.before.stepIndex}` : '—';
+    const afterIdx = rec.after ? `#${rec.after.stepIndex}` : '—';
+    const beforeTok = rec.before ? rec.before.promptTokens.toLocaleString('en-US') : '—';
+    const afterTok = rec.after ? `${rec.after.promptTokens.toLocaleString('en-US')} tokens` : '—';
+    const lines = [
+      `#${stepIndex} ${chipLabel}`,
+      `${beforeIdx} → ${afterIdx}`,
+      `${beforeTok} → ${afterTok}`,
+    ];
+    if (rec.deltaTokens !== null) {
+      const sign = rec.deltaTokens > 0 ? '+' : '';
+      const pctStr =
+        rec.deltaPct !== null ? ` (${rec.deltaPct > 0 ? '+' : ''}${rec.deltaPct}%)` : '';
+      lines.push(`Δ ${sign}${rec.deltaTokens.toLocaleString('en-US')}${pctStr}`);
+    }
+    blocks.push(lines.join('\n'));
+  }
+  return blocks.join('\n\n');
+}
+
+function buildTurnDisplayData(turn, { locale, displayCurrency, fxStatus, compactionBoundaryMap }) {
   const badgeText = turn.isOrphan ? t('steps.turnOrphanBadge') : `#${turn.turnNumber}`;
   const displayPrompt = turn.promptText
     ? turn.promptText
@@ -253,7 +395,15 @@ function buildTurnDisplayData(turn, { locale, displayCurrency, fxStatus }) {
       ctxCompactTone = true;
     }
   }
-  const ctxTitle = ctxTitleParts.length > 0 ? ctxTitleParts.join(' · ') : null;
+  const baseCtxTitle = ctxTitleParts.length > 0 ? ctxTitleParts.join(' · ') : '';
+  const boundaryTip =
+    turn.compactionCount > 0
+      ? formatCompactionBoundariesTooltip(turn, compactionBoundaryMap)
+      : '';
+  const ctxTitle =
+    baseCtxTitle && boundaryTip
+      ? `${baseCtxTitle}\n\n${boundaryTip}`
+      : baseCtxTitle || boundaryTip || null;
 
   const cacheTone = resolveTurnCacheTone(turn.avgCacheHitPct, turn.totalPromptTokens);
   const cacheText = turn.avgCacheHitPct != null ? formatCachePct(turn.avgCacheHitPct) : '—';
@@ -408,22 +558,37 @@ export function createStepTurnRollupList({
     emptyEl,
   ]);
 
+  function getAllStepsBoundarySig(ctx) {
+    const allSteps = ctx?.tableOpts?.allConversationSteps;
+    if (!Array.isArray(allSteps) || allSteps.length === 0) return '';
+    const first = allSteps[0];
+    const last = allSteps[allSteps.length - 1];
+    return `${allSteps.length}:${first?.stepIndex ?? ''}:${last?.stepIndex ?? ''}:${last?.inputTokens ?? ''}:${last?.cacheReadTokens ?? ''}`;
+  }
+
   function getCachedTurnDisplay(turn, ctx) {
     const locale = ctx?.locale || 'zh-CN';
     const displayCurrency = ctx?.displayCurrency || 'auto';
     const fxStatusSig = ctx?.fxStatusSig || '';
     const tokenUnitSig = getEffectiveTokenUnitSig(locale);
-    const key = `${locale}|${tokenUnitSig}|${displayCurrency}|${fxStatusSig}`;
+    const allStepsSig = getAllStepsBoundarySig(ctx);
+    const key = `${locale}|${tokenUnitSig}|${displayCurrency}|${fxStatusSig}|${allStepsSig}`;
     if (key !== displayCacheKey) {
       displayCacheKey = key;
       displayCache = new WeakMap();
     }
     let cached = displayCache.get(turn);
     if (!cached) {
+      const allSteps = Array.isArray(ctx?.tableOpts?.allConversationSteps)
+        ? ctx.tableOpts.allConversationSteps
+        : null;
+      const compactionBoundaryMap =
+        turn.compactionCount > 0 && allSteps ? buildCompactionBoundaryMap(allSteps) : null;
       cached = buildTurnDisplayData(turn, {
         locale,
         displayCurrency,
         fxStatus: ctx?.fxStatus || null,
+        compactionBoundaryMap,
       });
       displayCache.set(turn, cached);
     }
@@ -854,6 +1019,7 @@ export function createStepTurnRollupList({
       turn.totalCostUsd ?? '',
       turn.unpricedStepCount,
       turn.compactionCount,
+      turn.compactionCount > 0 ? getAllStepsBoundarySig(ctx) : '',
       turn.anomalyCount,
       turn.maxAnomalySeverity,
       turn.modelsUsed.join(','),
@@ -1164,7 +1330,8 @@ export function createStepTurnRollupList({
     }
 
     const tokenUnitSig = getEffectiveTokenUnitSig(locale);
-    const nextCtxSig = `${cascadeId}|${locale}|${tokenUnitSig}|${displayCurrency}|${fxStatusSig}|${tableOptsSig}|${expandedTurnIds.size}`;
+    const allStepsSig = getAllStepsBoundarySig(ctx);
+    const nextCtxSig = `${cascadeId}|${locale}|${tokenUnitSig}|${displayCurrency}|${fxStatusSig}|${tableOptsSig}|${allStepsSig}|${expandedTurnIds.size}`;
     if (
       !force &&
       safeTurns === lastTurns &&

@@ -28,6 +28,7 @@ import { getEffectiveLocale, t } from '../../i18n/index.js';
 import { formatAgentBadgeText, formatAgentLabel, getAgentBadgeClass } from '../../domain/agentPresentation.js';
 import { resolveScopedConversation } from '../../domain/telemetrySelectors.js';
 import {
+  isPromptCacheAutoCompactGateOpen,
   resolveCapsuleSlotConfig,
   resolveEffectiveModuleConfigs,
 } from '../../../shared/settings-normalization.mjs';
@@ -35,6 +36,8 @@ import {
   evaluatePromptCacheStatus,
   formatPromptCacheCountdown,
 } from '../../../shared/telemetry-display-rules.mjs';
+import { triggerManualPromptCacheCompact } from '../../store/settingsActions.js';
+import { showUiToast } from '../../store/uiStore.js';
 import { ContextSegmentMeter } from './ContextSegmentMeter.js';
 
 const CTX_PILL_BASE_PAD_PX = 14;
@@ -344,6 +347,8 @@ export const ContextWindowWidget = defineComponent({
       typeof props.onRestoreSubElement === 'function' ? props.onRestoreSubElement : null;
     const onLayoutChange =
       typeof props.onLayoutChange === 'function' ? props.onLayoutChange : null;
+    const onManualCompact =
+      typeof props.onManualCompact === 'function' ? props.onManualCompact : null;
     let localCtxAgentId = 'main';
     const getCtxAgentId =
       typeof props.getCtxAgentId === 'function'
@@ -389,6 +394,152 @@ export const ContextWindowWidget = defineComponent({
       [createSvgIcon('clock', { size: 10 }), ctxCachePillTextEl]
     );
 
+    const ctxCompactBtnTextEl = h('span', { className: 'ctx-compact-btn-text', text: t('ctx.compactBtn') });
+    let compactConfirmArmed = false;
+    let compactConfirmTimer = null;
+    let compactPending = false;
+    let latestCompactTarget = null;
+
+    const clearCompactConfirm = () => {
+      if (compactConfirmTimer) {
+        clearTimeout(compactConfirmTimer);
+        compactConfirmTimer = null;
+      }
+      compactConfirmArmed = false;
+    };
+
+    const syncCompactBtnVisual = () => {
+      const target = latestCompactTarget;
+      const visible = Boolean(target?.visible);
+      patchAttr(ctxCompactBtnEl, 'hidden', !visible);
+      if (!visible) {
+        clearCompactConfirm();
+        return;
+      }
+      const busy = Boolean(target.isRunning);
+      if (busy && compactConfirmArmed) {
+        clearCompactConfirm();
+      }
+      const disabled = busy || compactPending;
+      patchAttr(ctxCompactBtnEl, 'disabled', disabled ? true : null);
+      patchClasses(ctxCompactBtnEl, {
+        'is-confirming': compactConfirmArmed && !compactPending && !busy,
+        'is-pending': compactPending,
+      });
+      const label = compactPending
+        ? t('ctx.compactBtnPending')
+        : compactConfirmArmed && !busy
+          ? t('ctx.compactBtnConfirm')
+          : t('ctx.compactBtn');
+      const tip = busy
+        ? t('ctx.compactBtnBusyTitle')
+        : compactConfirmArmed
+          ? t('ctx.compactBtnConfirmTitle')
+          : t('ctx.compactBtnTitle');
+      patchText(ctxCompactBtnTextEl, label);
+      patchAttr(ctxCompactBtnEl, 'title', tip);
+      patchAttr(ctxCompactBtnEl, 'aria-label', tip);
+    };
+
+    const handleManualCompactClick = async (ev) => {
+      ev?.stopPropagation?.();
+      const target = latestCompactTarget;
+      if (!target?.visible || target.isRunning || compactPending) return;
+      if (!compactConfirmArmed) {
+        compactConfirmArmed = true;
+        syncCompactBtnVisual();
+        compactConfirmTimer = setTimeout(() => {
+          compactConfirmTimer = null;
+          compactConfirmArmed = false;
+          syncCompactBtnVisual();
+        }, 4500);
+        return;
+      }
+      clearCompactConfirm();
+      compactPending = true;
+      syncCompactBtnVisual();
+      try {
+        const execFn = onManualCompact || triggerManualPromptCacheCompact;
+        const res = await execFn(target.cascadeId, target.lastTouchMs);
+        const status = String(res?.status || '');
+        const reason = String(res?.reason || '');
+        if (res?.ok || status === 'triggered') {
+          showUiToast({
+            message: t('ctx.compactTriggered'),
+            detail: t('ctx.compactTriggeredDetail'),
+            tone: 'ok',
+            durationMs: 3200,
+          });
+        } else if (status === 'already_handled') {
+          showUiToast({
+            message: t('ctx.compactAlreadyHandled'),
+            tone: 'info',
+            durationMs: 2600,
+          });
+        } else if (status === 'unsupported') {
+          showUiToast({
+            message: t('ctx.compactUnsupported'),
+            tone: 'warn',
+            durationMs: 3400,
+          });
+        } else if (reason === 'running') {
+          showUiToast({
+            message: t('ctx.compactSkippedRunning'),
+            tone: 'warn',
+            durationMs: 3000,
+          });
+        } else if (reason === 'stale_target') {
+          showUiToast({
+            message: t('ctx.compactSkippedStale'),
+            tone: 'info',
+            durationMs: 3000,
+          });
+        } else {
+          showUiToast({
+            message: t('ctx.compactFailed'),
+            detail: reason || res?.error || '',
+            tone: 'warn',
+            durationMs: 3600,
+          });
+        }
+      } catch (err) {
+        if (err?.name !== 'AbortError') {
+          showUiToast({
+            message: t('ctx.compactFailed'),
+            detail: String(err?.message || ''),
+            tone: 'warn',
+            durationMs: 3600,
+          });
+        }
+      } finally {
+        compactPending = false;
+        syncCompactBtnVisual();
+      }
+    };
+
+    const ctxCompactBtnEl = h(
+      'button',
+      {
+        type: 'button',
+        className: 'ctx-compact-btn',
+        hidden: true,
+        onClick: handleManualCompactClick,
+        onKeydown: (ev) => {
+          if (ev?.key === 'Escape' && compactConfirmArmed) {
+            clearCompactConfirm();
+            syncCompactBtnVisual();
+          }
+        },
+        onBlur: () => {
+          if (compactConfirmArmed) {
+            clearCompactConfirm();
+            syncCompactBtnVisual();
+          }
+        },
+      },
+      [createSvgIcon('sparkles', { size: 10 }), ctxCompactBtnTextEl]
+    );
+
     const ctxCapSpan = h('span', { className: 'ctx-header-cap', text: '0 / 256.0k' });
     const ctxSummarySep = h('span', { className: 'ctx-header-sep', text: ' ' });
     const ctxPctSpan = h('span', { className: 'ctx-header-pct', text: '(0%)' });
@@ -404,6 +555,7 @@ export const ContextWindowWidget = defineComponent({
       titleTextEl,
       ctxAgentBadge,
       ctxCachePillEl,
+      ctxCompactBtnEl,
     ]);
     const panelMetaEl = h('span', { className: 'panel-meta' }, [ctxSummaryText]);
     const panelHeaderEl = h('div', { className: 'panel-header' }, [panelTitleEl, panelMetaEl]);
@@ -772,6 +924,8 @@ export const ContextWindowWidget = defineComponent({
       if (!data) {
         stopCacheTicker();
         patchAttr(ctxCachePillEl, 'hidden', true);
+        latestCompactTarget = null;
+        syncCompactBtnVisual();
         hoverPopover?.hide();
         if (curLocale !== lastLocale) {
           lastLocale = curLocale;
@@ -796,6 +950,7 @@ export const ContextWindowWidget = defineComponent({
           if (lastCascadeId) {
             clearCtxExpandAnim();
             ctxPillsExpanded = false;
+            clearCompactConfirm();
           }
           lastCascadeId = currentCascadeId;
         }
@@ -846,14 +1001,40 @@ export const ContextWindowWidget = defineComponent({
 
       const isMainScope = !ctxAgent || Boolean(ctxAgent.isMain);
       const showCachePill = syncPromptCachePill(data, { showHeader, isMainScope });
+      const activeMainCid = String(data.activeConversation?.cascadeId || '').trim();
+      const canShowManualCompact =
+        Boolean(interactiveInspector && !preview && !previewEditable) &&
+        Boolean(showHeader && isMainScope) &&
+        Boolean(activeMainCid) &&
+        !data.endpoint?.isRemote &&
+        isPromptCacheAutoCompactGateOpen(data.settings);
+      const isAnyAgentRunning = Boolean(
+        data.activeConversation?.isRunning ||
+          aggregated?.isRunning ||
+          (Array.isArray(agents) && agents.some((ag) => ag?.isRunning))
+      );
+      const compactTouchMs = Number(
+        data.activeConversation?.promptCache?.lastTouchMs ||
+          data.activeConversation?.recentSteps?.[0]?.createdAtMs ||
+          0
+      );
+      latestCompactTarget = canShowManualCompact
+        ? {
+            visible: true,
+            cascadeId: activeMainCid,
+            lastTouchMs: Number.isFinite(compactTouchMs) && compactTouchMs > 0 ? Math.floor(compactTouchMs) : 0,
+            isRunning: isAnyAgentRunning,
+          }
+        : null;
+      syncCompactBtnVisual();
 
       const showInlineMeta = showHeader && (showCapacity || showPct);
       patchAttr(panelMetaEl, 'hidden', !showInlineMeta);
-      patchAttr(panelTitleEl, 'hidden', !showTitle && !showAgentBadge && !showCachePill);
+      patchAttr(panelTitleEl, 'hidden', !showTitle && !showAgentBadge && !showCachePill && !canShowManualCompact);
       patchAttr(
         panelHeaderEl,
         'hidden',
-        !showHeader || (!showTitle && !showAgentBadge && !showCachePill && !showInlineMeta)
+        !showHeader || (!showTitle && !showAgentBadge && !showCachePill && !canShowManualCompact && !showInlineMeta)
       );
       patchClasses(ctxPanel, {
         'is-headerless': !showHeader,
@@ -1292,6 +1473,7 @@ export const ContextWindowWidget = defineComponent({
 
     onCleanup(() => {
       stopCacheTicker();
+      clearCompactConfirm();
       cancelLegendOpenIntent();
       destroyActiveDetailScrollbar();
       clearCtxExpandAnim();
@@ -1305,6 +1487,7 @@ export const ContextWindowWidget = defineComponent({
         update,
         ctxSegmentBar,
         ctxCachePillEl,
+        ctxCompactBtnEl,
         ...(hoverPopover ? { hoverPopoverEl: hoverPopover.el } : {}),
       },
     };
