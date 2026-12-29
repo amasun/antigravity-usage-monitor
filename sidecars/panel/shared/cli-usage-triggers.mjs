@@ -252,7 +252,8 @@ export function isCliHookPayload(payload) {
     const norm = rawPath.replace(/\\/g, '/');
     return (
       /(?:^|\/)\.gemini\/antigravity-cli(?:\/|$)/i.test(norm) ||
-      /(?:^|\/)antigravity-cli\/(?:brain|conversations|logs)(?:\/|$)/i.test(norm)
+      /(?:^|\/)antigravity-cli\/(?:brain|conversations|logs)(?:\/|$)/i.test(norm) ||
+      /(?:^|\/)\.?orca\/agy-sessions\/[^/]+\/(?:brain|conversations|logs)(?:\/|$)/i.test(norm)
     );
   });
 }

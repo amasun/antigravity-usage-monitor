@@ -1,6 +1,10 @@
 /** @fileoverview 跨端 deepstats 读取与覆盖 Memo。 */
 
-import { DEEP_STATS_CACHE_CANDIDATES, DEEP_STATS_COVERAGE_MEMO_FILE } from '../core/environment.mjs';
+import {
+  DEEP_STATS_CACHE_CANDIDATES,
+  DEEP_STATS_COVERAGE_MEMO_FILE,
+  getActiveDeepStatsCacheCandidates,
+} from '../core/environment.mjs';
 import { existsSync, statSync } from 'node:fs';
 import { join } from 'node:path';
 import { loadJson, saveJson } from '../storage/cache/json-files.mjs';
@@ -14,6 +18,14 @@ export const externalDeepStatsMemo = {
   coveredPairs: null,
   convos: new Map(),
 };
+
+export function clearExternalDeepStatsMemo() {
+  externalDeepStatsMemo.sig = '';
+  externalDeepStatsMemo.loaded = false;
+  externalDeepStatsMemo.pruned = false;
+  externalDeepStatsMemo.coveredPairs = null;
+  externalDeepStatsMemo.convos.clear();
+}
 
 function isVirtualDeepStatsMemoPath(filePath) {
   const norm = String(filePath || '').replace(/\\/g, '/');
@@ -79,7 +91,7 @@ export function loadExternalDeepStatsCache({
   candidates = null,
 } = {}) {
   const useCustomCandidates = Array.isArray(candidates);
-  const candidateList = useCustomCandidates ? candidates : DEEP_STATS_CACHE_CANDIDATES;
+  const candidateList = useCustomCandidates ? candidates : getActiveDeepStatsCacheCandidates();
   const { sig, existingFiles } = computeDeepStatsFilesSig(candidateList);
   if (existingFiles.length === 0) {
     return new Map();

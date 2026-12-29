@@ -829,6 +829,24 @@ export function createStandaloneWebServer(options = {}) {
         pathname === '/api/settings' &&
         data &&
         typeof data === 'object' &&
+        Object.prototype.hasOwnProperty.call(data, 'extraScanRoots') &&
+        !isLoopbackClient
+      ) {
+        sendResponse(
+          res,
+          403,
+          'application/json; charset=utf-8',
+          JSON.stringify({
+            ok: false,
+            error: 'Extra scan roots mutations are only allowed from loopback clients',
+          })
+        );
+        return;
+      }
+      if (
+        pathname === '/api/settings' &&
+        data &&
+        typeof data === 'object' &&
         typeof data.__exportFileAction === 'string'
       ) {
         sendResponse(
@@ -1014,5 +1032,6 @@ export function createStandaloneWebServer(options = {}) {
     start,
     stop,
     getStatus,
+    handleHttpRequest,
   };
 }

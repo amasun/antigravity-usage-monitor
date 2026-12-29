@@ -14,7 +14,7 @@
 import { createHash } from 'node:crypto';
 import { existsSync, readdirSync } from 'node:fs';
 import { join } from 'node:path';
-import { BRAIN_DIRS } from '../../core/environment.mjs';
+import { BRAIN_DIRS, getActiveBrainDirs } from '../../core/environment.mjs';
 import { isPlainObject } from '../../core/http-helpers.mjs';
 import { parseIsoMs } from '../../metrics/measurement.mjs';
 import { extractCleanUserRequestBody } from '../../../shared/prompt-clean.mjs';
@@ -144,7 +144,8 @@ function tslSearchResolveBrainDirs({ brainDirs = null, geminiDir = '' } = {}) {
       join(explicitGemini, 'antigravity-idea', 'brain'),
     ];
   }
-  return Array.isArray(BRAIN_DIRS) ? BRAIN_DIRS : [];
+  const active = getActiveBrainDirs();
+  return Array.isArray(active) && active.length > 0 ? active : Array.isArray(BRAIN_DIRS) ? BRAIN_DIRS : [];
 }
 
 function tslSearchIsIgnoredArtifactName(name) {
