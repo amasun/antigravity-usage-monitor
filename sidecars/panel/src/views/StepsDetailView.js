@@ -1090,7 +1090,11 @@ export const StepsDetailView = defineComponent({
         }
         if ((isDirty || scopeChanged || viewEntered) && latestSlice) {
           isDirty = false;
-          renderStepsData(latestSlice);
+          const enteringModels =
+            viewEntered && normalizeStepsSubTab(uiStore.getState().stepsSubTab) === 'models';
+          renderStepsData(latestSlice, {
+            syncSummaryLayoutBeforeCharts: enteringModels,
+          });
         }
       }
     );

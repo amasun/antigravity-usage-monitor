@@ -13,6 +13,7 @@ import { patchAttr, patchClasses } from '../../../core/domPatch.js';
 import { isComposerMountZone, normalizePopoverWidth as normalizeClientPopoverWidth, normalizePopoverWidthMode as normalizeClientPopoverWidthMode, normalizeTopbarCapsuleSlots as normalizeClientTopbarSlots, normalizePluginUpdateMode as normalizeClientUpdateMode } from '../../../../shared/settings-normalization.mjs';
 import { isForceTopbarOverlay, resolveClientEffectiveOverlayMountMode } from '../../../../shared/window-bridge-protocol.mjs';
 import { isMacHostPlatform } from '../../../core/hostRoute.js';
+import { isConversationSwitchPending } from '../../../store/telemetryActions.js';
 import { computeCapsuleLayoutState, findNativeTopRightAnchor, getLeftSidebarRightEdge, getRightSidebarLeftEdge, getRightSidebarLayoutElements, isIdeExtensionChatFrame, isImmediatelyBeforeNode, isOverlayHostNode, resolveActiveDockTarget, resolveComposerZoneTargets, resolveTopbarDockTarget } from '../overlayHostAnchors.js';
 
 const FLOATING_CARD_WIDTH = 522;
@@ -823,9 +824,13 @@ export function createOverlayPlacement({ capsuleHost, portalHost, capsuleBtn, mu
           let naturalTableW = 0;
           if (tableEl.style) {
             const wasLocked = Boolean(tableEl.classList?.contains?.('is-cols-locked'));
+            const isVirtualizedTable = Boolean(tableEl.classList?.contains?.('is-virtualized'));
             const useVirtualBranchMeasure = Boolean(
-              tableEl.classList?.contains?.('has-branch-rail') &&
-                tableEl.classList?.contains?.('is-virtualized')
+              isVirtualizedTable && tableEl.classList?.contains?.('has-branch-rail')
+            );
+            const useVirtualMeasureIsolation = Boolean(
+              isVirtualizedTable &&
+                (useVirtualBranchMeasure || Boolean(tableEl.querySelector?.('tr.step-vsizer')))
             );
             const railExtraPx = useVirtualBranchMeasure
               ? Math.max(0, Number(tableEl.dataset?.railExtraPx || 0))
@@ -844,8 +849,8 @@ export function createOverlayPlacement({ capsuleHost, portalHost, capsuleBtn, mu
                   if (lockedThs[i]?.style) lockedThs[i].style.width = '';
                 }
               }
-              if (useVirtualBranchMeasure) {
-                // 屏蔽屏外 overscan 多轨行干扰，按单轨自然宽度 + 当前可见视口轨宽增量精确测算弹窗目标宽
+              if (useVirtualMeasureIsolation) {
+                // 屏蔽屏外 overscan 多轨行和超长模型名干扰，按当前可见视口精确测算弹窗目标宽
                 tableEl.classList.add('is-measuring-cols');
               }
               tableEl.style.minWidth = '';
@@ -859,7 +864,7 @@ export function createOverlayPlacement({ capsuleHost, portalHost, capsuleBtn, mu
               );
               naturalTableW = Math.ceil(Math.max(unscaledRectW, layoutTableW) + railExtraPx);
             } finally {
-              if (useVirtualBranchMeasure) {
+              if (useVirtualMeasureIsolation) {
                 tableEl.classList.remove('is-measuring-cols');
               }
               tableEl.style.width = prevW;
@@ -901,9 +906,17 @@ export function createOverlayPlacement({ capsuleHost, portalHost, capsuleBtn, mu
           }
         }
         if (sawPrimaryStepPane) {
-          desiredPopW = Math.max(desiredPopW, measuredStepAutoW);
-          lastStepsAutoWidth = desiredPopW;
-          lastStepsAutoWidthSig = stepsWidthSig;
+          // 跨会话跳转未命中本地缓存时，暂保持当前弹窗宽度直到目标会话回包，避免先按旧会话再按新会话形变两次
+          if (!isInitialPopoverOpen && isConversationSwitchPending() && popoverEl.style.width) {
+            const heldW = Number.parseFloat(popoverEl.style.width);
+            if (Number.isFinite(heldW) && heldW > 0) {
+              desiredPopW = Math.min(POPOVER_MAX_AUTO_WIDTH, maxPopCardW, Math.round(heldW));
+            }
+          } else {
+            desiredPopW = Math.max(desiredPopW, measuredStepAutoW);
+            lastStepsAutoWidth = desiredPopW;
+            lastStepsAutoWidthSig = stepsWidthSig;
+          }
         } else {
           // On '按轮' (Turns) sub-tab, follow '按步查看' (Steps) measured width so switching
           // between Turns and Steps causes zero horizontal jump while never letting long prompts blow up width.

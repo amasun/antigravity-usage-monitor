@@ -8547,6 +8547,13 @@ html[data-standalone="true"] .app-shell {
   padding-left: 19px;
 }
 
+.steps-data-table.is-virtualized.is-measuring-cols tbody tr:not(.step-vspacer):not(.step-vsizer) .step-model-cell {
+  display: block;
+  width: 0;
+  max-width: 0;
+  overflow: hidden;
+}
+
 .turn-rail.is-branch {
   left: 4px;
   width: auto;

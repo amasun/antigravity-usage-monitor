@@ -1399,3 +1399,104 @@ test('Virtualized StepTableWidget scopes model column sizer width to visible vie
   assert.equal(ths[modelColIdx].style.width, '108.00px');
   assert.equal(layoutChangeCount, 2);
 });
+
+test('StepTableWidget calibrates row height synchronously on first visible render and isolates overscan models via .is-measuring-cols', async (t) => {
+  const prevDoc = globalThis.document;
+  const prevWin = globalThis.window;
+  const prevRaf = globalThis.requestAnimationFrame;
+  const prevCancelRaf = globalThis.cancelAnimationFrame;
+  const dom = createMockDom();
+  const pendingRafs = [];
+  globalThis.document = dom.document;
+  globalThis.window = {
+    innerWidth: 1280,
+    innerHeight: 800,
+    getComputedStyle: () => ({ getPropertyValue: () => '', paddingLeft: '0', paddingRight: '0', transform: 'none' }),
+    addEventListener() {},
+    removeEventListener() {},
+  };
+  globalThis.requestAnimationFrame = (fn) => {
+    pendingRafs.push(fn);
+    return pendingRafs.length;
+  };
+  globalThis.cancelAnimationFrame = () => {};
+  t.after(() => {
+    globalThis.document = prevDoc;
+    globalThis.window = prevWin;
+    globalThis.requestAnimationFrame = prevRaf;
+    globalThis.cancelAnimationFrame = prevCancelRaf;
+  });
+
+  const { StepTableWidget } = await import('../src/components/widgets/StepTableWidget.js');
+  const { DEFAULT_STEP_COLUMN_KEYS } = await import('../src/registries/stepColumnRegistry.js');
+
+  const mockPop = dom.document.createElement('div');
+  mockPop.className = 'wm-popover-panel';
+  dom.document.body.appendChild(mockPop);
+  const vTable = StepTableWidget({ standalone: false });
+  mockPop.appendChild(vTable.refs.stepsTablePane);
+  t.after(() => vTable.destroy());
+
+  // At estimated 28px/row, 400px viewport (minus 28px thead = 372px) covers rows 0..13 (14 rows).
+  // At real calibrated 26px/row, 372px covers rows 0..14 (15 rows). Put wider model at row 14 + ultra-long model in overscan row 22.
+  const midModel = 'gemini-4-carbon-high';
+  const overscanLongModel = 'gemini-4-neon-worker-overscan-only-super-long-v99';
+  const rows = [];
+  for (let i = 0; i < 120; i += 1) {
+    const model = i === 14 ? midModel : i === 22 ? overscanLongModel : 'gemini-4-neon';
+    rows.push(
+      makeStep({
+        stepIndex: 120 - i,
+        createdAtMs: 1_710_000_000_000 + (120 - i) * 1000,
+        modelKey: model,
+        modelLabel: model,
+        modelShort: model,
+      })
+    );
+  }
+
+  vTable.refs.stepsTablePane.clientWidth = 520;
+  vTable.refs.stepsTablePane.clientHeight = 400;
+  vTable.refs.stepsTablePane.scrollTop = 0;
+  vTable.refs.stepsTablePane.getBoundingClientRect = () => ({ width: 520, height: 400 });
+  vTable.refs.syncTableHeaderColumns(DEFAULT_STEP_COLUMN_KEYS);
+
+  let sawMeasuringClass = false;
+  const ths = vTable.refs.stepsTheadRow.children || [];
+  for (let i = 0; i < ths.length; i += 1) {
+    ths[i].getBoundingClientRect = () => {
+      if (vTable.refs.stepsTableEl.classList.contains('is-measuring-cols')) {
+        sawMeasuringClass = true;
+      }
+      return { width: 72, height: 28 };
+    };
+    ths[i].offsetWidth = 72;
+  }
+  vTable.refs.stepsTableEl.getBoundingClientRect = () => ({ width: 504, height: 400 });
+  Object.defineProperty(vTable.refs.stepsTableEl, 'offsetWidth', { configurable: true, get: () => 504 });
+  Object.defineProperty(vTable.refs.stepsTableEl, 'scrollWidth', { configurable: true, get: () => 504 });
+
+  // Render synchronously BEFORE any rAF fires
+  vTable.refs.renderStepTable(rows, 'conv-sync-cal', DEFAULT_STEP_COLUMN_KEYS, 'zh-CN', {
+    hasSubagents: false,
+    isMergedMultiAgents: false,
+    showStepTurnRail: false,
+    showStepAgentBadge: false,
+  });
+
+  const sizerBeforeRaf = vTable.refs.stepsTbody.querySelector('tr.step-vsizer .step-model-name')?.textContent;
+  assert.equal(
+    sizerBeforeRaf,
+    midModel,
+    'Synchronous Frame-0 row height calibration must include row 14 immediately without waiting for rAF, while excluding overscan row 22'
+  );
+
+  // Locking columns on a non-branch virtualized table still toggles .is-measuring-cols to shield overscan rows
+  vTable.refs.refreshViewport();
+  assert.equal(sawMeasuringClass, true, 'lockColumnWidthsIfNeeded applies .is-measuring-cols on virtualized tables');
+  assert.equal(
+    vTable.refs.stepsTableEl.classList.contains('is-measuring-cols'),
+    false,
+    '.is-measuring-cols is cleaned up immediately after measurement'
+  );
+});

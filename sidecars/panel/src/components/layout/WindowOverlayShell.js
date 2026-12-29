@@ -504,11 +504,14 @@ export function mountWindowOverlay() {
               return;
             }
             activePopoverTrigger = { ...nextTrigger };
-            uiStore.setState({ activeView: targetView });
+            const wasPopoverOpen = panels.popoverOpen;
+            uiStore.setState({ activeView: targetView }, { sync: true });
             setPopoverOpen(true);
             zoneManager.syncPopoverOpenState(!nextTrigger.isSideComposer);
             sideComposerManager.syncPopoverOpenState(nextTrigger.isSideComposer, sourceBtn);
-            positionFloatingElements();
+            if (wasPopoverOpen) {
+              positionFloatingElements();
+            }
           }
           return;
         }

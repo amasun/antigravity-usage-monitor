@@ -54,6 +54,7 @@ let activeBundleVersion = 0;
 let latestRequestSeq = 0;
 let latestConsumptionReqSeq = 0;
 let latestConversationSwitchSeq = 0;
+let pendingConversationSwitchSeq = 0;
 let acceptedPublicationSeq = 0;
 let lastPublishedFullConvId = '';
 let endpointSwitchEpoch = 0;
@@ -68,6 +69,10 @@ export function seedActiveBundleVersion(version) {
 
 export function setOverlayStepsDemand(needed) {
   overlayStepsDemanded = Boolean(needed);
+}
+
+export function isConversationSwitchPending() {
+  return pendingConversationSwitchSeq > 0;
 }
 
 function shouldOmitOverlaySteps() {
@@ -205,6 +210,7 @@ export function resetTelemetryForEndpointSwitch() {
   latestRequestSeq += 1;
   latestConsumptionReqSeq += 1;
   latestConversationSwitchSeq += 1;
+  pendingConversationSwitchSeq = 0;
   acceptedPublicationSeq += 1;
   lastPublishedFullConvId = '';
   activeForceCount = 0;
@@ -814,6 +820,12 @@ export async function selectConversation(
       telemetry: optimisticTelemetry,
     });
   } else {
+    const prevActiveCid = String(prevTelemetry?.activeConversation?.cascadeId || '')
+      .trim()
+      .toLowerCase();
+    if (effectiveConvId && effectiveConvId.toLowerCase() !== prevActiveCid) {
+      pendingConversationSwitchSeq = switchSeq;
+    }
     telemetryStore.setState(statePatch);
   }
 
@@ -984,6 +996,9 @@ export async function selectConversation(
     console.error('Conversation request failed', err);
     return null;
   } finally {
+    if (pendingConversationSwitchSeq === switchSeq) {
+      pendingConversationSwitchSeq = 0;
+    }
     if (switchSeq === latestConversationSwitchSeq && polling.hasPending()) {
       polling.resume();
     }

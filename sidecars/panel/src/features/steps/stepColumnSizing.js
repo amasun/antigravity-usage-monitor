@@ -697,7 +697,8 @@ export function createStepColumnSizer({ tableEl, theadRow, paneEl, getDataset, g
     }
     const reservedExtra = useBranchBaseline ? Math.max(0, appliedRailExtraPx) : 0;
     const prevTableWidthStyle = tableEl.style?.width || '';
-    if (useBranchBaseline) {
+    const useMeasureIsolation = Boolean(ds.isVirtualized);
+    if (useMeasureIsolation) {
       patchClasses(tableEl, { 'is-measuring-cols': true });
     }
 
@@ -714,8 +715,10 @@ export function createStepColumnSizer({ tableEl, theadRow, paneEl, getDataset, g
       }
       measuredBase = readMeasuredWidths(ths, colCount, scaleX);
     } finally {
-      if (useBranchBaseline) {
-        if (tableEl.style) tableEl.style.width = prevTableWidthStyle;
+      if (useBranchBaseline && tableEl.style) {
+        tableEl.style.width = prevTableWidthStyle;
+      }
+      if (useMeasureIsolation) {
         patchClasses(tableEl, { 'is-measuring-cols': false });
       }
     }

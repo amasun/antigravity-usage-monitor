@@ -6078,11 +6078,22 @@ test('WindowOverlayShell adaptive popover width handles virtualized .is-cols-loc
       th.style.width = '68.57px';
     }
 
-    // Switch to Steps tab while pop-in animation is at scale(0.975)
+    // Switch to Steps tab while pop-in animation is at scale(0.975) and verify single width transition (never 2x jump)
+    const observedWidths = [];
+    const origSetProp = popEl.style.setProperty?.bind(popEl.style);
+    popEl.style.setProperty = (prop, val) => {
+      if (prop === '--wm-popover-w') observedWidths.push(val);
+      return origSetProp ? origSetProp(prop, val) : undefined;
+    };
     navPills[2].dispatchEvent({ type: 'click', stopPropagation() {} });
     await new Promise((r) => setTimeout(r, 30));
 
     // Must release stale .is-cols-locked, unscale 0.975, count pane paddingRight=10px (chrome=52px) -> 556 + 52 + 4 = 612px
+    assert.deepEqual(
+      observedWidths,
+      ['612px'],
+      'Entering Steps from Overview must transition popover width exactly once (no double width change)'
+    );
     assert.equal(
       popEl.style.width,
       '612px',

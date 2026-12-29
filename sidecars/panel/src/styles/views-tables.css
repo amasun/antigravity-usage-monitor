@@ -453,6 +453,14 @@
   padding-left: 19px;
 }
 
+/* 虚拟表测量列宽或弹窗自动宽度时，仅由 .step-vsizer 承担当前可见视口模型列宽，屏蔽屏外 overscan 行超长模型名外溢 */
+.steps-data-table.is-virtualized.is-measuring-cols tbody tr:not(.step-vspacer):not(.step-vsizer) .step-model-cell {
+  display: block;
+  width: 0;
+  max-width: 0;
+  overflow: hidden;
+}
+
 .turn-rail.is-branch {
   left: 4px;
   width: auto;

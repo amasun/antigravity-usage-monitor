@@ -18114,13 +18114,14 @@ return { createTelemetryPolling };
 })();
 
 // --- src/store/telemetryActions.js ---
-const { seedActiveBundleVersion, setOverlayStepsDemand, hydrateOverlayStepsOnOpen, captureEndpointContext, resetTelemetryForEndpointSwitch, fetchTelemetry, selectConversation, selectConsumptionTimeRange, selectConsumptionCyclePool, prefetchConsumptionPresets, invalidateTelemetryPoll, clearConsumptionRangeCache, clearConversationViewCache, startAsyncTelemetryLoop, stopAsyncTelemetryLoop } = (() => {
+const { seedActiveBundleVersion, setOverlayStepsDemand, isConversationSwitchPending, hydrateOverlayStepsOnOpen, captureEndpointContext, resetTelemetryForEndpointSwitch, fetchTelemetry, selectConversation, selectConsumptionTimeRange, selectConsumptionCyclePool, prefetchConsumptionPresets, invalidateTelemetryPoll, clearConsumptionRangeCache, clearConversationViewCache, startAsyncTelemetryLoop, stopAsyncTelemetryLoop } = (() => {
 let feedbackTimer = null;
 let deferredConvSyncTimer = null;
 let activeBundleVersion = 0;
 let latestRequestSeq = 0;
 let latestConsumptionReqSeq = 0;
 let latestConversationSwitchSeq = 0;
+let pendingConversationSwitchSeq = 0;
 let acceptedPublicationSeq = 0;
 let lastPublishedFullConvId = '';
 let endpointSwitchEpoch = 0;
@@ -18133,6 +18134,9 @@ activeBundleVersion = version || 0;
 }
 function setOverlayStepsDemand(needed){
 overlayStepsDemanded = Boolean(needed);
+}
+function isConversationSwitchPending(){
+return pendingConversationSwitchSeq > 0;
 }
 function shouldOmitOverlaySteps(){
 return isWindowOverlayMode()&& !overlayStepsDemanded;
@@ -18255,6 +18259,7 @@ telemetryReadEpoch += 1;
 latestRequestSeq += 1;
 latestConsumptionReqSeq += 1;
 latestConversationSwitchSeq += 1;
+pendingConversationSwitchSeq = 0;
 acceptedPublicationSeq += 1;
 lastPublishedFullConvId = '';
 activeForceCount = 0;
@@ -18834,6 +18839,12 @@ telemetryStore.setState({
 telemetry: optimisticTelemetry,
 });
 } else{
+const prevActiveCid = String(prevTelemetry?.activeConversation?.cascadeId || '')
+.trim()
+.toLowerCase();
+if(effectiveConvId && effectiveConvId.toLowerCase()!== prevActiveCid){
+pendingConversationSwitchSeq = switchSeq;
+}
 telemetryStore.setState(statePatch);
 }
 const current = telemetryStore.getState();
@@ -18998,6 +19009,9 @@ if(err?.name === 'AbortError')return null;
 console.error('Conversation request failed',err);
 return null;
 } finally{
+if(pendingConversationSwitchSeq === switchSeq){
+pendingConversationSwitchSeq = 0;
+}
 if(switchSeq === latestConversationSwitchSeq && polling.hasPending()){
 polling.resume();
 }
@@ -19176,7 +19190,7 @@ deferredConvSyncTimer = null;
 });
 function startAsyncTelemetryLoop(intervalMs = 2000){return polling.start(intervalMs);}
 function stopAsyncTelemetryLoop(){polling.stop();}
-return { seedActiveBundleVersion, setOverlayStepsDemand, hydrateOverlayStepsOnOpen, captureEndpointContext, resetTelemetryForEndpointSwitch, fetchTelemetry, selectConversation, selectConsumptionTimeRange, selectConsumptionCyclePool, prefetchConsumptionPresets, invalidateTelemetryPoll, clearConsumptionRangeCache, clearConversationViewCache, startAsyncTelemetryLoop, stopAsyncTelemetryLoop };
+return { seedActiveBundleVersion, setOverlayStepsDemand, isConversationSwitchPending, hydrateOverlayStepsOnOpen, captureEndpointContext, resetTelemetryForEndpointSwitch, fetchTelemetry, selectConversation, selectConsumptionTimeRange, selectConsumptionCyclePool, prefetchConsumptionPresets, invalidateTelemetryPoll, clearConsumptionRangeCache, clearConversationViewCache, startAsyncTelemetryLoop, stopAsyncTelemetryLoop };
 })();
 
 // --- src/store/settingsActions.js ---
@@ -43995,7 +44009,8 @@ if(tableEl.dataset)tableEl.dataset.railExtraPx = '0';
 }
 const reservedExtra = useBranchBaseline ? Math.max(0,appliedRailExtraPx): 0;
 const prevTableWidthStyle = tableEl.style?.width || '';
-if(useBranchBaseline){
+const useMeasureIsolation = Boolean(ds.isVirtualized);
+if(useMeasureIsolation){
 patchClasses(tableEl,{'is-measuring-cols': true});
 }
 const{scaleX} = getVisualTransformScale(tableEl);
@@ -44011,8 +44026,10 @@ tableEl.style.width = reservedExtra > 0 ? `${availBaseW.toFixed(2)}px` : prevTab
 }
 measuredBase = readMeasuredWidths(ths,colCount,scaleX);
 } finally{
-if(useBranchBaseline){
-if(tableEl.style)tableEl.style.width = prevTableWidthStyle;
+if(useBranchBaseline && tableEl.style){
+tableEl.style.width = prevTableWidthStyle;
+}
+if(useMeasureIsolation){
 patchClasses(tableEl,{'is-measuring-cols': false});
 }
 }
@@ -46541,6 +46558,7 @@ function calibrateRowHeights(){
 calibrateRafId = 0;
 if(!activeDataset?.isVirtualized)return;
 if(Number(stepsTablePane.clientHeight || 0)<= 0)return;
+if(findWidthMorphingPopover(stepsTablePane))return;
 lockColumnWidthsIfNeeded();
 const needSingle = calibratedSingleRowH <= 0;
 if(!needSingle)return;
@@ -46589,7 +46607,7 @@ calibrateRafId = id;
 calibrateRowHeights();
 }
 }
-function renderCurrentWindow({force = false,enteringRowKeys = null,syncRailWidth = true} ={}){
+function renderCurrentWindow({force = false,enteringRowKeys = null,syncRailWidth = true,allowSyncCalibrate = true} ={}){
 const ds = activeDataset;
 if(!ds)return;
 const{
@@ -46734,6 +46752,34 @@ renderedSliceEnd = endIdx;
 renderedTopSpacerH = topSpacerH;
 renderedBottomSpacerH = bottomSpacerH;
 if(isVirtualized){
+
+if(
+allowSyncCalibrate &&
+syncRailWidth &&
+calibratedSingleRowH <= 0 &&
+Number(stepsTablePane.clientHeight || 0)> 0 &&
+!findWidthMorphingPopover(stepsTablePane)
+){
+const{scaleY} = getVisualTransformScale(stepsTableEl);
+const measuredSingle = measureStepRowHeight(stepsTbody.children ||[],scaleY);
+if(measuredSingle > 0){
+const prevEst = getEstRowHeights().single;
+calibratedSingleRowH = measuredSingle;
+if(Math.abs(measuredSingle - prevEst)>= 0.25){
+const rebuilt = buildRowTops(ds.tableSteps.length,calibratedSingleRowH);
+ds.rowTops = rebuilt.rowTops;
+ds.totalBodyH = rebuilt.totalBodyH;
+renderCurrentWindow({
+force: true,
+enteringRowKeys: null,
+syncRailWidth: true,
+allowSyncCalibrate: false,
+});
+onVirtualHeightChange?.();
+return;
+}
+}
+}
 scheduleCalibrateRowHeights();
 }
 }
@@ -85602,7 +85648,11 @@ return;
 }
 if((isDirty || scopeChanged || viewEntered)&& latestSlice){
 isDirty = false;
-renderStepsData(latestSlice);
+const enteringModels =
+viewEntered && normalizeStepsSubTab(uiStore.getState().stepsSubTab)=== 'models';
+renderStepsData(latestSlice,{
+syncSummaryLayoutBeforeCharts: enteringModels,
+});
 }
 }
 );
@@ -86145,6 +86195,22 @@ if(nextView === 'consumption' && !isConsumptionTabEnabled())return;
 uiStore.setState({activeView: nextView});
 },
 });
+
+let viewMap = null;
+function syncActiveViewDomVisibility(activeView){
+if(!viewMap)return;
+for(const[key,paneEl]of Object.entries(viewMap)){
+patchAttr(paneEl,'hidden',key !== activeView);
+}
+}
+const unsubViewDomVisibility = uiStore.subscribe(
+(st)=> st.activeView,
+(activeView)=>{
+if(activeView === 'consumption' && !isConsumptionTabEnabled())return;
+syncActiveViewDomVisibility(activeView);
+},
+{immediate: false}
+);
 const overviewView = LiveOverviewView();
 const consumptionView = ConsumptionView();
 const stepsView = StepsDetailView({onLayoutChange});
@@ -86180,7 +86246,7 @@ hostPlatform: telemetry?.hostPlatform || 'win32',
 });
 patchAttr(bannerSlotEl,'hidden',globalBridgeNotice.el.hasAttribute('hidden'));
 }
-const viewMap ={
+viewMap ={
 overview: overviewView.el,
 consumption: consumptionView.el,
 steps: stepsView.el,
@@ -86276,9 +86342,7 @@ uiStore.setState({activeView: 'overview'});
 return;
 }
 topPillNav.setValue(activeView);
-for(const[key,paneEl]of Object.entries(viewMap)){
-patchAttr(paneEl,'hidden',key !== activeView);
-}
+syncActiveViewDomVisibility(activeView);
 if(activeView === 'overview'){
 overviewView.refs?.viewScrollbar?.refresh();
 } else if(activeView === 'consumption'){
@@ -86466,6 +86530,7 @@ patchAttr(bannerSlotEl,'hidden',globalBridgeNotice.el.hasAttribute('hidden'));
 onCleanup(()=>{
 stopStandaloneCacheTicker();
 toastComponent.destroy();
+unsubViewDomVisibility();
 unsubUi();
 unsubStepCount();
 unsubScopeBadge();
@@ -90788,9 +90853,13 @@ const paneContentW = getElementContentWidth(pane);
 let naturalTableW = 0;
 if(tableEl.style){
 const wasLocked = Boolean(tableEl.classList?.contains?.('is-cols-locked'));
+const isVirtualizedTable = Boolean(tableEl.classList?.contains?.('is-virtualized'));
 const useVirtualBranchMeasure = Boolean(
-tableEl.classList?.contains?.('has-branch-rail')&&
-tableEl.classList?.contains?.('is-virtualized')
+isVirtualizedTable && tableEl.classList?.contains?.('has-branch-rail')
+);
+const useVirtualMeasureIsolation = Boolean(
+isVirtualizedTable &&
+(useVirtualBranchMeasure || Boolean(tableEl.querySelector?.('tr.step-vsizer')))
 );
 const railExtraPx = useVirtualBranchMeasure
 ? Math.max(0,Number(tableEl.dataset?.railExtraPx || 0))
@@ -90809,7 +90878,7 @@ for(let i = 0;i < lockedThs.length;i++){
 if(lockedThs[i]?.style)lockedThs[i].style.width = '';
 }
 }
-if(useVirtualBranchMeasure){
+if(useVirtualMeasureIsolation){
 
 tableEl.classList.add('is-measuring-cols');
 }
@@ -90824,7 +90893,7 @@ Number(tableEl.offsetWidth || 0)
 );
 naturalTableW = Math.ceil(Math.max(unscaledRectW,layoutTableW)+ railExtraPx);
 } finally{
-if(useVirtualBranchMeasure){
+if(useVirtualMeasureIsolation){
 tableEl.classList.remove('is-measuring-cols');
 }
 tableEl.style.width = prevW;
@@ -90865,9 +90934,17 @@ measuredStepAutoW = Math.max(measuredStepAutoW,candidateW);
 }
 }
 if(sawPrimaryStepPane){
+
+if(!isInitialPopoverOpen && isConversationSwitchPending()&& popoverEl.style.width){
+const heldW = Number.parseFloat(popoverEl.style.width);
+if(Number.isFinite(heldW)&& heldW > 0){
+desiredPopW = Math.min(POPOVER_MAX_AUTO_WIDTH,maxPopCardW,Math.round(heldW));
+}
+} else{
 desiredPopW = Math.max(desiredPopW,measuredStepAutoW);
 lastStepsAutoWidth = desiredPopW;
 lastStepsAutoWidthSig = stepsWidthSig;
+}
 } else{
 
 const turnsPane = popoverEl.querySelector?.('.step-turns-viewport')|| null;
@@ -94149,11 +94226,14 @@ if(panels.popoverOpen)closePopoverAndRestoreScope();
 return;
 }
 activePopoverTrigger ={...nextTrigger};
-uiStore.setState({activeView: targetView});
+const wasPopoverOpen = panels.popoverOpen;
+uiStore.setState({activeView: targetView},{sync: true});
 setPopoverOpen(true);
 zoneManager.syncPopoverOpenState(!nextTrigger.isSideComposer);
 sideComposerManager.syncPopoverOpenState(nextTrigger.isSideComposer,sourceBtn);
+if(wasPopoverOpen){
 positionFloatingElements();
+}
 }
 return;
 }

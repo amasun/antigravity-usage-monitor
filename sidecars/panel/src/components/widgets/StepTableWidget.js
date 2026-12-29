@@ -555,6 +555,7 @@ export const StepTableWidget = defineComponent({
       calibrateRafId = 0;
       if (!activeDataset?.isVirtualized) return;
       if (Number(stepsTablePane.clientHeight || 0) <= 0) return;
+      if (findWidthMorphingPopover(stepsTablePane)) return;
       lockColumnWidthsIfNeeded();
       const needSingle = calibratedSingleRowH <= 0;
       if (!needSingle) return;
@@ -608,7 +609,7 @@ export const StepTableWidget = defineComponent({
       }
     }
 
-    function renderCurrentWindow({ force = false, enteringRowKeys = null, syncRailWidth = true } = {}) {
+    function renderCurrentWindow({ force = false, enteringRowKeys = null, syncRailWidth = true, allowSyncCalibrate = true } = {}) {
       const ds = activeDataset;
       if (!ds) return;
       const {
@@ -766,6 +767,34 @@ export const StepTableWidget = defineComponent({
       renderedBottomSpacerH = bottomSpacerH;
 
       if (isVirtualized) {
+        // 首次可见渲染时同步校准一次真实行高，确保弹窗首帧测宽就用到准确的可见行范围，避免下一帧校准后再二次改宽
+        if (
+          allowSyncCalibrate &&
+          syncRailWidth &&
+          calibratedSingleRowH <= 0 &&
+          Number(stepsTablePane.clientHeight || 0) > 0 &&
+          !findWidthMorphingPopover(stepsTablePane)
+        ) {
+          const { scaleY } = getVisualTransformScale(stepsTableEl);
+          const measuredSingle = measureStepRowHeight(stepsTbody.children || [], scaleY);
+          if (measuredSingle > 0) {
+            const prevEst = getEstRowHeights().single;
+            calibratedSingleRowH = measuredSingle;
+            if (Math.abs(measuredSingle - prevEst) >= 0.25) {
+              const rebuilt = buildRowTops(ds.tableSteps.length, calibratedSingleRowH);
+              ds.rowTops = rebuilt.rowTops;
+              ds.totalBodyH = rebuilt.totalBodyH;
+              renderCurrentWindow({
+                force: true,
+                enteringRowKeys: null,
+                syncRailWidth: true,
+                allowSyncCalibrate: false,
+              });
+              onVirtualHeightChange?.();
+              return;
+            }
+          }
+        }
         scheduleCalibrateRowHeights();
       }
     }
