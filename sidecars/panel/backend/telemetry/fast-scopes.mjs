@@ -21,11 +21,16 @@ import {
 } from './views.mjs';
 import { buildActiveConversationAssembly } from './agents.mjs';
 import { selectSwarmSubagentHydrationSet } from './prefix.mjs';
+import {
+  applyActiveUploadsToRunningViews,
+  getDefaultCloudCodeUploadHistory,
+} from '../bridge/cloudcode-proxy.mjs';
 import { computeRuntimeCodeVersion } from '../core/runtime-version.mjs';
 import { hasStaticContextBreakdownWithoutDetails } from '../scanner/trajectory-steps.mjs';
 import { findTrajectoryCacheEntry } from './steps.mjs';
 import { getEndpointCacheStore } from '../upstream/endpoints.mjs';
 import { getPricingPhaseEpoch, pricingCatalogRevision } from '../pricing/catalog.mjs';
+import { isUploadProgressFeatureActive } from '../settings/schema.mjs';
 import { loadSettings } from '../settings/store.mjs';
 import { lsRuntimeEndpoint } from '../core/environment.mjs';
 import { summarizeSafetyMonitorForRange } from '../safety/log-format.mjs';
@@ -184,7 +189,7 @@ export function tryBuildFastConversationPayload(requestedConvId, filterOpts = {}
     cacheStore,
     omitSteps,
   });
-  const activeConversation = attachSafetyReviewsToActiveConversation(assembledFastConversation, {
+  const activeConversationWithSafety = attachSafetyReviewsToActiveConversation(assembledFastConversation, {
     enabled: settings.showStepSafetyReview === true,
     isRemote: Boolean(snap.basePayload?.endpoint?.isRemote),
     safetyMonitorSnapshot: snap.safetyMonitorSnapshot,
@@ -192,6 +197,18 @@ export function tryBuildFastConversationPayload(requestedConvId, filterOpts = {}
     conversations: snap.sessions?.conversations,
     cacheStore,
   });
+  const getUploadHistory =
+    typeof filterOpts?.getUploadHistoryFn === 'function'
+      ? filterOpts.getUploadHistoryFn
+      : getDefaultCloudCodeUploadHistory;
+  const activeConversation =
+    !endpoint && isUploadProgressFeatureActive(settings)
+      ? applyActiveUploadsToRunningViews(
+          [],
+          getUploadHistory(null, activeConversationWithSafety),
+          activeConversationWithSafety
+        )
+      : activeConversationWithSafety;
 
   const { activePoolKey, activeLive5h, activeLiveWeekly } = resolveActivePoolKeyFromStep(
     latestFamilyStep,

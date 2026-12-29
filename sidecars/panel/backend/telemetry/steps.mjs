@@ -916,6 +916,7 @@ export function projectDisplayStep(st) {
     safetyReview, safetyReviewSig,
     cacheDiagnosis, cacheDiagnosisSig,
     railEvent, railIncoming, parentAgentId, railSig,
+    uploadBytes, uploadDurationMs, uploadSpeedBps,
     contextTokens, inputTokens, cacheReadTokens,
     outputTokens, thinkingTokens, responseTokens, cacheHitPct, costUsd, inCostUsd,
     cacheCostUsd, outCostUsd, agentId, agentCascadeId, agentKind, agentOrdinal,
@@ -940,6 +941,13 @@ export function projectDisplayStep(st) {
     ...(railIncoming ? { railIncoming } : {}),
     ...(parentAgentId ? { parentAgentId } : {}),
     ...(railSig ? { railSig } : {}),
+    ...(Number(uploadBytes) > 0
+      ? {
+          uploadBytes: Math.floor(Number(uploadBytes)),
+          ...(Number(uploadDurationMs) > 0 ? { uploadDurationMs: Math.floor(Number(uploadDurationMs)) } : {}),
+          ...(Number(uploadSpeedBps) > 0 ? { uploadSpeedBps: Math.round(Number(uploadSpeedBps)) } : {}),
+        }
+      : {}),
     contextTokens, inputTokens, cacheReadTokens,
     outputTokens, thinkingTokens, responseTokens, cacheHitPct, costUsd, inCostUsd,
     cacheCostUsd, outCostUsd, agentId, agentCascadeId, agentKind, agentOrdinal,
@@ -1006,7 +1014,10 @@ export function areExactDisplayStepsEqual(before, after) {
     String(before.parentAgentId || '') === String(after.parentAgentId || '') &&
     String(before.railSig || '') === String(after.railSig || '') &&
     sameOptionalDisplayPayload(before.railEvent, before.railSig, after.railEvent, after.railSig) &&
-    sameOptionalDisplayPayload(before.railIncoming, before.railSig, after.railIncoming, after.railSig)
+    sameOptionalDisplayPayload(before.railIncoming, before.railSig, after.railIncoming, after.railSig) &&
+    before.uploadBytes === after.uploadBytes &&
+    before.uploadDurationMs === after.uploadDurationMs &&
+    before.uploadSpeedBps === after.uploadSpeedBps
   );
 }
 

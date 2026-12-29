@@ -47,7 +47,7 @@ import {
   getActiveDeveloperExperimentOverrides, getActiveDeveloperProxyOptions, groupCapsuleItemsByZone,
   hasActiveComposerZoneItems, hasActiveDeveloperExperimentOverrides, hasActiveTopbarZoneItems,
   hasDeveloperExperimentOverrides, isAccountSwitchFeatureActive, isComposerMountZone,
-  isContextWindowFeatureActive, isDefaultMetricStageRule, isDeveloperExperimentFeatureActive,
+  isContextWindowFeatureActive, isDefaultMetricStageRule, isDeveloperExperimentFeatureActive, isUploadProgressFeatureActive,
   isNetworkProxyFeatureActive, isNetworkProxyGateOpen, isRiskyAccountEntryOpen,
   isRiskyAutoCompactEntryOpen, isRiskyContextWindowEntryOpen, isRiskyFeaturesGateOpen,
   isTopbarMultiSessionVisible, isValidCapsuleMountZone, isValidNetworkProxyBypass,
@@ -136,7 +136,7 @@ export {
   getActiveDeveloperExperimentOverrides, getActiveDeveloperProxyOptions, groupCapsuleItemsByZone,
   hasActiveComposerZoneItems, hasActiveDeveloperExperimentOverrides, hasActiveTopbarZoneItems,
   hasDeveloperExperimentOverrides, isAccountSwitchFeatureActive, isComposerMountZone,
-  isContextWindowFeatureActive, isDefaultMetricStageRule, isDeveloperExperimentFeatureActive,
+  isContextWindowFeatureActive, isDefaultMetricStageRule, isDeveloperExperimentFeatureActive, isUploadProgressFeatureActive,
   isNetworkProxyFeatureActive, isNetworkProxyGateOpen, isRiskyAccountEntryOpen,
   isRiskyAutoCompactEntryOpen, isRiskyContextWindowEntryOpen, isRiskyFeaturesGateOpen,
   isTopbarMultiSessionVisible, isValidCapsuleMountZone, isValidNetworkProxyBypass,
@@ -234,6 +234,7 @@ export const DEFAULT_SETTINGS_SCHEMA = Object.freeze({
   enableRemoteSshTelemetry: true,
   extraScanRoots: DEFAULT_EXTRA_SCAN_ROOTS,
   detectExternalQuotaUsage: false,
+  trackUploadProgress: false,
   promptCacheAlertEnabled: DEFAULT_PROMPT_CACHE_ALERT_ENABLED,
   promptCacheMinContextPct: DEFAULT_PROMPT_CACHE_MIN_CONTEXT_PCT,
   promptCacheWarnBeforeSec: DEFAULT_PROMPT_CACHE_WARN_BEFORE_SEC,
@@ -588,6 +589,7 @@ export function normalizeFullSettings(rawInput) {
     ),
     developerProxyObserveEnabled: safeRaw.developerProxyObserveEnabled === true,
     developerProxyBlockTelemetry: safeRaw.developerProxyBlockTelemetry === true,
+    trackUploadProgress: riskyFeaturesEnabled && safeRaw.trackUploadProgress === true,
   };
 }
 

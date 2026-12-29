@@ -2,7 +2,7 @@
  * @fileoverview Telemetry comparison and reference-preserving projections.
  */
 
-import { getTaskStepsSignature } from '../domain/agentPresentation.js';
+import { getLatestUploadSignature, getTaskStepsSignature } from '../domain/agentPresentation.js';
 import { normalizeDisplayCurrency } from '../../shared/currency-catalog.mjs';
 import {
   DEFAULT_STEP_TOKEN_COMBO_FORMAT,
@@ -398,6 +398,9 @@ export function isEquivalentTelemetry(prev, next) {
   if (Boolean(pSet?.detectExternalQuotaUsage) !== Boolean(nSet?.detectExternalQuotaUsage)) {
     return false;
   }
+  if (Boolean(pSet?.trackUploadProgress) !== Boolean(nSet?.trackUploadProgress)) {
+    return false;
+  }
   if (!sameArr(pSet?.topbarCapsuleSlots, nSet?.topbarCapsuleSlots)) return false;
   if (!sameArr(pSet?.hoverModules, nSet?.hoverModules)) return false;
   if (
@@ -685,7 +688,8 @@ export function isEquivalentTelemetry(prev, next) {
     pAct?.liveActivity?.signature !== nAct?.liveActivity?.signature ||
     pAct?.liveActivity?.startedAtMs !== nAct?.liveActivity?.startedAtMs ||
     getTaskStepsSignature(pAct?.liveActivity?.taskSteps) !==
-      getTaskStepsSignature(nAct?.liveActivity?.taskSteps)
+      getTaskStepsSignature(nAct?.liveActivity?.taskSteps) ||
+    getLatestUploadSignature(pAct?.latestUpload) !== getLatestUploadSignature(nAct?.latestUpload)
   ) {
     return false;
   }
@@ -702,7 +706,9 @@ export function isEquivalentTelemetry(prev, next) {
     pAct?.aggregated?.liveActivity?.signature !== nAct?.aggregated?.liveActivity?.signature ||
     pAct?.aggregated?.liveActivity?.startedAtMs !== nAct?.aggregated?.liveActivity?.startedAtMs ||
     getTaskStepsSignature(pAct?.aggregated?.liveActivity?.taskSteps) !==
-      getTaskStepsSignature(nAct?.aggregated?.liveActivity?.taskSteps)
+      getTaskStepsSignature(nAct?.aggregated?.liveActivity?.taskSteps) ||
+    getLatestUploadSignature(pAct?.aggregated?.latestUpload) !==
+      getLatestUploadSignature(nAct?.aggregated?.latestUpload)
   ) {
     return false;
   }
@@ -817,7 +823,8 @@ export function isEquivalentTelemetry(prev, next) {
       pa?.context?.systemPromptTokens !== na?.context?.systemPromptTokens ||
       pa?.context?.userRulesTokens !== na?.context?.userRulesTokens ||
       !sameChannelDetails(pa?.context?.channelDetails, na?.context?.channelDetails) ||
-      !sameCacheMissSummary(pa?.cacheMissSummary, na?.cacheMissSummary)
+      !sameCacheMissSummary(pa?.cacheMissSummary, na?.cacheMissSummary) ||
+      getLatestUploadSignature(pa?.latestUpload) !== getLatestUploadSignature(na?.latestUpload)
     ) {
       return false;
     }
@@ -859,6 +866,9 @@ export function isEquivalentTelemetry(prev, next) {
         bs?.anomalySig !== as?.anomalySig ||
         bs?.safetyReviewSig !== as?.safetyReviewSig ||
         bs?.cacheDiagnosisSig !== as?.cacheDiagnosisSig ||
+        bs?.uploadBytes !== as?.uploadBytes ||
+        bs?.uploadDurationMs !== as?.uploadDurationMs ||
+        bs?.uploadSpeedBps !== as?.uploadSpeedBps ||
         bs?.turnIndex !== as?.turnIndex ||
         bs?.rootTurnIndex !== as?.rootTurnIndex ||
         bs?.isTurnStart !== as?.isTurnStart ||
@@ -926,6 +936,9 @@ export function isEquivalentTelemetry(prev, next) {
       before.anomalySig !== after.anomalySig ||
       before.safetyReviewSig !== after.safetyReviewSig ||
       before.cacheDiagnosisSig !== after.cacheDiagnosisSig ||
+      before.uploadBytes !== after.uploadBytes ||
+      before.uploadDurationMs !== after.uploadDurationMs ||
+      before.uploadSpeedBps !== after.uploadSpeedBps ||
       before.turnIndex !== after.turnIndex ||
       before.rootTurnIndex !== after.rootTurnIndex ||
       before.isTurnStart !== after.isTurnStart ||
@@ -1301,7 +1314,8 @@ export function isEquivalentTelemetry(prev, next) {
       pr?.mainActivity?.signature !== nr?.mainActivity?.signature ||
       pr?.mainActivity?.startedAtMs !== nr?.mainActivity?.startedAtMs ||
       getTaskStepsSignature(pr?.mainActivity?.taskSteps) !==
-        getTaskStepsSignature(nr?.mainActivity?.taskSteps)
+        getTaskStepsSignature(nr?.mainActivity?.taskSteps) ||
+      getLatestUploadSignature(pr?.latestUpload) !== getLatestUploadSignature(nr?.latestUpload)
     ) {
       return false;
     }
@@ -1320,7 +1334,9 @@ export function isEquivalentTelemetry(prev, next) {
         pSubs[j]?.liveActivity?.signature !== nSubs[j]?.liveActivity?.signature ||
         pSubs[j]?.liveActivity?.startedAtMs !== nSubs[j]?.liveActivity?.startedAtMs ||
         getTaskStepsSignature(pSubs[j]?.liveActivity?.taskSteps) !==
-          getTaskStepsSignature(nSubs[j]?.liveActivity?.taskSteps)
+          getTaskStepsSignature(nSubs[j]?.liveActivity?.taskSteps) ||
+        getLatestUploadSignature(pSubs[j]?.latestUpload) !==
+          getLatestUploadSignature(nSubs[j]?.latestUpload)
       ) {
         return false;
       }

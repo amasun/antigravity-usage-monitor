@@ -3110,7 +3110,7 @@ html[data-standalone="true"] .app-shell {
 .live-task-header-right {
   display: inline-flex;
   align-items: center;
-  gap: 6px;
+  gap: 8px;
   flex-shrink: 0;
 }
 
@@ -3754,6 +3754,35 @@ html[data-standalone="true"] .app-shell {
   min-width: 28px;
   text-align: right;
   flex-shrink: 0;
+}
+
+.live-sub-right {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  flex-shrink: 0;
+}
+
+.live-upload-badge,
+.live-sub-upload {
+  display: inline-flex;
+  align-items: center;
+  color: var(--text-muted);
+  font-size: var(--fs-md);
+  font-weight: 500;
+  line-height: 1.3;
+  white-space: nowrap;
+  flex-shrink: 0;
+  transition: color var(--dur-instant) var(--ease-fast);
+}
+
+.live-sub-upload {
+  font-size: var(--fs-sm);
+}
+
+.live-upload-badge.is-uploading,
+.live-sub-upload.is-uploading {
+  color: var(--accent-primary);
 }
 
 .telemetry-matrix {
@@ -5732,6 +5761,8 @@ html[data-standalone="true"] .app-shell {
 .live-task-title-wrap[hidden],
 .live-task-main-row[hidden],
 .live-activity-elapsed[hidden],
+.live-upload-badge[hidden],
+.live-sub-upload[hidden],
 .live-sub-scroll-host[hidden],
 .live-sub-toggle[hidden] {
   display: none !important;
@@ -11989,6 +12020,10 @@ html[data-standalone="true"] .app-shell {
 }
 
 .ctx-sync-status.is-error {
+  color: var(--metric-warn);
+}
+
+.upload-proxy-status.is-error {
   color: var(--metric-warn);
 }
 

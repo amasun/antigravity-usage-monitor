@@ -15,7 +15,17 @@ import {
   patchStyleVar,
   patchText,
 } from '../../core/domPatch.js';
-import { formatAgentBadgeText, formatLiveActivityDetail, formatLiveActivityLabel, formatLiveTaskStepsProgress, getAgentBadgeClass, getTaskStepsSignature } from '../../domain/agentPresentation.js';
+import {
+  formatAgentBadgeText,
+  formatLiveActivityDetail,
+  formatLiveActivityLabel,
+  formatLiveTaskStepsProgress,
+  formatLiveUploadBadge,
+  formatLiveUploadTooltip,
+  getAgentBadgeClass,
+  getLatestUploadSignature,
+  getTaskStepsSignature,
+} from '../../domain/agentPresentation.js';
 import { formatElapsedSec, formatSpeedMetric, resolveMetricStageStyle } from '../../core/formatters.js';
 import { createSvgIcon, SVG_NS } from '../../icons/SvgIcon.js';
 import { getEffectiveLocale, t } from '../../i18n/index.js';
@@ -182,6 +192,9 @@ export function buildFallbackRunningConversations(
       stepCount: Number(activeConv.stepCount || 0),
       totalStepCount: Number(activeConv.totalStepCount || activeConv.stepCount || 0),
       mainActivity: fallbackMainActivity,
+      ...(activeConv.latestUpload || aggregated?.latestUpload
+        ? { latestUpload: activeConv.latestUpload || aggregated?.latestUpload }
+        : {}),
       subagentCount: childAgents.length,
       swarmCount: swarmChildren.length,
       sideQuestionCount: sideChildren.length,
@@ -213,6 +226,7 @@ export function buildFallbackRunningConversations(
           isRunning: Boolean(s.isRunning),
           stepCount: Number(s.stepCount || 0),
           ...(subCtxPct !== undefined ? { contextUsedPct: subCtxPct } : {}),
+          ...(s.latestUpload ? { latestUpload: s.latestUpload } : {}),
           lastModifiedMs: s.lastModifiedMs || 0,
           liveActivity: s.liveActivity || {
             phase: s.isRunning ? 'thinking' : isSwarmW && !isKilled ? 'waiting' : 'done',
@@ -441,6 +455,11 @@ export const LiveActivityWidget = defineComponent({
         },
         [subToggleLabel, subToggleChevron]
       );
+      const mainUploadBadge = h('span', {
+        className: 'live-upload-badge text-mono',
+        hidden: true,
+        text: '',
+      });
       const elapsedEl = h('span', {
         className: 'live-activity-elapsed text-mono',
         text: '0s',
@@ -453,7 +472,7 @@ export const LiveActivityWidget = defineComponent({
       ]);
       const headerEl = h('div', { className: 'live-task-header' }, [
         titleWrapEl,
-        h('div', { className: 'live-task-header-right' }, [subToggleBtn, elapsedEl]),
+        h('div', { className: 'live-task-header-right' }, [subToggleBtn, mainUploadBadge, elapsedEl]),
       ]);
 
       const mainCtxRing = createLiveMiniContextRing();
@@ -570,6 +589,7 @@ export const LiveActivityWidget = defineComponent({
           subToggleBtn,
           subToggleLabel,
           subToggleChevron,
+          mainUploadBadge,
           elapsedEl,
           mainCtxRing,
           mainBadge,
@@ -616,11 +636,16 @@ export const LiveActivityWidget = defineComponent({
       });
       const subRole = h('span', { className: 'live-sub-role', text: t('fmt.subAgent') });
       const subSummary = h('span', { className: 'live-sub-summary', text: '' });
+      const subUploadBadge = h('span', {
+        className: 'live-sub-upload text-mono',
+        hidden: true,
+        text: '',
+      });
       const subElapsed = h('span', { className: 'live-sub-elapsed text-mono', text: '0s' });
 
       const rowEl = h('div', { className: 'live-sub-row' }, [
         h('div', { className: 'live-sub-left' }, [subCtxRing.wrapEl, subBadge, subRole, subSummary]),
-        subElapsed,
+        h('div', { className: 'live-sub-right' }, [subUploadBadge, subElapsed]),
       ]);
 
       return {
@@ -631,6 +656,7 @@ export const LiveActivityWidget = defineComponent({
           subBadge,
           subRole,
           subSummary,
+          subUploadBadge,
           subElapsed,
         },
       };
@@ -740,10 +766,10 @@ export const LiveActivityWidget = defineComponent({
           const subSig = (item.subagents || [])
             .map(
               (s) =>
-                `${s.cascadeId}:${s.agentKind || ''}:${s.isSideQuestion ? 1 : 0}:${s.customRole || s.role || ''}:${s.isRunning}:${s.swarmState || ''}:${s.stepCount}:${s.contextUsedPct ?? ''}:${s.liveActivity?.signature || ''}:${s.liveActivity?.startedAtMs || 0}`
+                `${s.cascadeId}:${s.agentKind || ''}:${s.isSideQuestion ? 1 : 0}:${s.customRole || s.role || ''}:${s.isRunning}:${s.swarmState || ''}:${s.stepCount}:${s.contextUsedPct ?? ''}:${s.liveActivity?.signature || ''}:${s.liveActivity?.startedAtMs || 0}:${getLatestUploadSignature(s.latestUpload)}`
             )
             .join('|');
-          return `${locale}:${liveCfgSig}:${stageSig}:${item.cascadeId}:${item.title}:${isHere}:${item.isMainRunning}:${item.subagentCount}:${item.swarmCount || 0}:${item.sideQuestionCount || 0}:${item.runningSubagentCount}:${item.runningSideQuestionCount || 0}:${isExp}:${isStepsExp}:${stepsSig}:${item.latestTokPerSec ?? ''}:${item.contextUsedPct ?? ''}:${item.mainActivity?.signature || ''}:${item.mainActivity?.startedAtMs || 0}:${subSig}`;
+          return `${locale}:${liveCfgSig}:${stageSig}:${item.cascadeId}:${item.title}:${isHere}:${item.isMainRunning}:${item.subagentCount}:${item.swarmCount || 0}:${item.sideQuestionCount || 0}:${item.runningSubagentCount}:${item.runningSideQuestionCount || 0}:${isExp}:${isStepsExp}:${stepsSig}:${item.latestTokPerSec ?? ''}:${item.contextUsedPct ?? ''}:${item.mainActivity?.signature || ''}:${item.mainActivity?.startedAtMs || 0}:${getLatestUploadSignature(item.latestUpload)}:${subSig}`;
         },
         createRow: createLiveTaskCard,
         updateRow: (refs, item) => {
@@ -829,8 +855,20 @@ export const LiveActivityWidget = defineComponent({
           patchText(refs.mainBadge, t('fmt.mainBadge'));
           patchAttr(refs.mainBadge, 'hidden', subCount === 0);
           const showSubToggle = subCount > 0 && showSubagents;
+          const mainUploadText = formatLiveUploadBadge(item.latestUpload, { includeSpeed: true });
+          const hasMainUpload = Boolean(mainUploadText);
+          patchAttr(refs.mainUploadBadge, 'hidden', !hasMainUpload);
+          if (hasMainUpload) {
+            patchText(refs.mainUploadBadge, mainUploadText);
+            patchClasses(refs.mainUploadBadge, {
+              'is-uploading': item.latestUpload?.phase === 'uploading',
+            });
+            patchAttr(refs.mainUploadBadge, 'title', formatLiveUploadTooltip(item.latestUpload) || null);
+          } else {
+            patchAttr(refs.mainUploadBadge, 'title', null);
+          }
           patchAttr(refs.subToggleBtn, 'hidden', !showSubToggle);
-          patchAttr(refs.headerEl, 'hidden', !showTitle && !showTimer && !showSubToggle);
+          patchAttr(refs.headerEl, 'hidden', !showTitle && !showTimer && !showSubToggle && !hasMainUpload);
           if (showSubToggle) {
             const toggleText =
               runSubCount > 0
@@ -1228,7 +1266,7 @@ export const LiveActivityWidget = defineComponent({
             patchKeyedList(refs.subListEl, subItems, {
               keyFn: (sub) => sub.cascadeId,
               sigFn: (sub) =>
-                `${locale}:${stageSig}:${sub.cascadeId}:${sub.agentKind || ''}:${sub.swarmState || ''}:${sub.role}:${sub.isRunning}:${sub.stepCount}:${sub.contextUsedPct ?? ''}:${sub.liveActivity?.signature || ''}:${sub.isRunning ? activityTimersMap.has(`sub:${sub.cascadeId}`) : true}`,
+                `${locale}:${stageSig}:${sub.cascadeId}:${sub.agentKind || ''}:${sub.swarmState || ''}:${sub.role}:${sub.isRunning}:${sub.stepCount}:${sub.contextUsedPct ?? ''}:${sub.liveActivity?.signature || ''}:${getLatestUploadSignature(sub.latestUpload)}:${sub.isRunning ? activityTimersMap.has(`sub:${sub.cascadeId}`) : true}`,
               createRow: createLiveSubRow,
               updateRow: (subRefs, sub) => {
                 patchLiveMiniContextRing(subRefs.subCtxRing, sub.contextUsedPct, effSettings);
@@ -1308,6 +1346,22 @@ export const LiveActivityWidget = defineComponent({
                     'title',
                     `[${subBadgeText}] ${roleText}${summaryStr ? ` ${summaryStr}` : ''}`
                   );
+                }
+
+                const subUploadText = sub.isRunning ? formatLiveUploadBadge(sub.latestUpload) : '';
+                patchAttr(subRefs.subUploadBadge, 'hidden', !subUploadText);
+                if (subUploadText) {
+                  patchText(subRefs.subUploadBadge, subUploadText);
+                  patchClasses(subRefs.subUploadBadge, {
+                    'is-uploading': sub.latestUpload?.phase === 'uploading',
+                  });
+                  patchAttr(
+                    subRefs.subUploadBadge,
+                    'title',
+                    formatLiveUploadTooltip(sub.latestUpload) || null
+                  );
+                } else {
+                  patchAttr(subRefs.subUploadBadge, 'title', null);
                 }
 
                 if (sub.isRunning) {

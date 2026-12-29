@@ -391,6 +391,9 @@ export function buildCapsuleSlotContext(
     latestPromptTokens: capActive.latestPromptTokens ?? null,
     sessionTokens,
     promptCache: strictScope ? scopedConv?.promptCache || null : activeConv.promptCache || null,
+    latestUpload: strictScope
+      ? scopedConv?.latestUpload || null
+      : scopedConv?.latestUpload || activeConv.latestUpload || aggregated?.latestUpload || null,
     quotas: data.quotas,
   };
 }

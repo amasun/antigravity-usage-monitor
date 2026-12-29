@@ -116,6 +116,8 @@ export const TOPBAR_SLOT_KEYS = Object.freeze([
   'session_cost',
   'cache_hit',
   'cache_ttl',
+  'upload_bytes',
+  'upload_speed',
   'session_tokens',
   'quota_auto',
   'quota_current',
@@ -194,6 +196,8 @@ export const OVERVIEW_METRIC_KEYS = Object.freeze([
   'session_tokens',
   'context_usage',
   'quota_tightest',
+  'upload_bytes',
+  'upload_speed',
 ]);
 
 export const DEFAULT_OVERVIEW_METRICS = Object.freeze([
@@ -212,6 +216,8 @@ export const STEP_TABLE_COLUMN_KEYS = Object.freeze([
   'stream_tps',
   'ttft',
   'duration',
+  'upload_bytes',
+  'upload_speed',
   'tokens_combo',
   'tokens_io_cache',
   'tokens_custom',
@@ -1886,6 +1892,16 @@ export function isAccountSwitchFeatureActive(settings) {
   return Boolean(
     isRiskyAccountEntryOpen(settings) && settings.accountSwitchRiskAccepted === true
   );
+}
+
+/**
+ * 判断基于本机透明反代的请求上传进度追踪是否已通过开发者模式和高风险总闸门。
+ *
+ * @param {Record<string, unknown> | null | undefined} settings
+ * @returns {boolean}
+ */
+export function isUploadProgressFeatureActive(settings) {
+  return Boolean(isRiskyFeaturesGateOpen(settings) && settings?.trackUploadProgress === true);
 }
 
 // ---------------------------------------------------------------------------

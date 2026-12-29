@@ -58,6 +58,7 @@ export function HoverSettingsSection({
 }) {
   let visible = false;
   let draftHoverModules = [...DEFAULT_CLIENT_HOVER_MODULES];
+  let latestSettings = null;
   let draftHoverSyncOverview = DEFAULT_CLIENT_HOVER_SYNC_OVERVIEW_METRICS;
   let draftHoverMetricRows = DEFAULT_CLIENT_HOVER_METRIC_ROWS;
   let draftHoverMetricSizes = { ...DEFAULT_CLIENT_HOVER_METRIC_SIZES };
@@ -301,7 +302,7 @@ export function HoverSettingsSection({
       title: t('settings.str.canvasSwitchMetricTitle'),
       currentValue: metricKey,
       items: metrics,
-      options: getOverviewMetricOptions(),
+      options: getOverviewMetricOptions({ settings: latestSettings, selectedMetrics: metrics }),
       afterContent,
       canRemove: metrics.length > 1,
       minRemoveHint: t('settings.slot.minReached', { min: 1 }),
@@ -328,7 +329,7 @@ export function HoverSettingsSection({
       align: 'center',
       title: t('settings.str.canvasAddMetricTitle'),
       items: metrics,
-      options: getOverviewMetricOptions(),
+      options: getOverviewMetricOptions({ settings: latestSettings, selectedMetrics: metrics }),
       onSelect: (nextVal) => {
         if (metrics.length >= MAX_CLIENT_OVERVIEW_METRICS || metrics.includes(nextVal)) return;
         commitHoverMetricsOrder([...metrics, nextVal]);
@@ -616,7 +617,10 @@ export function HoverSettingsSection({
     hoverMetricOverflowStrip.update({
       visible: metricsEnabled,
       overflowKeys: layout.overflowKeys,
-      options: getOverviewMetricOptions(),
+      options: getOverviewMetricOptions({
+        settings: latestSettings,
+        selectedMetrics: getEffectiveHoverMetrics(),
+      }),
     });
   }
 
@@ -689,6 +693,7 @@ export function HoverSettingsSection({
   }
 
   function renderSettings(settings) {
+    latestSettings = settings || null;
     draftHoverModules = normalizeClientHoverModules(settings.hoverModules);
     draftHoverSyncOverview = normalizeClientHoverSyncOverviewMetrics(
       settings.hoverSyncOverviewMetrics

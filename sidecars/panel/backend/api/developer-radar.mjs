@@ -12,6 +12,7 @@ import {
   hasActiveDeveloperExperimentOverrides,
   isContextWindowFeatureActive,
   isDeveloperExperimentFeatureActive,
+  isUploadProgressFeatureActive,
   normalizeDeveloperExperimentOverrides,
   normalizeFullSettings,
   resolveContextWindowRules,
@@ -266,7 +267,8 @@ async function devRadarSyncCloudCodeProxyNow(updatedSettings) {
   const activeDevOverrides = getActiveDeveloperExperimentOverrides(updatedSettings);
   const devProxyOptions = getActiveDeveloperProxyOptions(updatedSettings);
   const needsDevProxy = hasActiveDeveloperExperimentOverrides(updatedSettings);
-  const shouldEnable = Boolean(needsContextSwarm || needsDevProxy);
+  const trackUploadProgress = isUploadProgressFeatureActive(updatedSettings);
+  const shouldEnable = Boolean(needsContextSwarm || needsDevProxy || trackUploadProgress);
 
   if (!shouldEnable) {
     return reconcileDefaultCloudCodeProxy({
@@ -275,6 +277,7 @@ async function devRadarSyncCloudCodeProxyNow(updatedSettings) {
       developerOverrides: {},
       observeEnabled: false,
       blockTelemetry: false,
+      trackUploadProgress: false,
     });
   }
 
@@ -300,6 +303,7 @@ async function devRadarSyncCloudCodeProxyNow(updatedSettings) {
     developerOverrides: activeDevOverrides,
     observeEnabled: devProxyOptions.observeEnabled,
     blockTelemetry: devProxyOptions.blockTelemetry,
+    trackUploadProgress,
     initialCatalogModels: catalog,
   });
 }

@@ -7,6 +7,11 @@
 
 import { applyStageColorVars, h, patchAttr, patchClasses, patchText } from '../core/domPatch.js';
 import { formatCachePct, formatMetric, formatSpeedMetric, formatTokens, formatUsd, resolveMetricStageStyle } from '../core/formatters.js';
+import {
+  formatLiveUploadSpeed,
+  formatLiveUploadTooltip,
+  formatStepUploadCellText,
+} from '../domain/agentPresentation.js';
 import { resolveModelDisplayInfo } from '../domain/modelPresentation.js';
 import { formatStreamSpeedHoverTip, hasStepCacheDiagnosis, speedReasonText } from '../domain/stepDiagnostics.js';
 import { t } from '../i18n/index.js';
@@ -584,6 +589,74 @@ export const STEP_COLUMN_REGISTRY = Object.freeze({
     },
   },
 
+  upload_bytes: {
+    key: 'upload_bytes',
+    thLabel: () => t('stepCol.upload_bytes.th'),
+    optLabel: () => t('stepCol.upload_bytes.opt'),
+    sigPart: (st) =>
+      `${st.uploadBytes || 0}:${st.uploadDurationMs || 0}:${st.uploadSpeedBps || 0}`,
+    sortValue: (st) => finiteSortNum(st?.uploadBytes, { allowZero: false }),
+    createCell: () => {
+      const valEl = h('span', { className: 'step-cell-metric tone-muted' });
+      const td = h('td', {}, [valEl]);
+      return { td, refs: { td, valEl } };
+    },
+    updateCell: (refs, st) => {
+      const bytes = Number(st?.uploadBytes || 0);
+      const speed = Number(st?.uploadSpeedBps || 0);
+      if (Number.isFinite(bytes) && bytes > 0) {
+        patchText(refs.valEl, formatStepUploadCellText(bytes));
+        patchAttr(refs.valEl, 'class', 'step-cell-metric');
+        const tip = formatLiveUploadTooltip({
+          phase: 'done',
+          totalBytes: bytes,
+          uploadedBytes: bytes,
+          durationMs: Number(st?.uploadDurationMs || 0),
+          speedBytesPerSec: speed,
+        });
+        patchAttr(refs.td, 'title', tip || null);
+      } else {
+        patchText(refs.valEl, '—');
+        patchAttr(refs.valEl, 'class', 'step-cell-metric tone-muted');
+        patchAttr(refs.td, 'title', null);
+      }
+    },
+  },
+
+  upload_speed: {
+    key: 'upload_speed',
+    thLabel: () => t('stepCol.upload_speed.th'),
+    optLabel: () => t('stepCol.upload_speed.opt'),
+    sigPart: (st) =>
+      `${st.uploadSpeedBps || 0}:${st.uploadBytes || 0}:${st.uploadDurationMs || 0}`,
+    sortValue: (st) => finiteSortNum(st?.uploadSpeedBps, { allowZero: false }),
+    createCell: () => {
+      const valEl = h('span', { className: 'step-cell-metric tone-muted' });
+      const td = h('td', {}, [valEl]);
+      return { td, refs: { td, valEl } };
+    },
+    updateCell: (refs, st) => {
+      const speed = Number(st?.uploadSpeedBps || 0);
+      const bytes = Number(st?.uploadBytes || 0);
+      if (Number.isFinite(speed) && speed > 0) {
+        patchText(refs.valEl, formatLiveUploadSpeed(speed));
+        patchAttr(refs.valEl, 'class', 'step-cell-metric');
+        const tip = formatLiveUploadTooltip({
+          phase: 'done',
+          totalBytes: bytes,
+          uploadedBytes: bytes,
+          durationMs: Number(st?.uploadDurationMs || 0),
+          speedBytesPerSec: speed,
+        });
+        patchAttr(refs.td, 'title', tip || null);
+      } else {
+        patchText(refs.valEl, '—');
+        patchAttr(refs.valEl, 'class', 'step-cell-metric tone-muted');
+        patchAttr(refs.td, 'title', null);
+      }
+    },
+  },
+
   cost: {
     key: 'cost',
     thLabel: () => t('stepCol.cost.th'),
@@ -619,10 +692,24 @@ export const STEP_COLUMN_REGISTRY = Object.freeze({
 });
 
 export function getStepColumnOptions(
-  stepTokenComboFormat = DEFAULT_CLIENT_STEP_TOKEN_COMBO_FORMAT
+  stepTokenComboFormat = DEFAULT_CLIENT_STEP_TOKEN_COMBO_FORMAT,
+  { settings = null, selectedColumns = [] } = {}
 ) {
   const ctx = { stepTokenComboFormat };
-  return STEP_COLUMN_KEYS.map((key) => ({
+  const selectedSet = new Set(Array.isArray(selectedColumns) ? selectedColumns : []);
+  const trackUploadActive =
+    !settings ||
+    Boolean(
+      settings.developerModeEnabled &&
+        settings.riskyFeaturesEnabled &&
+        settings.trackUploadProgress
+    );
+  return STEP_COLUMN_KEYS.filter(
+    (key) =>
+      (key !== 'upload_bytes' && key !== 'upload_speed') ||
+      trackUploadActive ||
+      selectedSet.has(key)
+  ).map((key) => ({
     value: key,
     label: STEP_COLUMN_REGISTRY[key].optLabel(ctx),
   }));

@@ -298,6 +298,7 @@ export function MountSettingsSection({
       selectedSlots: draftTopbarSlots,
       settings: latestSettings,
       includeCacheTtl: true,
+      includeUploadBytes: true,
     });
     const disposers = [];
     const afterContent = [];
@@ -881,6 +882,7 @@ export function MountSettingsSection({
         selectedSlots: draftTopbarSlots,
         settings: latestSettings,
         includeCacheTtl: true,
+        includeUploadBytes: true,
       });
       canvasMenu.open({
         anchorEl: btnEl,
@@ -1296,6 +1298,7 @@ export function MountSettingsSection({
       selectedSlots: draftTopbarSlots,
       settings: latestSettings,
       includeCacheTtl: true,
+      includeUploadBytes: true,
     });
     mountAddSlot.setState({
       visible:

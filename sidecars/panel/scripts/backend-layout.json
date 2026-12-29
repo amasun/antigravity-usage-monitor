@@ -281,6 +281,10 @@
       "wave": 6,
       "loader": "vm"
     },
+    "backend/bridge/cloudcode-upload-tracker.mjs": {
+      "wave": 6,
+      "loader": "vm"
+    },
     "backend/bridge/cloudcode-proxy.mjs": {
       "wave": 6,
       "loader": "vm"
@@ -903,6 +907,7 @@
     "backend/launcher/ide-argv.mjs",
     "backend/cli/install.mjs",
     "backend/cli/usage-hook-config.mjs",
+    "backend/bridge/cloudcode-upload-tracker.mjs",
     "backend/bridge/cloudcode-rewrites.mjs",
     "backend/bridge/cloudcode-proxy.mjs",
     "backend/bridge/page-scripts.mjs",

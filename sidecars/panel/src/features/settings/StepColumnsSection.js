@@ -42,6 +42,7 @@ export function StepColumnsSection({
   let rawStepTokenComboText = DEFAULT_CLIENT_STEP_TOKEN_COMBO_FORMAT;
   let draftStepColumns = [...DEFAULT_CLIENT_STEP_COLUMNS];
   let draftStepColumnConfigs = {};
+  let latestSettings = null;
   // --- Pane 4: 调用明细字段 (`steps`) ---
   function commitStepColumns(nextCols) {
     draftStepColumns = normalizeClientStepColumns(nextCols);
@@ -67,7 +68,10 @@ export function StepColumnsSection({
   }
 
   function openStepColumnMenu(colIdx, colKey, thEl) {
-    const options = getStepColumnOptions(draftStepTokenComboFormat);
+    const options = getStepColumnOptions(draftStepTokenComboFormat, {
+      settings: latestSettings,
+      selectedColumns: draftStepColumns,
+    });
     const disposers = [];
     const afterContent = [];
     const colCfg = draftStepColumnConfigs[colKey] || {};
@@ -192,7 +196,10 @@ export function StepColumnsSection({
     dataTarget: 'step-column',
     onClick: (btnEl) => {
       if (draftStepColumns.length >= 14) return;
-      const options = getStepColumnOptions(draftStepTokenComboFormat);
+      const options = getStepColumnOptions(draftStepTokenComboFormat, {
+        settings: latestSettings,
+        selectedColumns: draftStepColumns,
+      });
       canvasMenu.open({
         anchorEl: btnEl,
         mode: 'add',
@@ -457,7 +464,10 @@ export function StepColumnsSection({
     if (document?.activeElement !== stepTokenComboInput) {
       stepTokenComboInput.value = rawStepTokenComboText;
     }
-    const stepOptions = getStepColumnOptions(draftStepTokenComboFormat);
+    const stepOptions = getStepColumnOptions(draftStepTokenComboFormat, {
+      settings: latestSettings,
+      selectedColumns: draftStepColumns,
+    });
     stepColAddSlot.setState({
       visible:
         draftStepColumns.length < 14 && hasUnusedOption(draftStepColumns, stepOptions),
@@ -485,6 +495,7 @@ export function StepColumnsSection({
   }
 
   function renderSettings(settings) {
+    latestSettings = settings || null;
     draftShowStepTurnRail = settings.showStepTurnRail === true;
     draftShowStepAgentBadge = settings.showStepAgentBadge !== false;
     draftShowStepSpeedColor = settings.showStepSpeedColor === true;

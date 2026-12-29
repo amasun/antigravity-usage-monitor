@@ -5,7 +5,14 @@
  * 2. Live Overview / Hover First-Row Metric Matrix (1..4 items out of 9 metrics)
  */
 
-import { formatAgentBadgeText } from '../domain/agentPresentation.js';
+import {
+  formatAgentBadgeText,
+  formatLiveUploadBadge,
+  formatLiveUploadBytes,
+  formatLiveUploadDurationSec,
+  formatLiveUploadSpeed,
+  formatLiveUploadTooltip,
+} from '../domain/agentPresentation.js';
 import {
   formatCachePct,
   formatMetric,
@@ -61,11 +68,21 @@ const LEGACY_SPLIT_QUOTA_SLOT_KEYS = new Set([
   'claude_weekly',
 ]);
 
+export function isUploadProgressTracked(settings = null) {
+  return Boolean(
+    settings &&
+      settings.developerModeEnabled === true &&
+      settings.riskyFeaturesEnabled === true &&
+      settings.trackUploadProgress === true
+  );
+}
+
 export function getCapsuleMetricOptions({
   quotas = null,
   selectedSlots = [],
   settings = null,
   includeCacheTtl = false,
+  includeUploadBytes = false,
 } = {}) {
   const selectedSet = new Set(Array.isArray(selectedSlots) ? selectedSlots : []);
   const showArgonWeekly = hasArgonWeeklyQuotaPool(quotas) || selectedSet.has('argon_weekly');
@@ -73,12 +90,16 @@ export function getCapsuleMetricOptions({
   const showCacheTtl =
     (includeCacheTtl && settings?.promptCacheAlertEnabled === true) ||
     selectedSet.has('cache_ttl');
+  const uploadTracked = includeUploadBytes && isUploadProgressTracked(settings);
   return CAPSULE_METRIC_KEYS.filter((key) => {
     if (LEGACY_SPLIT_QUOTA_SLOT_KEYS.has(key)) {
       return selectedSet.has(key);
     }
     if (key === 'argon_weekly') return showArgonWeekly;
     if (key === 'cache_ttl') return showCacheTtl;
+    if (key === 'upload_bytes' || key === 'upload_speed') {
+      return uploadTracked || selectedSet.has(key);
+    }
     if (key === 'claude_quota' && hideClaudeSlots) {
       return selectedSet.has(key);
     }
@@ -89,8 +110,15 @@ export function getCapsuleMetricOptions({
   }));
 }
 
-export function getOverviewMetricOptions() {
-  return OVERVIEW_METRIC_KEYS.map((key) => ({
+export function getOverviewMetricOptions({ settings = null, selectedMetrics = [] } = {}) {
+  const selectedSet = new Set(Array.isArray(selectedMetrics) ? selectedMetrics : []);
+  const trackUploadActive = !settings || isUploadProgressTracked(settings);
+  return OVERVIEW_METRIC_KEYS.filter(
+    (key) =>
+      (key !== 'upload_bytes' && key !== 'upload_speed') ||
+      trackUploadActive ||
+      selectedSet.has(key)
+  ).map((key) => ({
     value: key,
     label: t(`ovMetric.${key}`),
   }));
@@ -106,7 +134,9 @@ export function getOverviewMetricOptions() {
 export function splitMetricValueAndUnit(valueText) {
   const str = String(valueText ?? '—').trim();
   if (!str) return { main: '—', unit: '' };
-  const match = str.match(/^([+-]?\$?[\d.,]+[kKmMbB]?)(?:\s*(tok\/s|t\/s|ms|s|%))$/);
+  const match = str.match(
+    /^([+-]?\$?[\d.,]+[kKmMbB]?)(?:\s*(tok\/s|t\/s|GB\/s|MB\/s|KB\/s|B\/s|GB|MB|KB|B|ms|s|%))$/
+  );
   if (match) {
     return { main: match[1], unit: match[2] };
   }
@@ -256,6 +286,16 @@ export function extractOverviewMetricSeries(
       const v = Number(s.contextTokens);
       if (Number.isFinite(v) && v > 0) {
         val = Math.min(100, +((v / safeLimit) * 100).toFixed(2));
+      }
+    } else if (metricKey === 'upload_bytes') {
+      const v = Number(s.uploadBytes);
+      if (Number.isFinite(v) && v > 0) {
+        val = v;
+      }
+    } else if (metricKey === 'upload_speed') {
+      const v = Number(s.uploadSpeedBps);
+      if (Number.isFinite(v) && v > 0) {
+        val = v;
       }
     }
     if (val !== null) rev.push(val);
@@ -878,6 +918,104 @@ export function resolveCapsuleMetricPresentation(
     };
   }
 
+  if (metricKey === 'upload_bytes') {
+    const extraSegCls = isCompact ? ' is-slot-compact' : '';
+    const isTracked = isUploadProgressTracked(effSettings);
+    if (!isTracked && !slotCtx?.isPreview) {
+      return {
+        hidden: true,
+        metric: 'none',
+        segClass: 'wm-cap-slot',
+        textClass: 'wm-slot-text',
+        showRing: false,
+        showBar: false,
+        barPct: 0,
+        hideText: false,
+        isCompact,
+        graphic: 'text',
+        dashOffset: ringCircumference,
+        text: '',
+        toneClass: '',
+        customHex: '',
+        running: false,
+        warn: false,
+        danger: false,
+      };
+    }
+    const up = slotCtx.hasTelemetry ? slotCtx.latestUpload : null;
+    const badge = formatLiveUploadBadge(up, { compact: isCompact });
+    const isUploading = up?.phase === 'uploading';
+    return {
+      hidden: false,
+      metric: 'upload_bytes',
+      segClass: `wm-cap-slot wm-seg-upload${extraSegCls}`,
+      textClass: 'wm-slot-text wm-upload-text',
+      showRing: false,
+      showBar: false,
+      barPct: 0,
+      hideText: false,
+      isCompact,
+      graphic: 'text',
+      dashOffset: ringCircumference,
+      text: badge || (isCompact ? '--' : '↑ --'),
+      toneClass: isUploading ? 'tone-info' : '',
+      customHex: '',
+      running: isUploading,
+      warn: false,
+      danger: false,
+      tooltip: up ? formatLiveUploadTooltip(up) : t('capMetric.upload_bytes'),
+    };
+  }
+
+  if (metricKey === 'upload_speed') {
+    const extraSegCls = isCompact ? ' is-slot-compact' : '';
+    const isTracked = isUploadProgressTracked(effSettings);
+    if (!isTracked && !slotCtx?.isPreview) {
+      return {
+        hidden: true,
+        metric: 'none',
+        segClass: 'wm-cap-slot',
+        textClass: 'wm-slot-text',
+        showRing: false,
+        showBar: false,
+        barPct: 0,
+        hideText: false,
+        isCompact,
+        graphic: 'text',
+        dashOffset: ringCircumference,
+        text: '',
+        toneClass: '',
+        customHex: '',
+        running: false,
+        warn: false,
+        danger: false,
+      };
+    }
+    const up = slotCtx.hasTelemetry ? slotCtx.latestUpload : null;
+    const spdStr = formatLiveUploadSpeed(up?.speedBytesPerSec, { compact: isCompact });
+    const isUploading = up?.phase === 'uploading';
+    return {
+      hidden: false,
+      metric: 'upload_speed',
+      segClass: `wm-cap-slot wm-seg-upload${extraSegCls}`,
+      textClass: 'wm-slot-text wm-upload-text',
+      showRing: false,
+      showBar: false,
+      barPct: 0,
+      hideText: false,
+      isCompact,
+      graphic: 'text',
+      dashOffset: ringCircumference,
+      text: spdStr ? (isCompact ? `↑${spdStr}` : `↑ ${spdStr}`) : isCompact ? '--' : '↑ --',
+      toneClass: isUploading ? 'tone-info' : '',
+      customHex: '',
+      running: isUploading,
+      warn: false,
+      danger: false,
+      tooltip: up ? formatLiveUploadTooltip(up) : t('capMetric.upload_speed'),
+    };
+  }
+
   if (metricKey === 'session_tokens') {
     const extraSegCls = isCompact ? ' is-slot-compact' : '';
     const tokVal = slotCtx.hasTelemetry ? slotCtx.sessionTokens : null;
@@ -1242,6 +1380,72 @@ export function resolveOverviewMetricCell(metricKey, cellCtx = {}) {
         limit: formatTokens(limitTokens),
       }),
       subClass: 'cell-sub',
+    };
+  }
+
+  if (metricKey === 'upload_bytes') {
+    const up = active.latestUpload || null;
+    const isUploading = up?.phase === 'uploading';
+    const uploaded = Math.max(0, Number(up?.uploadedBytes || 0));
+    const total = Math.max(0, Number(up?.totalBytes || 0));
+    const doneBytes = total || uploaded;
+    let valueText = '—';
+    if (isUploading) {
+      if (total > 0) {
+        valueText = `${formatLiveUploadBytes(uploaded, { compact: true })} / ${formatLiveUploadBytes(total, { compact: true })}`;
+      } else if (uploaded > 0) {
+        valueText = formatLiveUploadBytes(uploaded, { compact: isCompactUnit });
+      }
+    } else if (doneBytes > 0) {
+      valueText = formatLiveUploadBytes(doneBytes, { compact: isCompactUnit });
+    }
+    let subText = t('ovMetric.subUploadIdle');
+    if (isUploading) {
+      subText = t('live.act.uploading');
+    } else if (doneBytes > 0) {
+      const durStr = formatLiveUploadDurationSec(up?.durationMs);
+      subText = durStr || t('ovMetric.subLatestUpload');
+    }
+    return {
+      key: 'upload_bytes',
+      label: t('ovMetric.upload_bytes'),
+      icon: 'upload',
+      iconSize: 11,
+      isPulsing: isUploading,
+      valueText,
+      valueClass: isUploading ? 'cell-value tone-info' : 'cell-value',
+      customHex: '',
+      subText,
+      subClass: 'cell-sub',
+      tooltip: up ? formatLiveUploadTooltip(up) : '',
+    };
+  }
+
+  if (metricKey === 'upload_speed') {
+    const up = active.latestUpload || null;
+    const isUploading = up?.phase === 'uploading';
+    const spd = Math.max(0, Number(up?.speedBytesPerSec || 0));
+    const valueText =
+      spd > 0 ? formatLiveUploadSpeed(spd, { compact: isCompactUnit }) : '—';
+    let subText = t('ovMetric.subUploadIdle');
+    if (isUploading) {
+      subText = t('live.act.uploading');
+    } else if (spd > 0) {
+      const durStr = formatLiveUploadDurationSec(up?.durationMs);
+      subText = durStr || t('ovMetric.subLatestUploadSpeed');
+    }
+    return {
+      key: 'upload_speed',
+      label: t('ovMetric.upload_speed'),
+      icon: 'upload',
+      iconSize: 11,
+      isPulsing: isUploading,
+      valueText,
+      valueClass: isUploading ? 'cell-value tone-info' : 'cell-value',
+      customHex: '',
+      subText,
+      subClass: 'cell-sub',
+      tooltip: up ? formatLiveUploadTooltip(up) : '',
     };
   }
 

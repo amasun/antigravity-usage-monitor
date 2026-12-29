@@ -82,8 +82,8 @@ import {
   getPricingPhaseEpoch,
   pricingCatalogRevision,
 } from '../pricing/catalog.mjs';
-import { getContextWindowGroups, getContextWindowModels } from '../settings/schema.mjs';
-import { getDefaultCloudCodeProxyStatus } from '../bridge/cloudcode-proxy.mjs';
+import { getContextWindowGroups, getContextWindowModels, isUploadProgressFeatureActive } from '../settings/schema.mjs';
+import { applyActiveUploadsToRunningViews, getDefaultCloudCodeProxyStatus, getDefaultCloudCodeUploadHistory } from '../bridge/cloudcode-proxy.mjs';
 import { getDefaultWindowBridgeStatus } from '../bridge/controller.mjs';
 import {
   getDeveloperRadarTelemetrySummary,
@@ -862,7 +862,7 @@ export async function buildTelemetryPayloadInternal(
       ? summarizeSafetyMonitorForRange(safetyMonitorSnapshot, { key: selectedWindow.key, startMs: trendStartMs, endMs: trendEndMs }, nowMs)
       : null;
 
-  const activeConversationWithSafety = attachSafetyReviewsToActiveConversation(
+  let activeConversationWithSafety = attachSafetyReviewsToActiveConversation(
     assembledActiveConversation,
     {
       enabled: settings.showStepSafetyReview === true,
@@ -873,7 +873,7 @@ export async function buildTelemetryPayloadInternal(
       cacheStore,
     }
   );
-
+  if (!isRemote && isUploadProgressFeatureActive(settings)) activeConversationWithSafety = applyActiveUploadsToRunningViews(runningConversations, getDefaultCloudCodeUploadHistory(runningConversations, activeConversationWithSafety), activeConversationWithSafety);
   maybeScheduleBackgroundDeveloperRadarCheck(settings, isRemote ? endpoint : null);
 
   const finalPayload = {

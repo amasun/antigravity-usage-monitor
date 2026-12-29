@@ -15,7 +15,12 @@ import { formatMetric, formatTokens, formatUsd, getEffectiveTokenUnitSig } from 
 import { getEffectiveLocale } from '../../i18n/index.js';
 import { resolveModelDisplayInfo } from '../../domain/modelPresentation.js';
 import { STEP_COLUMN_REGISTRY, isCompactionStepItem } from '../../registries/stepColumnRegistry.js';
-import { formatAgentBadgeText, getAgentBadgeClass } from '../../domain/agentPresentation.js';
+import {
+  formatAgentBadgeText,
+  formatLiveUploadSpeed,
+  formatStepUploadCellText,
+  getAgentBadgeClass,
+} from '../../domain/agentPresentation.js';
 import { buildModelDisplaySettingsSig, parseStepTokenComboSegments } from '../../../shared/settings-normalization.mjs';
 
 function estProportionalTextWidth(text) {
@@ -138,6 +143,8 @@ function selectColumnProbes(tableSteps, wantedSet, cellCtx) {
   const needStreamTps = wantedSet.has('stream_tps');
   const needTtft = wantedSet.has('ttft');
   const needDuration = wantedSet.has('duration');
+  const needUploadBytes = wantedSet.has('upload_bytes');
+  const needUploadSpeed = wantedSet.has('upload_speed');
   const needTokensCombo = wantedSet.has('tokens_combo');
   const needTokensIoCache = wantedSet.has('tokens_io_cache');
   const needTokensCustom = wantedSet.has('tokens_custom');
@@ -162,6 +169,10 @@ function selectColumnProbes(tableSteps, wantedSet, cellCtx) {
   let bestTtftObj = firstStep;
   let maxDurVal = -1;
   let bestDurObj = firstStep;
+  let maxUploadScore = -1;
+  let bestUploadObj = firstStep;
+  let maxUploadSpeedScore = -1;
+  let bestUploadSpeedObj = firstStep;
   let bestComboScore = -1;
   let bestComboObj = firstStep;
   let bestIoCacheScore = -1;
@@ -280,6 +291,30 @@ function selectColumnProbes(tableSteps, wantedSet, cellCtx) {
         if (score > maxDurVal) {
           maxDurVal = score;
           bestDurObj = st;
+        }
+      }
+    }
+
+    if (needUploadBytes) {
+      const bytes = Number(st.uploadBytes || 0);
+      if (Number.isFinite(bytes) && bytes > 0) {
+        const text = formatStepUploadCellText(bytes);
+        const score = estProportionalTextWidth(text) * 1e6 + bytes;
+        if (score > maxUploadScore) {
+          maxUploadScore = score;
+          bestUploadObj = st;
+        }
+      }
+    }
+
+    if (needUploadSpeed) {
+      const speed = Number(st.uploadSpeedBps || 0);
+      if (Number.isFinite(speed) && speed > 0) {
+        const text = formatLiveUploadSpeed(speed);
+        const score = estProportionalTextWidth(text) * 1e6 + speed;
+        if (score > maxUploadSpeedScore) {
+          maxUploadSpeedScore = score;
+          bestUploadSpeedObj = st;
         }
       }
     }
@@ -405,6 +440,8 @@ function selectColumnProbes(tableSteps, wantedSet, cellCtx) {
   }
   if (needTtft) colSteps.ttft = bestTtftObj;
   if (needDuration) colSteps.duration = bestDurObj;
+  if (needUploadBytes) colSteps.upload_bytes = bestUploadObj;
+  if (needUploadSpeed) colSteps.upload_speed = bestUploadSpeedObj;
   if (needTokensCombo) colSteps.tokens_combo = bestComboObj;
   if (needTokensIoCache) colSteps.tokens_io_cache = bestIoCacheObj;
   if (needTokensCustom) colSteps.tokens_custom = bestCustomObj;

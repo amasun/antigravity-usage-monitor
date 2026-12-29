@@ -40,6 +40,7 @@ import { ensureIdeRemoteDebuggingArgv, ensureVsCodeRemoteDebuggingArgv } from '.
 import { ensureDesktopLaunchEntriesConfigured } from '../launcher/configure.mjs';
 import {
   isContextWindowFeatureActive,
+  isUploadProgressFeatureActive,
   normalizeAutoConfigureLaunch,
   normalizeEnableRemoteSshTelemetry,
   normalizeEnableVsCodeIntegration,
@@ -725,10 +726,12 @@ export function createWindowBridgeController(options) {
     const remoteSsh = normalizeEnableRemoteSshTelemetry(cur?.enableRemoteSshTelemetry) ? 1 : 0;
     const ctxActive = isContextWindowFeatureActive(cur) ? 1 : 0;
     const ctxJson = ctxActive ? JSON.stringify(cur?.modelContextWindows || {}) : '';
+    const uploadActive = isUploadProgressFeatureActive(cur) ? 1 : 0;
+    const uploadTrack = Boolean(cur?.trackUploadProgress) ? 1 : 0;
     const auxPart = `${autoLaunch}|${vsCodeInt}|${remoteSsh}`;
     const mountPart = `${overlayOn}|${mount}|${vsMount}|${auxPart}`;
     return {
-      full: `${mountPart}|${ctxActive}|${cur?.contextWindowMainEnabled !== false ? 1 : 0}|${cur?.contextWindowSwarmEnabled === true ? 1 : 0}|${ctxJson}`,
+      full: `${mountPart}|${ctxActive}|${cur?.contextWindowMainEnabled !== false ? 1 : 0}|${cur?.contextWindowSwarmEnabled === true ? 1 : 0}|${uploadActive}|${uploadTrack}|${ctxJson}`,
       mountPart,
       auxPart,
     };
