@@ -96,6 +96,162 @@ function formatStepAgentLabel(st, exportLocale) {
   return tr('report.agentMain');
 }
 
+const AGENT_SPEND_LABELS = Object.freeze({
+  'zh-CN': Object.freeze({
+    sheet: '代理分摊',
+    agentKind: '代理类型',
+    knownCostUsd: '已知费用 (USD)',
+    costSharePct: '已知费用占比',
+    unpricedCalls: '未定价调用',
+  }),
+  'zh-TW': Object.freeze({
+    sheet: '代理分攤',
+    agentKind: '代理類型',
+    knownCostUsd: '已知費用 (USD)',
+    costSharePct: '已知費用占比',
+    unpricedCalls: '未定價呼叫',
+  }),
+  default: Object.freeze({
+    sheet: 'Agent Spend',
+    agentKind: 'Agent Kind',
+    knownCostUsd: 'Known Cost (USD)',
+    costSharePct: 'Known Cost Share',
+    unpricedCalls: 'Unpriced Calls',
+  }),
+});
+
+function resolveStepAgentKind(st) {
+  const explicit = String(st?.agentKind || '').trim().toLowerCase();
+  if (explicit === 'side_question' || st?.isSideQuestion) return 'side_question';
+  if (explicit === 'swarm_worker') return 'swarm_worker';
+  if (explicit === 'subagent' || st?.isSubagent) return 'subagent';
+  return 'main';
+}
+
+function resolveStepAgentGroupKey(st, kind, label) {
+  const realId = String(st?.agentId || st?.agentCascadeId || '').trim();
+  if (realId) return `${kind}:${realId}`;
+  const ord = Number(
+    st?.agentOrdinal || (st?.isSideQuestion ? st?.sideIndex || 0 : st?.agentIndex || 0)
+  );
+  if (Number.isFinite(ord) && ord > 0) return `${kind}:#${ord}`;
+  return `${kind}:${label}`;
+}
+
+/**
+ * 按真实代理标识汇总当前步骤列表的 Token 和已知费用分摊（跳过失败尝试步，缺价步单独计数）。
+ *
+ * @param {Array<object>} steps
+ * @param {{ locale?: string }} [opts]
+ */
+export function summarizeStepsByAgent(steps = [], { locale } = {}) {
+  const exportLocale = resolveExportLocale(locale);
+  const byKey = new Map();
+  let totalCalls = 0;
+  let totalInputTokens = 0;
+  let totalCacheReadTokens = 0;
+  let totalOutputTokens = 0;
+  let totalTokens = 0;
+  let totalKnownCostUsd = 0;
+  let totalPricedCalls = 0;
+  let totalUnpricedCalls = 0;
+
+  for (const st of Array.isArray(steps) ? steps : []) {
+    if (!st || st.isFailedAttemptStep) continue;
+    const agentKind = resolveStepAgentKind(st);
+    const agentLabel = formatStepAgentLabel(st, exportLocale);
+    const groupKey = resolveStepAgentGroupKey(st, agentKind, agentLabel);
+
+    let bucket = byKey.get(groupKey);
+    if (!bucket) {
+      bucket = {
+        groupKey,
+        agent: agentLabel,
+        agentKind,
+        calls: 0,
+        inputTokens: 0,
+        cacheReadTokens: 0,
+        outputTokens: 0,
+        totalTokens: 0,
+        knownCostUsd: 0,
+        pricedCalls: 0,
+        unpricedCalls: 0,
+      };
+      byKey.set(groupKey, bucket);
+    }
+
+    const inTok = Math.max(0, Number(st.inputTokens || 0));
+    const cacheTok = Math.max(0, Number(st.cacheReadTokens || 0));
+    const outTok = Math.max(0, Number(st.outputTokens || 0));
+    const stepTotal = inTok + cacheTok + outTok;
+
+    bucket.calls += 1;
+    bucket.inputTokens += inTok;
+    bucket.cacheReadTokens += cacheTok;
+    bucket.outputTokens += outTok;
+    bucket.totalTokens += stepTotal;
+
+    totalCalls += 1;
+    totalInputTokens += inTok;
+    totalCacheReadTokens += cacheTok;
+    totalOutputTokens += outTok;
+    totalTokens += stepTotal;
+
+    const rawCost = st.costUsd != null ? Number(st.costUsd) : NaN;
+    if (Number.isFinite(rawCost) && rawCost >= 0) {
+      bucket.knownCostUsd += rawCost;
+      bucket.pricedCalls += 1;
+      totalKnownCostUsd += rawCost;
+      totalPricedCalls += 1;
+    } else {
+      bucket.unpricedCalls += 1;
+      totalUnpricedCalls += 1;
+    }
+  }
+
+  const rows = Array.from(byKey.values()).map((b) => {
+    const hasKnownCost = b.pricedCalls > 0;
+    const knownCostUsd = hasKnownCost ? +b.knownCostUsd.toFixed(6) : null;
+    const knownCostSharePct =
+      totalKnownCostUsd > 0 && hasKnownCost ? b.knownCostUsd / totalKnownCostUsd : null;
+    return {
+      groupKey: b.groupKey,
+      agent: b.agent,
+      agentKind: b.agentKind,
+      calls: b.calls,
+      inputTokens: b.inputTokens,
+      cacheReadTokens: b.cacheReadTokens,
+      outputTokens: b.outputTokens,
+      totalTokens: b.totalTokens,
+      knownCostUsd,
+      knownCostSharePct,
+      unpricedCalls: b.unpricedCalls,
+    };
+  });
+
+  rows.sort(
+    (a, b) =>
+      (b.knownCostUsd ?? -1) - (a.knownCostUsd ?? -1) ||
+      b.totalTokens - a.totalTokens ||
+      b.calls - a.calls ||
+      a.groupKey.localeCompare(b.groupKey)
+  );
+
+  return {
+    rows,
+    totals: {
+      calls: totalCalls,
+      inputTokens: totalInputTokens,
+      cacheReadTokens: totalCacheReadTokens,
+      outputTokens: totalOutputTokens,
+      totalTokens,
+      knownCostUsd: totalPricedCalls > 0 ? +totalKnownCostUsd.toFixed(6) : null,
+      knownCostSharePct: totalKnownCostUsd > 0 ? 1 : null,
+      unpricedCalls: totalUnpricedCalls,
+    },
+  };
+}
+
 function summarizeStepsForExport(list, displaySettings, exportLocale) {
   let sumIn = 0;
   let sumCache = 0;
@@ -532,6 +688,55 @@ export function buildStepsXlsx(steps, { displaySettings = {}, locale } = {}) {
         { header: tr('report.colEstCostUsd'), type: 'usd4', minWidth: 16 },
       ],
       rows: modelRows,
+    });
+  }
+
+  // Sheet 3: Per-agent spend breakdown (main / subagent / swarm_worker / side_question)
+  const agentSpend = summarizeStepsByAgent(list, { locale: exportLocale });
+  if (agentSpend.rows.length > 0) {
+    const labels = AGENT_SPEND_LABELS[exportLocale] || AGENT_SPEND_LABELS.default;
+    const agentRows = agentSpend.rows.map((a) => [
+      a.agent,
+      a.agentKind,
+      a.calls,
+      a.inputTokens,
+      a.cacheReadTokens,
+      a.outputTokens,
+      a.totalTokens,
+      a.knownCostUsd,
+      a.knownCostSharePct,
+      a.unpricedCalls,
+    ]);
+    agentRows.push({
+      tone: 'summary',
+      values: [
+        tr('report.total'),
+        '',
+        agentSpend.totals.calls,
+        agentSpend.totals.inputTokens,
+        agentSpend.totals.cacheReadTokens,
+        agentSpend.totals.outputTokens,
+        agentSpend.totals.totalTokens,
+        agentSpend.totals.knownCostUsd,
+        agentSpend.totals.knownCostSharePct,
+        agentSpend.totals.unpricedCalls,
+      ],
+    });
+    sheets.push({
+      name: labels.sheet,
+      columns: [
+        { header: tr('report.colAgent'), type: 'text', minWidth: 20, maxWidth: 40 },
+        { header: labels.agentKind, type: 'center', minWidth: 15 },
+        { header: tr('report.colCalls'), type: 'int', minWidth: 10 },
+        { header: tr('report.colFreshInput'), type: 'int', minWidth: 14 },
+        { header: tr('report.colCacheRead'), type: 'int', minWidth: 15 },
+        { header: tr('report.colOutput'), type: 'int', minWidth: 13 },
+        { header: tr('report.colTotalTokens'), type: 'int', minWidth: 15 },
+        { header: labels.knownCostUsd, type: 'usd4', minWidth: 16 },
+        { header: labels.costSharePct, type: 'pct', minWidth: 15 },
+        { header: labels.unpricedCalls, type: 'int', minWidth: 14 },
+      ],
+      rows: agentRows,
     });
   }
 

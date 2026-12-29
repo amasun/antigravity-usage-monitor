@@ -11596,7 +11596,7 @@ return { buildExportableSettingsJson, parseImportedSettingsJson };
 })();
 
 // --- src/core/xlsxBuilder.js ---
-const { MAX_EXCEL_CELL_CHARS, uint8ArrayToBase64, buildXlsxWorkbookBytes } = (() => {
+const { MAX_EXCEL_CELL_CHARS, uint8ArrayToBase64, compressZipStoreArchive, buildXlsxWorkbookBytes } = (() => {
 const MAX_EXCEL_CELL_CHARS = 32767;
 const INVALID_XML_CTRL_RE = /[\x00-\x08\x0B\x0C\x0E-\x1F\uFFFE\uFFFF]/g;
 const LONE_SURROGATE_RE =
@@ -11769,6 +11769,170 @@ archive.set(centralParts[i],pos);
 pos += centralParts[i].length;
 }
 archive.set(eocd,pos);
+return archive;
+}
+async function deflateRawBytes(rawBytes){
+const cs = new CompressionStream('deflate-raw');
+const writer = cs.writable.getWriter();
+const reader = cs.readable.getReader();
+const writeDone = writer.write(rawBytes).then(()=> writer.close());
+const chunks =[];
+let total = 0;
+try{
+while(true){
+const{done,value} = await reader.read();
+if(done)break;
+if(value && value.length > 0){
+chunks.push(value);
+total += value.length;
+}
+}
+await writeDone;
+} catch(err){
+try{
+await writeDone;
+} catch{
+
+}
+throw err;
+}
+if(chunks.length === 1)return chunks[0];
+const out = new Uint8Array(total);
+let offset = 0;
+for(let i = 0;i < chunks.length;i += 1){
+out.set(chunks[i],offset);
+offset += chunks[i].length;
+}
+return out;
+}
+
+async function compressZipStoreArchive(zipBytes){
+if(
+!(zipBytes instanceof Uint8Array)||
+zipBytes.length < 22 ||
+typeof CompressionStream !== 'function'
+){
+return zipBytes;
+}
+const view = new DataView(zipBytes.buffer,zipBytes.byteOffset,zipBytes.byteLength);
+if(view.getUint32(0,true)!== 0x04034b50){
+return zipBytes;
+}
+const parsedEntries =[];
+let pos = 0;
+while(pos + 30 <= zipBytes.length && view.getUint32(pos,true)=== 0x04034b50){
+const flags = view.getUint16(pos + 6,true);
+if((flags & 0x0008)!== 0)return zipBytes;
+const method = view.getUint16(pos + 8,true);
+const modTime = view.getUint16(pos + 10,true);
+const modDate = view.getUint16(pos + 12,true);
+const crc = view.getUint32(pos + 14,true);
+const compSize = view.getUint32(pos + 18,true);
+const uncompSize = view.getUint32(pos + 22,true);
+const nameLen = view.getUint16(pos + 26,true);
+const extraLen = view.getUint16(pos + 28,true);
+const dataStart = pos + 30 + nameLen + extraLen;
+const dataEnd = dataStart + compSize;
+if(dataEnd > zipBytes.length)return zipBytes;
+parsedEntries.push({
+flags,
+method,
+modTime,
+modDate,
+crc,
+uncompSize,
+nameBytes: zipBytes.subarray(pos + 30,pos + 30 + nameLen),
+rawData: zipBytes.subarray(dataStart,dataEnd),
+});
+pos = dataEnd;
+}
+if(parsedEntries.length === 0)return zipBytes;
+const localParts =[];
+const centralParts =[];
+let offset = 0;
+let anyCompressed = false;
+try{
+const processed = await Promise.all(
+parsedEntries.map(async(entry)=>{
+if(entry.method === 0 && entry.rawData.length === entry.uncompSize && entry.uncompSize >= 1024){
+const deflated = await deflateRawBytes(entry.rawData);
+if(deflated.length < entry.rawData.length){
+return{entry,outMethod: 8,payload: deflated,compressed: true};
+}
+}
+return{entry,outMethod: entry.method,payload: entry.rawData,compressed: false};
+})
+);
+for(let i = 0;i < processed.length;i += 1){
+const{entry,outMethod,payload,compressed} = processed[i];
+if(compressed)anyCompressed = true;
+const nameBytes = entry.nameBytes;
+const lh = new Uint8Array(30 + nameBytes.length);
+const lv = new DataView(lh.buffer);
+lv.setUint32(0,0x04034b50,true);
+lv.setUint16(4,20,true);
+lv.setUint16(6,entry.flags,true);
+lv.setUint16(8,outMethod,true);
+lv.setUint16(10,entry.modTime,true);
+lv.setUint16(12,entry.modDate,true);
+lv.setUint32(14,entry.crc,true);
+lv.setUint32(18,payload.length,true);
+lv.setUint32(22,entry.uncompSize,true);
+lv.setUint16(26,nameBytes.length,true);
+lv.setUint16(28,0,true);
+lh.set(nameBytes,30);
+localParts.push(lh,payload);
+const ch = new Uint8Array(46 + nameBytes.length);
+const cv = new DataView(ch.buffer);
+cv.setUint32(0,0x02014b50,true);
+cv.setUint16(4,20,true);
+cv.setUint16(6,20,true);
+cv.setUint16(8,entry.flags,true);
+cv.setUint16(10,outMethod,true);
+cv.setUint16(12,entry.modTime,true);
+cv.setUint16(14,entry.modDate,true);
+cv.setUint32(16,entry.crc,true);
+cv.setUint32(20,payload.length,true);
+cv.setUint32(24,entry.uncompSize,true);
+cv.setUint16(28,nameBytes.length,true);
+cv.setUint16(30,0,true);
+cv.setUint16(32,0,true);
+cv.setUint16(34,0,true);
+cv.setUint16(36,0,true);
+cv.setUint32(38,0,true);
+cv.setUint32(42,offset,true);
+ch.set(nameBytes,46);
+centralParts.push(ch);
+offset += lh.length + payload.length;
+}
+} catch{
+return zipBytes;
+}
+if(!anyCompressed)return zipBytes;
+let cdSize = 0;
+for(let i = 0;i < centralParts.length;i += 1)cdSize += centralParts[i].length;
+const eocd = new Uint8Array(22);
+const ev = new DataView(eocd.buffer);
+ev.setUint32(0,0x06054b50,true);
+ev.setUint16(4,0,true);
+ev.setUint16(6,0,true);
+ev.setUint16(8,parsedEntries.length,true);
+ev.setUint16(10,parsedEntries.length,true);
+ev.setUint32(12,cdSize,true);
+ev.setUint32(16,offset,true);
+ev.setUint16(20,0,true);
+const totalLen = offset + cdSize + eocd.length;
+const archive = new Uint8Array(totalLen);
+let outPos = 0;
+for(let i = 0;i < localParts.length;i += 1){
+archive.set(localParts[i],outPos);
+outPos += localParts[i].length;
+}
+for(let i = 0;i < centralParts.length;i += 1){
+archive.set(centralParts[i],outPos);
+outPos += centralParts[i].length;
+}
+archive.set(eocd,outPos);
 return archive;
 }
 function sanitizeExcelCellText(val){
@@ -12022,6 +12186,82 @@ return `<?xml version="1.0" encoding="UTF-8" standalone="yes"?>
   </cellXfs>
 </styleSheet>`;
 }
+function resolveFilteredSubtotalLabel(sheetName){
+const s = String(sheetName || '');
+
+if(/呼叫明細|步驟明細/.test(s))return '篩選小計';
+if(/[\u4e00-\u9fff]/.test(s))return '筛选小计';
+return 'Filtered Subtotal';
+}
+function unwrapCellValue(rawVal){
+return rawVal && typeof rawVal === 'object' && !Array.isArray(rawVal)? rawVal.value : rawVal;
+}
+function buildFilteredSubtotalRowXml({
+sheetName,
+columns,
+rows,
+filterEndRow,
+excelRowIdx,
+costColIdx,
+}){
+const dataRowCount = Math.max(0,filterEndRow - 1);
+let visibleStepCount = 0;
+let pricedCount = 0;
+let pricedCostSum = 0;
+for(let r = 0;r < dataRowCount;r += 1){
+const rowObj = rows[r];
+const rowValues = Array.isArray(rowObj)? rowObj : Array.isArray(rowObj?.values)? rowObj.values :[];
+const stepVal = unwrapCellValue(rowValues[0]);
+if(typeof stepVal === 'number' && Number.isFinite(stepVal)){
+visibleStepCount += 1;
+}
+const costVal = unwrapCellValue(rowValues[costColIdx]);
+if(typeof costVal === 'number' && Number.isFinite(costVal)){
+pricedCount += 1;
+pricedCostSum += costVal;
+}
+}
+const stepColLetter = columnIndexToLetter(0);
+const costColLetter = columnIndexToLetter(costColIdx);
+const stepRange = `${stepColLetter}2:${stepColLetter}${filterEndRow}`;
+const costRange = `${costColLetter}2:${costColLetter}${filterEndRow}`;
+const labelColIdx =
+columns.length > 3 && costColIdx !== 3
+? 3
+: columns.findIndex((_,idx)=> idx > 0 && idx !== costColIdx);
+const pricedCountColIdx = columns.length > 4 && costColIdx !== 4 && labelColIdx !== 4 ? 4 : -1;
+const subtotalLabel = resolveFilteredSubtotalLabel(sheetName);
+const cachedCostSum = Number(pricedCostSum.toFixed(10));
+const cellXmls =[];
+for(let c = 0;c < columns.length;c += 1){
+const col = columns[c];
+const ref = `${columnIndexToLetter(c)}${excelRowIdx}`;
+const styleId = resolveCellStyle(col,false,'summary');
+if(c === 0){
+cellXmls.push(
+`<c r="${ref}" s="${styleId}"><f>SUBTOTAL(102,${stepRange})</f><v>${visibleStepCount}</v></c>`
+);
+} else if(c === labelColIdx){
+cellXmls.push(
+`<c r="${ref}" t="inlineStr" s="${STYLE_SUMMARY_LABEL}"><is><t xml:space="preserve">${escapeXmlText(subtotalLabel)}</t></is></c>`
+);
+} else if(c === pricedCountColIdx){
+cellXmls.push(
+`<c r="${ref}" s="${STYLE_SUMMARY_INT}"><f>SUBTOTAL(102,${costRange})</f><v>${pricedCount}</v></c>`
+);
+} else if(c === costColIdx){
+const formula = `IF(SUBTOTAL(102,${costRange})&gt;0,SUBTOTAL(109,${costRange}),"")`;
+if(pricedCount > 0){
+cellXmls.push(`<c r="${ref}" s="${styleId}"><f>${formula}</f><v>${cachedCostSum}</v></c>`);
+} else{
+cellXmls.push(`<c r="${ref}" t="str" s="${styleId}"><f>${formula}</f><v></v></c>`);
+}
+} else{
+cellXmls.push(`<c r="${ref}" s="${styleId}"/>`);
+}
+}
+return `<row r="${excelRowIdx}" ht="24" customHeight="1">${cellXmls.join('')}</row>`;
+}
 function buildWorksheetXml(sheet,isFirstSheet){
 const columns = Array.isArray(sheet.columns)? sheet.columns :[];
 const rows = Array.isArray(sheet.rows)? sheet.rows :[];
@@ -12084,7 +12324,7 @@ return `<col min="${idx + 1}" max="${idx + 1}" width="${w}" customWidth="1"/>`;
 })
 .join('');
 const lastCol = columnIndexToLetter(Math.max(0,columns.length - 1));
-const lastRow = Math.max(1,rows.length + 1);
+let lastRow = Math.max(1,rows.length + 1);
 
 let filterEndRow = lastRow;
 while(filterEndRow > 1){
@@ -12094,6 +12334,29 @@ filterEndRow -= 1;
 } else{
 break;
 }
+}
+
+const costColIdx = columns.findIndex((c)=> c?.type === 'usd4');
+if(
+isFirstSheet &&
+hasAutoFilter &&
+filterEndRow > 1 &&
+filterEndRow < lastRow &&
+columns[0]?.type === 'int' &&
+costColIdx > 0
+){
+const filteredRowIdx = lastRow + 1;
+rowXmls.push(
+buildFilteredSubtotalRowXml({
+sheetName: sheet.safeName || sheet.name,
+columns,
+rows,
+filterEndRow,
+excelRowIdx: filteredRowIdx,
+costColIdx,
+})
+);
+lastRow = filteredRowIdx;
 }
 const autoFilterXml =
 hasAutoFilter && columns.length > 0 && filterEndRow > 1
@@ -12183,7 +12446,7 @@ data: buildWorksheetXml(s,idx === 0),
 ];
 return buildZipStoreArchive(archiveEntries);
 }
-return { MAX_EXCEL_CELL_CHARS, uint8ArrayToBase64, buildXlsxWorkbookBytes };
+return { MAX_EXCEL_CELL_CHARS, uint8ArrayToBase64, compressZipStoreArchive, buildXlsxWorkbookBytes };
 })();
 
 // --- src/reports/exportCommon.js ---
@@ -12309,7 +12572,7 @@ return { resolveExportLocale, formatExportDateTime, formatExportDate, resolveLoc
 })();
 
 // --- src/reports/stepsReport.js ---
-const { buildStepsExportBaseName, buildStepsCsv, buildStepsXlsx, buildStepsMarkdownReport } = (() => {
+const { summarizeStepsByAgent, buildStepsExportBaseName, buildStepsCsv, buildStepsXlsx, buildStepsMarkdownReport } = (() => {
 function formatLocalizedAnomalyKind(kind,exportLocale){
 const k = String(kind || 'error').trim();
 const key = `steps.anomalyKind.${k}`;
@@ -12390,6 +12653,144 @@ if(ord > 0)return `${tr('fmt.subAgent')} #${ord}`;
 return st?.agentId ? String(st.agentId): tr('fmt.subAgent');
 }
 return tr('report.agentMain');
+}
+const AGENT_SPEND_LABELS = Object.freeze({
+'zh-CN': Object.freeze({
+sheet: '代理分摊',
+agentKind: '代理类型',
+knownCostUsd: '已知费用 (USD)',
+costSharePct: '已知费用占比',
+unpricedCalls: '未定价调用',
+}),
+'zh-TW': Object.freeze({
+sheet: '代理分攤',
+agentKind: '代理類型',
+knownCostUsd: '已知費用 (USD)',
+costSharePct: '已知費用占比',
+unpricedCalls: '未定價呼叫',
+}),
+default: Object.freeze({
+sheet: 'Agent Spend',
+agentKind: 'Agent Kind',
+knownCostUsd: 'Known Cost (USD)',
+costSharePct: 'Known Cost Share',
+unpricedCalls: 'Unpriced Calls',
+}),
+});
+function resolveStepAgentKind(st){
+const explicit = String(st?.agentKind || '').trim().toLowerCase();
+if(explicit === 'side_question' || st?.isSideQuestion)return 'side_question';
+if(explicit === 'swarm_worker')return 'swarm_worker';
+if(explicit === 'subagent' || st?.isSubagent)return 'subagent';
+return 'main';
+}
+function resolveStepAgentGroupKey(st,kind,label){
+const realId = String(st?.agentId || st?.agentCascadeId || '').trim();
+if(realId)return `${kind}:${realId}`;
+const ord = Number(
+st?.agentOrdinal ||(st?.isSideQuestion ? st?.sideIndex || 0 : st?.agentIndex || 0)
+);
+if(Number.isFinite(ord)&& ord > 0)return `${kind}:#${ord}`;
+return `${kind}:${label}`;
+}
+
+function summarizeStepsByAgent(steps =[],{locale} ={}){
+const exportLocale = resolveExportLocale(locale);
+const byKey = new Map();
+let totalCalls = 0;
+let totalInputTokens = 0;
+let totalCacheReadTokens = 0;
+let totalOutputTokens = 0;
+let totalTokens = 0;
+let totalKnownCostUsd = 0;
+let totalPricedCalls = 0;
+let totalUnpricedCalls = 0;
+for(const st of Array.isArray(steps)? steps :[]){
+if(!st || st.isFailedAttemptStep)continue;
+const agentKind = resolveStepAgentKind(st);
+const agentLabel = formatStepAgentLabel(st,exportLocale);
+const groupKey = resolveStepAgentGroupKey(st,agentKind,agentLabel);
+let bucket = byKey.get(groupKey);
+if(!bucket){
+bucket ={
+groupKey,
+agent: agentLabel,
+agentKind,
+calls: 0,
+inputTokens: 0,
+cacheReadTokens: 0,
+outputTokens: 0,
+totalTokens: 0,
+knownCostUsd: 0,
+pricedCalls: 0,
+unpricedCalls: 0,
+};
+byKey.set(groupKey,bucket);
+}
+const inTok = Math.max(0,Number(st.inputTokens || 0));
+const cacheTok = Math.max(0,Number(st.cacheReadTokens || 0));
+const outTok = Math.max(0,Number(st.outputTokens || 0));
+const stepTotal = inTok + cacheTok + outTok;
+bucket.calls += 1;
+bucket.inputTokens += inTok;
+bucket.cacheReadTokens += cacheTok;
+bucket.outputTokens += outTok;
+bucket.totalTokens += stepTotal;
+totalCalls += 1;
+totalInputTokens += inTok;
+totalCacheReadTokens += cacheTok;
+totalOutputTokens += outTok;
+totalTokens += stepTotal;
+const rawCost = st.costUsd != null ? Number(st.costUsd): NaN;
+if(Number.isFinite(rawCost)&& rawCost >= 0){
+bucket.knownCostUsd += rawCost;
+bucket.pricedCalls += 1;
+totalKnownCostUsd += rawCost;
+totalPricedCalls += 1;
+} else{
+bucket.unpricedCalls += 1;
+totalUnpricedCalls += 1;
+}
+}
+const rows = Array.from(byKey.values()).map((b)=>{
+const hasKnownCost = b.pricedCalls > 0;
+const knownCostUsd = hasKnownCost ? +b.knownCostUsd.toFixed(6): null;
+const knownCostSharePct =
+totalKnownCostUsd > 0 && hasKnownCost ? b.knownCostUsd / totalKnownCostUsd : null;
+return{
+groupKey: b.groupKey,
+agent: b.agent,
+agentKind: b.agentKind,
+calls: b.calls,
+inputTokens: b.inputTokens,
+cacheReadTokens: b.cacheReadTokens,
+outputTokens: b.outputTokens,
+totalTokens: b.totalTokens,
+knownCostUsd,
+knownCostSharePct,
+unpricedCalls: b.unpricedCalls,
+};
+});
+rows.sort(
+(a,b)=>
+(b.knownCostUsd ?? -1)-(a.knownCostUsd ?? -1)||
+b.totalTokens - a.totalTokens ||
+b.calls - a.calls ||
+a.groupKey.localeCompare(b.groupKey)
+);
+return{
+rows,
+totals:{
+calls: totalCalls,
+inputTokens: totalInputTokens,
+cacheReadTokens: totalCacheReadTokens,
+outputTokens: totalOutputTokens,
+totalTokens,
+knownCostUsd: totalPricedCalls > 0 ? +totalKnownCostUsd.toFixed(6): null,
+knownCostSharePct: totalKnownCostUsd > 0 ? 1 : null,
+unpricedCalls: totalUnpricedCalls,
+},
+};
 }
 function summarizeStepsForExport(list,displaySettings,exportLocale){
 let sumIn = 0;
@@ -12795,6 +13196,54 @@ columns:[
 rows: modelRows,
 });
 }
+
+const agentSpend = summarizeStepsByAgent(list,{locale: exportLocale});
+if(agentSpend.rows.length > 0){
+const labels = AGENT_SPEND_LABELS[exportLocale]|| AGENT_SPEND_LABELS.default;
+const agentRows = agentSpend.rows.map((a)=>[
+a.agent,
+a.agentKind,
+a.calls,
+a.inputTokens,
+a.cacheReadTokens,
+a.outputTokens,
+a.totalTokens,
+a.knownCostUsd,
+a.knownCostSharePct,
+a.unpricedCalls,
+]);
+agentRows.push({
+tone: 'summary',
+values:[
+tr('report.total'),
+'',
+agentSpend.totals.calls,
+agentSpend.totals.inputTokens,
+agentSpend.totals.cacheReadTokens,
+agentSpend.totals.outputTokens,
+agentSpend.totals.totalTokens,
+agentSpend.totals.knownCostUsd,
+agentSpend.totals.knownCostSharePct,
+agentSpend.totals.unpricedCalls,
+],
+});
+sheets.push({
+name: labels.sheet,
+columns:[
+{header: tr('report.colAgent'),type: 'text',minWidth: 20,maxWidth: 40},
+{header: labels.agentKind,type: 'center',minWidth: 15},
+{header: tr('report.colCalls'),type: 'int',minWidth: 10},
+{header: tr('report.colFreshInput'),type: 'int',minWidth: 14},
+{header: tr('report.colCacheRead'),type: 'int',minWidth: 15},
+{header: tr('report.colOutput'),type: 'int',minWidth: 13},
+{header: tr('report.colTotalTokens'),type: 'int',minWidth: 15},
+{header: labels.knownCostUsd,type: 'usd4',minWidth: 16},
+{header: labels.costSharePct,type: 'pct',minWidth: 15},
+{header: labels.unpricedCalls,type: 'int',minWidth: 14},
+],
+rows: agentRows,
+});
+}
 return buildXlsxWorkbookBytes(sheets);
 }
 
@@ -12903,11 +13352,86 @@ lines.push('',tr('report.mdAnomSummary',{summary}));
 }
 return `${lines.join('\n')}\n`;
 }
-return { buildStepsExportBaseName, buildStepsCsv, buildStepsXlsx, buildStepsMarkdownReport };
+return { summarizeStepsByAgent, buildStepsExportBaseName, buildStepsCsv, buildStepsXlsx, buildStepsMarkdownReport };
 })();
 
 // --- src/reports/consumptionReport.js ---
-const { buildConsumptionExportBaseName, buildConsumptionCsv, buildConsumptionXlsx, buildConsumptionMarkdownReport } = (() => {
+const { buildConsumptionUnpricedAuditRows, buildConsumptionExportBaseName, buildConsumptionCsv, buildConsumptionXlsx, buildConsumptionMarkdownReport } = (() => {
+const UNPRICED_AUDIT_LABELS = Object.freeze({
+'zh-CN': Object.freeze({
+sheet: '定价审计',
+modelKeys: '模型标识',
+unpricedCalls: '未定价调用',
+coverage: '定价覆盖率',
+knownCostUsd: '已知费用 (USD)',
+}),
+'zh-TW': Object.freeze({
+sheet: '定價審計',
+modelKeys: '模型識別碼',
+unpricedCalls: '未定價呼叫',
+coverage: '定價覆蓋率',
+knownCostUsd: '已知費用 (USD)',
+}),
+default: Object.freeze({
+sheet: 'Pricing Audit',
+modelKeys: 'Model Keys',
+unpricedCalls: 'Unpriced Calls',
+coverage: 'Pricing Coverage',
+knownCostUsd: 'Known Cost (USD)',
+}),
+});
+function resolveUnpricedAuditLabels(locale){
+return UNPRICED_AUDIT_LABELS[locale]|| UNPRICED_AUDIT_LABELS.default;
+}
+
+function buildConsumptionUnpricedAuditRows(modelBreakdown =[]){
+const rows =[];
+for(const m of Array.isArray(modelBreakdown)? modelBreakdown :[]){
+if(!m || m.isSafetyMonitor || m.isEstimated)continue;
+const rawUnpriced = Math.floor(Number(m.unpricedCalls || 0));
+if(!Number.isFinite(rawUnpriced)|| rawUnpriced <= 0)continue;
+const rawCalls = Math.floor(Number(m.calls || 0));
+const calls = Math.max(rawUnpriced,Number.isFinite(rawCalls)&& rawCalls > 0 ? rawCalls : 0);
+const pricedCalls = Math.max(0,calls - rawUnpriced);
+const keySet = new Set();
+if(Array.isArray(m.modelKeys)){
+for(const k of m.modelKeys){
+const s = String(k || '').trim();
+if(s)keySet.add(s);
+}
+}
+if(keySet.size === 0){
+for(const fallback of[m.modelKey,m.upstreamName,m.shortName]){
+const s = String(fallback || '').trim();
+if(s){
+keySet.add(s);
+break;
+}
+}
+}
+const modelLabel = String(m.label || m.shortName || m.upstreamName || m.modelKey || '—').trim()|| '—';
+const costNum = Number(m.costUsd);
+const knownCostUsd =
+pricedCalls > 0 && Number.isFinite(costNum)&& costNum >= 0 ? costNum : null;
+rows.push({
+model: modelLabel,
+modelKeys: keySet.size > 0 ? Array.from(keySet).join(', '): '—',
+calls,
+unpricedCalls: rawUnpriced,
+pricedCalls,
+pricingCoverage: calls > 0 ? pricedCalls / calls : 0,
+knownCostUsd,
+});
+}
+rows.sort(
+(a,b)=>
+b.unpricedCalls - a.unpricedCalls ||
+b.calls - a.calls ||
+a.modelKeys.localeCompare(b.modelKeys)||
+a.model.localeCompare(b.model)
+);
+return rows;
+}
 function formatTrendWindowLabel(slot,isHourly){
 if(Number(slot?.startMs)> 0){
 return isHourly
@@ -13486,6 +14010,52 @@ columns:[
 rows: srcRows,
 });
 }
+
+const unpricedAuditRows = buildConsumptionUnpricedAuditRows(modelBreakdown);
+if(unpricedAuditRows.length > 0){
+const auditLabels = resolveUnpricedAuditLabels(exportLocale);
+let auditCalls = 0;
+let auditUnpriced = 0;
+let auditPriced = 0;
+let auditKnownCost = 0;
+const sheetRows = unpricedAuditRows.map((entry)=>{
+auditCalls += entry.calls;
+auditUnpriced += entry.unpricedCalls;
+auditPriced += entry.pricedCalls;
+if(entry.knownCostUsd !== null)auditKnownCost += entry.knownCostUsd;
+return[
+entry.model,
+entry.modelKeys,
+entry.calls,
+entry.unpricedCalls,
+entry.pricingCoverage,
+entry.knownCostUsd,
+];
+});
+sheetRows.push({
+tone: 'summary',
+values:[
+tr('report.total'),
+'',
+auditCalls,
+auditUnpriced,
+auditCalls > 0 ? auditPriced / auditCalls : 0,
+auditPriced > 0 ? auditKnownCost : null,
+],
+});
+sheets.push({
+name: auditLabels.sheet,
+columns:[
+{header: tr('report.colModel'),type: 'text',minWidth: 22},
+{header: auditLabels.modelKeys,type: 'text',minWidth: 24},
+{header: tr('report.colCalls'),type: 'int',minWidth: 11},
+{header: auditLabels.unpricedCalls,type: 'int',minWidth: 14},
+{header: auditLabels.coverage,type: 'pct',minWidth: 15},
+{header: auditLabels.knownCostUsd,type: 'usd2',minWidth: 16},
+],
+rows: sheetRows,
+});
+}
 return buildXlsxWorkbookBytes(sheets);
 }
 
@@ -13568,7 +14138,7 @@ lines.push(
 }
 return `${lines.join('\n')}\n`;
 }
-return { buildConsumptionExportBaseName, buildConsumptionCsv, buildConsumptionXlsx, buildConsumptionMarkdownReport };
+return { buildConsumptionUnpricedAuditRows, buildConsumptionExportBaseName, buildConsumptionCsv, buildConsumptionXlsx, buildConsumptionMarkdownReport };
 })();
 
 // --- src/core/httpClient.js ---
@@ -14878,16 +15448,19 @@ if(!(bytes instanceof Uint8Array)|| bytes.length === 0){
 showUiToast({message: t('export.failed'),tone: 'warn',durationMs: 3600});
 return{ok: false,mode: 'failed'};
 }
+const isXlsx =
+safeName.toLowerCase().endsWith('.xlsx')|| String(mimeType || '').includes('spreadsheetml');
+const finalBytes = isXlsx ? await compressZipStoreArchive(bytes): bytes;
 return runExportPipelineWithFeedback({
 safeName,
 mimeType,
 backendPayload:{
 filename: safeName,
-content: uint8ArrayToBase64(bytes),
+content: uint8ArrayToBase64(finalBytes),
 encoding: 'base64',
 mimeType,
 },
-writablePayload: bytes,
+writablePayload: finalBytes,
 });
 }
 
@@ -35193,7 +35766,7 @@ return { QUOTA_5H_WINDOW_MS, QUOTA_WEEKLY_WINDOW_MS, QUOTA_PACE_WINDOW_TOLERANCE
 })();
 
 // --- src/components/widgets/AccountQuotaTrendCard.js ---
-const { resolveQuotaWindowBounds, buildQuotaWindowSeries, AccountQuotaTrendCard } = (() => {
+const { resolveQuotaWindowBounds, buildQuotaWindowSeries, buildQuotaHistoryCsv, AccountQuotaTrendCard } = (() => {
 const POOL_COLORS = Object.freeze({
 Gemini: 'var(--accent-primary)',
 'Claude & GPT': 'var(--metric-ok)',
@@ -35566,9 +36139,107 @@ return[
 {value: 'weekly',label: t('settings.account.winWeekly')},
 ];
 }
+
+function buildQuotaHistoryCsv({
+quotaHistory ={},
+email = '',
+selectedPool = 'all',
+selectedRange = '7d',
+selectedWin = '5h',
+customStartMs = 0,
+customEndMs = 0,
+nowMs = Date.now(),
+includeBom = true,
+} ={}){
+const targetEmail = String(email || '').trim();
+const histPools = targetEmail ? quotaHistory?.[targetEmail]?.pools ||{} :{};
+const poolEntries = Object.entries(histPools)
+.map(([pk,entry])=>({
+poolKey: pk,
+label: entry?.label || pk,
+reset5hMs: Number(entry?.reset5hMs)|| 0,
+resetWeeklyMs: Number(entry?.resetWeeklyMs)|| 0,
+points: Array.isArray(entry?.points)? entry.points :[],
+live5h: null,
+liveWk: null,
+}))
+.sort(
+(a,b)=>
+(POOL_ORDER.indexOf(a.poolKey)=== -1 ? 99 : POOL_ORDER.indexOf(a.poolKey))-
+(POOL_ORDER.indexOf(b.poolKey)=== -1 ? 99 : POOL_ORDER.indexOf(b.poolKey))
+);
+const bounds = resolveQuotaWindowBounds({
+pools: poolEntries,
+selectedRange,
+selectedWin,
+selectedPool,
+customStartMs,
+customEndMs,
+nowMs,
+});
+const filteredPools =
+selectedPool && selectedPool !== 'all'
+? poolEntries.filter((p)=> p.poolKey === selectedPool)
+: poolEntries;
+const isWeekly = selectedWin === 'weekly';
+const winDurationMs = isWeekly ? 7 * 86400_000 : 5 * 3600_000;
+const records =[];
+for(const pool of filteredPools){
+const resetMs = isWeekly ? pool.resetWeeklyMs : pool.reset5hMs;
+const cycleMinTs =
+selectedRange === 'cycle' && resetMs > nowMs
+? Math.max(bounds.startMs,resetMs - winDurationMs)
+: bounds.startMs;
+for(const pt of pool.points){
+if(!Array.isArray(pt)|| pt.length < 2)continue;
+const ts = Number(pt[0]);
+if(!Number.isFinite(ts)|| ts <= 0)continue;
+if(ts < cycleMinTs || ts > bounds.endMs)continue;
+const v5h =
+pt[1]!== null && pt[1]!== undefined && Number.isFinite(Number(pt[1]))
+? Number(pt[1])
+: null;
+const vWk =
+pt[2]!== null && pt[2]!== undefined && Number.isFinite(Number(pt[2]))
+? Number(pt[2])
+: null;
+records.push({
+ts,
+poolKey: pool.poolKey,
+rem5h: v5h,
+remWk: vWk,
+});
+}
+}
+records.sort((a,b)=> a.ts - b.ts || a.poolKey.localeCompare(b.poolKey));
+const lines =[
+csvRow(['timestamp_ms','timestamp_utc','pool_key','remaining_5h_pct','remaining_weekly_pct']),
+];
+for(const rec of records){
+lines.push(
+csvRow([
+Math.round(rec.ts),
+new Date(rec.ts).toISOString(),
+rec.poolKey,
+rec.rem5h === null ? '' : rec.rem5h,
+rec.remWk === null ? '' : rec.remWk,
+])
+);
+}
+const poolSlug =
+selectedPool && selectedPool !== 'all'
+? String(selectedPool).toLowerCase().replace(/[^a-z0-9_-]+/g,'-')
+: 'all';
+const rangeSlug = String(selectedRange || '7d').toLowerCase().replace(/[^a-z0-9_-]+/g,'-');
+const filename = sanitizeExportFilename(`quota-history-${poolSlug}-${rangeSlug}`,'csv',nowMs);
+const csv = `${includeBom ? '\uFEFF' : ''}${lines.join('\r\n')}\r\n`;
+return{csv,rowCount: records.length,filename};
+}
 const AccountQuotaTrendCard = defineComponent({
 name: 'AccountQuotaTrendCard',
-setup({onCleanup}){
+setup({props,onCleanup}){
+const exportFileFn =
+typeof props?.exportFile === 'function' ? props.exportFile : exportTextFileWithFeedback;
 const VIEW_H = 184;
 const TOP_Y = 18;
 const BOTTOM_Y = 166;
@@ -35599,6 +36270,25 @@ let plottedEndMs = 0;
 let plottedYScale ={yMin: 0,yMid: 50,yMax: 100,span: 100};
 const cardTitleText = h('span',{text: t('settings.account.trendTitle')});
 const spanBadgeEl = h('span',{className: 'cons-badge text-mono',text: ''});
+let latestStoredExportPayload = null;
+const exportCsvBtnText = h('span',{text: t('cons.exportCsv')});
+const exportCsvBtn = h(
+'button',
+{
+type: 'button',
+className: 'btn-ghost-sm account-trend-export-btn',
+disabled: true,
+onClick: async()=>{
+if(!latestStoredExportPayload || latestStoredExportPayload.rowCount <= 0)return;
+await exportFileFn(
+latestStoredExportPayload.filename,
+latestStoredExportPayload.csv,
+'text/csv;charset=utf-8'
+);
+},
+},
+[createSvgIcon('download',{size: 11}),exportCsvBtnText]
+);
 const accountSelect = CustomSelect({
 className: 'cons-cycle-pool-select account-trend-email-select',
 modelValue: '',
@@ -35839,7 +36529,7 @@ winSwitch.el,
 ]),
 h('div',{className: 'panel-header cons-overview-head account-trend-subbar'},[
 spanBadgeEl,
-h('div',{className: 'cons-overview-controls'},[rangeSwitch.el]),
+h('div',{className: 'cons-overview-controls'},[rangeSwitch.el,exportCsvBtn]),
 ]),
 customRangeBar,
 chartWrap,
@@ -36115,6 +36805,7 @@ const locale = getEffectiveLocale();
 patchText(cardTitleText,t('settings.account.trendTitle'));
 patchText(rangeToEl,t('cons.rangeTo'));
 patchText(applyCustomLabel,t('cons.applyFilter'));
+patchText(exportCsvBtnText,t('cons.exportCsv'));
 winSwitch.setProps({modelValue: selectedWin,options: getQuotaWindowOptions()});
 rangeSwitch.setProps({modelValue: selectedRange,options: getTimeRangeOptions()});
 patchAttr(customRangeBar,'hidden',selectedRange !== 'custom');
@@ -36168,6 +36859,17 @@ const visiblePools =
 selectedPool === 'all'
 ? mergedPools
 : mergedPools.filter((p)=> p.poolKey === selectedPool);
+latestStoredExportPayload = buildQuotaHistoryCsv({
+quotaHistory: latestState.quotaHistory,
+email: targetEmail,
+selectedPool,
+selectedRange,
+selectedWin,
+customStartMs,
+customEndMs,
+nowMs,
+});
+patchAttr(exportCsvBtn,'disabled',latestStoredExportPayload.rowCount <= 0);
 const built = buildQuotaWindowSeries({
 visiblePools,
 rawBounds,
@@ -36396,11 +37098,17 @@ renderChart();
 renderChart();
 return{
 el: rootEl,
-refs:{update,refreshLabels:()=> renderChart()},
+refs:{
+update,
+refreshLabels:()=> renderChart(),
+exportCsvBtn,
+accountSelect,
+poolSelect,
+},
 };
 },
 });
-return { resolveQuotaWindowBounds, buildQuotaWindowSeries, AccountQuotaTrendCard };
+return { resolveQuotaWindowBounds, buildQuotaWindowSeries, buildQuotaHistoryCsv, AccountQuotaTrendCard };
 })();
 
 // --- src/components/widgets/LiveActivityWidget.js ---

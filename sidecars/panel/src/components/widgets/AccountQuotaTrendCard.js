@@ -15,6 +15,8 @@ import {
   patchText,
 } from '../../core/domPatch.js';
 import { formatDateSpanBadge } from '../../core/formatters.js';
+import { exportTextFileWithFeedback } from '../../core/fileExportClient.js';
+import { csvRow, sanitizeExportFilename } from '../../reports/exportCommon.js';
 import { SVG_NS, createSvgIcon } from '../../icons/SvgIcon.js';
 import { getEffectiveLocale, t } from '../../i18n/index.js';
 import { CustomDateTimePicker } from '../ui/CustomDateTimePicker.js';
@@ -447,9 +449,132 @@ function getQuotaWindowOptions() {
   ];
 }
 
+/**
+ * 将已持久化的账号配额历史采样点按当前池和时间范围导出为纯数据 CSV（不含账号邮箱/凭据，
+ * 不含图表插值点、边界补点或合成实时尾点，保留真实 0% 和空值）。
+ *
+ * @param {{
+ *   quotaHistory?: Record<string, any>,
+ *   email?: string,
+ *   selectedPool?: string,
+ *   selectedRange?: string,
+ *   selectedWin?: string,
+ *   customStartMs?: number,
+ *   customEndMs?: number,
+ *   nowMs?: number,
+ *   includeBom?: boolean,
+ * }} opts
+ * @returns {{ csv: string, rowCount: number, filename: string }}
+ */
+export function buildQuotaHistoryCsv({
+  quotaHistory = {},
+  email = '',
+  selectedPool = 'all',
+  selectedRange = '7d',
+  selectedWin = '5h',
+  customStartMs = 0,
+  customEndMs = 0,
+  nowMs = Date.now(),
+  includeBom = true,
+} = {}) {
+  const targetEmail = String(email || '').trim();
+  const histPools = targetEmail ? quotaHistory?.[targetEmail]?.pools || {} : {};
+  const poolEntries = Object.entries(histPools)
+    .map(([pk, entry]) => ({
+      poolKey: pk,
+      label: entry?.label || pk,
+      reset5hMs: Number(entry?.reset5hMs) || 0,
+      resetWeeklyMs: Number(entry?.resetWeeklyMs) || 0,
+      points: Array.isArray(entry?.points) ? entry.points : [],
+      live5h: null,
+      liveWk: null,
+    }))
+    .sort(
+      (a, b) =>
+        (POOL_ORDER.indexOf(a.poolKey) === -1 ? 99 : POOL_ORDER.indexOf(a.poolKey)) -
+        (POOL_ORDER.indexOf(b.poolKey) === -1 ? 99 : POOL_ORDER.indexOf(b.poolKey))
+    );
+
+  const bounds = resolveQuotaWindowBounds({
+    pools: poolEntries,
+    selectedRange,
+    selectedWin,
+    selectedPool,
+    customStartMs,
+    customEndMs,
+    nowMs,
+  });
+
+  const filteredPools =
+    selectedPool && selectedPool !== 'all'
+      ? poolEntries.filter((p) => p.poolKey === selectedPool)
+      : poolEntries;
+
+  const isWeekly = selectedWin === 'weekly';
+  const winDurationMs = isWeekly ? 7 * 86400_000 : 5 * 3600_000;
+  const records = [];
+
+  for (const pool of filteredPools) {
+    const resetMs = isWeekly ? pool.resetWeeklyMs : pool.reset5hMs;
+    const cycleMinTs =
+      selectedRange === 'cycle' && resetMs > nowMs
+        ? Math.max(bounds.startMs, resetMs - winDurationMs)
+        : bounds.startMs;
+
+    for (const pt of pool.points) {
+      if (!Array.isArray(pt) || pt.length < 2) continue;
+      const ts = Number(pt[0]);
+      if (!Number.isFinite(ts) || ts <= 0) continue;
+      if (ts < cycleMinTs || ts > bounds.endMs) continue;
+      const v5h =
+        pt[1] !== null && pt[1] !== undefined && Number.isFinite(Number(pt[1]))
+          ? Number(pt[1])
+          : null;
+      const vWk =
+        pt[2] !== null && pt[2] !== undefined && Number.isFinite(Number(pt[2]))
+          ? Number(pt[2])
+          : null;
+      records.push({
+        ts,
+        poolKey: pool.poolKey,
+        rem5h: v5h,
+        remWk: vWk,
+      });
+    }
+  }
+
+  records.sort((a, b) => a.ts - b.ts || a.poolKey.localeCompare(b.poolKey));
+
+  const lines = [
+    csvRow(['timestamp_ms', 'timestamp_utc', 'pool_key', 'remaining_5h_pct', 'remaining_weekly_pct']),
+  ];
+  for (const rec of records) {
+    lines.push(
+      csvRow([
+        Math.round(rec.ts),
+        new Date(rec.ts).toISOString(),
+        rec.poolKey,
+        rec.rem5h === null ? '' : rec.rem5h,
+        rec.remWk === null ? '' : rec.remWk,
+      ])
+    );
+  }
+
+  const poolSlug =
+    selectedPool && selectedPool !== 'all'
+      ? String(selectedPool).toLowerCase().replace(/[^a-z0-9_-]+/g, '-')
+      : 'all';
+  const rangeSlug = String(selectedRange || '7d').toLowerCase().replace(/[^a-z0-9_-]+/g, '-');
+  const filename = sanitizeExportFilename(`quota-history-${poolSlug}-${rangeSlug}`, 'csv', nowMs);
+  const csv = `${includeBom ? '\uFEFF' : ''}${lines.join('\r\n')}\r\n`;
+  return { csv, rowCount: records.length, filename };
+}
+
 export const AccountQuotaTrendCard = defineComponent({
   name: 'AccountQuotaTrendCard',
-  setup({ onCleanup }) {
+  setup({ props, onCleanup }) {
+    const exportFileFn =
+      typeof props?.exportFile === 'function' ? props.exportFile : exportTextFileWithFeedback;
     const VIEW_H = 184;
     const TOP_Y = 18;
     const BOTTOM_Y = 166;
@@ -485,6 +610,25 @@ export const AccountQuotaTrendCard = defineComponent({
 
     const cardTitleText = h('span', { text: t('settings.account.trendTitle') });
     const spanBadgeEl = h('span', { className: 'cons-badge text-mono', text: '' });
+    let latestStoredExportPayload = null;
+    const exportCsvBtnText = h('span', { text: t('cons.exportCsv') });
+    const exportCsvBtn = h(
+      'button',
+      {
+        type: 'button',
+        className: 'btn-ghost-sm account-trend-export-btn',
+        disabled: true,
+        onClick: async () => {
+          if (!latestStoredExportPayload || latestStoredExportPayload.rowCount <= 0) return;
+          await exportFileFn(
+            latestStoredExportPayload.filename,
+            latestStoredExportPayload.csv,
+            'text/csv;charset=utf-8'
+          );
+        },
+      },
+      [createSvgIcon('download', { size: 11 }), exportCsvBtnText]
+    );
 
     const accountSelect = CustomSelect({
       className: 'cons-cycle-pool-select account-trend-email-select',
@@ -743,7 +887,7 @@ export const AccountQuotaTrendCard = defineComponent({
       ]),
       h('div', { className: 'panel-header cons-overview-head account-trend-subbar' }, [
         spanBadgeEl,
-        h('div', { className: 'cons-overview-controls' }, [rangeSwitch.el]),
+        h('div', { className: 'cons-overview-controls' }, [rangeSwitch.el, exportCsvBtn]),
       ]),
       customRangeBar,
       chartWrap,
@@ -1044,6 +1188,7 @@ export const AccountQuotaTrendCard = defineComponent({
       patchText(cardTitleText, t('settings.account.trendTitle'));
       patchText(rangeToEl, t('cons.rangeTo'));
       patchText(applyCustomLabel, t('cons.applyFilter'));
+      patchText(exportCsvBtnText, t('cons.exportCsv'));
       winSwitch.setProps({ modelValue: selectedWin, options: getQuotaWindowOptions() });
       rangeSwitch.setProps({ modelValue: selectedRange, options: getTimeRangeOptions() });
       patchAttr(customRangeBar, 'hidden', selectedRange !== 'custom');
@@ -1100,6 +1245,18 @@ export const AccountQuotaTrendCard = defineComponent({
         selectedPool === 'all'
           ? mergedPools
           : mergedPools.filter((p) => p.poolKey === selectedPool);
+
+      latestStoredExportPayload = buildQuotaHistoryCsv({
+        quotaHistory: latestState.quotaHistory,
+        email: targetEmail,
+        selectedPool,
+        selectedRange,
+        selectedWin,
+        customStartMs,
+        customEndMs,
+        nowMs,
+      });
+      patchAttr(exportCsvBtn, 'disabled', latestStoredExportPayload.rowCount <= 0);
 
       const built = buildQuotaWindowSeries({
         visiblePools,
@@ -1349,7 +1506,13 @@ export const AccountQuotaTrendCard = defineComponent({
     renderChart();
     return {
       el: rootEl,
-      refs: { update, refreshLabels: () => renderChart() },
+      refs: {
+        update,
+        refreshLabels: () => renderChart(),
+        exportCsvBtn,
+        accountSelect,
+        poolSelect,
+      },
     };
   },
 });
