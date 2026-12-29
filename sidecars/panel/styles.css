@@ -6362,6 +6362,10 @@ html[data-standalone="true"] .app-shell {
     width 240ms cubic-bezier(0.22, 1, 0.36, 1);
 }
 
+.cons-ranking-panel .cons-item-list.is-no-width-transition .progress-seg {
+  transition: background-color 80ms ease;
+}
+
 .cons-view-stage .progress-fill,
 .account-cards-stack .progress-fill {
   transition: width 240ms cubic-bezier(0.22, 1, 0.36, 1);
@@ -6374,24 +6378,14 @@ html[data-standalone="true"] .app-shell {
   .account-cards-stack .progress-fill {
     width: 0%;
   }
+
+  .cons-view-stage.is-ready .cons-ranking-panel .progress-seg {
+    width: var(--seg-w, 0%);
+  }
 }
 
 .trend-peak-pill.is-ready {
   transition: left 240ms cubic-bezier(0.22, 1, 0.36, 1);
-}
-
-@keyframes anim-cons-bar-grow {
-  from {
-    transform: scaleX(0);
-  }
-  to {
-    transform: scaleX(1);
-  }
-}
-
-.cons-item-list.is-bars-revealing .progress-track {
-  transform-origin: left center;
-  animation: anim-cons-bar-grow 240ms cubic-bezier(0.22, 1, 0.36, 1) both;
 }
 
 @media (prefers-reduced-motion: reduce) {
@@ -6406,9 +6400,6 @@ html[data-standalone="true"] .app-shell {
   .sstep-hover-raw-dot.is-tracking,
   .sstep-anomaly-dot {
     transition: none !important;
-  }
-  .cons-item-list.is-bars-revealing .progress-track {
-    animation: none !important;
   }
 }
 
