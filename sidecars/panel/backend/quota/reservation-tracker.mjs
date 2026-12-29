@@ -15,7 +15,8 @@ import {
   qrApplyCycleBaseline, qrClamp, qrClampRate, qrClampUsdPerMTok, qrCommitPendingRecalibration, qrComputeMedian,
   qrCreateEmptyBucketState, qrCreatePendingRecalibration, qrDetectBucketReset, qrEmptyBucketOutput, qrFormatOutput,
   qrGetPendingRecalSampleCount, qrHasCalibratedHistory, qrIsPendingRecalReady,
-  qrResolveActiveExpiredLeaseBuffer, qrResolveBucketEffectiveDeltaCost, qrResolveExactUsedPct,
+  qrResolveActiveExpiredLeaseBuffer, qrResolveActiveReplicaFlipSpike, qrResolveBucketEffectiveDeltaCost,
+  qrResolveExactUsedPct,
   qrSanitizeModelCosts, qrSanitizeModelDensities, qrSanitizePersistedCycleBaseline, qrSanitizePersistedLeases, qrSanitizePersistedModelRates,
   qrSanitizePersistedPendingDrop, qrSanitizePersistedPendingRecalibration, qrSanitizeSlopeSamples,
   qrSerializePendingRecalibration,
@@ -83,6 +84,8 @@ function qrSanitizePersistedBucket(raw, { preserveRate = true } = {}) {
     lastAttributedSafetyEventMs: Math.max(0, Number(raw.lastAttributedSafetyEventMs) || 0),
     expiredLeaseBufferPct: Math.max(0, Number(raw.expiredLeaseBufferPct) || 0),
     expiredLeaseAtMs: Math.max(0, Number(raw.expiredLeaseAtMs) || 0),
+    replicaFlipSpikePct: Math.max(0, Number(raw.replicaFlipSpikePct) || 0),
+    replicaFlipAtMs: Math.max(0, Number(raw.replicaFlipAtMs) || 0),
     cleanLiveResetAtMs: Math.max(0, Number(raw.cleanLiveResetAtMs) || 0),
     cycleBaseline: qrSanitizePersistedCycleBaseline(raw.cycleBaseline),
   };
@@ -189,6 +192,9 @@ export function createQuotaReservationTracker({
         ...(Number(st.lastAttributedSafetyEventMs) > 0 ? { lastAttributedSafetyEventMs: Number(st.lastAttributedSafetyEventMs) || 0 } : {}),
         ...(qrResolveActiveExpiredLeaseBuffer(st, nowMs) > 0
           ? { expiredLeaseBufferPct: +Number(st.expiredLeaseBufferPct || 0).toFixed(4), expiredLeaseAtMs: Number(st.expiredLeaseAtMs) || 0 }
+          : {}),
+        ...(qrResolveActiveReplicaFlipSpike(st, nowMs) > 0
+          ? { replicaFlipSpikePct: +Number(st.replicaFlipSpikePct || 0).toFixed(4), replicaFlipAtMs: Number(st.replicaFlipAtMs) || 0 }
           : {}),
         ...(Number(st.cleanLiveResetAtMs) > 0 ? { cleanLiveResetAtMs: Number(st.cleanLiveResetAtMs) || 0 } : {}),
         ...(st.cycleBaseline ? { cycleBaseline: st.cycleBaseline } : {}),

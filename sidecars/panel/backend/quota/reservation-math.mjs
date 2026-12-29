@@ -38,6 +38,11 @@ export const QR_EXTERNAL_BASELINE_MAX_LOCAL_COST_USD = 0.05;
 export const QR_EXTERNAL_LOCAL_COVER_RATIO = 0.02;
 export const QR_EXTERNAL_SOLO_DRIFT_RATIO = 0.12;
 export const QR_EXTERNAL_SOLO_DRIFT_FLOOR_PCT = 0.25;
+export const QR_EXTERNAL_CALIBRATED_DRIFT_MIN_RATIO = 0.025;
+export const QR_EXTERNAL_CALIBRATED_DRIFT_MAX_RATIO = 0.06;
+export const QR_EXTERNAL_CALIBRATED_DRIFT_CAP_PCT = 1.5;
+export const QR_EXTERNAL_TIGHT_RATE_MAX_SPREAD = 0.06;
+export const QR_EXTERNAL_RUNNING_INFLIGHT_USD_BUFFER = 3.0;
 export const QR_EXTERNAL_RESIDUAL_MIN_SAMPLES = 5;
 export const QR_EXTERNAL_PEER_RESIDUAL_MIN_PCT = 0.5;
 export const QR_EXTERNAL_MODEL_UNCERT_MULT = 2.0;
@@ -81,6 +86,8 @@ export const QR_CLEAN_LIVE_RESET_MAX_GAP_MS = 15 * 60 * 1000;
 export const QR_PENDING_DROP_SIGNIFICANT_PCT = 0.15;
 export const QR_PENDING_DROP_GRAY_TIMEOUT_MS = 60 * 1000;
 export const QR_DUAL_PHASE_LAG_MAX_MS = 30 * 1000;
+export const QR_PURE_RAY_R0_MAX_GAP_MS = 120 * 1000;
+export const QR_RAY_ACTIVE_LEASE_MATCH_REL_TOL = 0.08;
 export const QR_RAY_SEG_MAX_GAP_MS = 60 * 1000;
 export const QR_RAY_SEG_MIN_COST_USD = 0.15;
 export const QR_RAY_SEG_MAX_BOUNDARY_SHARE = 0.1;
@@ -126,7 +133,8 @@ export function qrCreateEmptyBucketState() {
     safetyReviewUsedPct: 0, safetyReviewEvents: 0, lastSafetyReviewAtMs: 0, lastAttributedSafetyEventMs: 0,
     idleUnexplainedAccumPct: 0, carryOverCostUsd: 0, carryOverAtMs: 0, carryOverModelCostsUsd: {},
     recentAbsorbedLagPct: 0, lastAbsorbedLagAtMs: 0, lastAbsorbedLeaseMeta: null,
-    expiredLeaseBufferPct: 0, expiredLeaseAtMs: 0, cleanLiveResetAtMs: 0, lastPureRayTick: null, raySeg: null,
+    expiredLeaseBufferPct: 0, expiredLeaseAtMs: 0, replicaFlipSpikePct: 0, replicaFlipAtMs: 0,
+    cleanLiveResetAtMs: 0, lastPureRayTick: null, lastPureRayR0ByModel: {}, raySeg: null,
     cycleBaseline: null,
   };
 }
@@ -503,6 +511,23 @@ export function qrPruneExpiredLeases(state, nowMs) {
   return { prunedCount, expiredTentativePct, latestTentativeCreatedAtMs, expiredConfirmedPct };
 }
 
+export function qrComputeRateWindowRelSpread(rateWindow) {
+  if (!Array.isArray(rateWindow) || rateWindow.length < QR_EXTERNAL_RESIDUAL_MIN_SAMPLES) return null;
+  const sorted = rateWindow.filter((v) => Number.isFinite(v) && v > 0).sort((a, b) => a - b);
+  if (sorted.length < QR_EXTERNAL_RESIDUAL_MIN_SAMPLES) return null;
+  const med = qrComputeMedian(sorted);
+  if (med === null || med <= 0) return null;
+  const trim = sorted.length >= 7 ? 1 : 0;
+  return Math.max(0, sorted[sorted.length - 1 - trim] - sorted[trim]) / med;
+}
+
+export function qrResolveActiveReplicaFlipSpike(state, nowMs) {
+  const spike = Number(state?.replicaFlipSpikePct) || 0;
+  const atMs = Number(state?.replicaFlipAtMs) || 0;
+  if (spike <= 1e-4 || atMs <= 0 || nowMs < atMs || nowMs - atMs > QR_REPLICA_BOUNCE_MEMORY_MS) return 0;
+  return spike;
+}
+
 export function qrResolveActiveExpiredLeaseBuffer(state, nowMs) {
   const buf = Number(state?.expiredLeaseBufferPct) || 0;
   const atMs = Number(state?.expiredLeaseAtMs) || 0;
@@ -806,8 +831,22 @@ export function qrResolveLocalCoverTolerance(localExpectedPct) {
   return Math.max(QR_EXTERNAL_SOLO_DRIFT_FLOOR_PCT, Math.max(0, Number(localExpectedPct) || 0) * QR_EXTERNAL_LOCAL_COVER_RATIO);
 }
 
-export function qrResolveSoloDriftTolerance(localExpectedPct) {
-  return Math.max(QR_EXTERNAL_SOLO_DRIFT_FLOOR_PCT, Math.max(0, Number(localExpectedPct) || 0) * QR_EXTERNAL_SOLO_DRIFT_RATIO);
+export function qrResolveSoloDriftTolerance(localExpectedPct, { tightRateRelSpread = null } = {}) {
+  const exp = Math.max(0, Number(localExpectedPct) || 0);
+  if (
+    tightRateRelSpread !== null &&
+    Number.isFinite(tightRateRelSpread) &&
+    tightRateRelSpread >= 0 &&
+    tightRateRelSpread <= QR_EXTERNAL_TIGHT_RATE_MAX_SPREAD
+  ) {
+    const ratio = qrClamp(
+      tightRateRelSpread * 1.5,
+      QR_EXTERNAL_CALIBRATED_DRIFT_MIN_RATIO,
+      QR_EXTERNAL_CALIBRATED_DRIFT_MAX_RATIO
+    );
+    return qrClamp(exp * ratio, QR_EXTERNAL_SOLO_DRIFT_FLOOR_PCT, QR_EXTERNAL_CALIBRATED_DRIFT_CAP_PCT);
+  }
+  return Math.max(QR_EXTERNAL_SOLO_DRIFT_FLOOR_PCT, exp * QR_EXTERNAL_SOLO_DRIFT_RATIO);
 }
 
 export function qrClearBucketExternalUsage(st) {
