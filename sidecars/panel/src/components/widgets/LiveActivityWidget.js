@@ -12,6 +12,7 @@ import {
   patchAttr,
   patchClasses,
   patchKeyedList,
+  patchStyleVar,
   patchText,
 } from '../../core/domPatch.js';
 import { formatAgentBadgeText, formatLiveActivityDetail, formatLiveActivityLabel, formatLiveTaskStepsProgress, getAgentBadgeClass, getTaskStepsSignature } from '../../domain/agentPresentation.js';
@@ -389,6 +390,25 @@ export const LiveActivityWidget = defineComponent({
       }
     }
 
+    function clearStepsExpandAnim(refs) {
+      if (!refs) return;
+      if (refs.stepsAnimTimer) {
+        clearTimeout(refs.stepsAnimTimer);
+        refs.stepsAnimTimer = null;
+      }
+      refs.isCollapsingSteps = false;
+      const list = refs.stepsListEl;
+      if (list) {
+        list.ontransitionend = null;
+        list.style.height = '';
+        list.style.paddingTop = '';
+        list.style.paddingBottom = '';
+        list.style.opacity = '';
+        list.style.overflow = '';
+        list.style.transition = '';
+      }
+    }
+
     function createLiveTaskCard() {
       const dotIcon = createSvgIcon('dot', { size: 11 });
       patchClasses(dotIcon, { 'is-pulsing': true });
@@ -467,29 +487,54 @@ export const LiveActivityWidget = defineComponent({
         mainDetail,
       ]);
 
-      const stepsCountBadge = h('span', {
-        className: 'live-steps-count text-mono',
-        text: '',
+      const stepsActiveFillEl = h('span', {
+        className: 'live-steps-progress-active',
+        'aria-hidden': 'true',
       });
+      const stepsPulseEl = h('span', {
+        className: 'live-steps-progress-pulse',
+        'aria-hidden': 'true',
+      });
+      const stepsDoneFillEl = h('span', {
+        className: 'live-steps-progress-fill',
+        'aria-hidden': 'true',
+      });
+      const stepsTrackEl = h(
+        'div',
+        {
+          className: 'live-steps-track',
+          'aria-hidden': 'true',
+        },
+        [stepsActiveFillEl, stepsPulseEl, stepsDoneFillEl]
+      );
       const stepsCurrentEl = h('span', {
         className: 'live-steps-current',
         hidden: true,
+        text: '',
+      });
+      const stepsCountBadge = h('span', {
+        className: 'live-steps-count text-mono',
         text: '',
       });
       const stepsChevron = createSvgIcon('chevron-down', {
         size: 10,
         className: 'live-steps-chevron',
       });
+      const stepsMetaEl = h('span', { className: 'live-steps-meta' }, [
+        stepsCountBadge,
+        stepsChevron,
+      ]);
       const stepsSummaryBtn = h(
         'button',
         {
           type: 'button',
           className: 'live-steps-summary',
         },
-        [stepsCountBadge, stepsCurrentEl, stepsChevron]
+        [stepsCurrentEl, stepsMetaEl]
       );
       const stepsListEl = h('div', { className: 'live-steps-list', hidden: true });
       const stepsBoxEl = h('div', { className: 'live-steps-box', hidden: true }, [
+        stepsTrackEl,
         stepsSummaryBtn,
         stepsListEl,
       ]);
@@ -533,11 +578,17 @@ export const LiveActivityWidget = defineComponent({
           mainSep,
           mainDetail,
           stepsBoxEl,
+          stepsTrackEl,
+          stepsActiveFillEl,
+          stepsPulseEl,
+          stepsDoneFillEl,
           stepsSummaryBtn,
           stepsCountBadge,
           stepsCurrentEl,
           stepsChevron,
           stepsListEl,
+          stepsAnimTimer: null,
+          isCollapsingSteps: false,
           subListEl,
           subScroll,
           subAnimTimer: null,
@@ -548,11 +599,12 @@ export const LiveActivityWidget = defineComponent({
 
     function createLiveStepItemRow() {
       const dotEl = h('span', { className: 'live-step-dot', 'aria-hidden': 'true' });
+      const statusEl = h('span', { className: 'live-step-status', 'aria-hidden': 'true' }, [dotEl]);
       const titleEl = h('span', { className: 'live-step-title', text: '' });
-      const rowEl = h('div', { className: 'live-step-item' }, [dotEl, titleEl]);
+      const rowEl = h('div', { className: 'live-step-item' }, [statusEl, titleEl]);
       return {
         el: rowEl,
-        refs: { rowEl, dotEl, titleEl },
+        refs: { rowEl, statusEl, dotEl, titleEl },
       };
     }
 
@@ -623,6 +675,7 @@ export const LiveActivityWidget = defineComponent({
         stopLiveTicker();
         patchKeyedList(cardsContainer, [], {
           destroyRow: (refs) => {
+            clearStepsExpandAnim(refs);
             clearSubExpandAnim(refs);
             refs?.subScroll?.destroy?.();
           },
@@ -947,14 +1000,35 @@ export const LiveActivityWidget = defineComponent({
           patchAttr(refs.stepsBoxEl, 'hidden', !taskSteps);
           if (taskSteps) {
             const stepsDone = Math.max(0, Number(taskSteps.done || 0));
+            const stepsInProgress = Math.max(0, Number(taskSteps.inProgress || 0));
             const stepsTotal = Math.max(1, Number(taskSteps.total || 0));
             const allDone = stepsDone >= stepsTotal && Number(taskSteps.failed || 0) === 0;
             const hasFailed = Number(taskSteps.failed || 0) > 0;
+            const donePct = Math.min(100, +((stepsDone / stepsTotal) * 100).toFixed(2));
+            const activePct = Math.min(
+              100,
+              +(((stepsDone + stepsInProgress) / stepsTotal) * 100).toFixed(2)
+            );
+            const hasActiveTail = stepsInProgress > 0 && activePct > donePct;
+            const pulseSpanPct = hasActiveTail ? Math.max(0, +(activePct - donePct).toFixed(2)) : 0;
             const stepItems = Array.isArray(taskSteps.items) ? taskSteps.items : [];
             const canExpandSteps = interactive && stepItems.length > 0;
             const stepsExpanded = canExpandSteps && Boolean(manualStepsExpandMap.get(item.cascadeId));
 
-            patchText(refs.stepsCountBadge, formatLiveTaskStepsProgress(taskSteps));
+            patchStyleVar(refs.stepsDoneFillEl, '--steps-done-pct', `${donePct}%`);
+            patchStyleVar(
+              refs.stepsActiveFillEl,
+              '--steps-active-pct',
+              `${hasActiveTail ? activePct : donePct}%`
+            );
+            patchStyleVar(refs.stepsPulseEl, '--steps-done-pct', `${donePct}%`);
+            patchStyleVar(refs.stepsPulseEl, '--steps-pulse-pct', `${pulseSpanPct}%`);
+            patchClasses(refs.stepsTrackEl, {
+              'is-done': allDone,
+              'is-failed': hasFailed,
+              'has-active': hasActiveTail,
+            });
+            patchText(refs.stepsCountBadge, `${stepsDone}/${stepsTotal}`);
             patchClasses(refs.stepsCountBadge, {
               'is-done': allDone,
               'is-failed': hasFailed,
@@ -969,6 +1043,8 @@ export const LiveActivityWidget = defineComponent({
             patchClasses(refs.stepsSummaryBtn, {
               'is-expanded': stepsExpanded,
               'is-static': !canExpandSteps,
+              'is-done': allDone,
+              'is-failed': hasFailed,
             });
             patchAttr(
               refs.stepsSummaryBtn,
@@ -987,17 +1063,104 @@ export const LiveActivityWidget = defineComponent({
             refs.stepsSummaryBtn.onclick = canExpandSteps
               ? (e) => {
                   e?.stopPropagation?.();
-                  manualStepsExpandMap.set(
-                    item.cascadeId,
-                    !Boolean(manualStepsExpandMap.get(item.cascadeId))
+                  const nextExpanded = !Boolean(manualStepsExpandMap.get(item.cascadeId));
+                  const list = refs.stepsListEl;
+                  const curH = Number(list.offsetHeight || 0);
+                  const curPadTop = readComputedPx(list, 'paddingTop', 4);
+                  const curPadBottom = readComputedPx(list, 'paddingBottom', 2);
+                  const curOpacity = readComputedPx(list, 'opacity', 1);
+                  const wasMidAnim = Boolean(refs.stepsAnimTimer);
+                  const deferToOuterMorph = Boolean(
+                    list.closest?.('.wm-multi-panel.is-above, .wm-hover-tip.is-above')
                   );
-                  if (latestUpdateArgs) update(latestUpdateArgs);
-                  onLayoutChange?.();
+                  clearStepsExpandAnim(refs);
+                  manualStepsExpandMap.set(item.cascadeId, nextExpanded);
+
+                  if (nextExpanded) {
+                    if (latestUpdateArgs) update(latestUpdateArgs);
+                    const endH = Number(list.offsetHeight || list.scrollHeight || 0);
+                    const endPadTop = readComputedPx(list, 'paddingTop', 4);
+                    const endPadBottom = readComputedPx(list, 'paddingBottom', 2);
+                    const fromH = wasMidAnim && curH > 0 ? curH : 0;
+                    const fromPadTop = wasMidAnim && curH > 0 ? curPadTop : 0;
+                    const fromPadBottom = wasMidAnim && curH > 0 ? curPadBottom : 0;
+                    const fromOpacity = wasMidAnim && curH > 0 ? curOpacity : 0;
+                    if (!deferToOuterMorph && endH > 0) {
+                      onLayoutChange?.({ innerAnimStart: true });
+                      list.style.height = `${fromH}px`;
+                      list.style.paddingTop = `${fromPadTop}px`;
+                      list.style.paddingBottom = `${fromPadBottom}px`;
+                      list.style.opacity = `${fromOpacity}`;
+                      list.style.overflow = 'hidden';
+                      void list.offsetHeight;
+                      list.style.transition =
+                        'height 200ms cubic-bezier(0.16, 1, 0.3, 1), padding-top 200ms cubic-bezier(0.16, 1, 0.3, 1), padding-bottom 200ms cubic-bezier(0.16, 1, 0.3, 1), opacity 160ms ease-out';
+                      list.style.height = `${endH}px`;
+                      list.style.paddingTop = `${endPadTop}px`;
+                      list.style.paddingBottom = `${endPadBottom}px`;
+                      list.style.opacity = '1';
+                      const finishExpand = () => {
+                        clearStepsExpandAnim(refs);
+                        onLayoutChange?.({ alreadyAnimated: true });
+                      };
+                      list.ontransitionend = (ev) => {
+                        if (
+                          ev?.target === list &&
+                          (!ev.propertyName || ev.propertyName === 'height')
+                        ) {
+                          finishExpand();
+                        }
+                      };
+                      refs.stepsAnimTimer = setTimeout(finishExpand, 240);
+                    } else {
+                      onLayoutChange?.();
+                    }
+                  } else {
+                    patchClasses(refs.stepsSummaryBtn, { 'is-expanded': false });
+                    patchAttr(refs.stepsSummaryBtn, 'aria-expanded', 'false');
+                    patchAttr(refs.stepsSummaryBtn, 'title', t('live.stepsExpandTitle'));
+                    if (!deferToOuterMorph && curH > 0) {
+                      onLayoutChange?.({ innerAnimStart: true });
+                      refs.isCollapsingSteps = true;
+                      list.style.height = `${curH}px`;
+                      list.style.paddingTop = `${curPadTop}px`;
+                      list.style.paddingBottom = `${curPadBottom}px`;
+                      list.style.opacity = `${curOpacity}`;
+                      list.style.overflow = 'hidden';
+                      void list.offsetHeight;
+                      list.style.transition =
+                        'height 180ms cubic-bezier(0.16, 1, 0.3, 1), padding-top 180ms cubic-bezier(0.16, 1, 0.3, 1), padding-bottom 180ms cubic-bezier(0.16, 1, 0.3, 1), opacity 140ms ease-out';
+                      list.style.height = '0px';
+                      list.style.paddingTop = '0px';
+                      list.style.paddingBottom = '0px';
+                      list.style.opacity = '0';
+                      const finishCollapse = () => {
+                        clearStepsExpandAnim(refs);
+                        patchAttr(list, 'hidden', true);
+                        if (latestUpdateArgs) update(latestUpdateArgs);
+                        onLayoutChange?.({ alreadyAnimated: true });
+                      };
+                      list.ontransitionend = (ev) => {
+                        if (
+                          ev?.target === list &&
+                          (!ev.propertyName || ev.propertyName === 'height')
+                        ) {
+                          finishCollapse();
+                        }
+                      };
+                      refs.stepsAnimTimer = setTimeout(finishCollapse, 220);
+                    } else {
+                      if (latestUpdateArgs) update(latestUpdateArgs);
+                      onLayoutChange?.();
+                    }
+                  }
                 }
               : null;
 
             const showStepsList = canExpandSteps && stepsExpanded;
-            patchAttr(refs.stepsListEl, 'hidden', !showStepsList);
+            if (!refs.isCollapsingSteps) {
+              patchAttr(refs.stepsListEl, 'hidden', !showStepsList);
+            }
             if (showStepsList) {
               patchKeyedList(refs.stepsListEl, stepItems, {
                 keyFn: (st, idx) => `${idx}:${st.title}`,
@@ -1005,22 +1168,28 @@ export const LiveActivityWidget = defineComponent({
                 createRow: createLiveStepItemRow,
                 updateRow: (stepRefs, st) => {
                   const status = String(st?.status || 'pending');
+                  const normStatus =
+                    status === 'done' ||
+                    status === 'in_progress' ||
+                    status === 'failed' ||
+                    status === 'skipped'
+                      ? status
+                      : 'pending';
                   patchClasses(stepRefs.rowEl, {
-                    'is-done': status === 'done',
-                    'is-in-progress': status === 'in_progress',
-                    'is-failed': status === 'failed',
-                    'is-skipped': status === 'skipped',
-                    'is-pending':
-                      status !== 'done' &&
-                      status !== 'in_progress' &&
-                      status !== 'failed' &&
-                      status !== 'skipped',
+                    'is-done': normStatus === 'done',
+                    'is-in-progress': normStatus === 'in_progress',
+                    'is-failed': normStatus === 'failed',
+                    'is-skipped': normStatus === 'skipped',
+                    'is-pending': normStatus === 'pending',
                   });
                   patchText(stepRefs.titleEl, st?.title || '');
                 },
               });
             }
           } else {
+            if (refs.isCollapsingSteps) {
+              clearStepsExpandAnim(refs);
+            }
             refs.stepsSummaryBtn.onclick = null;
           }
 
@@ -1163,6 +1332,7 @@ export const LiveActivityWidget = defineComponent({
           }
         },
         destroyRow: (refs) => {
+          clearStepsExpandAnim(refs);
           clearSubExpandAnim(refs);
           refs?.subScroll?.destroy?.();
         },
@@ -1229,6 +1399,7 @@ export const LiveActivityWidget = defineComponent({
       stopLiveTicker();
       patchKeyedList(cardsContainer, [], {
         destroyRow: (refs) => {
+          clearStepsExpandAnim(refs);
           clearSubExpandAnim(refs);
           refs?.subScroll?.destroy?.();
         },

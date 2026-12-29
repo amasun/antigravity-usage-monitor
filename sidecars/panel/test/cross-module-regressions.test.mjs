@@ -2865,10 +2865,25 @@ test('Running sessions 3-way mode, update_steps forwarding/UI, bracketless progr
     assert.equal(speedDot.classList.contains('tone-good'), true);
     assert.equal(speedDot.getAttribute('title'), '输出速度 88.4 tok/s');
 
-    // Expandable .live-steps-box
+    // Expandable .live-steps-box (bottom hairline progress bar + compact fraction footer)
     const stepsBox = card.querySelector('.live-steps-box');
     assert.equal(stepsBox.hasAttribute('hidden'), false);
-    assert.equal(stepsBox.querySelector('.live-steps-count').textContent, '步骤 1/3');
+    const stepsTrack = stepsBox.querySelector('.live-steps-track');
+    assert.ok(stepsTrack);
+    assert.equal(stepsTrack.classList.contains('has-active'), true);
+    assert.equal(
+      stepsBox.querySelector('.live-steps-progress-fill').style.getPropertyValue('--steps-done-pct'),
+      '33.33%'
+    );
+    assert.equal(
+      stepsBox.querySelector('.live-steps-progress-active').style.getPropertyValue('--steps-active-pct'),
+      '66.67%'
+    );
+    assert.equal(
+      stepsBox.querySelector('.live-steps-progress-pulse').style.getPropertyValue('--steps-pulse-pct'),
+      '33.34%'
+    );
+    assert.equal(stepsBox.querySelector('.live-steps-count').textContent, '1/3');
     assert.equal(stepsBox.querySelector('.live-steps-current').textContent, 'Fix progress pill alignment');
     assert.equal(stepsBox.querySelector('.live-steps-list').hasAttribute('hidden'), true, 'Steps list collapsed by default');
 
@@ -2877,8 +2892,12 @@ test('Running sessions 3-way mode, update_steps forwarding/UI, bracketless progr
     const stepRows = stepsBox.querySelectorAll('.live-step-item');
     assert.equal(stepRows.length, 3);
     assert.equal(stepRows[0].classList.contains('is-done'), true);
+    assert.ok(stepRows[0].querySelector('.live-step-dot'));
+    assert.equal(stepRows[0].querySelector('svg'), null, 'Completed step stays clean without checkmark SVG');
     assert.equal(stepRows[1].classList.contains('is-in-progress'), true);
+    assert.ok(stepRows[1].querySelector('.live-step-dot'));
     assert.equal(stepRows[2].classList.contains('is-pending'), true);
+    assert.ok(stepRows[2].querySelector('.live-step-dot'));
 
     widget.destroy();
   } finally {
