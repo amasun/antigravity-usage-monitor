@@ -23,6 +23,7 @@ export const LOCALE_DEFAULT_CURRENCY = Object.freeze({
   'fr-FR': 'EUR',
   'ru-RU': 'USD',
   'it-IT': 'EUR',
+  'pt-BR': 'BRL',
 });
 
 export const CURRENCY_CATALOG = Object.freeze({

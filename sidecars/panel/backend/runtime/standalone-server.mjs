@@ -195,6 +195,15 @@ export const STANDALONE_LOCALE_COPY = Object.freeze({
     placeholder: 'Inserisci la chiave di accesso --token',
     submit: 'Verifica e apri il monitor',
   },
+  'pt-BR': {
+    htmlLang: 'pt-BR',
+    title: 'Monitor de Uso e Velocidade',
+    authTitle: 'Monitor de Uso e Velocidade · Verificação de acesso',
+    desc: 'A proteção por token de acesso está ativada para este monitor independente. Insira o token para continuar.',
+    err: 'Token de acesso inválido. Verifique e tente novamente.',
+    placeholder: 'Insira a chave de acesso --token',
+    submit: 'Verificar e abrir o monitor',
+  },
 });
 
 export function resolveStandaloneRequestLocale(req, settingsLanguage = 'auto') {

@@ -17,6 +17,7 @@ import { I18N_MESSAGES_FR_FR } from './fr-FR.js';
 import { I18N_MESSAGES_VI_VN } from './vi-VN.js';
 import { I18N_MESSAGES_RU_RU } from './ru-RU.js';
 import { I18N_MESSAGES_IT_IT } from './it-IT.js';
+import { I18N_MESSAGES_PT_BR } from './pt-BR.js';
 
 export const I18N_DICTIONARIES = Object.freeze({
   'zh-CN': I18N_MESSAGES_ZH_CN,
@@ -29,6 +30,7 @@ export const I18N_DICTIONARIES = Object.freeze({
   'fr-FR': I18N_MESSAGES_FR_FR,
   'ru-RU': I18N_MESSAGES_RU_RU,
   'it-IT': I18N_MESSAGES_IT_IT,
+  'pt-BR': I18N_MESSAGES_PT_BR,
 });
 
 export function normalizeI18nLanguage(raw) {
