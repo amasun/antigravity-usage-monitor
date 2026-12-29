@@ -37994,7 +37994,7 @@ sigPart:(st,ctx)=> `${st.createdAtMs || 0}:${buildStepColStageSig(ctx,'time','')
 sortValue:(st)=> finiteSortNum(st?.createdAtMs,{allowZero: false}),
 createCell:()=>{
 const valEl = h('span');
-const td = h('td',{className: 'text-muted'},[valEl]);
+const td = h('td',{},[valEl]);
 return{td,refs:{td,valEl}};
 },
 updateCell:(refs,st,ctx)=>{
@@ -38003,6 +38003,7 @@ const{text,title} = formatStepClockTime(st.createdAtMs,{
 compact: colCfg?.density === 'compact',
 });
 patchText(refs.valEl,text);
+patchAttr(refs.valEl,'class',text === '—' ? 'tone-muted' : null);
 patchAttr(refs.td,'title',title || null);
 },
 },
@@ -38039,7 +38040,7 @@ sigPart:(st,ctx)=>
 `${st.tokPerSec}:${st.selectedSpeedReason || ''}:${st.anomaly?.count ? 1 : 0}:${isCompactionStepItem(st)? 1 : 0}:${ctx?.showStepSpeedColor === true ? 1 : 0}:${buildStepColStageSig(ctx,'tps','speed')}`,
 sortValue:(st)=> finiteSortNum(st?.tokPerSec,{allowZero: false}),
 createCell:()=>{
-const speedMain = h('strong',{
+const speedMain = h('span',{
 className: 'cell-value step-cell-metric tone-muted',
 });
 const td = h('td',{},[speedMain]);
@@ -38078,7 +38079,7 @@ sigPart:(st,ctx)=>
 `${st.streamTokPerSec}:${st.streamSpeedReason || ''}:${st.nativeStreamSec ?? ''}:${st.outputTokens ?? ''}:${st.thinkingTokens ?? ''}:${st.streamBufferedHint ? 1 : 0}:${ctx?.showStepSpeedColor === true ? 1 : 0}:${buildStepColStageSig(ctx,'stream_tps','speed')}`,
 sortValue:(st)=> finiteSortNum(st?.streamTokPerSec,{allowZero: false}),
 createCell:()=>{
-const speedMain = h('strong',{
+const speedMain = h('span',{
 className: 'cell-value step-cell-metric tone-muted',
 });
 const td = h('td',{},[speedMain]);
@@ -38128,7 +38129,7 @@ sigPart:(st,ctx)=>
 `${st.ttftSec ?? ''}:${st.totalDurationSec ?? ''}:${st.nativeStreamSec ?? ''}:${st.thinkingDurationSec ?? ''}:${st.hasToolCalls ? 1 : 0}:${buildStepColStageSig(ctx,'ttft','ttft')}`,
 sortValue:(st)=> finiteSortNum(st?.ttftSec),
 createCell:()=>{
-const valEl = h('span');
+const valEl = h('span',{className: 'step-cell-metric'});
 const td = h('td',{},[valEl]);
 return{td,refs:{td,valEl}};
 },
@@ -38136,6 +38137,11 @@ updateCell:(refs,st,ctx)=>{
 const colCfg = ctx?.displaySettings?.stepColumnConfigs?.ttft;
 const rawText = formatMetric(st.ttftSec,'s');
 patchText(refs.valEl,colCfg?.density === 'compact' ? stripMetricUnitText(rawText): rawText);
+if(rawText === '—'){
+patchAttr(refs.valEl,'class','step-cell-metric tone-muted');
+applyStageColorVars(refs.valEl,'');
+return;
+}
 const colorEnabled = colCfg?.color !== false;
 const stage = colorEnabled
 ? resolveMetricStageStyle('ttft',st.ttftSec,ctx?.displaySettings)
@@ -38144,7 +38150,7 @@ const tone =
 colorEnabled && stage && stage.stageIndex >= 0 && stage.tier !== 'muted'
 ? stage.toneClass
 : '';
-patchAttr(refs.valEl,'class',tone ? `step-cell-metric ${tone}` : null);
+patchAttr(refs.valEl,'class',tone ? `step-cell-metric ${tone}` : 'step-cell-metric');
 applyStageColorVars(refs.valEl,colorEnabled ? stage?.customHex || '' : '');
 },
 },
@@ -38165,6 +38171,7 @@ const colCfg = ctx?.displaySettings?.stepColumnConfigs?.duration;
 const dur = st.totalDurationSec ?? st.streamDurationSec ?? null;
 const rawText = formatMetric(dur,'s');
 patchText(refs.valEl,colCfg?.density === 'compact' ? stripMetricUnitText(rawText): rawText);
+patchAttr(refs.valEl,'class',rawText === '—' ? 'tone-muted' : null);
 },
 },
 tokens_combo:{
@@ -38413,15 +38420,15 @@ const td = h('td',{},[valEl]);
 return{td,refs:{td,valEl}};
 },
 updateCell:(refs,st,ctx)=>{
-if(st?.isFailedAttemptStep){
+const costVal = st?.isFailedAttemptStep ? null : st?.costUsd;
+const rawText = costVal == null ? '—' : formatUsd(costVal,{precise: true});
+if(rawText === '—'){
 patchText(refs.valEl,'—');
 patchAttr(refs.valEl,'class','step-cost-value tone-muted');
 applyStageColorVars(refs.valEl,'');
 return;
 }
 const colCfg = ctx?.displaySettings?.stepColumnConfigs?.cost;
-const costVal = st.costUsd;
-const rawText = formatUsd(costVal,{precise: true});
 patchText(refs.valEl,colCfg?.density === 'compact' ? stripMetricUnitText(rawText): rawText);
 const colorEnabled = colCfg?.color !== false;
 const stage = colorEnabled
