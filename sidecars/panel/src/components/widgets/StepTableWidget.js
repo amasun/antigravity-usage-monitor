@@ -6,7 +6,12 @@
  */
 
 import { normalizeClientFontScale } from '../../core/appearance.js';
-import { buildColumnSizerSpec, createStepColumnSizer } from '../../features/steps/stepColumnSizing.js';
+import {
+  buildColumnSizerSpec,
+  createStepColumnSizer,
+  selectVisibleModelProbe,
+  withModelSizerOverride,
+} from '../../features/steps/stepColumnSizing.js';
 import { buildRowTops, calculateStepVirtualWindow, findRowIndexAtOffset, measureStepRowHeight } from '../../features/steps/stepVirtualWindow.js';
 import { createStepTableInteractions } from '../../features/steps/stepTableInteractions.js';
 import {
@@ -399,10 +404,9 @@ export const StepTableWidget = defineComponent({
       }
     }
 
-    function computeTargetBranchRailExtra() {
-      const ds = activeDataset;
-      if (!ds?.isVirtualized || !ds.branchRailLayout || !ds.rowTops || ds.tableSteps.length === 0) {
-        return 0;
+    function getVisibleRowRange(ds = activeDataset) {
+      if (!ds?.isVirtualized || !ds.rowTops || ds.tableSteps.length === 0) {
+        return null;
       }
       const n = ds.tableSteps.length;
       const scrollTop = Math.max(0, Number(stepsTablePane.scrollTop || 0));
@@ -416,25 +420,70 @@ export const StepTableWidget = defineComponent({
       const viewBottom = scrollTop + Math.max(0, viewportH - theadH);
       const firstVis = findRowIndexAtOffset(ds.rowTops, n, viewTop);
       const lastVis = findRowIndexAtOffset(ds.rowTops, n, Math.max(viewTop, viewBottom - 1));
-      const visMaxLanes = computeVisibleMaxRailLanes(ds.branchRailLayout, firstVis, lastVis);
+      return { firstVis, lastVis };
+    }
+
+    function computeTargetBranchRailExtra(ds = activeDataset, visRange = undefined) {
+      if (!ds?.isVirtualized || !ds.branchRailLayout || !ds.rowTops || ds.tableSteps.length === 0) {
+        return 0;
+      }
+      const range = visRange !== undefined ? visRange : getVisibleRowRange(ds);
+      if (!range) return 0;
+      const visMaxLanes = computeVisibleMaxRailLanes(ds.branchRailLayout, range.firstVis, range.lastVis);
       return (visMaxLanes - 1) * BRANCH_LANE_STEP_PX;
     }
 
-    function syncVisibleBranchRailWidth({ notifyLayout = false } = {}) {
+    function resolveVisibleSizerSpec(ds = activeDataset, visRange = undefined) {
+      if (!ds?.isVirtualized || !ds.baseSizerSpec) return ds?.baseSizerSpec || null;
+      if (!ds.wantedSet?.has('model')) return ds.baseSizerSpec;
+      const range = visRange !== undefined ? visRange : getVisibleRowRange(ds);
+      if (!range) return ds.baseSizerSpec;
+      const visModelStep = selectVisibleModelProbe(ds.tableSteps, range.firstVis, range.lastVis, ds.cellCtx);
+      const currentSpec = ds.sizerSpec || ds.baseSizerSpec;
+      return withModelSizerOverride(currentSpec, visModelStep, ds.colKeys, ds.cellCtx);
+    }
+
+    function syncVisibleBranchRailWidth({ notifyLayout = false, rerenderSizer = false } = {}) {
       clearScheduledRailWidthSync();
-      const targetExtra = computeTargetBranchRailExtra();
+      const ds = activeDataset;
+      const visRange = getVisibleRowRange(ds);
+      const targetExtra = computeTargetBranchRailExtra(ds, visRange);
+      const nextSizerSpec = resolveVisibleSizerSpec(ds, visRange);
+      const modelChanged = Boolean(
+        ds?.isVirtualized && nextSizerSpec && ds.sizerSpec && nextSizerSpec.sig !== ds.sizerSpec.sig
+      );
+      if (modelChanged) {
+        ds.sizerSpec = nextSizerSpec;
+        if (rerenderSizer) {
+          renderCurrentWindow({ force: true, enteringRowKeys: null, syncRailWidth: false });
+        }
+        unlockColumnWidths();
+      }
       lastAppliedRailExtraPx = targetExtra;
       const deferApply = Boolean(notifyLayout && onLayoutChange);
-      const changed = setRailExtraWidth(targetExtra, { deferApply });
-      if (changed && deferApply) {
+      const railChanged = setRailExtraWidth(targetExtra, { deferApply });
+      if ((modelChanged || railChanged) && deferApply) {
         onLayoutChange({ sync: true });
+      }
+      if (modelChanged) {
+        if (rerenderSizer && !findWidthMorphingPopover(stepsTablePane)) {
+          lockColumnWidthsIfNeeded();
+        }
+      } else if (railChanged && deferApply) {
         applyRailExtraToLockedCols();
       }
     }
 
     function scheduleScrollBranchRailWidthSync() {
-      const targetExtra = computeTargetBranchRailExtra();
-      if (Math.abs(targetExtra - lastAppliedRailExtraPx) < 0.01) {
+      const ds = activeDataset;
+      const visRange = getVisibleRowRange(ds);
+      const targetExtra = computeTargetBranchRailExtra(ds, visRange);
+      const nextSizerSpec = resolveVisibleSizerSpec(ds, visRange);
+      const modelChanged = Boolean(
+        ds?.isVirtualized && nextSizerSpec && ds.sizerSpec && nextSizerSpec.sig !== ds.sizerSpec.sig
+      );
+      const railChanged = Math.abs(targetExtra - lastAppliedRailExtraPx) >= 0.01;
+      if (!modelChanged && !railChanged) {
         clearScheduledRailWidthSync();
         return;
       }
@@ -445,7 +494,7 @@ export const StepTableWidget = defineComponent({
       railWidthTimer = setTimeout(() => {
         railWidthTimer = 0;
         if (!activeDataset?.isVirtualized) return;
-        syncVisibleBranchRailWidth({ notifyLayout: true });
+        syncVisibleBranchRailWidth({ notifyLayout: true, rerenderSizer: true });
       }, RAIL_WIDTH_IDLE_MS);
     }
 
@@ -591,7 +640,9 @@ export const StepTableWidget = defineComponent({
       let bottomSpacerH = 0;
 
       if (isVirtualized) {
+        const prevSizerSig = ds.sizerSpec?.sig || '';
         if (syncRailWidth) syncVisibleBranchRailWidth();
+        const sizerChanged = (ds.sizerSpec?.sig || '') !== prevSizerSig;
         const scrollTop = Math.max(0, Number(stepsTablePane.scrollTop || 0));
         const rawClientH = Number(stepsTablePane.clientHeight || 0);
         const viewportH = rawClientH > 0 ? rawClientH : FALLBACK_VIEWPORT_H;
@@ -600,12 +651,13 @@ export const StepTableWidget = defineComponent({
         );
         const theadH = rawTheadH > 0 ? rawTheadH : getEstRowHeights().single;
         const nextWindow = calculateStepVirtualWindow({
-          rowTops, totalBodyH, scrollTop, viewportH, theadH, force,
+          rowTops, totalBodyH, scrollTop, viewportH, theadH, force: force || sizerChanged,
           previous: { sliceStart: renderedSliceStart, sliceEnd: renderedSliceEnd, topSpacerH: renderedTopSpacerH, bottomSpacerH: renderedBottomSpacerH },
         });
         if (!nextWindow) return;
         ({ startIdx, endIdx, topSpacerH, bottomSpacerH } = nextWindow);
       }
+      const activeSizerSpec = ds.sizerSpec;
 
       const getStepTurnIdx = (st) =>
         useRootTurn ? (st?.rootTurnIndex ?? st?.turnIndex) : st?.turnIndex;
@@ -649,12 +701,12 @@ export const StepTableWidget = defineComponent({
       }
 
       const windowItems = [];
-      if (isVirtualized && sizerSpec) {
+      if (isVirtualized && activeSizerSpec) {
         windowItems.push({
           isSizer: true,
           isSpacer: false,
           rowKey: SIZER_ROW_KEY,
-          sizerSpec,
+          sizerSpec: activeSizerSpec,
         });
       }
       if (isVirtualized && topSpacerH > 0) {
@@ -992,6 +1044,7 @@ export const StepTableWidget = defineComponent({
 
       let rowTops = null;
       let totalBodyH = 0;
+      let baseSizerSpec = null;
       let sizerSpec = null;
       if (isVirtualized) {
         const single = getEstRowHeights().single;
@@ -999,7 +1052,16 @@ export const StepTableWidget = defineComponent({
           activeDataset.rowTops[1] === single ? activeDataset : buildRowTops(tableSteps.length, single);
         rowTops = built.rowTops;
         totalBodyH = built.totalBodyH;
-        sizerSpec = buildColumnSizerSpec(tableSteps, colKeys, wantedSet, cellCtx, lastRenderedRows, added);
+        baseSizerSpec = buildColumnSizerSpec(
+          tableSteps,
+          colKeys,
+          wantedSet,
+          cellCtx,
+          lastRenderedRows,
+          added,
+          { skipModelProbe: true }
+        );
+        sizerSpec = baseSizerSpec;
       }
 
       activeDataset = {
@@ -1019,12 +1081,16 @@ export const StepTableWidget = defineComponent({
         isVirtualized,
         rowTops,
         totalBodyH,
+        baseSizerSpec,
         sizerSpec,
         effectiveScopes,
         sortKey: normSortKey,
         sortDir: normSortDir,
         formattedPrompts: new Map(),
       };
+      if (isVirtualized) {
+        activeDataset.sizerSpec = resolveVisibleSizerSpec(activeDataset);
+      }
       if (!isVirtualized || columnSizer.needsLock()) {
         unlockColumnWidths();
       }

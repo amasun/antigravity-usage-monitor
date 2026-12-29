@@ -102,11 +102,21 @@ function resolveBadgeTextForStep(st) {
 
 const probesBySteps = new WeakMap();
 
-export function buildColumnSizerSpec(tableSteps, colKeys, wantedSet, cellCtx, previous = null, insertion = undefined) {
+export function buildColumnSizerSpec(
+  tableSteps,
+  colKeys,
+  wantedSet,
+  cellCtx,
+  previous = null,
+  insertion = undefined,
+  options = undefined
+) {
+  const skipModelProbe = Boolean(options?.skipModelProbe);
   const locale = getEffectiveLocale();
   const key = JSON.stringify([locale, getEffectiveTokenUnitSig(locale), [...wantedSet],
     Boolean(cellCtx?.showAgentBadge), cellCtx?.showStepSafetyReview === true, cellCtx?.stepTokenComboFormat,
-    buildModelDisplaySettingsSig(cellCtx?.displaySettings)]);
+    skipModelProbe ? '' : buildModelDisplaySettingsSig(cellCtx?.displaySettings),
+    skipModelProbe ? 1 : 0]);
   let probe = probesBySteps.get(tableSteps);
   if (!probe || probe.key !== key || probe.length !== tableSteps.length) {
     let source = tableSteps;
@@ -118,7 +128,7 @@ export function buildColumnSizerSpec(tableSteps, colKeys, wantedSet, cellCtx, pr
         source = added.offset ? old.candidates.concat(extra) : extra.concat(old.candidates);
       }
     }
-    probe = selectColumnProbes(source, wantedSet, cellCtx);
+    probe = selectColumnProbes(source, wantedSet, cellCtx, { skipModelProbe });
     probe.key = key;
     probe.length = tableSteps.length;
     probesBySteps.set(tableSteps, probe);
@@ -133,12 +143,63 @@ export function buildColumnSizerSpec(tableSteps, colKeys, wantedSet, cellCtx, pr
     sig: `sizer:${badgeText}:${hasBoldFirstCol ? 1 : 0}:${sigParts.join('|')}` };
 }
 
-function selectColumnProbes(tableSteps, wantedSet, cellCtx) {
+export function selectVisibleModelProbe(tableSteps, firstVis, lastVis, cellCtx) {
+  const n = Array.isArray(tableSteps) ? tableSteps.length : 0;
+  if (n === 0) return null;
+  const lo = Math.max(0, Math.min(n - 1, Math.floor(Number(firstVis) || 0)));
+  const hi = Math.max(lo, Math.min(n - 1, Math.floor(Number(lastVis) || 0)));
+  const seenKeys = new Set();
+  let bestWidth = -1;
+  let bestObj = tableSteps[lo] || tableSteps[0] || null;
+  for (let i = lo; i <= hi; i += 1) {
+    const st = tableSteps[i];
+    if (!st || typeof st !== 'object') continue;
+    const mKey = `${st.modelKey || ''}|${st.baseModelShort || st.modelShort || ''}|${st.baseModelLabel || st.modelLabel || ''}|${st.modelUpstream || ''}|${st.rawModel || ''}|${st.isCompactionStep ? 1 : 0}`;
+    if (seenKeys.has(mKey)) continue;
+    seenKeys.add(mKey);
+    const disp = resolveModelDisplayInfo(st, cellCtx?.displaySettings, { fallback: '—' });
+    const w = estProportionalTextWidth(disp.baseText || '');
+    if (w > bestWidth) {
+      bestWidth = w;
+      bestObj = st;
+    }
+  }
+  return bestObj;
+}
+
+export function withModelSizerOverride(baseSpec, modelStep, colKeys, cellCtx) {
+  if (!baseSpec || !modelStep || !Array.isArray(colKeys) || !colKeys.includes('model')) {
+    return baseSpec;
+  }
+  const prevModelStep = baseSpec.colSteps?.model;
+  const prevBaseText = prevModelStep
+    ? resolveModelDisplayInfo(prevModelStep, cellCtx?.displaySettings, { fallback: '—' }).baseText
+    : null;
+  const nextBaseText = resolveModelDisplayInfo(modelStep, cellCtx?.displaySettings, { fallback: '—' }).baseText;
+  if (prevModelStep && prevBaseText === nextBaseText) {
+    return baseSpec;
+  }
+  const colSteps = { ...baseSpec.colSteps, model: modelStep };
+  const sigParts = colKeys.map((colKey) => {
+    const st = colSteps[colKey] || modelStep || {};
+    if (colKey === 'model') {
+      return `model=${nextBaseText}`;
+    }
+    return `${colKey}=${STEP_COLUMN_REGISTRY[colKey].sigPart(st, cellCtx)}`;
+  });
+  return {
+    ...baseSpec,
+    colSteps,
+    sig: `sizer:${baseSpec.badgeText}:${baseSpec.hasBoldFirstCol ? 1 : 0}:${sigParts.join('|')}`,
+  };
+}
+
+function selectColumnProbes(tableSteps, wantedSet, cellCtx, { skipModelProbe = false } = {}) {
   const firstStep = tableSteps[0] || {};
   const colSteps = {};
   const needStep = wantedSet.has('step');
   const needTime = wantedSet.has('time');
-  const needModel = wantedSet.has('model');
+  const needModel = wantedSet.has('model') && !skipModelProbe;
   const needTps = wantedSet.has('tps');
   const needStreamTps = wantedSet.has('stream_tps');
   const needTtft = wantedSet.has('ttft');

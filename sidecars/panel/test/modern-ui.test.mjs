@@ -1183,11 +1183,16 @@ test('StepTableWidget virtualizes large sessions (>80 rows) with exact turn-rail
   const initialRealRows = stepsTbody.children.filter(isRealRow);
   const initialSpacers = stepsTbody.children.filter((tr) => tr.classList.contains('step-vspacer'));
   const initialSizers = stepsTbody.children.filter((tr) => tr.classList.contains('step-vsizer'));
-  assert.equal(initialSizers.length, 1, 'Virtualized table mounts one zero-height global width sizer row');
-  assert.match(
+  assert.equal(initialSizers.length, 1, 'Virtualized table mounts one zero-height width sizer row');
+  assert.doesNotMatch(
     initialSizers[0].children[1].textContent,
     /Gemini 4 Hydrogen/,
-    'Sizer row pre-measures global widest model from off-screen row #900 on frame 1'
+    'Model column sizer scopes to visible rows so off-screen row #900 does not inflate frame 1 width'
+  );
+  assert.match(
+    initialSizers[0].children[1].textContent,
+    /4-carbon/,
+    'Model column sizer reflects the visible window model on frame 1'
   );
   assert.ok(
     initialRealRows.length >= 25 && initialRealRows.length < 75,

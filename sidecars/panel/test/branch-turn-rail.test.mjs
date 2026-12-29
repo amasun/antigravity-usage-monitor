@@ -1273,3 +1273,129 @@ test('multi-agent backend rebuild preserves reduceActiveModels prefix cache and 
   assert.equal(combinedB[0], combinedA[0], 'Unchanged spawn main step keeps exact === identity through previous WeakMap');
   assert.equal(combinedB[1].railEvent?.kind, 'return', 'Newly finished subagent step receives return event');
 });
+
+test('Virtualized StepTableWidget scopes model column sizer width to visible viewport with 500ms scroll debounce', async (t) => {
+  const prevDoc = globalThis.document;
+  const prevWin = globalThis.window;
+  const prevLocale = i18nStore.getState().locale;
+  const dom = createMockDom();
+  globalThis.document = dom.document;
+  globalThis.window = dom.window;
+  setI18nLanguage('zh-CN');
+  t.after(() => {
+    setI18nLanguage(prevLocale);
+    globalThis.document = prevDoc;
+    globalThis.window = prevWin;
+  });
+
+  let layoutChangeCount = 0;
+  let lastLayoutMeta = null;
+  const mockHost = document.createElement('div');
+  const vTable = StepTableWidget({
+    standalone: false,
+    disableVirtualization: false,
+    onLayoutChange: (meta) => {
+      layoutChangeCount += 1;
+      lastLayoutMeta = meta || null;
+    },
+  });
+  mockHost.appendChild(vTable.refs.stepsTablePane);
+  t.after(() => vTable.destroy());
+
+  const longModelName = 'gemini-4-neon-worker-ultra-extended-experimental-preview-v99';
+  const shortModelName = 'gemini-4-neon';
+  const rows = [];
+  for (let i = 0; i < 180; i += 1) {
+    const isRareLong = i === 125;
+    rows.push(
+      makeStep({
+        stepIndex: 180 - i,
+        createdAtMs: 1_710_000_000_000 + (180 - i) * 1000,
+        modelKey: isRareLong ? longModelName : shortModelName,
+        modelLabel: isRareLong ? longModelName : shortModelName,
+        modelShort: isRareLong ? longModelName : shortModelName,
+        isSubagent: isRareLong,
+        agentId: isRareLong ? 'sub-rare' : 'main',
+        agentIndex: isRareLong ? 1 : 0,
+      })
+    );
+  }
+
+  vTable.refs.stepsTablePane.clientWidth = 520;
+  vTable.refs.stepsTablePane.clientHeight = 320;
+  vTable.refs.stepsTablePane.scrollTop = 0;
+  vTable.refs.stepsTablePane.getBoundingClientRect = () => ({ width: 520, height: 320 });
+  vTable.refs.syncTableHeaderColumns(DEFAULT_STEP_COLUMN_KEYS);
+
+  const readSizerModelText = () => {
+    const sizerRow = vTable.refs.stepsTbody.querySelector('tr.step-vsizer');
+    const nameEl = sizerRow?.querySelector('.step-model-name');
+    return nameEl?.textContent || '';
+  };
+
+  const ths = vTable.refs.stepsTheadRow.children || [];
+  const mockThWidths = [86, 108, 62, 46, 108, 48, 52];
+  for (let i = 0; i < ths.length; i += 1) {
+    const baseW = mockThWidths[i] || 60;
+    const isModelCol = DEFAULT_STEP_COLUMN_KEYS[i] === 'model';
+    ths[i].getBoundingClientRect = () => ({
+      width: isModelCol && readSizerModelText() === longModelName ? 220 : baseW,
+      height: 28,
+    });
+    ths[i].offsetWidth = baseW;
+  }
+  const getMockTableW = () => (readSizerModelText() === longModelName ? 632 : 520);
+  vTable.refs.stepsTableEl.getBoundingClientRect = () => ({
+    width: getMockTableW(),
+    height: 320,
+  });
+  Object.defineProperty(vTable.refs.stepsTableEl, 'offsetWidth', {
+    configurable: true,
+    get: getMockTableW,
+  });
+  Object.defineProperty(vTable.refs.stepsTableEl, 'scrollWidth', {
+    configurable: true,
+    get: getMockTableW,
+  });
+
+  vTable.refs.renderStepTable(rows, 'conv-model-window', DEFAULT_STEP_COLUMN_KEYS, 'zh-CN', {
+    hasSubagents: true,
+    isMergedMultiAgents: true,
+    showStepTurnRail: false,
+    showStepAgentBadge: true,
+  });
+
+  vTable.refs.refreshViewport();
+  const modelColIdx = DEFAULT_STEP_COLUMN_KEYS.indexOf('model');
+  assert.equal(readSizerModelText(), shortModelName, 'Off-screen rare long subagent model must not widen initial sizer');
+  assert.equal(ths[modelColIdx].style.width, '108.00px');
+  assert.equal(layoutChangeCount, 0);
+
+  // Fast flick past rare long model row (index 125; mock-dom tr height calibrates to 26px) and back within 500ms must not widen or trigger layout change
+  vTable.refs.stepsTablePane.scrollTop = 122 * 26;
+  vTable.refs.stepsTablePane.dispatchEvent?.({ type: 'scroll' });
+  assert.equal(readSizerModelText(), shortModelName, 'Fast scroll must defer model width expansion');
+  assert.equal(layoutChangeCount, 0);
+  vTable.refs.stepsTablePane.scrollTop = 0;
+  vTable.refs.stepsTablePane.dispatchEvent?.({ type: 'scroll' });
+  await new Promise((r) => setTimeout(r, 550));
+  assert.equal(readSizerModelText(), shortModelName, 'Returning within 500ms cancels pending model width expansion');
+  assert.equal(layoutChangeCount, 0);
+
+  // Scroll to rare long model row and settle 500ms -> sizer expands to long model name & relocks
+  vTable.refs.stepsTablePane.scrollTop = 122 * 26;
+  vTable.refs.stepsTablePane.dispatchEvent?.({ type: 'scroll' });
+  await new Promise((r) => setTimeout(r, 550));
+  assert.equal(readSizerModelText(), longModelName, 'Settling on rare long model expands sizer to fit visible model');
+  assert.equal(ths[modelColIdx].style.width, '220.00px');
+  assert.equal(layoutChangeCount, 1);
+  assert.equal(lastLayoutMeta?.sync, true);
+
+  // Scroll back to short-model top and settle 500ms -> sizer shrinks back cleanly
+  vTable.refs.stepsTablePane.scrollTop = 0;
+  vTable.refs.stepsTablePane.dispatchEvent?.({ type: 'scroll' });
+  await new Promise((r) => setTimeout(r, 550));
+  assert.equal(readSizerModelText(), shortModelName, 'Scrolling away shrinks model sizer back to visible model');
+  assert.equal(ths[modelColIdx].style.width, '108.00px');
+  assert.equal(layoutChangeCount, 2);
+});

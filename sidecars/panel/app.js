@@ -43347,7 +43347,7 @@ return { RING_RADIUS, RING_CIRCUMFERENCE, tokenizeCapsuleOdometerText, patchCaps
 })();
 
 // --- src/features/steps/stepColumnSizing.js ---
-const { buildColumnSizerSpec, createStepColumnSizer } = (() => {
+const { buildColumnSizerSpec, selectVisibleModelProbe, withModelSizerOverride, createStepColumnSizer } = (() => {
 function estProportionalTextWidth(text){
 const s = String(text || '');
 let w = 0;
@@ -43421,11 +43421,21 @@ badgeText: st?.agentBadge,
 });
 }
 const probesBySteps = new WeakMap();
-function buildColumnSizerSpec(tableSteps,colKeys,wantedSet,cellCtx,previous = null,insertion = undefined){
+function buildColumnSizerSpec(
+tableSteps,
+colKeys,
+wantedSet,
+cellCtx,
+previous = null,
+insertion = undefined,
+options = undefined
+){
+const skipModelProbe = Boolean(options?.skipModelProbe);
 const locale = getEffectiveLocale();
 const key = JSON.stringify([locale,getEffectiveTokenUnitSig(locale),[...wantedSet],
 Boolean(cellCtx?.showAgentBadge),cellCtx?.showStepSafetyReview === true,cellCtx?.stepTokenComboFormat,
-buildModelDisplaySettingsSig(cellCtx?.displaySettings)]);
+skipModelProbe ? '' : buildModelDisplaySettingsSig(cellCtx?.displaySettings),
+skipModelProbe ? 1 : 0]);
 let probe = probesBySteps.get(tableSteps);
 if(!probe || probe.key !== key || probe.length !== tableSteps.length){
 let source = tableSteps;
@@ -43437,7 +43447,7 @@ const extra = tableSteps.slice(added.offset,added.offset + added.count);
 source = added.offset ? old.candidates.concat(extra): extra.concat(old.candidates);
 }
 }
-probe = selectColumnProbes(source,wantedSet,cellCtx);
+probe = selectColumnProbes(source,wantedSet,cellCtx,{skipModelProbe});
 probe.key = key;
 probe.length = tableSteps.length;
 probesBySteps.set(tableSteps,probe);
@@ -43451,12 +43461,61 @@ return `${colKey}=${STEP_COLUMN_REGISTRY[colKey].sigPart(st,cellCtx)}`;
 return{colSteps,badgeText,badgeClass,hasBoldFirstCol,
 sig: `sizer:${badgeText}:${hasBoldFirstCol ? 1 : 0}:${sigParts.join('|')}`};
 }
-function selectColumnProbes(tableSteps,wantedSet,cellCtx){
+function selectVisibleModelProbe(tableSteps,firstVis,lastVis,cellCtx){
+const n = Array.isArray(tableSteps)? tableSteps.length : 0;
+if(n === 0)return null;
+const lo = Math.max(0,Math.min(n - 1,Math.floor(Number(firstVis)|| 0)));
+const hi = Math.max(lo,Math.min(n - 1,Math.floor(Number(lastVis)|| 0)));
+const seenKeys = new Set();
+let bestWidth = -1;
+let bestObj = tableSteps[lo]|| tableSteps[0]|| null;
+for(let i = lo;i <= hi;i += 1){
+const st = tableSteps[i];
+if(!st || typeof st !== 'object')continue;
+const mKey = `${st.modelKey || ''}|${st.baseModelShort || st.modelShort || ''}|${st.baseModelLabel || st.modelLabel || ''}|${st.modelUpstream || ''}|${st.rawModel || ''}|${st.isCompactionStep ? 1 : 0}`;
+if(seenKeys.has(mKey))continue;
+seenKeys.add(mKey);
+const disp = resolveModelDisplayInfo(st,cellCtx?.displaySettings,{fallback: '—'});
+const w = estProportionalTextWidth(disp.baseText || '');
+if(w > bestWidth){
+bestWidth = w;
+bestObj = st;
+}
+}
+return bestObj;
+}
+function withModelSizerOverride(baseSpec,modelStep,colKeys,cellCtx){
+if(!baseSpec || !modelStep || !Array.isArray(colKeys)|| !colKeys.includes('model')){
+return baseSpec;
+}
+const prevModelStep = baseSpec.colSteps?.model;
+const prevBaseText = prevModelStep
+? resolveModelDisplayInfo(prevModelStep,cellCtx?.displaySettings,{fallback: '—'}).baseText
+: null;
+const nextBaseText = resolveModelDisplayInfo(modelStep,cellCtx?.displaySettings,{fallback: '—'}).baseText;
+if(prevModelStep && prevBaseText === nextBaseText){
+return baseSpec;
+}
+const colSteps ={...baseSpec.colSteps,model: modelStep};
+const sigParts = colKeys.map((colKey)=>{
+const st = colSteps[colKey]|| modelStep ||{};
+if(colKey === 'model'){
+return `model=${nextBaseText}`;
+}
+return `${colKey}=${STEP_COLUMN_REGISTRY[colKey].sigPart(st,cellCtx)}`;
+});
+return{
+...baseSpec,
+colSteps,
+sig: `sizer:${baseSpec.badgeText}:${baseSpec.hasBoldFirstCol ? 1 : 0}:${sigParts.join('|')}`,
+};
+}
+function selectColumnProbes(tableSteps,wantedSet,cellCtx,{skipModelProbe = false} ={}){
 const firstStep = tableSteps[0]||{};
 const colSteps ={};
 const needStep = wantedSet.has('step');
 const needTime = wantedSet.has('time');
-const needModel = wantedSet.has('model');
+const needModel = wantedSet.has('model')&& !skipModelProbe;
 const needTps = wantedSet.has('tps');
 const needStreamTps = wantedSet.has('stream_tps');
 const needTtft = wantedSet.has('ttft');
@@ -43973,7 +44032,7 @@ readUiFontScale,
 needsLock,
 };
 }
-return { buildColumnSizerSpec, createStepColumnSizer };
+return { buildColumnSizerSpec, selectVisibleModelProbe, withModelSizerOverride, createStepColumnSizer };
 })();
 
 // --- src/features/steps/stepVirtualWindow.js ---
@@ -46320,10 +46379,9 @@ clearTimeout(railWidthTimer);
 railWidthTimer = 0;
 }
 }
-function computeTargetBranchRailExtra(){
-const ds = activeDataset;
-if(!ds?.isVirtualized || !ds.branchRailLayout || !ds.rowTops || ds.tableSteps.length === 0){
-return 0;
+function getVisibleRowRange(ds = activeDataset){
+if(!ds?.isVirtualized || !ds.rowTops || ds.tableSteps.length === 0){
+return null;
 }
 const n = ds.tableSteps.length;
 const scrollTop = Math.max(0,Number(stepsTablePane.scrollTop || 0));
@@ -46337,23 +46395,66 @@ const viewTop = scrollTop;
 const viewBottom = scrollTop + Math.max(0,viewportH - theadH);
 const firstVis = findRowIndexAtOffset(ds.rowTops,n,viewTop);
 const lastVis = findRowIndexAtOffset(ds.rowTops,n,Math.max(viewTop,viewBottom - 1));
-const visMaxLanes = computeVisibleMaxRailLanes(ds.branchRailLayout,firstVis,lastVis);
+return{firstVis,lastVis};
+}
+function computeTargetBranchRailExtra(ds = activeDataset,visRange = undefined){
+if(!ds?.isVirtualized || !ds.branchRailLayout || !ds.rowTops || ds.tableSteps.length === 0){
+return 0;
+}
+const range = visRange !== undefined ? visRange : getVisibleRowRange(ds);
+if(!range)return 0;
+const visMaxLanes = computeVisibleMaxRailLanes(ds.branchRailLayout,range.firstVis,range.lastVis);
 return(visMaxLanes - 1)* BRANCH_LANE_STEP_PX;
 }
-function syncVisibleBranchRailWidth({notifyLayout = false} ={}){
+function resolveVisibleSizerSpec(ds = activeDataset,visRange = undefined){
+if(!ds?.isVirtualized || !ds.baseSizerSpec)return ds?.baseSizerSpec || null;
+if(!ds.wantedSet?.has('model'))return ds.baseSizerSpec;
+const range = visRange !== undefined ? visRange : getVisibleRowRange(ds);
+if(!range)return ds.baseSizerSpec;
+const visModelStep = selectVisibleModelProbe(ds.tableSteps,range.firstVis,range.lastVis,ds.cellCtx);
+const currentSpec = ds.sizerSpec || ds.baseSizerSpec;
+return withModelSizerOverride(currentSpec,visModelStep,ds.colKeys,ds.cellCtx);
+}
+function syncVisibleBranchRailWidth({notifyLayout = false,rerenderSizer = false} ={}){
 clearScheduledRailWidthSync();
-const targetExtra = computeTargetBranchRailExtra();
+const ds = activeDataset;
+const visRange = getVisibleRowRange(ds);
+const targetExtra = computeTargetBranchRailExtra(ds,visRange);
+const nextSizerSpec = resolveVisibleSizerSpec(ds,visRange);
+const modelChanged = Boolean(
+ds?.isVirtualized && nextSizerSpec && ds.sizerSpec && nextSizerSpec.sig !== ds.sizerSpec.sig
+);
+if(modelChanged){
+ds.sizerSpec = nextSizerSpec;
+if(rerenderSizer){
+renderCurrentWindow({force: true,enteringRowKeys: null,syncRailWidth: false});
+}
+unlockColumnWidths();
+}
 lastAppliedRailExtraPx = targetExtra;
 const deferApply = Boolean(notifyLayout && onLayoutChange);
-const changed = setRailExtraWidth(targetExtra,{deferApply});
-if(changed && deferApply){
+const railChanged = setRailExtraWidth(targetExtra,{deferApply});
+if((modelChanged || railChanged)&& deferApply){
 onLayoutChange({sync: true});
+}
+if(modelChanged){
+if(rerenderSizer && !findWidthMorphingPopover(stepsTablePane)){
+lockColumnWidthsIfNeeded();
+}
+} else if(railChanged && deferApply){
 applyRailExtraToLockedCols();
 }
 }
 function scheduleScrollBranchRailWidthSync(){
-const targetExtra = computeTargetBranchRailExtra();
-if(Math.abs(targetExtra - lastAppliedRailExtraPx)< 0.01){
+const ds = activeDataset;
+const visRange = getVisibleRowRange(ds);
+const targetExtra = computeTargetBranchRailExtra(ds,visRange);
+const nextSizerSpec = resolveVisibleSizerSpec(ds,visRange);
+const modelChanged = Boolean(
+ds?.isVirtualized && nextSizerSpec && ds.sizerSpec && nextSizerSpec.sig !== ds.sizerSpec.sig
+);
+const railChanged = Math.abs(targetExtra - lastAppliedRailExtraPx)>= 0.01;
+if(!modelChanged && !railChanged){
 clearScheduledRailWidthSync();
 return;
 }
@@ -46364,7 +46465,7 @@ railWidthTimer = 0;
 railWidthTimer = setTimeout(()=>{
 railWidthTimer = 0;
 if(!activeDataset?.isVirtualized)return;
-syncVisibleBranchRailWidth({notifyLayout: true});
+syncVisibleBranchRailWidth({notifyLayout: true,rerenderSizer: true});
 },RAIL_WIDTH_IDLE_MS);
 }
 function getEstRowHeights(){
@@ -46497,7 +46598,9 @@ let endIdx = n;
 let topSpacerH = 0;
 let bottomSpacerH = 0;
 if(isVirtualized){
+const prevSizerSig = ds.sizerSpec?.sig || '';
 if(syncRailWidth)syncVisibleBranchRailWidth();
+const sizerChanged =(ds.sizerSpec?.sig || '')!== prevSizerSig;
 const scrollTop = Math.max(0,Number(stepsTablePane.scrollTop || 0));
 const rawClientH = Number(stepsTablePane.clientHeight || 0);
 const viewportH = rawClientH > 0 ? rawClientH : FALLBACK_VIEWPORT_H;
@@ -46506,12 +46609,13 @@ stepsThead.offsetHeight || stepsThead.getBoundingClientRect?.()?.height || 0
 );
 const theadH = rawTheadH > 0 ? rawTheadH : getEstRowHeights().single;
 const nextWindow = calculateStepVirtualWindow({
-rowTops,totalBodyH,scrollTop,viewportH,theadH,force,
+rowTops,totalBodyH,scrollTop,viewportH,theadH,force: force || sizerChanged,
 previous:{sliceStart: renderedSliceStart,sliceEnd: renderedSliceEnd,topSpacerH: renderedTopSpacerH,bottomSpacerH: renderedBottomSpacerH},
 });
 if(!nextWindow)return;
 ({startIdx,endIdx,topSpacerH,bottomSpacerH} = nextWindow);
 }
+const activeSizerSpec = ds.sizerSpec;
 const getStepTurnIdx =(st)=>
 useRootTurn ?(st?.rootTurnIndex ?? st?.turnIndex): st?.turnIndex;
 const getStepIsStart =(st)=>
@@ -46549,12 +46653,12 @@ const raw =(st?.turnPromptClean ?? st?.turnPrompt)|| '';
 return formattedPromptValue(raw,Boolean(st?.turnHasMedia),Boolean(st?.turnMediaOnly));
 }
 const windowItems =[];
-if(isVirtualized && sizerSpec){
+if(isVirtualized && activeSizerSpec){
 windowItems.push({
 isSizer: true,
 isSpacer: false,
 rowKey: SIZER_ROW_KEY,
-sizerSpec,
+sizerSpec: activeSizerSpec,
 });
 }
 if(isVirtualized && topSpacerH > 0){
@@ -46875,6 +46979,7 @@ patchClasses(stepsTableEl,{
 });
 let rowTops = null;
 let totalBodyH = 0;
+let baseSizerSpec = null;
 let sizerSpec = null;
 if(isVirtualized){
 const single = getEstRowHeights().single;
@@ -46882,7 +46987,16 @@ const built = activeDataset?.rowTops?.length === tableSteps.length + 1 &&
 activeDataset.rowTops[1]=== single ? activeDataset : buildRowTops(tableSteps.length,single);
 rowTops = built.rowTops;
 totalBodyH = built.totalBodyH;
-sizerSpec = buildColumnSizerSpec(tableSteps,colKeys,wantedSet,cellCtx,lastRenderedRows,added);
+baseSizerSpec = buildColumnSizerSpec(
+tableSteps,
+colKeys,
+wantedSet,
+cellCtx,
+lastRenderedRows,
+added,
+{skipModelProbe: true}
+);
+sizerSpec = baseSizerSpec;
 }
 activeDataset ={
 tableSteps,
@@ -46901,12 +47015,16 @@ useRootTurn,
 isVirtualized,
 rowTops,
 totalBodyH,
+baseSizerSpec,
 sizerSpec,
 effectiveScopes,
 sortKey: normSortKey,
 sortDir: normSortDir,
 formattedPrompts: new Map(),
 };
+if(isVirtualized){
+activeDataset.sizerSpec = resolveVisibleSizerSpec(activeDataset);
+}
 if(!isVirtualized || columnSizer.needsLock()){
 unlockColumnWidths();
 }
