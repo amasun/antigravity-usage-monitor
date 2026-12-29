@@ -3003,7 +3003,8 @@ test('P2 regressions: bundler regex-after-paren lexer, shared URI/prompt/atomic 
     accountQuotaRefreshMinutes: 180,
   });
   const parsedExport = JSON.parse(exported);
-  assert.equal(Object.keys(parsedExport.settings).length, 83);
+  assert.equal(Object.keys(parsedExport.settings).length, 84);
+  assert.equal(parsedExport.settings.pluginUpdateChannel, 'stable');
   assert.equal(parsedExport.settings.enableVsCodeIntegration, true);
   assert.deepEqual(parsedExport.settings.extraScanRoots, []);
   assert.equal(parsedExport.settings.enableSidePanelComposerCapsule, true);
@@ -3039,6 +3040,7 @@ test('P2 regressions: bundler regex-after-paren lexer, shared URI/prompt/atomic 
       ...parsedExport,
       settings: {
         ...parsedExport.settings,
+        pluginUpdateChannel: 'prerelease',
         orchestratorIdMode: 'full',
         modernUi: false,
         experimentalModernUi: false,
@@ -3046,6 +3048,7 @@ test('P2 regressions: bundler regex-after-paren lexer, shared URI/prompt/atomic 
     })
   );
   assert.equal(reimported.ok, true);
+  assert.equal(reimported.patch.pluginUpdateChannel, 'prerelease');
   assert.equal('orchestratorIdMode' in reimported.patch, false);
   assert.equal('modernUi' in reimported.patch, false);
   assert.equal('experimentalModernUi' in reimported.patch, false);

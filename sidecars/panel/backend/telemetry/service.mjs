@@ -923,7 +923,7 @@ export async function buildTelemetryPayloadInternal(
       }, null);
       return { ...group, reportedLimitTokens: latest?.tokens ?? null };
     }),
-    cloudStatus: getCloudStatus(),
+    cloudStatus: getCloudStatus({ updateChannel: settings?.pluginUpdateChannel }),
     fxStatus: getFxStatus(),
     account: {
       status: accountStatus,

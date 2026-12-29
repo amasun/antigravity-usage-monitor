@@ -13,6 +13,7 @@ import { existsSync, readdirSync, readFileSync, rmSync, statSync } from 'node:fs
 import { join } from 'node:path';
 import { threadId } from 'node:worker_threads';
 import { parseIsoMs } from '../metrics/measurement.mjs';
+import { normalizePluginUpdateChannel } from '../../shared/settings-normalization.mjs';
 import { loadJson } from '../storage/cache/json-files.mjs';
 import {
   LOCAL_CATALOG_FILE,
@@ -104,6 +105,9 @@ export const cloudSyncState = {
   releaseUrl: DEFAULT_RELEASE_URL,
   downloadUrl: DEFAULT_DOWNLOAD_URL,
   archiveFallbackUrl: DEFAULT_ARCHIVE_FALLBACK_URL,
+  latestPrereleaseVersion: null,
+  prereleaseUrl: '',
+  prereleaseDownloadUrl: '',
   isSyncing: false,
   lastError: null,
   inFlight: null,
@@ -418,6 +422,18 @@ export function isValidSemver(v) {
   );
 }
 
+/**
+ * 判断合法 SemVer 版本号是否包含预发布标签（如 `1.6.8-beta.1`、`1.6.8-rc.1`）。
+ *
+ * @param {*} v
+ * @returns {boolean}
+ */
+export function isPrereleaseSemver(v) {
+  if (!isValidSemver(v)) return false;
+  const cleaned = String(v).trim().replace(/^v/i, '').replace(/\+.*$/, '');
+  return cleaned.includes('-');
+}
+
 const OFFICIAL_REPO_PATH_PREFIX = `/${OFFICIAL_GITHUB_REPO.toLowerCase()}`;
 const LEGACY_REPO_PATH_PREFIXES = LEGACY_GITHUB_REPOS.map((repo) => `/${repo.toLowerCase()}`);
 
@@ -696,6 +712,11 @@ export function sanitizeCatalogPayload(raw) {
   const latestPluginVersion = isValidSemver(rawLatestVer)
     ? rawLatestVer.replace(/^v/i, '')
     : null;
+  const rawPrereleaseVer =
+    typeof raw.latestPrereleaseVersion === 'string' ? raw.latestPrereleaseVersion.trim() : '';
+  const latestPrereleaseVersion = isPrereleaseSemver(rawPrereleaseVer)
+    ? rawPrereleaseVer.replace(/^v/i, '')
+    : null;
   if (validPricingCount === 0 && validPlaceholderCount === 0 && !latestPluginVersion) {
     return null;
   }
@@ -703,6 +724,8 @@ export function sanitizeCatalogPayload(raw) {
   const explicitReleaseUrl = sanitizeTrustedGithubUrl(raw.releaseUrl, '');
   const explicitDownloadUrl = sanitizeTrustedGithubUrl(raw.downloadUrl, '');
   const explicitArchiveUrl = sanitizeTrustedGithubUrl(raw.archiveFallbackUrl, '');
+  const explicitPrereleaseUrl = sanitizeTrustedGithubUrl(raw.prereleaseUrl, '');
+  const explicitPrereleaseDownloadUrl = sanitizeTrustedGithubUrl(raw.prereleaseDownloadUrl, '');
   const rawSourceUrl = typeof raw.sourceUrl === 'string' ? raw.sourceUrl.trim() : '';
   const isLegacySource = isLegacyGithubRepoUrl(rawSourceUrl);
 
@@ -721,6 +744,9 @@ export function sanitizeCatalogPayload(raw) {
     hasReleaseUrl: Boolean(explicitReleaseUrl),
     hasDownloadUrl: Boolean(explicitDownloadUrl),
     hasArchiveFallbackUrl: Boolean(explicitArchiveUrl),
+    latestPrereleaseVersion,
+    prereleaseUrl: explicitPrereleaseUrl,
+    prereleaseDownloadUrl: explicitPrereleaseDownloadUrl,
     fetchedAtMs: isLegacySource ? 0 : Number(raw.fetchedAtMs || 0),
     sourceUrl: isLegacySource ? '' : rawSourceUrl,
     pricing,
@@ -771,6 +797,9 @@ export function rebuildActiveCatalog() {
   let archiveFallbackUrl = customForkRepo
     ? `https://codeload.github.com/${customForkRepo}/zip/refs/heads/main`
     : DEFAULT_ARCHIVE_FALLBACK_URL;
+  let latestPrereleaseVersion = null;
+  let prereleaseUrl = '';
+  let prereleaseDownloadUrl = '';
 
   for (const { kind, cat } of layers) {
     for (const [pk, pv] of Object.entries(cat.pricing)) {
@@ -803,6 +832,10 @@ export function rebuildActiveCatalog() {
       if (cat.hasReleaseUrl) releaseUrl = cat.releaseUrl;
       if (cat.hasDownloadUrl) downloadUrl = cat.downloadUrl;
       if (cat.hasArchiveFallbackUrl) archiveFallbackUrl = cat.archiveFallbackUrl;
+      // 高优先级目录层决定当前有效的预览版元信息（清空字段时可即时撤回预览版推送）
+      latestPrereleaseVersion = cat.latestPrereleaseVersion || null;
+      prereleaseUrl = cat.prereleaseUrl || '';
+      prereleaseDownloadUrl = cat.prereleaseDownloadUrl || '';
     }
   }
 
@@ -840,27 +873,89 @@ export function rebuildActiveCatalog() {
   cloudSyncState.releaseUrl = releaseUrl;
   cloudSyncState.downloadUrl = downloadUrl;
   cloudSyncState.archiveFallbackUrl = archiveFallbackUrl;
+  cloudSyncState.latestPrereleaseVersion = latestPrereleaseVersion;
+  cloudSyncState.prereleaseUrl = prereleaseUrl;
+  cloudSyncState.prereleaseDownloadUrl = prereleaseDownloadUrl;
 }
 
 // 模块初始化时立即构建一次当前生效的价格目录
 rebuildActiveCatalog();
 
 /**
- * 获取供前端展示的云端价格目录状态与插件更新状态快照。
+ * 按当前更新通道和安装方式裁决有效目标版本和下载地址。
+ * - `stable` 通道仅跟踪正式版 `latestPluginVersion`；
+ * - `prerelease` 通道仅对 ZIP 发行包生效：仅当预发布版本存在有效可信 ZIP 下载地址且严格高于正式版时才启用，
+ *   正式版版本号追平或超过预发布版后自动无缝切回正式版；
+ * - 预览版严禁回退到 `main` 分支源码归档（`archiveFallbackUrl` 置空），防止误拉未打包或版本不一致的主干快照。
+ *
+ * @param {unknown} [updateChannel='stable']
+ * @param {string} [currentPluginVersion]
  */
-export function getCloudStatus() {
-  const currentPluginVersion = readInstalledPluginVersion();
-  const rawLatest = cloudSyncState.latestPluginVersion || currentPluginVersion;
+export function resolveEffectiveReleaseTarget(
+  updateChannel = 'stable',
+  currentPluginVersion = readInstalledPluginVersion()
+) {
+  const channel = normalizePluginUpdateChannel(updateChannel);
+  const installMode = existsSync(join(PLUGIN_ROOT, '.git')) ? 'git' : 'zip';
+  const stableVersion = cloudSyncState.latestPluginVersion || currentPluginVersion;
+  const rawPrerelease =
+    cloudSyncState.latestPrereleaseVersion && isPrereleaseSemver(cloudSyncState.latestPrereleaseVersion)
+      ? cloudSyncState.latestPrereleaseVersion
+      : null;
+  const prereleaseDownloadUrl = cloudSyncState.prereleaseDownloadUrl || '';
+  const usePrerelease = Boolean(
+    channel === 'prerelease' &&
+      installMode === 'zip' &&
+      rawPrerelease &&
+      prereleaseDownloadUrl &&
+      compareSemver(rawPrerelease, stableVersion) > 0
+  );
+  const effectiveRawLatest = usePrerelease ? rawPrerelease : stableVersion;
   const latestPluginVersion =
-    compareSemver(rawLatest, currentPluginVersion) > 0 ? rawLatest : currentPluginVersion;
+    compareSemver(effectiveRawLatest, currentPluginVersion) > 0
+      ? effectiveRawLatest
+      : currentPluginVersion;
   const updateAvailable = compareSemver(latestPluginVersion, currentPluginVersion) > 0;
   return {
+    updateChannel: channel,
+    installMode,
     currentPluginVersion,
+    isPrereleaseInstalled: isPrereleaseSemver(currentPluginVersion),
+    stablePluginVersion: stableVersion,
+    latestPrereleaseVersion: rawPrerelease,
     latestPluginVersion,
+    latestReleaseChannel: usePrerelease ? 'prerelease' : 'stable',
     updateAvailable,
-    installMode: existsSync(join(PLUGIN_ROOT, '.git')) ? 'git' : 'zip',
-    releaseUrl: cloudSyncState.releaseUrl || DEFAULT_RELEASE_URL,
-    downloadUrl: cloudSyncState.downloadUrl || DEFAULT_DOWNLOAD_URL,
+    releaseUrl: usePrerelease
+      ? cloudSyncState.prereleaseUrl || cloudSyncState.releaseUrl || DEFAULT_RELEASE_URL
+      : cloudSyncState.releaseUrl || DEFAULT_RELEASE_URL,
+    downloadUrl: usePrerelease
+      ? prereleaseDownloadUrl
+      : cloudSyncState.downloadUrl || DEFAULT_DOWNLOAD_URL,
+    archiveFallbackUrl: usePrerelease
+      ? ''
+      : cloudSyncState.archiveFallbackUrl || DEFAULT_ARCHIVE_FALLBACK_URL,
+  };
+}
+
+/**
+ * 获取供前端展示的云端价格目录状态与插件更新状态快照。
+ *
+ * @param {{ updateChannel?: string }} [options]
+ */
+export function getCloudStatus(options = {}) {
+  const target = resolveEffectiveReleaseTarget(options?.updateChannel);
+  return {
+    currentPluginVersion: target.currentPluginVersion,
+    latestPluginVersion: target.latestPluginVersion,
+    updateAvailable: target.updateAvailable,
+    updateChannel: target.updateChannel,
+    latestReleaseChannel: target.latestReleaseChannel,
+    isPrereleaseInstalled: target.isPrereleaseInstalled,
+    latestPrereleaseVersion: target.latestPrereleaseVersion,
+    installMode: target.installMode,
+    releaseUrl: target.releaseUrl,
+    downloadUrl: target.downloadUrl,
     catalogVersion: cloudSyncState.catalogVersion || 'builtin',
     catalogUpdatedAt: cloudSyncState.updatedAt || null,
     lastSyncedAtMs: cloudSyncState.fetchedAtMs || 0,

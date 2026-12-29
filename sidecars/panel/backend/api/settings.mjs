@@ -55,6 +55,7 @@ import {
   normalizeModelHideVendorPrefix,
   normalizeModelPlaceholderCodeMode,
   normalizeModernUi,
+  normalizePluginUpdateChannel,
   normalizePluginUpdateMode,
   normalizeTopbarMultiSessionMode,
   normalizeVsCodeMountMode,
@@ -160,6 +161,10 @@ export function executeSettingsAction(data) {
           ? 'auto'
           : 'manual'
         : normalizePluginUpdateMode(current.pluginUpdateMode, current.autoUpdatePlugin);
+  const nextPluginUpdateChannel =
+    payload.pluginUpdateChannel !== undefined
+      ? normalizePluginUpdateChannel(payload.pluginUpdateChannel)
+      : normalizePluginUpdateChannel(current.pluginUpdateChannel);
   const nextWindowMountMode =
     payload.windowMountMode !== undefined
       ? normalizeWindowMountMode(payload.windowMountMode)
@@ -263,6 +268,7 @@ export function executeSettingsAction(data) {
     modelPlaceholderCodeMode: nextModelPlaceholderCodeMode,
     modelHideEffortSuffix: nextModelHideEffortSuffix,
     pluginUpdateMode: nextPluginUpdateMode,
+    pluginUpdateChannel: nextPluginUpdateChannel,
     windowMountMode: nextWindowMountMode,
     vsCodeMountMode: nextVsCodeMountMode,
   };
@@ -353,6 +359,7 @@ export function executeSettingsAction(data) {
     updated.weeklyLimitMode !== current.weeklyLimitMode ||
     updated.weeklyTokenBudget !== current.weeklyTokenBudget ||
     updated.weeklyCostBudget !== current.weeklyCostBudget ||
+    updated.pluginUpdateChannel !== current.pluginUpdateChannel ||
     (updated.detectExternalQuotaUsage === true) !== (current.detectExternalQuotaUsage === true) ||
     consumptionComputeChanged ||
     extraScanRootsChanged ||

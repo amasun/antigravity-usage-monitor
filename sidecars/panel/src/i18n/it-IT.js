@@ -971,6 +971,11 @@ export const I18N_MESSAGES_IT_IT = Object.freeze({
   'settings.gen.updateManual': 'Solo notifica, aggiorna manualmente',
   'settings.gen.updateAuto': 'Aggiornamento automatico',
   'settings.gen.updateOff': 'Disattiva aggiornamenti',
+  'settings.gen.updateChannel': 'Canale aggiornamenti',
+  'settings.gen.updateChannelDesc': 'Anteprima riceve le pre-release GitHub (solo installazioni ZIP)',
+  'settings.gen.updateChannelGitDesc': 'Le installazioni Git seguono sempre il branch attivo; canale solo per ZIP',
+  'settings.gen.channelStable': 'Stabile',
+  'settings.gen.channelPrerelease': 'Anteprima',
   'settings.gen.pricingLabel': 'Catalogo prezzi',
   'settings.gen.versionLabel': 'Versione attuale',
   'settings.gen.modelCount': '{count} modelli',
@@ -999,6 +1004,7 @@ export const I18N_MESSAGES_IT_IT = Object.freeze({
   'settings.gen.manualUpgradeBtn': 'Aggiorna v{ver}',
   'settings.gen.updateOffSub': 'Notifiche disattivate ({mode})',
   'settings.gen.latestSub': 'Aggiornato ({mode})',
+  'settings.gen.prereleaseAwaitStableSub': 'Anteprima attiva · in attesa della versione stabile ({mode})',
 
   // Preferences -> General Tab -> Antigravity Host UI Language (decoupled Host I18n)
   'settings.hostI18n.title': 'Lingua interfaccia Antigravity',

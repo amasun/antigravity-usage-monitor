@@ -948,7 +948,10 @@ export async function executeTelemetryAction(data, opts = {}) {
     return buildEndpointErrorResponse(epCtx);
   }
   if (data?.scope === 'update-status') {
-    const body = JSON.stringify({ scope: 'update-status', cloudStatus: getCloudStatus() });
+    const body = JSON.stringify({
+      scope: 'update-status',
+      cloudStatus: getCloudStatus({ updateChannel: loadSettings()?.pluginUpdateChannel }),
+    });
     return { status: 200, contentType: 'application/json', headers: { 'Cache-Control': 'no-store' }, body };
   }
   const isRemote = epCtx.isRemote;

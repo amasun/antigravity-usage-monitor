@@ -971,6 +971,11 @@ export const I18N_MESSAGES_ZH_CN = Object.freeze({
   'settings.gen.updateManual': '仅提示新版本，手动更新',
   'settings.gen.updateAuto': '自动更新',
   'settings.gen.updateOff': '关闭更新',
+  'settings.gen.updateChannel': '更新通道',
+  'settings.gen.updateChannelDesc': '预览版优先接收 GitHub 预发布更新（仅 ZIP 安装生效）',
+  'settings.gen.updateChannelGitDesc': '当前为 Git 安装，更新始终跟随所检出分支，通道仅对 ZIP 安装生效',
+  'settings.gen.channelStable': '正式版',
+  'settings.gen.channelPrerelease': '预览版',
   'settings.gen.pricingLabel': '价格表',
   'settings.gen.versionLabel': '当前版本',
   'settings.gen.modelCount': '{count} 个模型',
@@ -999,6 +1004,7 @@ export const I18N_MESSAGES_ZH_CN = Object.freeze({
   'settings.gen.manualUpgradeBtn': '手动升级 v{ver}',
   'settings.gen.updateOffSub': '已关闭更新提醒 ({mode})',
   'settings.gen.latestSub': '已是最新 ({mode})',
+  'settings.gen.prereleaseAwaitStableSub': '预览版运行中 · 等待正式版 ({mode})',
 
   // Preferences -> General Tab -> Antigravity Host UI Language (decoupled Host I18n)
   'settings.hostI18n.title': 'Antigravity 界面语言',

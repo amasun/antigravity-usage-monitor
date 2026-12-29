@@ -23,7 +23,7 @@ import {
   DEFAULT_MODULE_CONFIGS, DEFAULT_MULTI_SESSION_CAPSULE_STYLE, DEFAULT_NETWORK_PROXY_BYPASS,
   DEFAULT_NETWORK_PROXY_MODE, DEFAULT_OVERVIEW_METRICS, DEFAULT_OVERVIEW_METRIC_ROWS,
   DEFAULT_OVERVIEW_METRIC_SIZES, DEFAULT_OVERVIEW_METRIC_STYLE, DEFAULT_OVERVIEW_METRIC_TEXT_MODE,
-  DEFAULT_OVERVIEW_MODULES, DEFAULT_POPOVER_WIDTH, DEFAULT_PROMPT_CACHE_ALERT_ENABLED,
+  DEFAULT_OVERVIEW_MODULES, DEFAULT_PLUGIN_UPDATE_CHANNEL, DEFAULT_POPOVER_WIDTH, DEFAULT_PROMPT_CACHE_ALERT_ENABLED,
   DEFAULT_PROMPT_CACHE_AUTO_COMPACT_BEFORE_SEC, DEFAULT_PROMPT_CACHE_AUTO_COMPACT_ENABLED,
   DEFAULT_PROMPT_CACHE_AUTO_COMPACT_MIN_CONTEXT_PCT, DEFAULT_PROMPT_CACHE_DESKTOP_NOTIFY,
   DEFAULT_PROMPT_CACHE_FAMILY_TTL_SEC, DEFAULT_PROMPT_CACHE_MIN_CONTEXT_PCT,
@@ -69,7 +69,7 @@ import {
   normalizeNetworkProxyBypass, normalizeNetworkProxyMode, normalizeNetworkProxyUrl,
   normalizeOverviewMetricRows, normalizeOverviewMetricSizes, normalizeOverviewMetricStyle,
   normalizeOverviewMetricTextMode, normalizeOverviewMetrics, normalizeOverviewModules,
-  normalizePluginUpdateMode, normalizePopoverWidth, normalizePopoverWidthMode,
+  normalizePluginUpdateChannel, normalizePluginUpdateMode, normalizePopoverWidth, normalizePopoverWidthMode,
   normalizePromptCacheAlertEnabled, normalizePromptCacheAutoCompactBeforeSec,
   normalizePromptCacheAutoCompactEnabled, normalizePromptCacheAutoCompactMinContextPct,
   normalizePromptCacheDesktopNotify, normalizePromptCacheFamilyTtlSec,
@@ -112,7 +112,7 @@ export {
   DEFAULT_MODULE_CONFIGS, DEFAULT_MULTI_SESSION_CAPSULE_STYLE, DEFAULT_NETWORK_PROXY_BYPASS,
   DEFAULT_NETWORK_PROXY_MODE, DEFAULT_OVERVIEW_METRICS, DEFAULT_OVERVIEW_METRIC_ROWS,
   DEFAULT_OVERVIEW_METRIC_SIZES, DEFAULT_OVERVIEW_METRIC_STYLE, DEFAULT_OVERVIEW_METRIC_TEXT_MODE,
-  DEFAULT_OVERVIEW_MODULES, DEFAULT_POPOVER_WIDTH, DEFAULT_PROMPT_CACHE_ALERT_ENABLED,
+  DEFAULT_OVERVIEW_MODULES, DEFAULT_PLUGIN_UPDATE_CHANNEL, DEFAULT_POPOVER_WIDTH, DEFAULT_PROMPT_CACHE_ALERT_ENABLED,
   DEFAULT_PROMPT_CACHE_AUTO_COMPACT_BEFORE_SEC, DEFAULT_PROMPT_CACHE_AUTO_COMPACT_ENABLED,
   DEFAULT_PROMPT_CACHE_AUTO_COMPACT_MIN_CONTEXT_PCT, DEFAULT_PROMPT_CACHE_DESKTOP_NOTIFY,
   DEFAULT_PROMPT_CACHE_FAMILY_TTL_SEC, DEFAULT_PROMPT_CACHE_MIN_CONTEXT_PCT,
@@ -157,7 +157,7 @@ export {
   normalizeNetworkProxyBypass, normalizeNetworkProxyMode, normalizeNetworkProxyUrl,
   normalizeOverviewMetricRows, normalizeOverviewMetricSizes, normalizeOverviewMetricStyle,
   normalizeOverviewMetricTextMode, normalizeOverviewMetrics, normalizeOverviewModules,
-  normalizePluginUpdateMode, normalizePopoverWidth, normalizePopoverWidthMode,
+  normalizePluginUpdateChannel, normalizePluginUpdateMode, normalizePopoverWidth, normalizePopoverWidthMode,
   normalizePromptCacheAlertEnabled, normalizePromptCacheAutoCompactBeforeSec,
   normalizePromptCacheAutoCompactEnabled, normalizePromptCacheAutoCompactMinContextPct,
   normalizePromptCacheDesktopNotify, normalizePromptCacheFamilyTtlSec,
@@ -218,6 +218,7 @@ export const DEFAULT_SETTINGS_SCHEMA = Object.freeze({
   modelPlaceholderCodeMode: DEFAULT_MODEL_PLACEHOLDER_CODE_MODE,
   modelHideEffortSuffix: false,
   pluginUpdateMode: 'manual',
+  pluginUpdateChannel: DEFAULT_PLUGIN_UPDATE_CHANNEL,
   autoUpdatePlugin: false,
   windowMountMode: 'dual',
   vsCodeMountMode: DEFAULT_VSCODE_MOUNT_MODE,
@@ -360,6 +361,7 @@ export function normalizeFullSettings(rawInput) {
     safeRaw.pluginUpdateMode,
     safeRaw.autoUpdatePlugin
   );
+  const pluginUpdateChannel = normalizePluginUpdateChannel(safeRaw.pluginUpdateChannel);
   const windowMountMode = normalizeWindowMountMode(
     safeRaw.windowMountMode,
     safeRaw.enableWindowOverlay
@@ -466,6 +468,7 @@ export function normalizeFullSettings(rawInput) {
     modelPlaceholderCodeMode,
     modelHideEffortSuffix,
     pluginUpdateMode,
+    pluginUpdateChannel,
     autoUpdatePlugin: pluginUpdateMode === 'auto',
     windowMountMode,
     vsCodeMountMode: normalizeVsCodeMountMode(safeRaw.vsCodeMountMode),

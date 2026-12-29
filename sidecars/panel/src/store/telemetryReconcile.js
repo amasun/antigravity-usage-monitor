@@ -29,6 +29,7 @@ import {
   normalizeOverviewMetricRows,
   normalizeOverviewMetricStyle,
   normalizeOverviewMetricTextMode,
+  normalizePluginUpdateChannel,
   normalizePopoverWidth,
   normalizePopoverWidthMode,
   normalizeQuotaDisplayMode,
@@ -265,6 +266,12 @@ export function isEquivalentTelemetry(prev, next) {
   if (pSet?.weeklyTokenBudget !== nSet?.weeklyTokenBudget) return false;
   if (pSet?.weeklyCostBudget !== nSet?.weeklyCostBudget) return false;
   if ((pSet?.pluginUpdateMode ?? '') !== (nSet?.pluginUpdateMode ?? '')) return false;
+  if (
+    normalizePluginUpdateChannel(pSet?.pluginUpdateChannel) !==
+    normalizePluginUpdateChannel(nSet?.pluginUpdateChannel)
+  ) {
+    return false;
+  }
   if (pSet?.autoUpdatePlugin !== nSet?.autoUpdatePlugin) return false;
   if (
     normalizeWindowMountMode(pSet?.windowMountMode, pSet?.enableWindowOverlay) !==
@@ -619,6 +626,10 @@ export function isEquivalentTelemetry(prev, next) {
     pCloud?.currentPluginVersion !== nCloud?.currentPluginVersion ||
     pCloud?.latestPluginVersion !== nCloud?.latestPluginVersion ||
     pCloud?.updateAvailable !== nCloud?.updateAvailable ||
+    pCloud?.updateChannel !== nCloud?.updateChannel ||
+    pCloud?.latestReleaseChannel !== nCloud?.latestReleaseChannel ||
+    Boolean(pCloud?.isPrereleaseInstalled) !== Boolean(nCloud?.isPrereleaseInstalled) ||
+    (pCloud?.latestPrereleaseVersion || null) !== (nCloud?.latestPrereleaseVersion || null) ||
     pCloud?.installMode !== nCloud?.installMode ||
     pCloud?.catalogVersion !== nCloud?.catalogVersion ||
     pCloud?.source !== nCloud?.source ||

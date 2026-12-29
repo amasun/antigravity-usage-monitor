@@ -53,6 +53,7 @@ import {
   normalizeOverviewMetricTextMode,
   normalizeOverviewMetrics,
   normalizeOverviewModules,
+  normalizePluginUpdateChannel,
   normalizePluginUpdateMode,
   normalizePopoverWidth,
   normalizePopoverWidthMode,
@@ -178,6 +179,7 @@ const PORTABLE_SETTING_DESCRIPTORS = Object.freeze([
       }
     },
   },
+  normField('pluginUpdateChannel', normalizePluginUpdateChannel),
   {
     exportTo: (src, out) => {
       out.windowMountMode = normalizeWindowMountMode(src.windowMountMode, src.enableWindowOverlay);

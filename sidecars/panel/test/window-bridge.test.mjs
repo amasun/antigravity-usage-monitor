@@ -1587,7 +1587,7 @@ test('Compiled app.js mounts dual Shadow DOM hosts, tracks /c/<uuid> routes, pro
     assert.equal(developerPane.hasAttribute('hidden'), true);
     assert.equal(otherPane.hasAttribute('hidden'), true);
 
-    // --- Tab 0: 常规 (languageSwitch, currencySelect, themeAccent, fontScaleSwitch, hostI18nDepth, pluginUpdateMode) ---
+    // --- Tab 0: 常规 (languageSwitch, currencySelect, themeAccent, fontScaleSwitch, hostI18nDepth, pluginUpdateMode, pluginUpdateChannel) ---
     const generalSegControls = generalPane.querySelectorAll('.segmented');
     assert.equal(
       generalSegControls.length,
@@ -1607,13 +1607,14 @@ test('Compiled app.js mounts dual Shadow DOM hosts, tracks /c/<uuid> routes, pro
     const generalSelects = generalPane.querySelectorAll('.custom-select');
     assert.equal(
       generalSelects.length,
-      5,
-      'General tab has UI Language, Display Currency, Token Usage Unit, Host I18n Language, and Update Mode selects'
+      6,
+      'General tab has UI Language, Display Currency, Token Usage Unit, Host I18n Language, Update Mode, and Update Channel selects'
     );
     const langSelectEl = generalSelects[0];
     const currencySelectEl = generalSelects[1];
     const tokenUnitSelectEl = generalSelects[2];
     const updateModeSelectEl = generalSelects[4];
+    const updateChannelSelectEl = generalSelects[5];
     assert.match(currencySelectEl.querySelector('.select-label').textContent, /CNY/);
     assert.match(tokenUnitSelectEl.querySelector('.select-label').textContent, /国际简写/);
     assert.equal(langSelectEl.querySelector('.select-label').textContent, '简体中文');
@@ -1759,6 +1760,25 @@ test('Compiled app.js mounts dual Shadow DOM hosts, tracks /c/<uuid> routes, pro
     assert.equal(mockSettings.pluginUpdateMode, 'manual');
     assert.equal(mockSettings.autoUpdatePlugin, false);
     assert.equal(topbarUpdateBtn.hasAttribute('hidden'), false, 'Topbar update pill visible when mode=manual');
+
+    // Update channel select: switch stable -> prerelease -> stable and verify persistence
+    assert.equal(updateChannelSelectEl.querySelector('.select-label').textContent, '正式版');
+    updateChannelSelectEl.querySelector('.select-trigger').dispatchEvent({ type: 'click', stopPropagation() {} });
+    const channelOpts = updateChannelSelectEl.querySelectorAll('.select-option');
+    assert.deepEqual(
+      channelOpts.map((opt) => opt.querySelector('.select-option-text').textContent),
+      ['正式版', '预览版'],
+      'Update channel select has 正式版 / 预览版'
+    );
+    channelOpts[1].dispatchEvent({ type: 'click', stopPropagation() {} });
+    await new Promise((r) => setTimeout(r, 30));
+    assert.equal(mockSettings.pluginUpdateChannel, 'prerelease');
+    assert.equal(updateChannelSelectEl.querySelector('.select-label').textContent, '预览版');
+    updateChannelSelectEl.querySelector('.select-trigger').dispatchEvent({ type: 'click', stopPropagation() {} });
+    updateChannelSelectEl.querySelectorAll('.select-option')[0].dispatchEvent({ type: 'click', stopPropagation() {} });
+    await new Promise((r) => setTimeout(r, 30));
+    assert.equal(mockSettings.pluginUpdateChannel, 'stable');
+    assert.equal(updateChannelSelectEl.querySelector('.select-label').textContent, '正式版');
 
     // --- Tab 1: 结构 (3rd-level menu + 4 real-UI live previews + mouse drag reordering) ---
     subNavBtns[1].dispatchEvent({ type: 'click', stopPropagation() {} });

@@ -971,6 +971,11 @@ export const I18N_MESSAGES_VI_VN = Object.freeze({
   'settings.gen.updateManual': 'Chỉ thông báo, tự cập nhật',
   'settings.gen.updateAuto': 'Tự động cập nhật',
   'settings.gen.updateOff': 'Tắt cập nhật',
+  'settings.gen.updateChannel': 'Kênh cập nhật',
+  'settings.gen.updateChannelDesc': 'Bản xem trước nhận bản phát hành trước trên GitHub (chỉ bản cài ZIP)',
+  'settings.gen.updateChannelGitDesc': 'Bản cài Git luôn theo nhánh hiện tại; kênh cập nhật chỉ áp dụng cho bản ZIP',
+  'settings.gen.channelStable': 'Ổn định',
+  'settings.gen.channelPrerelease': 'Xem trước',
   'settings.gen.pricingLabel': 'Bảng giá Model',
   'settings.gen.versionLabel': 'Phiên bản hiện tại',
   'settings.gen.modelCount': '{count} model',
@@ -999,6 +1004,7 @@ export const I18N_MESSAGES_VI_VN = Object.freeze({
   'settings.gen.manualUpgradeBtn': 'Nâng cấp v{ver}',
   'settings.gen.updateOffSub': 'Đã tắt thông báo ({mode})',
   'settings.gen.latestSub': 'Mới nhất ({mode})',
+  'settings.gen.prereleaseAwaitStableSub': 'Đang chạy bản xem trước · chờ bản ổn định tiếp theo ({mode})',
 
   // Preferences -> General Tab -> Antigravity Host UI Language (decoupled Host I18n)
   'settings.hostI18n.title': 'Ngôn ngữ giao diện Antigravity',

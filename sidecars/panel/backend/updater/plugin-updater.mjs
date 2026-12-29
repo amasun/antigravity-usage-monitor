@@ -23,8 +23,8 @@ import {
   CLOUD_CATALOG_URLS, CLOUD_SYNC_RETRY_COOLDOWN_MS, CLOUD_SYNC_TTL_MS,
   DEFAULT_ARCHIVE_FALLBACK_URL, DEFAULT_DOWNLOAD_URL, LEGACY_GITHUB_REPOS, OFFICIAL_GITHUB_REPO,
   cloudSyncState, compareSemver, getCloudStatus, isValidSemver,
-  pluginUpdateState, readInstalledPluginVersion, rebuildActiveCatalog, sanitizeCatalogPayload,
-  isGitUpdateClaimActiveOnDisk, resolvePluginGitDir,
+  pluginUpdateState, readInstalledPluginVersion, rebuildActiveCatalog, resolveEffectiveReleaseTarget,
+  sanitizeCatalogPayload, isGitUpdateClaimActiveOnDisk, resolvePluginGitDir,
 } from '../pricing/catalog.mjs';
 import { DATA_DIR, LS_ADDR, REMOTE_CATALOG_CACHE_FILE, lsRuntimeEndpoint } from '../core/environment.mjs';
 import { PLUGIN_ROOT } from '../core/paths.mjs';
@@ -853,9 +853,17 @@ export async function performPluginUpdate({ isAuto = false } = {}) {
       }
 
       // Release ZIP 归档更新通道（适用于无 .git 的压缩包安装目录）
-      const targetVersion = cloudSyncState.latestPluginVersion || '';
+      const activeSettings = loadSettings();
+      const releaseTarget = resolveEffectiveReleaseTarget(
+        activeSettings?.pluginUpdateChannel,
+        previousVersion
+      );
+      const targetVersion = releaseTarget.latestPluginVersion || '';
       if (!isValidSemver(targetVersion) || compareSemver(targetVersion, previousVersion) <= 0) {
-        const msg = `当前已是最新版本 (v${previousVersion})`;
+        const msg =
+          releaseTarget.isPrereleaseInstalled && releaseTarget.updateChannel === 'stable'
+            ? `当前已安装预览版 (v${previousVersion})，待下一正式版发布后自动切回稳定通道`
+            : `当前已是最新版本 (v${previousVersion})`;
         const result = {
           ok: false,
           skipped: true,
@@ -873,8 +881,8 @@ export async function performPluginUpdate({ isAuto = false } = {}) {
       }
 
       const candidateUrls = [
-        cloudSyncState.downloadUrl || DEFAULT_DOWNLOAD_URL,
-        cloudSyncState.archiveFallbackUrl || DEFAULT_ARCHIVE_FALLBACK_URL,
+        releaseTarget.downloadUrl || DEFAULT_DOWNLOAD_URL,
+        releaseTarget.archiveFallbackUrl,
       ].filter(Boolean);
 
       let lastZipErr = null;
@@ -1008,15 +1016,17 @@ export async function performPluginUpdate({ isAuto = false } = {}) {
 export async function syncCloudCatalog({ force = false, urls = CLOUD_CATALOG_URLS } = {}) {
   if (cloudSyncState.inFlight) return cloudSyncState.inFlight;
   const now = Date.now();
+  const readCurrentCloudStatus = () =>
+    getCloudStatus({ updateChannel: loadSettings()?.pluginUpdateChannel });
   if (!force) {
     if (cloudSyncState.fetchedAtMs > 0 && now - cloudSyncState.fetchedAtMs < CLOUD_SYNC_TTL_MS) {
-      return getCloudStatus();
+      return readCurrentCloudStatus();
     }
     if (
       cloudSyncState.lastAttemptMs > 0 &&
       now - cloudSyncState.lastAttemptMs < CLOUD_SYNC_RETRY_COOLDOWN_MS
     ) {
-      return getCloudStatus();
+      return readCurrentCloudStatus();
     }
   }
 
@@ -1058,8 +1068,8 @@ export async function syncCloudCatalog({ force = false, urls = CLOUD_CATALOG_URL
           cloudSyncState.lastError = null;
           rebuildActiveCatalog();
 
-          const statusAfter = getCloudStatus();
           const settings = loadSettings();
+          const statusAfter = getCloudStatus({ updateChannel: settings?.pluginUpdateChannel });
           const allowAutoUpdate =
             settings.pluginUpdateMode !== undefined
               ? settings.pluginUpdateMode === 'auto'
@@ -1092,7 +1102,7 @@ export async function syncCloudCatalog({ force = false, urls = CLOUD_CATALOG_URL
         }
       }
       cloudSyncState.lastError = lastErr?.message || '云端价格表同步失败';
-      return getCloudStatus();
+      return readCurrentCloudStatus();
     } finally {
       cloudSyncState.isSyncing = false;
       cloudSyncState.inFlight = null;

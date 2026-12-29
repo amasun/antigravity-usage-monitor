@@ -567,6 +567,19 @@ export function normalizePluginUpdateMode(mode, legacyAutoUpdate) {
   return 'manual';
 }
 
+export const DEFAULT_PLUGIN_UPDATE_CHANNEL = 'stable';
+
+/**
+ * 归一化插件更新通道枚举（`'stable'` | `'prerelease'`，默认 `'stable'`）。
+ *
+ * @param {unknown} channel
+ * @returns {'stable'|'prerelease'}
+ */
+export function normalizePluginUpdateChannel(channel) {
+  const c = String(channel ?? '').trim().toLowerCase();
+  return c === 'prerelease' ? 'prerelease' : DEFAULT_PLUGIN_UPDATE_CHANNEL;
+}
+
 /**
  * 归一化面板挂载方式枚举（`'dual'` | `'composer'` | `'sidebar'`），兼容历史 `enableWindowOverlay`。
  *

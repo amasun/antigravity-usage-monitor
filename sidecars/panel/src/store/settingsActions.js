@@ -47,6 +47,7 @@ import {
   normalizeOverviewMetricTextMode,
   normalizeOverviewMetrics,
   normalizeOverviewModules,
+  normalizePluginUpdateChannel,
   normalizePopoverWidth,
   normalizePopoverWidthMode,
   normalizePromptCacheAutoCompactBeforeSec,
@@ -103,6 +104,7 @@ const TELEMETRY_RECOMPUTE_SETTING_KEYS = new Set([
   'weeklyLimitMode',
   'weeklyTokenBudget',
   'weeklyCostBudget',
+  'pluginUpdateChannel',
   'windowMountMode',
   'vsCodeMountMode',
   'enableWindowOverlay',
@@ -365,6 +367,9 @@ export async function saveSettingsPatch(patch, { debounceMs = 0, immediate = fal
   }
   if (Object.prototype.hasOwnProperty.call(safePatch, 'weeklyLimitMode')) {
     safePatch.weeklyLimitMode = normalizeWeeklyLimitMode(safePatch.weeklyLimitMode);
+  }
+  if (Object.prototype.hasOwnProperty.call(safePatch, 'pluginUpdateChannel')) {
+    safePatch.pluginUpdateChannel = normalizePluginUpdateChannel(safePatch.pluginUpdateChannel);
   }
   if (Object.prototype.hasOwnProperty.call(safePatch, 'enableCliStatusLine')) {
     safePatch.enableCliStatusLine = Boolean(safePatch.enableCliStatusLine);

@@ -116,7 +116,10 @@ export async function executePluginUpdateAction() {
       status: 200,
       contentType: 'application/json',
       headers: { 'Cache-Control': 'no-store' },
-      body: JSON.stringify({ ...raceResult.result, cloudStatus: getCloudStatus() }),
+      body: JSON.stringify({
+        ...raceResult.result,
+        cloudStatus: getCloudStatus({ updateChannel: loadSettings()?.pluginUpdateChannel }),
+      }),
     };
   }
   if (!raceResult.settled) {
@@ -125,7 +128,7 @@ export async function executePluginUpdateAction() {
   const alreadyUpdating = Boolean(
     wasAlreadyUpdating || (raceResult.settled && raceResult.result?.inProgress)
   );
-  const statusNow = getCloudStatus();
+  const statusNow = getCloudStatus({ updateChannel: loadSettings()?.pluginUpdateChannel });
   return {
     status: 202,
     contentType: 'application/json',
