@@ -189,6 +189,39 @@
   justify-content: center;
   width: 12px;
   flex-shrink: 0;
+  transition: color 120ms ease-out;
+}
+
+.live-activity-dot.tone-good {
+  color: var(--metric-ok);
+}
+
+.live-activity-dot.tone-info {
+  color: var(--metric-info);
+}
+
+.live-activity-dot.tone-warn {
+  color: var(--metric-warn);
+}
+
+.live-activity-dot.tone-danger {
+  color: var(--metric-danger);
+}
+
+.live-activity-dot.tone-accent {
+  color: var(--accent-primary);
+}
+
+.live-activity-dot.tone-violet {
+  color: var(--metric-violet);
+}
+
+.live-activity-dot.tone-rose {
+  color: var(--metric-rose);
+}
+
+.live-activity-dot[data-stage-custom="1"] {
+  color: var(--stage-color);
 }
 
 .live-ctx-ring-wrap {

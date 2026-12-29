@@ -3176,6 +3176,39 @@ html[data-standalone="true"] .app-shell {
   justify-content: center;
   width: 12px;
   flex-shrink: 0;
+  transition: color 120ms ease-out;
+}
+
+.live-activity-dot.tone-good {
+  color: var(--metric-ok);
+}
+
+.live-activity-dot.tone-info {
+  color: var(--metric-info);
+}
+
+.live-activity-dot.tone-warn {
+  color: var(--metric-warn);
+}
+
+.live-activity-dot.tone-danger {
+  color: var(--metric-danger);
+}
+
+.live-activity-dot.tone-accent {
+  color: var(--accent-primary);
+}
+
+.live-activity-dot.tone-violet {
+  color: var(--metric-violet);
+}
+
+.live-activity-dot.tone-rose {
+  color: var(--metric-rose);
+}
+
+.live-activity-dot[data-stage-custom="1"] {
+  color: var(--stage-color);
 }
 
 .live-ctx-ring-wrap {
@@ -16065,14 +16098,6 @@ html[data-standalone="true"] .app-shell {
   background: var(--accent-primary-soft);
 }
 
-.wm-task-metrics {
-  font-size: var(--fs-sm);
-  font-weight: 500;
-  color: var(--text-muted);
-  white-space: nowrap;
-  flex-shrink: 0;
-}
-
 .wm-multi-header {
   padding-bottom: 6px;
   border: none;
@@ -16101,19 +16126,6 @@ html[data-standalone="true"] .app-shell {
 
 .wm-multi-panel .live-task-header {
   gap: var(--space-2);
-}
-
-.wm-multi-panel .live-task-meta-row {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 8px;
-  padding-left: 18px;
-  min-width: 0;
-}
-
-.wm-multi-panel .live-task-meta-row[hidden] {
-  display: none !important;
 }
 
 .wm-multi-panel .live-task-card:first-child {

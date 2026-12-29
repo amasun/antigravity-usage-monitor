@@ -1196,14 +1196,6 @@
   background: var(--accent-primary-soft);
 }
 
-.wm-task-metrics {
-  font-size: var(--fs-sm);
-  font-weight: 500;
-  color: var(--text-muted);
-  white-space: nowrap;
-  flex-shrink: 0;
-}
-
 .wm-multi-header {
   padding-bottom: 6px;
   border: none;
@@ -1233,19 +1225,6 @@
 
 .wm-multi-panel .live-task-header {
   gap: var(--space-2);
-}
-
-.wm-multi-panel .live-task-meta-row {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 8px;
-  padding-left: 18px;
-  min-width: 0;
-}
-
-.wm-multi-panel .live-task-meta-row[hidden] {
-  display: none !important;
 }
 
 .wm-multi-panel .live-task-card:first-child {

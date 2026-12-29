@@ -15,7 +15,7 @@ import {
   patchText,
 } from '../../core/domPatch.js';
 import { formatAgentBadgeText, formatLiveActivityDetail, formatLiveActivityLabel, formatLiveTaskStepsProgress, getAgentBadgeClass, getTaskStepsSignature } from '../../domain/agentPresentation.js';
-import { formatElapsedSec, resolveMetricStageStyle } from '../../core/formatters.js';
+import { formatElapsedSec, formatSpeedMetric, resolveMetricStageStyle } from '../../core/formatters.js';
 import { createSvgIcon, SVG_NS } from '../../icons/SvgIcon.js';
 import { getEffectiveLocale, t } from '../../i18n/index.js';
 import { extractHostRouteCascadeId } from '../../core/hostRoute.js';
@@ -85,6 +85,28 @@ function patchLiveMiniContextRing(ringRefs, rawPct, settings = null) {
   );
 }
 
+function patchLiveSpeedDot(
+  dotWrap,
+  rawTps,
+  { isWaiting = false, isCompacting = false, settings = null } = {}
+) {
+  if (!dotWrap) return;
+  const tps = Number(rawTps);
+  const hasTps = rawTps != null && Number.isFinite(tps) && tps > 0;
+  const stage =
+    hasTps && !isWaiting && !isCompacting
+      ? resolveMetricStageStyle('speed', tps, settings)
+      : null;
+  const toneCls = stage?.toneClass || '';
+  patchAttr(dotWrap, 'class', `live-activity-dot${toneCls ? ` ${toneCls}` : ''}`);
+  applyStageColorVars(dotWrap, stage?.customHex || '');
+  patchAttr(
+    dotWrap,
+    'title',
+    hasTps ? `${t('ovMetric.tps')} ${formatSpeedMetric(tps, ' tok/s')}` : null
+  );
+}
+
 export function buildFallbackRunningConversations(
   data,
   { agents = [], aggregated = null, latestTokPerSec = undefined, contextUsedPct = undefined } = {}
@@ -100,6 +122,10 @@ export function buildFallbackRunningConversations(
     resolveAgentContextUsedPct(mainAgent) ??
     resolveAgentContextUsedPct(activeConv) ??
     contextUsedPct;
+  const resolvedMainTps =
+    latestTokPerSec !== undefined
+      ? latestTokPerSec
+      : (aggregated?.latestTokPerSec ?? activeConv.latestTokPerSec);
   const childAgents = (agents || []).filter((a) => !a.isMain);
   const swarmChildren = childAgents.filter((a) => a.agentKind === 'swarm_worker');
   const sideChildren = childAgents.filter(
@@ -161,7 +187,7 @@ export function buildFallbackRunningConversations(
       runningSubagentCount: runningChildren.length,
       runningSwarmCount,
       runningSideQuestionCount,
-      ...(latestTokPerSec !== undefined ? { latestTokPerSec } : {}),
+      ...(resolvedMainTps !== undefined ? { latestTokPerSec: resolvedMainTps } : {}),
       ...(resolvedMainCtxPct !== undefined ? { contextUsedPct: resolvedMainCtxPct } : {}),
       subagents: childAgents.map((s, idx) => {
         const isSwarmW = s.agentKind === 'swarm_worker';
@@ -378,13 +404,6 @@ export const LiveActivityWidget = defineComponent({
             text: t('multi.hereTag'),
           })
         : null;
-      const metricsEl = showSessionExtras
-        ? h('span', {
-            className: 'wm-task-metrics text-mono',
-            hidden: true,
-            text: '',
-          })
-        : null;
       const subToggleLabel = h('span', {
         className: 'live-sub-toggle-label',
         text: t('live.subToggleIdle', { total: 0 }),
@@ -414,19 +433,8 @@ export const LiveActivityWidget = defineComponent({
       ]);
       const headerEl = h('div', { className: 'live-task-header' }, [
         titleWrapEl,
-        h(
-          'div',
-          { className: 'live-task-header-right' },
-          showSessionExtras ? [elapsedEl] : [subToggleBtn, elapsedEl]
-        ),
+        h('div', { className: 'live-task-header-right' }, [subToggleBtn, elapsedEl]),
       ]);
-
-      const metaRowEl = showSessionExtras
-        ? h('div', { className: 'live-task-meta-row', hidden: true }, [
-            metricsEl,
-            subToggleBtn,
-          ])
-        : null;
 
       const mainCtxRing = createLiveMiniContextRing();
       const mainBadge = h('span', {
@@ -500,7 +508,6 @@ export const LiveActivityWidget = defineComponent({
         headerEl,
         mainRowEl,
         stepsBoxEl,
-        ...(metaRowEl ? [metaRowEl] : []),
         subScroll.el,
       ]);
 
@@ -511,11 +518,10 @@ export const LiveActivityWidget = defineComponent({
           headerEl,
           titleWrapEl,
           mainRowEl,
+          dotWrap,
           dotIcon,
           titleEl,
           hereTagEl,
-          metricsEl,
-          metaRowEl,
           subToggleBtn,
           subToggleLabel,
           subToggleChevron,
@@ -639,7 +645,10 @@ export const LiveActivityWidget = defineComponent({
           }
         : resolveEffectiveModuleConfigs(widgetMode, effSettings).live_tasks;
       const stageSig = effSettings?.metricStageRules
-        ? JSON.stringify(effSettings.metricStageRules.context || '')
+        ? JSON.stringify([
+            effSettings.metricStageRules.context || '',
+            effSettings.metricStageRules.speed || '',
+          ])
         : '';
       const liveCfgSig = `${liveCfg.showTitle !== false}:${liveCfg.showTimer !== false}:${liveCfg.showMainAction !== false}:${liveCfg.showTaskSteps !== false}:${liveCfg.showSubagents !== false}`;
 
@@ -702,6 +711,11 @@ export const LiveActivityWidget = defineComponent({
             'is-compacting': isCompacting,
           });
           patchClasses(refs.dotIcon, { 'is-pulsing': true });
+          patchLiveSpeedDot(refs.dotWrap, item.latestTokPerSec, {
+            isWaiting,
+            isCompacting,
+            settings: effSettings,
+          });
 
           const showTitle = liveCfg.showTitle !== false;
           const showTimer = liveCfg.showTimer !== false;
@@ -733,8 +747,7 @@ export const LiveActivityWidget = defineComponent({
             };
           }
 
-          let hasExtrasMetrics = false;
-          if (showSessionExtras && refs.hereTagEl && refs.metricsEl) {
+          if (showSessionExtras && refs.hereTagEl) {
             const isHere =
               Boolean(hostRouteLower) &&
               (String(item.cascadeId || '').toLowerCase() === hostRouteLower ||
@@ -743,28 +756,9 @@ export const LiveActivityWidget = defineComponent({
                 ));
             patchText(refs.hereTagEl, t('multi.hereTag'));
             patchAttr(refs.hereTagEl, 'hidden', !isHere);
-
-            const metricParts = [];
-            if (Number.isFinite(item.latestTokPerSec) && item.latestTokPerSec > 0) {
-              metricParts.push(
-                `${item.latestTokPerSec >= 100 ? Math.round(item.latestTokPerSec) : item.latestTokPerSec.toFixed(1)} t/s`
-              );
-            }
-            if (item.contextUsedPct != null && Number.isFinite(Number(item.contextUsedPct))) {
-              metricParts.push(`${Math.round(Number(item.contextUsedPct))}%`);
-            }
-            const metricsStr = metricParts.join(' · ');
-            hasExtrasMetrics = Boolean(metricsStr);
-            patchAttr(refs.metricsEl, 'hidden', !metricsStr);
-            if (metricsStr) {
-              patchText(refs.metricsEl, metricsStr);
-            }
           }
 
           const subCount = Number(item.subagentCount || item.subagents?.length || 0);
-          if (refs.metaRowEl) {
-            patchAttr(refs.metaRowEl, 'hidden', !hasExtrasMetrics && subCount === 0);
-          }
           const swarmCount = Number(
             item.swarmCount ??
               (item.subagents || []).filter((s) => s?.agentKind === 'swarm_worker').length

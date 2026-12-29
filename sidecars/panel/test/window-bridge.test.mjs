@@ -1437,8 +1437,11 @@ test('Compiled app.js mounts dual Shadow DOM hosts, tracks /c/<uuid> routes, pro
     assert.equal(liveTaskCard.querySelector('.badge-main').hasAttribute('hidden'), false, 'Session with subagents shows 主 badge');
     assert.equal(liveTaskCard.querySelector('.live-activity-phase').textContent, '执行命令');
     assert.equal(liveTaskCard.querySelector('.live-activity-progress').textContent, '1/2', 'Activity progress pill renders without square brackets');
-    assert.equal(liveTaskCard.querySelector('.live-task-header-right .wm-task-metrics'), null, 'Metrics moved out of header row to prevent title crowding');
-    assert.equal(liveTaskCard.querySelector('.live-task-meta-row .wm-task-metrics')?.textContent, '64.2 t/s · 48%');
+    assert.equal(liveTaskCard.querySelector('.live-task-meta-row'), null, 'Redundant metrics row removed in favor of context ring + speed-colored pulse dot');
+    assert.equal(liveTaskCard.querySelector('.wm-task-metrics'), null);
+    assert.ok(liveTaskCard.querySelector('.live-task-header-right .live-sub-toggle'), 'Subagent toggle unified in header right');
+    assert.equal(liveTaskCard.querySelector('.live-activity-dot').classList.contains('tone-good'), true);
+    assert.equal(liveTaskCard.querySelector('.live-activity-dot').getAttribute('title'), '输出速度 64.2 tok/s');
     assert.equal(liveTaskCard.querySelector('.live-sub-list').hasAttribute('hidden'), false, 'Active subagents auto-expanded');
     assert.equal(liveTaskCard.querySelector('.live-sub-role').textContent, 'Auth Researcher');
     assert.equal(soloTaskCard.querySelector('.live-task-title').textContent, 'Solo Refactor Task');

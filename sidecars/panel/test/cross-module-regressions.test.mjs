@@ -1398,7 +1398,12 @@ const { createSessionLineChart } = await import('../src/components/charts/Sessio
     });
     assert.equal(controlledLive.el.querySelector('.live-sub-list').hasAttribute('hidden'), false);
     assert.equal(controlledLive.el.querySelector('.wm-session-tag.is-here').hasAttribute('hidden'), false);
-    assert.equal(controlledLive.el.querySelector('.wm-task-metrics').textContent, '82.4 t/s · 44%');
+    assert.equal(controlledLive.el.querySelector('.live-task-meta-row'), null);
+    assert.equal(controlledLive.el.querySelector('.wm-task-metrics'), null);
+    const ctrlDot = controlledLive.el.querySelector('.live-activity-dot');
+    assert.equal(ctrlDot.classList.contains('tone-good'), false, 'Waiting-approval dot keeps waiting color priority over speed tone');
+    assert.equal(ctrlDot.getAttribute('title'), 'Output Speed 82.4 tok/s');
+    assert.ok(controlledLive.el.querySelector('.live-task-header-right .live-sub-toggle'));
     assert.equal(/[\u4e00-\u9fff]/.test(controlledLive.el.textContent), false);
     controlledLive.el.querySelector('.live-task-title').onclick({});
     assert.equal(selectedCid, 'conv-en-ctrl');
@@ -2851,11 +2856,14 @@ test('Running sessions 3-way mode, update_steps forwarding/UI, bracketless progr
     assert.match(subSummaryText, /读取文件 2\/3 · overlay\.css/);
     assert.equal(subSummaryText.includes('['), false);
 
-    // Compact header keeps metrics + subagent toggle in secondary .live-task-meta-row
-    assert.equal(card.querySelector('.live-task-header-right').querySelector('.wm-task-metrics'), null);
-    assert.equal(card.querySelector('.live-task-header-right').querySelector('.live-sub-toggle'), null);
-    assert.equal(card.querySelector('.live-task-meta-row .wm-task-metrics').textContent, '88.4 t/s · 41%');
-    assert.ok(card.querySelector('.live-task-meta-row .live-sub-toggle'));
+    // Unified 2-row card removes .live-task-meta-row, keeps subagent toggle in header right,
+    // and maps TPS stage color + exact tooltip onto the leading pulse dot.
+    assert.equal(card.querySelector('.live-task-meta-row'), null);
+    assert.equal(card.querySelector('.wm-task-metrics'), null);
+    assert.ok(card.querySelector('.live-task-header-right .live-sub-toggle'));
+    const speedDot = card.querySelector('.live-activity-dot');
+    assert.equal(speedDot.classList.contains('tone-good'), true);
+    assert.equal(speedDot.getAttribute('title'), '输出速度 88.4 tok/s');
 
     // Expandable .live-steps-box
     const stepsBox = card.querySelector('.live-steps-box');
