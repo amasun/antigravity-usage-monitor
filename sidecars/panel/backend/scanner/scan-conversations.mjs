@@ -786,11 +786,11 @@ export async function enumerateAndSyncConversations({
     const needsAnomalyUpgrade =
       Number(cached.anomalyTelemetry || 0) < 2 &&
       (Boolean(reqLower) || cached.rawStepCount != null || conv.inSummaries);
+    const coldStaticBdFlag = cached._coldSteps ? cached._stepFlags?.hasStaticContextBreakdownWithoutDetails : undefined;
     const needsContextDetailsUpgrade =
-      Number(cached.contextDetailsTelemetry || 0) < 1 &&
-      !cached.offlineTranscriptFallback &&
-      hasLiveBacking &&
-      hasStaticContextBreakdownWithoutDetails(cached);
+      isSelectedFamily && Number(cached.contextDetailsTelemetry || 0) < 1 && !cached.offlineTranscriptFallback && hasLiveBacking &&
+      (typeof coldStaticBdFlag === 'boolean' ? coldStaticBdFlag : hasStaticContextBreakdownWithoutDetails(
+        cached._coldSteps && cached._stepFlags?.hasAnyContextBreakdown ? getHydratedEntry(conv.cascadeId) || cached : cached));
     if (
       (!cached.turnRailTelemetry ||
         !cached.anomalyTelemetry ||

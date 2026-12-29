@@ -614,33 +614,13 @@ function computeEntryQuickContextUsedPct(entry) {
   if (cached && cached.lastStep === lastStep && cached.length === steps.length &&
       cached.rev === entry._accountingRev && cached.flags === entry._stepFlags &&
       cached.cold === entry._coldSteps && cached.context === entry.lastKnownStaticContext) return cached.value;
-  let quickLastStep = lastStep;
-  if (entry?._coldSteps && !lastStep.maxContextBudgetTokens) {
-    let coldLimit = 0;
-    const limitsList = Array.isArray(entry._stepFlags?.modelLimits)
-      ? entry._stepFlags.modelLimits
-      : [];
-    for (let i = 0; i < limitsList.length; i += 1) {
-      const item = limitsList[i];
-      if (item && item[0] === lastStep.modelKey && Number(item[1]) > 0) {
-        coldLimit = Number(item[1]);
-        break;
-      }
-    }
-    if (coldLimit > 0) {
-      quickLastStep = {
-        ...lastStep,
-        maxContextBudgetTokens: coldLimit,
-        reportedContextLimitTokens: coldLimit,
-      };
-    }
-  }
   const pct = extractActiveContextTelemetry(
     steps,
-    quickLastStep,
+    lastStep,
     0,
     0,
-    entry?.lastKnownStaticContext || null
+    entry?.lastKnownStaticContext || null,
+    entry?._coldSteps ? entry?._stepFlags?.modelLimits || null : null
   )?.context?.compactionUsedPct;
   const value = Number.isFinite(Number(pct)) ? Number(pct) : null;
   quickContextCache.set(steps, { lastStep, length: steps.length, rev: entry._accountingRev,
@@ -1173,19 +1153,22 @@ export function buildSlimSparklineSteps(active, maxSteps = MAX_SLIM_SPARKLINE_ST
   while (out.length < maxSteps) {
     let bestListIdx = -1;
     let bestStep = null;
+    let bestProjected = null;
     for (let i = 0; i < lists.length; i += 1) {
-      const cursor = cursors[i];
-      if (cursor >= lists[i].length) continue;
-      const cand = lists[i][cursor];
+      while (cursors[i] < lists[i].length && !projectSparklineStep(lists[i][cursors[i]])) {
+        cursors[i] += 1;
+      }
+      if (cursors[i] >= lists[i].length) continue;
+      const cand = lists[i][cursors[i]];
       if (bestListIdx < 0 || isSparklineSourceStepNewer(cand, bestStep)) {
         bestListIdx = i;
         bestStep = cand;
+        bestProjected = projectSparklineStep(cand);
       }
     }
     if (bestListIdx < 0) break;
     cursors[bestListIdx] += 1;
-    const projected = projectSparklineStep(bestStep);
-    if (projected) out.push(projected);
+    if (bestProjected) out.push(bestProjected);
   }
   return out;
 }

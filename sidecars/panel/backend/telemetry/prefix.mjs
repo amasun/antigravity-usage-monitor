@@ -215,3 +215,216 @@ export function assignFamilyTurns(mainStepsForFamily, allCombinedEnrichedSteps, 
   }
   return byStep;
 }
+
+const LARGE_SWARM_SLIM_HYDRATE_THRESHOLD = 48;
+const LARGE_SWARM_RECENT_HYDRATE_LIMIT = 24;
+const MAX_STORE_HOT_SESSION_CAP = 256;
+const LARGE_SWARM_LRU_HEADROOM = 16;
+
+export function isNewerOrderedStep(a, b) {
+  if (!b) return true;
+  const am = a?.createdAtMs || 0;
+  const bm = b?.createdAtMs || 0;
+  if (am !== bm) return am > bm;
+  const ai = a?.agentIndex || 0;
+  const bi = b?.agentIndex || 0;
+  if (ai !== bi) return ai > bi;
+  return (a?.stepIndex || 0) > (b?.stepIndex || 0);
+}
+
+function isValidTtftStep(st) {
+  const v = st?.ttftSec;
+  return v != null && Number.isFinite(Number(v)) && Number(v) >= 0;
+}
+
+function isValidTokPerSecStep(st) {
+  if (!st || st.isCompactionStep || st.isImageGenStep || st.isReverted || st.isFailedAttemptStep) {
+    return false;
+  }
+  const v = st.tokPerSec;
+  return v != null && Number.isFinite(Number(v)) && Number(v) > 0;
+}
+
+export function summarizeAgentOrderedSteps(steps) {
+  let maxOrderedStep = null;
+  let latestTtftStep = null;
+  let latestTpsStep = null;
+  if (!Array.isArray(steps) || steps.length === 0) {
+    return { maxOrderedStep, latestTtftStep, latestTpsStep };
+  }
+  for (let i = steps.length - 1; i >= 0; i -= 1) {
+    const st = steps[i];
+    if (!st) continue;
+    if (!maxOrderedStep || isNewerOrderedStep(st, maxOrderedStep)) maxOrderedStep = st;
+    if (isValidTtftStep(st) && (!latestTtftStep || isNewerOrderedStep(st, latestTtftStep))) {
+      latestTtftStep = st;
+    }
+    if (isValidTokPerSecStep(st) && (!latestTpsStep || isNewerOrderedStep(st, latestTpsStep))) {
+      latestTpsStep = st;
+    }
+  }
+  return { maxOrderedStep, latestTtftStep, latestTpsStep };
+}
+
+function hasSparklineMetric(st) {
+  if (!st || typeof st !== 'object') return false;
+  if (Number.isFinite(Number(st.tokPerSec)) && Number(st.tokPerSec) > 0) return true;
+  if (Number.isFinite(Number(st.streamTokPerSec)) && Number(st.streamTokPerSec) > 0) return true;
+  if (st.ttftSec != null && Number.isFinite(Number(st.ttftSec)) && Number(st.ttftSec) >= 0) return true;
+  if (st.costUsd != null && Number.isFinite(Number(st.costUsd)) && Number(st.costUsd) >= 0) return true;
+  if (st.cacheHitPct != null && Number.isFinite(Number(st.cacheHitPct)) && Number(st.cacheHitPct) >= 0) return true;
+  if (Number.isFinite(Number(st.contextTokens)) && Number(st.contextTokens) > 0) return true;
+  if (Number.isFinite(Number(st.inputTokens)) && Number(st.inputTokens) > 0) return true;
+  if (Number.isFinite(Number(st.cacheReadTokens)) && Number(st.cacheReadTokens) > 0) return true;
+  if (Number.isFinite(Number(st.outputTokens)) && Number(st.outputTokens) > 0) return true;
+  return false;
+}
+
+export function sliceRecentSparklineSteps(steps, maxValid = 64) {
+  if (!Array.isArray(steps) || steps.length === 0 || maxValid <= 0) return [];
+  const out = [];
+  for (let i = steps.length - 1; i >= 0 && out.length < maxValid; i -= 1) {
+    const st = steps[i];
+    if (hasSparklineMetric(st)) out.push(st);
+  }
+  return out;
+}
+
+export function resolveColdStepContextLimit(stepFlags, modelKey) {
+  if (!modelKey) return 0;
+  const limitsList = Array.isArray(stepFlags?.modelLimits) ? stepFlags.modelLimits : [];
+  for (let i = 0; i < limitsList.length; i += 1) {
+    const item = limitsList[i];
+    if (item && item[0] === modelKey && Number(item[1]) > 0) return Number(item[1]);
+  }
+  return 0;
+}
+
+export function summarizeStepAnomalies(steps, { newestFirst = false } = {}) {
+  if (!Array.isArray(steps) || steps.length === 0) {
+    return { sessionAnomalyCount: 0, latestAnomaly: null };
+  }
+  let sessionAnomalyCount = 0;
+  for (let i = 0; i < steps.length; i += 1) {
+    const n = Number(steps[i]?.anomaly?.count || 0);
+    if (n > 0) sessionAnomalyCount += n;
+  }
+  const latestStep = newestFirst ? steps[0] : steps[steps.length - 1];
+  return { sessionAnomalyCount, latestAnomaly: latestStep?.anomaly || null };
+}
+
+/**
+ * 为大 Swarm 选择需要从 SQLite 水合完整 `detail_json` 的子代理集合，并按需扩容热缓存。
+ */
+export function selectSwarmSubagentHydrationSet(
+  subagentSummaries,
+  cacheStore,
+  { omitSteps = false, lookupEntry = null } = {}
+) {
+  const subs = Array.isArray(subagentSummaries) ? subagentSummaries : [];
+  if (subs.length === 0) return null;
+
+  const canExpand = typeof cacheStore?.ensureHotSessionCapacity === 'function';
+  const currentLimit =
+    typeof cacheStore?.getHotSessionLimit === 'function'
+      ? Math.max(1, Number(cacheStore.getHotSessionLimit()) || 64)
+      : 64;
+  const maxStoreCap = canExpand ? Math.max(currentLimit, MAX_STORE_HOT_SESSION_CAP) : currentLimit;
+  const lruHeadroom = Math.min(LARGE_SWARM_LRU_HEADROOM, Math.floor(Math.max(0, maxStoreCap) / 4));
+  const maxHydratableSubs = Math.max(0, maxStoreCap - 1 - lruHeadroom);
+
+  const needsSelectiveHydration =
+    subs.length > maxHydratableSubs ||
+    (Boolean(omitSteps) && subs.length > LARGE_SWARM_SLIM_HYDRATE_THRESHOLD);
+
+  if (!needsSelectiveHydration) {
+    const requiredHotSessions = subs.length + 1 + lruHeadroom;
+    if (requiredHotSessions > currentLimit && canExpand) {
+      cacheStore.ensureHotSessionCapacity(Math.min(maxStoreCap, requiredHotSessions));
+    }
+    return null;
+  }
+
+  const readRawEntry =
+    typeof lookupEntry === 'function'
+      ? lookupEntry
+      : (cid) =>
+          cacheStore?.getCachedTrajectoryEntryByLower?.(cid)?.entry ||
+          cacheStore?.getCachedTrajectory?.(cid) ||
+          null;
+
+  const runningMainline = [];
+  const runningSide = [];
+  const idleMainlineWithSteps = [];
+  const idleSideWithSteps = [];
+  let hasRunningWithRealSteps = false;
+
+  for (let i = 0; i < subs.length; i += 1) {
+    const subSum = subs[i];
+    const cidLower = String(subSum?.cascadeId || '').toLowerCase();
+    if (!cidLower) continue;
+    const cachedRaw = readRawEntry(subSum.cascadeId);
+    const isSideQ = Boolean(
+      subSum?.isSideQuestion ||
+        cachedRaw?.isSideQuestion ||
+        subSum?.subagentSpec?.typeName === 'side_question' ||
+        cachedRaw?.subagentSpec?.typeName === 'side_question'
+    );
+    const cachedSteps = Array.isArray(cachedRaw?.steps) ? cachedRaw.steps : null;
+    const lastStepMs =
+      cachedSteps && cachedSteps.length > 0
+        ? Number(cachedSteps[cachedSteps.length - 1]?.createdAtMs || 0)
+        : 0;
+    const modMs = lastStepMs || Number(subSum?.lastModifiedMs || cachedRaw?.lastModifiedMs || 0);
+    const hasRealSteps = cachedSteps
+      ? cachedSteps.some((st) => st && !st.isFailedAttemptStep)
+      : Number(subSum?.stepCount || 0) > 0;
+
+    if (subSum?.status === 'CASCADE_RUN_STATUS_RUNNING') {
+      if (hasRealSteps) hasRunningWithRealSteps = true;
+      (isSideQ ? runningSide : runningMainline).push({ cidLower, modMs });
+    } else if (hasRealSteps) {
+      (isSideQ ? idleSideWithSteps : idleMainlineWithSteps).push({ cidLower, modMs });
+    }
+  }
+
+  const byModDesc = (a, b) => b.modMs - a.modMs;
+  runningMainline.sort(byModDesc);
+  runningSide.sort(byModDesc);
+  idleMainlineWithSteps.sort(byModDesc);
+  idleSideWithSteps.sort(byModDesc);
+
+  const runningTotal = runningMainline.length + runningSide.length;
+  const targetMax = omitSteps
+    ? Math.min(maxHydratableSubs, runningTotal + LARGE_SWARM_RECENT_HYDRATE_LIMIT)
+    : maxHydratableSubs;
+
+  const hydrateSet = new Set();
+  const addFrom = (list) => {
+    for (let i = 0; i < list.length && hydrateSet.size < targetMax; i += 1) {
+      hydrateSet.add(list[i].cidLower);
+    }
+  };
+  addFrom(runningMainline);
+  addFrom(runningSide);
+  // 优先保障主线上下文代理（idleMainlineWithSteps[0]）与无有效运行代理时的最新测速代理获得水合
+  if (idleMainlineWithSteps.length > 0 && hydrateSet.size < targetMax) {
+    hydrateSet.add(idleMainlineWithSteps[0].cidLower);
+  }
+  if (
+    !hasRunningWithRealSteps &&
+    idleSideWithSteps.length > 0 &&
+    (idleMainlineWithSteps.length === 0 || idleSideWithSteps[0].modMs > idleMainlineWithSteps[0].modMs) &&
+    hydrateSet.size < targetMax
+  ) {
+    hydrateSet.add(idleSideWithSteps[0].cidLower);
+  }
+  addFrom(idleMainlineWithSteps);
+  addFrom(idleSideWithSteps);
+
+  const requiredHotSessions = hydrateSet.size + 1 + lruHeadroom;
+  if (requiredHotSessions > currentLimit && canExpand) {
+    cacheStore.ensureHotSessionCapacity(Math.min(maxStoreCap, requiredHotSessions));
+  }
+  return hydrateSet;
+}

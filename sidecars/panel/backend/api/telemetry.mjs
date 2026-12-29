@@ -1022,12 +1022,16 @@ export async function executeTelemetryAction(data, opts = {}) {
       ? rawScope
       : '';
   const rawPool = typeof data?.pool === 'string' ? data.pool.trim().slice(0, 48) : '';
+  const isScopedConsumptionReq = scope === 'consumption' || scope === 'consumption-presets';
+  const omitStepsReq =
+    !isScopedConsumptionReq && (data?.includeSteps === '0' || data?.includeSteps === false);
   const filterOpts = {
     range: data?.range || 'all',
     ...(rawPool ? { pool: rawPool } : {}),
     startMs: sanitizePositiveFiniteMs(data?.startMs),
     endMs: sanitizePositiveFiniteMs(data?.endMs),
     ...(scope ? { scope } : {}),
+    ...(omitStepsReq ? { omitSteps: true } : {}),
     ...(!epCtx.isTrueRemote &&
     (scope === '' || scope === 'conversation' || isLocalBackgroundRebuildActive())
       ? { progressiveLocalSync: true }

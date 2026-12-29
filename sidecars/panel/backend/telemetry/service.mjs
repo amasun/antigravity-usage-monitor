@@ -50,6 +50,7 @@ import {
   clearConversationAssemblyMemo,
   deleteConversationAssembliesByPrefix,
 } from './agents.mjs';
+import { summarizeStepAnomalies } from './prefix.mjs';
 import { buildKnownUpstreamModelMap, findTrajectoryCacheEntry } from './steps.mjs';
 import { buildOfficialQuotaPools, selectVisibleQuotaPools } from '../quota/pools.mjs';
 import {
@@ -580,6 +581,7 @@ export async function buildTelemetryPayloadInternal(
     accountScope,
     endpointId,
     cacheStore,
+    omitSteps: Boolean(filterOpts?.omitSteps),
   });
 
   // 4. 识别当前活跃会话家族绑定的模型池（与 quota/pools.mjs 保持一致，将 Other 第三方模型归入 Claude & GPT）
@@ -1070,17 +1072,20 @@ export function buildCliStatusSnapshot(finalPayload, updatedAtMs = Date.now()) {
   const runningList = Array.isArray(finalPayload?.runningConversations)
     ? finalPayload.runningConversations
     : [];
-  const activeSteps = Array.isArray(ac.recentSteps) ? ac.recentSteps : [];
-  let sessionAnomalyCount = 0;
+  const hasExplicitCount =
+    typeof ac.sessionAnomalyCount === 'number' &&
+    Number.isFinite(ac.sessionAnomalyCount) &&
+    ac.sessionAnomalyCount >= 0;
+  const fallbackAnomalies =
+    !hasExplicitCount || ac.latestAnomaly === undefined
+      ? summarizeStepAnomalies(ac.recentSteps, { newestFirst: true })
+      : null;
+  const sessionAnomalyCount = hasExplicitCount
+    ? ac.sessionAnomalyCount
+    : fallbackAnomalies.sessionAnomalyCount;
+  const lastStepAnomaly =
+    ac.latestAnomaly !== undefined ? ac.latestAnomaly : fallbackAnomalies.latestAnomaly;
   let latestAnomaly = null;
-  for (let i = 0; i < activeSteps.length; i += 1) {
-    const a = activeSteps[i]?.anomaly;
-    if (a && Number(a.count) > 0) {
-      sessionAnomalyCount += Number(a.count);
-    }
-  }
-  // ac.recentSteps 按倒序排列（最新步在索引 0）
-  const lastStepAnomaly = activeSteps.length > 0 ? activeSteps[0]?.anomaly : null;
   if (lastStepAnomaly && Number(lastStepAnomaly.count) > 0) {
     latestAnomaly = {
       primaryKind: String(lastStepAnomaly.primaryKind || 'error'),
@@ -1151,46 +1156,32 @@ export function buildTelemetryPayload(
   if (!forceQuotaRefresh) {
     if (filterOpts?.scope === 'conversation') {
       const convPayload = tryBuildFastConversationPayload(requestedConvId, filterOpts);
-      if (convPayload) {
-        return Promise.resolve(convPayload);
-      }
+      if (convPayload) return Promise.resolve(convPayload);
     }
     if (filterOpts?.scope === 'consumption-presets') {
       const presetsPayload = tryBuildConsumptionPresetsPayload(filterOpts, requestedConvId);
-      if (presetsPayload) {
-        return Promise.resolve(presetsPayload);
-      }
+      if (presetsPayload) return Promise.resolve(presetsPayload);
       const key = `${endpointKey}::${requestedConvId || '__auto__'}::presets-cold`;
-      if (inFlightRequests.has(key)) {
-        return inFlightRequests.get(key);
-      }
+      if (inFlightRequests.has(key)) return inFlightRequests.get(key);
       const coldFilterOpts = filterOpts?.endpoint
         ? { range: 'today', endpoint: filterOpts.endpoint }
         : { range: 'today' };
       const p = buildTelemetryPayloadInternal(requestedConvId, false, coldFilterOpts)
         .then(() => tryBuildConsumptionPresetsPayload(filterOpts, requestedConvId))
-        .finally(() => {
-          if (inFlightRequests.get(key) === p) inFlightRequests.delete(key);
-        });
+        .finally(() => { if (inFlightRequests.get(key) === p) inFlightRequests.delete(key); });
       inFlightRequests.set(key, p);
       return p;
     }
     if (filterOpts?.scope === 'consumption') {
       const litePayload = tryBuildFastConsumptionPayload(filterOpts, requestedConvId);
-      if (litePayload) {
-        return Promise.resolve(litePayload);
-      }
+      if (litePayload) return Promise.resolve(litePayload);
     }
   }
-  const rangeSig = `${filterOpts.range || 'all'}:${filterOpts.pool || 'all'}:${filterOpts.startMs || 0}:${filterOpts.endMs || 0}`;
+  const rangeSig = `${filterOpts.range || 'all'}:${filterOpts.pool || 'all'}:${filterOpts.startMs || 0}:${filterOpts.endMs || 0}:${filterOpts.omitSteps ? 'slim' : 'full'}`;
   const key = `${endpointKey}::${requestedConvId || '__auto__'}::${forceQuotaRefresh ? 'force' : 'normal'}::${rangeSig}`;
-  if (inFlightRequests.has(key)) {
-    return inFlightRequests.get(key);
-  }
+  if (inFlightRequests.has(key)) return inFlightRequests.get(key);
   const p = buildTelemetryPayloadInternal(requestedConvId, forceQuotaRefresh, filterOpts).finally(
-    () => {
-      if (inFlightRequests.get(key) === p) inFlightRequests.delete(key);
-    }
+    () => { if (inFlightRequests.get(key) === p) inFlightRequests.delete(key); }
   );
   inFlightRequests.set(key, p);
   return p;

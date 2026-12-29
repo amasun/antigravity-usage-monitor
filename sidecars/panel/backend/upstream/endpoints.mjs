@@ -441,6 +441,9 @@ export function getEndpointCacheStore(endpointOrId = null) {
     closeSqliteConnection: closeTrajectoryCacheConnection,
     getDirtySessionCount: () => localStore.getDirtySessionCount(),
     getHotSessionCount: () => localStore.getHotSessionCount(),
+    getHotSessionLimit: () => localStore.getHotSessionLimit(),
+    ensureHotSessionCapacity: (minLimit) => localStore.ensureHotSessionCapacity(minLimit),
+    touchHotEntry: (cid) => localStore.touchHotEntry(cid),
     isConversationCold: (cid) => localStore.isConversationCold(cid),
     clearCache: clearRuntimeCaches,
   };
