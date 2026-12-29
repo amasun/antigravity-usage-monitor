@@ -665,6 +665,7 @@ export const I18N_MESSAGES_ZH_TW = Object.freeze({
   "settings.smgr.sourceDesktop": "Desktop",
   "settings.smgr.sourceCli": "CLI",
   "settings.smgr.sourceIde": "舊版 IDE",
+  "settings.smgr.sourceCloud": "Cloud",
   "settings.smgr.runningDotTitle": "該用戶端目前正在執行（僅供唯讀檢視，關閉後即可刪除）",
   "settings.smgr.runningDotOnlineTitle": "該用戶端目前正在執行，已啟用官方 API 線上刪除一般工作階段",
   "settings.smgr.guardNotice": "偵測到執行中的用戶端（{clients}）：對應工作階段目前為唯讀。若要刪除 Desktop App 工作階段，請先結束 App 後在獨立 Web 模式下操作。",

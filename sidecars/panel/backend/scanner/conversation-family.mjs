@@ -23,6 +23,7 @@ import {
   needsWakeupTurnRefresh,
   sanitizeSubagentSpec,
 } from './trajectory-steps.mjs';
+import { isCloudSubagentKilledByParent } from './cloud-trajectory.mjs';
 import { hasMissingStepFields } from './trajectory-refresh.mjs';
 import { isParkedOnSwarmWait, parseSwarmWorkerRole } from '../metrics/activity.mjs';
 import { readTranscriptTailSteps } from './transcript-recovery.mjs';
@@ -115,6 +116,15 @@ export function createParentSubagentReconciler({
           parentConv.parentConversationId ||
           parentId
         ).toLowerCase();
+        const rootConv = byLowerId.get(rootId) || null;
+        const rootCached = rootConv ? getEntry(rootConv.cascadeId) : null;
+        const parentRunning = Boolean(
+          parentConv.status === 'CASCADE_RUN_STATUS_RUNNING' ||
+            rootConv?.status === 'CASCADE_RUN_STATUS_RUNNING'
+        );
+        const parentFetchedThisPoll = Boolean(
+          attemptedFetchIds.has(parentId) || (rootId && attemptedFetchIds.has(rootId))
+        );
 
         for (const ref of refs) {
           const subCid = String(ref?.cascadeId || '').trim().toLowerCase();
@@ -151,12 +161,32 @@ export function createParentSubagentReconciler({
             );
             const lastStepMs = subCached?.steps?.[subCached.steps.length - 1]?.createdAtMs || 0;
             const stepCount = Number(subCached?.steps?.length || 0);
+            const subIsCloud = Boolean(!isRemote && (parentConv.isCloud || subCached?.isCloud));
+            const subSpec = mergeSubagentSpecs(ref, subCached?.subagentSpec);
+            const subKilledByParent =
+              subIsCloud &&
+              isCloudSubagentKilledByParent(
+                {
+                  cascadeId: canonSubId,
+                  title: ref.role || subCached?.title || canonSubId.slice(0, 8),
+                  subagentSpec: subSpec,
+                  agentScriptName: subCached?.agentScriptName || '',
+                  createdTimeMs: ref.createdTimeMs || subCached?.createdTimeMs || 0,
+                },
+                subCached,
+                parentCached,
+                rootCached
+              );
             subConv = {
               cascadeId: canonSubId,
               title: ref.role || subCached?.title || canonSubId.slice(0, 8),
               stepCount,
               rawStepCount: stepCount,
-              status: 'IDLE',
+              status:
+                subIsCloud && !subKilledByParent && (subCached?.wasRunning || parentRunning)
+                  ? 'CASCADE_RUN_STATUS_RUNNING'
+                  : 'IDLE',
+              ...(subKilledByParent ? { killed: true } : {}),
               lastModifiedTime: '',
               lastModifiedMs: Math.max(
                 subCached?.lastModifiedMs || 0,
@@ -170,14 +200,17 @@ export function createParentSubagentReconciler({
               fallbackDiskSig: subFallbackInfo?.sig || '',
               appSource: isRemote
                 ? 'ssh'
-                : inferAppSourceFromSummary('', subDiskFiles, subCached?.appSource || 'standalone'),
+                : subIsCloud
+                  ? 'cloud'
+                  : inferAppSourceFromSummary('', subDiskFiles, subCached?.appSource || 'standalone'),
+              ...(subIsCloud ? { isCloud: true, parentIsRunning: parentRunning } : {}),
               inSummaries: false,
               needsInitialLoad: !subCached,
               isSubagent: true,
               isSideQuestion: false,
               parentConversationId: parentId,
               rootConversationId: rootId,
-              subagentSpec: mergeSubagentSpecs(ref, subCached?.subagentSpec),
+              subagentSpec: subSpec,
               agentScriptName: subCached?.agentScriptName || '',
               createdTimeMs: ref.createdTimeMs || subCached?.createdTimeMs || 0,
               spawnOrder: Number.isFinite(ref.spawnOrder) ? ref.spawnOrder : null,
@@ -187,6 +220,10 @@ export function createParentSubagentReconciler({
             byLowerId.set(subCid, subConv);
           } else {
             subConv.isSubagent = true;
+            if (!isRemote && parentConv.isCloud && !subConv.isCloud) {
+              subConv.isCloud = true;
+              subConv.appSource = 'cloud';
+            }
             subConv.parentConversationId = subConv.parentConversationId || parentId;
             subConv.rootConversationId = subConv.rootConversationId || rootId;
             subConv.subagentSpec = mergeSubagentSpecs(subConv.subagentSpec, ref);
@@ -198,6 +235,12 @@ export function createParentSubagentReconciler({
             }
             if (Array.isArray(subCached?.steps)) {
               subConv.stepCount = countBillableStepsCached(subCached.steps);
+            }
+            if (!isRemote && subConv.isCloud && !subConv.inSummaries && !subConv.dbPath) {
+              subConv.parentIsRunning = parentRunning;
+              if (isCloudSubagentKilledByParent(subConv, subCached, parentCached, rootCached)) {
+                subConv.killed = true;
+              }
             }
           }
 
@@ -219,8 +262,19 @@ export function createParentSubagentReconciler({
             )
               .trim()
               .toLowerCase() === 'image-generator';
+          const needsActiveCloudSubRefresh = Boolean(
+            !isRemote &&
+              subConv.isCloud &&
+              !subConv.inSummaries &&
+              !subConv.dbPath &&
+              !attemptedFetchIds.has(subCid) &&
+              ((!subConv.killed &&
+                (parentRunning || Boolean(existingSubCache?.wasRunning) || parentFetchedThisPoll)) ||
+                (subConv.killed && existingSubCache && !existingSubCache.killed))
+          );
           const hasValidSubCache =
             existingSubCache &&
+            !needsActiveCloudSubRefresh &&
             !canUpgradeOfflineSub &&
             String(existingSubCache.signature || '').startsWith(
               subConv.dbPath && sqliteAvailable
@@ -238,6 +292,9 @@ export function createParentSubagentReconciler({
 
           if (hasValidSubCache) {
             const updatedMetadata = {};
+            if (subConv.killed && !existingSubCache.killed) {
+              updatedMetadata.killed = true;
+            }
             if (existingSubCache.parentConversationId !== subConv.parentConversationId) {
               updatedMetadata.parentConversationId = subConv.parentConversationId;
             }
@@ -379,7 +436,7 @@ export async function finalizeScannerConversations({
           const parkedByCache =
             Boolean(cachedConv?.parkedOnSwarmWait) &&
             cachedConv.signature === buildConvSig(conv);
-          const tailSteps = isRemote ? [] : readTranscriptTailSteps(conv.cascadeId);
+          const tailSteps = isRemote || conv.isCloud ? [] : readTranscriptTailSteps(conv.cascadeId);
           const isParked = tailSteps.length > 0 ? isParkedOnSwarmWait(tailSteps) : parkedByCache;
           if (isParked) {
             conv.status = 'IDLE';
@@ -399,7 +456,7 @@ export async function finalizeScannerConversations({
           true,
           fallbackMs,
           {
-            isRemote,
+            isRemote: isRemote || Boolean(conv.isCloud),
             liveActivityMemoMap: activeLiveActivityMemo,
             fallbackTaskSteps: memoTaskSteps,
           }
@@ -476,7 +533,9 @@ export async function finalizeScannerConversations({
     const isDeferredRoot = deferredCidSet.has(cid);
     const rootCached = getEntry(rootConv.cascadeId);
     const swarmManifest =
-      isRemote || (isDeferredRoot && titleLoopCount > 30) ? null : getPollSwarmManifest(cid);
+      isRemote || rootConv.isCloud || (isDeferredRoot && titleLoopCount > 30)
+        ? null
+        : getPollSwarmManifest(cid);
     const swarmTitle = String(swarmManifest?.title || rootCached?.swarmMeta?.title || '').trim();
     if (swarmTitle) {
       rootConv.swarmTitle = swarmTitle;
@@ -522,7 +581,7 @@ export async function finalizeScannerConversations({
           stepTitleProbeMemo.set(probeKey, { accRev, stepsLen, title: recoveredTitle || '' });
         }
       }
-      if (!recoveredTitle && !isRemote && (!isDeferredRoot || titleLoopCount <= 30)) {
+      if (!recoveredTitle && !isRemote && !rootConv.isCloud && (!isDeferredRoot || titleLoopCount <= 30)) {
         recoveredTitle = probeLocalFallbackTitle(
           cid,
           rootConv.diskMtimeMs || rootConv.lastModifiedMs || 0
@@ -549,21 +608,33 @@ export async function finalizeScannerConversations({
 
     const subs = subagentsByRoot.get(cid) || [];
     const rpcKilledByMember = new Map();
-    const mergeRpcKilled = (killedMap) => {
-      if (!killedMap || typeof killedMap !== 'object') return;
-      for (const [memberKey, killMs] of Object.entries(killedMap)) {
-        const normMember = String(memberKey || '').trim().toLowerCase();
-        if (!normMember) continue;
-        const numMs = Number(killMs || 0);
-        const prevMs = rpcKilledByMember.get(normMember);
-        if (prevMs === undefined || numMs > prevMs) {
-          rpcKilledByMember.set(normMember, numMs);
+    const rpcWorkersByCid = new Map();
+    const mergeRpcSwarmMeta = (swarmMeta) => {
+      if (!swarmMeta || typeof swarmMeta !== 'object') return;
+      if (swarmMeta.killedMembers && typeof swarmMeta.killedMembers === 'object') {
+        for (const [memberKey, killMs] of Object.entries(swarmMeta.killedMembers)) {
+          const normMember = String(memberKey || '').trim().toLowerCase();
+          if (!normMember) continue;
+          const numMs = Number(killMs || 0);
+          const prevMs = rpcKilledByMember.get(normMember);
+          if (prevMs === undefined || numMs > prevMs) {
+            rpcKilledByMember.set(normMember, numMs);
+          }
+        }
+      }
+      if (swarmMeta.workerMembers && typeof swarmMeta.workerMembers === 'object') {
+        for (const [workerCid, memberName] of Object.entries(swarmMeta.workerMembers)) {
+          const normCid = String(workerCid || '').trim().toLowerCase();
+          const cleanName = String(memberName || '').trim();
+          if (normCid && cleanName && !rpcWorkersByCid.has(normCid)) {
+            rpcWorkersByCid.set(normCid, cleanName);
+          }
         }
       }
     };
-    mergeRpcKilled(rootCached?.swarmMeta?.killedMembers);
+    mergeRpcSwarmMeta(rootCached?.swarmMeta);
     for (const s of subs) {
-      mergeRpcKilled(getEntry(s.cascadeId)?.swarmMeta?.killedMembers);
+      mergeRpcSwarmMeta(getEntry(s.cascadeId)?.swarmMeta);
     }
 
     let swarmCount = 0;
@@ -571,12 +642,19 @@ export async function finalizeScannerConversations({
       const subLower = s.cascadeId.toLowerCase();
       const mEntry = swarmManifest?.membersByCid.get(subLower) || null;
       const subCached = getEntry(s.cascadeId);
+      const rpcMemberName =
+        mEntry?.memberName ||
+        rpcWorkersByCid.get(subLower) ||
+        subCached?.swarmMeta?.selfMemberName ||
+        (subCached?.swarmMeta?.isWorkerSteps
+          ? String(s.subagentSpec?.role || subCached?.subagentSpec?.role || s.title || '').trim()
+          : '');
       const parsedSwarm = !s.isSideQuestion
         ? parseSwarmWorkerRole({
             role: s.subagentSpec?.role || subCached?.subagentSpec?.role || '',
             typeName: s.subagentSpec?.typeName || subCached?.subagentSpec?.typeName || '',
             agentScriptName: s.agentScriptName || subCached?.agentScriptName || '',
-            memberName: mEntry?.memberName || '',
+            memberName: rpcMemberName,
           })
         : { isSwarmWorker: false };
       if (parsedSwarm.isSwarmWorker) {

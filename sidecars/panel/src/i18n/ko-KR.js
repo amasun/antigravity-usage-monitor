@@ -665,6 +665,7 @@ export const I18N_MESSAGES_KO_KR = Object.freeze({
   "settings.smgr.sourceDesktop": "Desktop",
   "settings.smgr.sourceCli": "CLI",
   "settings.smgr.sourceIde": "기존 IDE",
+  "settings.smgr.sourceCloud": "Cloud",
   "settings.smgr.runningDotTitle": "클라이언트 실행 중 (종료 전까지 읽기 전용)",
   "settings.smgr.runningDotOnlineTitle": "클라이언트 실행 중 (일반 세션의 공식 API 온라인 삭제 활성화됨)",
   "settings.smgr.guardNotice": "실행 중인 클라이언트({clients})는 읽기 전용입니다. Desktop App 세션을 삭제하려면 앱을 종료한 뒤 독립 웹 모드를 여세요.",

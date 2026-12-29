@@ -153,6 +153,10 @@
       "wave": 3,
       "loader": "vm"
     },
+    "backend/upstream/cloud-summaries-stream.mjs": {
+      "wave": 3,
+      "loader": "vm"
+    },
     "backend/upstream/endpoints.mjs": {
       "wave": 3,
       "loader": "vm"
@@ -378,6 +382,10 @@
       "loader": "vm"
     },
     "backend/scanner/trajectory-steps.mjs": {
+      "wave": 8,
+      "loader": "vm"
+    },
+    "backend/scanner/cloud-trajectory.mjs": {
       "wave": 8,
       "loader": "vm"
     },
@@ -862,6 +870,7 @@
     "backend/host/bundle-fingerprint.mjs",
     "backend/quota/pools.mjs",
     "backend/upstream/discovery.mjs",
+    "backend/upstream/cloud-summaries-stream.mjs",
     "backend/upstream/endpoints.mjs",
     "backend/upstream/rpc.mjs",
     "backend/quota/account-history.mjs",
@@ -907,6 +916,7 @@
     "backend/quota/reservation-tracker.mjs",
     "backend/scanner/local-sources.mjs",
     "backend/scanner/trajectory-steps.mjs",
+    "backend/scanner/cloud-trajectory.mjs",
     "backend/scanner/transcript-recovery.mjs",
     "backend/scanner/incremental-activity.mjs",
     "backend/scanner/background-drain.mjs",

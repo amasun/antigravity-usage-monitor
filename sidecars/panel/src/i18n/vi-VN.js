@@ -698,6 +698,7 @@ export const I18N_MESSAGES_VI_VN = Object.freeze({
   'settings.smgr.sourceDesktop': 'Desktop',
   'settings.smgr.sourceCli': 'CLI',
   'settings.smgr.sourceIde': 'IDE cũ',
+  'settings.smgr.sourceCloud': 'Cloud',
   'settings.smgr.runningDotTitle': 'Client đang chạy (chỉ đọc cho đến khi đóng)',
   'settings.smgr.runningDotOnlineTitle': 'Client đang chạy và hỗ trợ xóa trực tuyến qua API chính thức cho phiên thường',
   'settings.smgr.guardNotice': 'Các client đang chạy ({clients}) ở chế độ chỉ đọc. Để xóa phiên Desktop App, hãy thoát app và mở chế độ Web độc lập.',

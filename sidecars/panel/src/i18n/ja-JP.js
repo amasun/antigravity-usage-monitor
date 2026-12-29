@@ -665,6 +665,7 @@ export const I18N_MESSAGES_JA_JP = Object.freeze({
   "settings.smgr.sourceDesktop": "Desktop",
   "settings.smgr.sourceCli": "CLI",
   "settings.smgr.sourceIde": "旧 IDE",
+  "settings.smgr.sourceCloud": "Cloud",
   "settings.smgr.runningDotTitle": "クライアント実行中（終了するまで閲覧のみ）",
   "settings.smgr.runningDotOnlineTitle": "クライアント実行中（公式 API による通常セッションのオンライン削除が有効）",
   "settings.smgr.guardNotice": "実行中のクライアント（{clients}）は読み取り専用です。Desktop App のセッションを削除するには、アプリを終了してからスタンドアロン Web モードで操作してください。",

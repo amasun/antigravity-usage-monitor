@@ -698,6 +698,7 @@ export const I18N_MESSAGES_IT_IT = Object.freeze({
   'settings.smgr.sourceDesktop': 'Desktop',
   'settings.smgr.sourceCli': 'CLI',
   'settings.smgr.sourceIde': 'IDE legacy',
+  'settings.smgr.sourceCloud': 'Cloud',
   'settings.smgr.runningDotTitle': 'Client attualmente in esecuzione (sola lettura finché non chiuso)',
   'settings.smgr.runningDotOnlineTitle': 'Client in esecuzione con eliminazione online via API ufficiale attiva per le sessioni normali',
   'settings.smgr.guardNotice': 'I client in esecuzione ({clients}) sono in sola lettura. Per eliminare le sessioni dell’app Desktop, chiudila e apri la modalità Web autonoma.',

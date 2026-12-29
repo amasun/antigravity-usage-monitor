@@ -48,6 +48,7 @@ function mapFtsAppSourceToClientId(appSource) {
   const s = String(appSource || '').toLowerCase();
   if (s === 'cli') return 'cli';
   if (s === 'ide') return 'ide_legacy';
+  if (s === 'cloud') return 'cloud';
   return 'desktop';
 }
 
@@ -108,6 +109,7 @@ function buildSessionSizeTooltip(session) {
 function getClientDisplayName(clientId) {
   if (clientId === 'cli') return t('settings.smgr.sourceCli');
   if (clientId === 'ide_legacy') return t('settings.smgr.sourceIde');
+  if (clientId === 'cloud') return t('settings.smgr.sourceCloud');
   return t('settings.smgr.sourceDesktop');
 }
 

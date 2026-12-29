@@ -698,6 +698,7 @@ export const I18N_MESSAGES_RU_RU = Object.freeze({
   'settings.smgr.sourceDesktop': 'Desktop',
   'settings.smgr.sourceCli': 'CLI',
   'settings.smgr.sourceIde': 'Legacy IDE',
+  'settings.smgr.sourceCloud': 'Cloud',
   'settings.smgr.runningDotTitle': 'Клиент сейчас запущен (только чтение до закрытия)',
   'settings.smgr.runningDotOnlineTitle': 'Клиент запущен с включённым онлайн-удалением через официальный API для обычных сессий',
   'settings.smgr.guardNotice': 'Запущенные клиенты ({clients}) доступны только для чтения. Чтобы удалить сессии Desktop App, закройте приложение и откройте режим Standalone Web.',

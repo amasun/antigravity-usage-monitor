@@ -699,6 +699,7 @@ export const I18N_MESSAGES_ZH_CN = Object.freeze({
   'settings.smgr.sourceDesktop': 'Desktop',
   'settings.smgr.sourceCli': 'CLI',
   'settings.smgr.sourceIde': '旧版 IDE',
+  'settings.smgr.sourceCloud': 'Cloud',
   'settings.smgr.runningDotTitle': '该客户端当前正在运行，仅支持浏览，退出后可删除',
   'settings.smgr.runningDotOnlineTitle': '该客户端当前正在运行，已启用官方接口在线删除常规会话',
   'settings.smgr.guardNotice': '检测到运行中的客户端（{clients}）：对应会话仅可浏览。若需删除 Desktop App 会话，请先退出 App 后在独立 Web 模式下操作。',

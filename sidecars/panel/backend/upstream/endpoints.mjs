@@ -34,6 +34,10 @@ import { externalDeepStatsMemo } from '../sources/external-stats.mjs';
 import { existsSync, rmSync } from 'node:fs';
 import { localSummaryMemo } from '../storage/sqlite/native-summary.mjs';
 import { isPlainObject } from '../core/http-helpers.mjs';
+import {
+  resetLocalCloudSummariesState,
+  stopLocalCloudSummariesStream,
+} from './cloud-summaries-stream.mjs';
 
 const ENDPOINT_ID_REMOTE_RE = /^remote:[a-zA-Z0-9._:@-]{1,120}$/;
 
@@ -614,6 +618,7 @@ export function getRemoteWindowRpcInvoker() {
 }
 
 export function flushAllEndpointCachesNow() {
+  stopLocalCloudSummariesStream();
   try {
     if (hasPendingTrajectoryCacheSave()) {
       flushTrajectoryCacheNow();
@@ -678,6 +683,7 @@ export function clearRuntimeCaches(options = {}) {
     // 忽略清理覆盖跳过缓存异常
   }
   if (!options?.preserveFreshSummaryMemo) {
+    resetLocalCloudSummariesState();
     localSummaryMemo.sig = '';
     localSummaryMemo.byId.clear();
     localSummaryMemo.available = false;

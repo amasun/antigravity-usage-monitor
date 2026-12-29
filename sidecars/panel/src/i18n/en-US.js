@@ -698,6 +698,7 @@ export const I18N_MESSAGES_EN_US = Object.freeze({
   'settings.smgr.sourceDesktop': 'Desktop',
   'settings.smgr.sourceCli': 'CLI',
   'settings.smgr.sourceIde': 'Legacy IDE',
+  'settings.smgr.sourceCloud': 'Cloud',
   'settings.smgr.runningDotTitle': 'Client is currently running (read-only until closed)',
   'settings.smgr.runningDotOnlineTitle': 'Client is running with official API online deletion enabled for regular sessions',
   'settings.smgr.guardNotice': 'Running clients ({clients}) are read-only. To delete Desktop App sessions, quit the app and open Standalone Web mode.',

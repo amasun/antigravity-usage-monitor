@@ -665,6 +665,7 @@ export const I18N_MESSAGES_DE_DE = Object.freeze({
   "settings.smgr.sourceDesktop": "Desktop",
   "settings.smgr.sourceCli": "CLI",
   "settings.smgr.sourceIde": "Legacy-IDE",
+  "settings.smgr.sourceCloud": "Cloud",
   "settings.smgr.runningDotTitle": "Client läuft derzeit (schreibgeschützt, bis er geschlossen wird)",
   "settings.smgr.runningDotOnlineTitle": "Client läuft; Online-Löschung über offizielle API ist für reguläre Sitzungen aktiviert",
   "settings.smgr.guardNotice": "Laufende Clients ({clients}) sind schreibgeschützt. Um Desktop-App-Sitzungen zu löschen, beenden Sie die App und öffnen Sie den Standalone-Webmodus.",

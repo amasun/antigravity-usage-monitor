@@ -3295,6 +3295,11 @@
   color: var(--metric-info);
 }
 
+.smgr-badge.is-client-cloud {
+  background: var(--metric-violet-soft);
+  color: var(--metric-violet);
+}
+
 .smgr-badge.is-warn {
   background: var(--metric-warn-soft);
   color: var(--metric-warn);

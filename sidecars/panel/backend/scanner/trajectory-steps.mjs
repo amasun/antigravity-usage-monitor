@@ -602,6 +602,10 @@ export function findLastExplicitDonorStep(steps, maxCount) {
   return null;
 }
 
+function isCloudDevboxOriginCascadeId(originCid) {
+  return typeof originCid === 'string' && originCid.includes('/');
+}
+
 export function filterClonedTrajectorySteps(rawSteps, generatorMeta, targetCidLower) {
   if (!targetCidLower) {
     return { steps: rawSteps || [], generatorMeta: generatorMeta || [] };
@@ -610,13 +614,13 @@ export function filterClonedTrajectorySteps(rawSteps, generatorMeta, targetCidLo
     const originCid = String(s?.metadata?.sourceTrajectoryStepInfo?.cascadeId || '')
       .trim()
       .toLowerCase();
-    return !originCid || originCid === targetCidLower;
+    return !originCid || originCid === targetCidLower || isCloudDevboxOriginCascadeId(originCid);
   });
   const filteredGen = (generatorMeta || []).filter((gm) => {
     const gmCid = String(gm?.chatModel?.customMetadata?.cascade_id || '')
       .trim()
       .toLowerCase();
-    return !gmCid || gmCid === targetCidLower;
+    return !gmCid || gmCid === targetCidLower || isCloudDevboxOriginCascadeId(gmCid);
   });
   return { steps: filteredSteps, generatorMeta: filteredGen };
 }
@@ -664,7 +668,30 @@ export function extractSubagentRefsFromSteps(rawSteps = []) {
   let orderCounter = 0;
   for (const st of rawSteps || []) {
     const inv = st?.invokeSubagent;
-    if (!inv) continue;
+    if (!inv) {
+      const tcName = String(st?.metadata?.toolCall?.name || '')
+        .trim()
+        .toLowerCase()
+        .replace(/^default_api:/, '');
+      const renderInfo = tcName === 'swarm' ? st?.generic?.result?.stepRenderInfo : null;
+      if (renderInfo && String(renderInfo.titlePrefix || '').trim().toLowerCase() === 'spawned') {
+        const createdTimeMs = parseIsoMs(st?.metadata?.createdAt) || 0;
+        for (const blk of Array.isArray(renderInfo.contentBlocks) ? renderInfo.contentBlocks : []) {
+          const cid = String(blk?.agent?.conversationId || '').trim().toLowerCase();
+          if (!cid) continue;
+          const memberName = String(blk?.agent?.title || '').replace(/^@+/, '').trim();
+          const prev = refsMap.get(cid);
+          refsMap.set(cid, {
+            cascadeId: cid,
+            role: memberName || prev?.role || '',
+            typeName: 'worker',
+            createdTimeMs: createdTimeMs || prev?.createdTimeMs || 0,
+            spawnOrder: prev ? prev.spawnOrder : orderCounter++,
+          });
+        }
+      }
+      continue;
+    }
     let toolArgs = {};
     const argsJson = st?.metadata?.toolCall?.argumentsJson;
     if (typeof argsJson === 'string' && argsJson.trim()) {
