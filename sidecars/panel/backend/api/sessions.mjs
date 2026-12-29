@@ -18,7 +18,7 @@ import { clearScannerRuntimeMemos, collectAuthoritativeLiveCascadeIds } from '..
 import { clearSessionManagerScanCaches } from '../sessions/readers.mjs';
 import { clearTelemetryBuilderMemo } from '../telemetry/service.mjs';
 import { clearUsageAggregatorMemo } from '../usage/snapshots.mjs';
-import { deleteLocalSessionsAsync, sweepLedgerPrivacy } from './session-commands.mjs';
+import { deleteLocalSessionsAsync, previewLedgerPrivacyCleanup, sweepLedgerPrivacy } from './session-commands.mjs';
 import { getSessionMigrationCatalog } from '../sessions/migration/catalog.mjs';
 import { invalidateLocalDisplayProjectionCaches } from './telemetry.mjs';
 import { getCachedSessionScanCatalog, invalidateSessionPages, readSessionPage } from '../sessions/pages.mjs';
@@ -200,18 +200,22 @@ export async function executeSessionsCleanupPreviewAction(data = undefined, opts
   if (!epCtx.ok) {
     return buildEndpointErrorResponse(epCtx);
   }
-  if (epCtx.isTrueRemote) {
+  const scope = typeof data?.scope === 'string' ? data.scope.trim() : data?.scope ?? '';
+  const ledgerPrivacy = scope === 'ledger-privacy';
+  if (epCtx.isTrueRemote || (!ledgerPrivacy && scope !== '' && scope !== 'default')) {
     return {
-      status: 400,
+      status: epCtx.isTrueRemote && ledgerPrivacy ? 403 : 400,
       contentType: 'application/json',
       headers: { 'Cache-Control': 'no-store' },
-      body: JSON.stringify({ ok: false, error: 'unsupported_remote' }),
+      body: JSON.stringify({ ok: false, error: epCtx.isTrueRemote ? 'unsupported_remote' : 'invalid_scope' }),
     };
   }
-  const cleanData = stripEndpointField(data);
-  const result = await previewSessionCleanupAsync(cleanData || {}, opts?.sessionOptions || {});
+  const sessionOpts = opts?.sessionOptions || {};
+  const result = ledgerPrivacy
+    ? previewLedgerPrivacyCleanup(sessionOpts)
+    : await previewSessionCleanupAsync(stripEndpointField(data) || {}, sessionOpts);
   return {
-    status: 200,
+    status: ledgerPrivacy && !result.ok ? 500 : 200,
     contentType: 'application/json',
     headers: { 'Cache-Control': 'no-store' },
     body: JSON.stringify(result),

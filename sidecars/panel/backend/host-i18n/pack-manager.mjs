@@ -11,7 +11,7 @@
 
 import { OFFICIAL_GITHUB_REPO, compareSemver, detectCustomGitForkRepo, isValidSemver } from '../pricing/catalog.mjs';
 import { DATA_DIR } from '../core/environment.mjs';
-import { join } from 'node:path';
+import { dirname, join } from 'node:path';
 import { existsSync, mkdirSync, readFileSync, rmSync, statSync } from 'node:fs';
 import {
   HOST_I18N_DEFAULT_DEPTH,
@@ -51,6 +51,16 @@ function hostI18nResolveStoragePaths(baseDataDir = DATA_DIR) {
     installedMetaFile: join(rootDir, 'installed-meta.json'),
     packsDir: join(rootDir, 'packs'),
   };
+}
+
+function countHostI18nPackRules(pack) {
+  let exact = 0;
+  let patterns = 0;
+  for (const layer of [pack.base, pack.modes?.light, pack.modes?.deep]) {
+    if (isPlainObject(layer?.exact)) exact += Object.keys(layer.exact).length;
+    if (Array.isArray(layer?.patterns)) patterns += layer.patterns.length;
+  }
+  return { exact, patterns };
 }
 
 function hostI18nResolveRepoAndRef(options = {}) {
@@ -222,6 +232,52 @@ export function createHostI18nPackManager(options = {}) {
     const clean = normalizeHostI18nLocale(locale);
     if (clean === HOST_I18N_OFF_LOCALE) return '';
     return join(paths.packsDir, `${clean}.json`);
+  }
+
+  function auditInstalledPack(locale) {
+    const filePath = typeof locale === 'string' ? getPackFilePath(locale) : '';
+    if (!filePath || locale !== normalizeHostI18nLocale(locale) || dirname(filePath) !== paths.packsDir) {
+      return { ok: false, error: 'invalid_locale' };
+    }
+
+    // 直接读取磁盘上的版本和原始规则，不经过运行期缓存或激活流程。
+    const metadata = readJsonFileSafe(paths.installedMetaFile, {})?.[locale];
+    const metadataVersion = typeof metadata?.version === 'string' ? metadata.version : '';
+    const result = { ok: true, installed: true, locale, metadataVersion, metadataVersionMatch: false };
+    let raw;
+    try {
+      raw = JSON.parse(readFileSync(filePath, 'utf8'));
+    } catch (err) {
+      if (err?.code === 'ENOENT') return { ...result, installed: false, status: 'missing_file' };
+      if (!(err instanceof SyntaxError)) return { ok: false, error: 'audit_failed' };
+    }
+    if (!isPlainObject(raw)) return { ...result, status: 'invalid_json' };
+
+    let pack;
+    try {
+      pack = sanitizeHostI18nPack(raw, locale);
+    } catch {
+      return { ...result, status: 'invalid_pack' };
+    }
+    const usable = countHostI18nPackRules(pack);
+    if (!usable.exact && !usable.patterns) return { ...result, status: 'invalid_pack' };
+
+    const original = countHostI18nPackRules(raw);
+    return {
+      ...result,
+      status: 'valid',
+      version: pack.version,
+      metadataVersionMatch: pack.version === metadataVersion,
+      accepted: {
+        baseExact: Object.keys(pack.base.exact).length,
+        lightPatterns: pack.modes.light.patterns.length,
+        deepPatterns: pack.modes.deep.patterns.length,
+      },
+      dropped: {
+        exact: original.exact - usable.exact,
+        patterns: original.patterns - usable.patterns,
+      },
+    };
   }
 
   function loadInstalledPack(locale) {
@@ -615,6 +671,7 @@ export function createHostI18nPackManager(options = {}) {
     paths,
     loadState,
     saveState,
+    auditInstalledPack,
     loadInstalledPack,
     refreshManifest,
     installPack,

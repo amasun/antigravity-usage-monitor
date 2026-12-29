@@ -326,7 +326,11 @@ export function isGitUpdateClaimActiveOnDisk(pluginRoot = PLUGIN_ROOT, opts = un
 export const MODEL_PRICING = {};
 export const PLACEHOLDER_MAP = {};
 export let pricingCatalogRevision = 0;
+let activeModelCount = 0;
+let activePlaceholderCount = 0;
+const pricingModelsByBoundary = new Map();
 let pricingPhaseBoundariesMs = [];
+let nextPricingChangeCache = null;
 
 /**
  * 返回给定时刻已跨过的全局价格阶段边界计数，供遥测与聚合快照在跨越优惠截止时间点时自动失效重算。
@@ -343,6 +347,62 @@ export function getPricingPhaseEpoch(atMs = Date.now()) {
     else break;
   }
   return epoch;
+}
+
+/**
+ * 与 resolvePricingAt 一致，按目录顺序取首个命中的阶段，空档回退至基础价。
+ * 预告只比较三项 Token 单价，独立继承或覆盖的 imageOutput 不替代 output。
+ */
+function catalogRateTripletAt(entry, atMs) {
+  const rate = entry.phases.find(({ fromMs = -Infinity, untilMs = Infinity }) =>
+    atMs >= fromMs && atMs < untilMs
+  ) ?? entry;
+  return [rate.input, rate.cache, rate.output];
+}
+
+function findNextPricingChange(epoch) {
+  for (let i = epoch; i < pricingPhaseBoundariesMs.length; i++) {
+    const atMs = pricingPhaseBoundariesMs[i];
+    const groups = new Map();
+    let affectedCount = 0;
+    for (const key of [...pricingModelsByBoundary.get(atMs)].sort()) {
+      const entry = MODEL_PRICING[key];
+      const before = catalogRateTripletAt(entry, atMs - 1);
+      const after = catalogRateTripletAt(entry, atMs);
+      if (before.every((rate, index) => rate === after[index])) continue;
+
+      const pair = JSON.stringify([before, after]);
+      if (!groups.has(pair)) groups.set(pair, { modelKeys: [], before, after });
+      groups.get(pair).modelKeys.push(key);
+      affectedCount++;
+    }
+    if (affectedCount > 0) {
+      return { effectiveAt: new Date(atMs).toISOString(), affectedCount, groups: [...groups.values()] };
+    }
+  }
+  return null;
+}
+
+/**
+ * 返回当前目录中下一次实际变价，按目录修订号与价格阶段缓存（含无后续变价的情况）。
+ *
+ * @param {number} [nowMs=Date.now()]
+ * @returns {object|null}
+ */
+export function computeNextPricingChange(nowMs = Date.now()) {
+  const cached = nextPricingChangeCache;
+  // 轮询时只需检查缓存阶段的左右边界，无需重新遍历已过期的阶段。
+  if (
+    cached?.revision === pricingCatalogRevision &&
+    nowMs >= (pricingPhaseBoundariesMs[cached.epoch - 1] ?? -Infinity) &&
+    nowMs < (pricingPhaseBoundariesMs[cached.epoch] ?? Infinity)
+  ) {
+    return cached.value;
+  }
+  const epoch = getPricingPhaseEpoch(nowMs);
+  const value = findNextPricingChange(epoch);
+  nextPricingChangeCache = { revision: pricingCatalogRevision, epoch, value };
+  return value;
 }
 
 /**
@@ -749,19 +809,27 @@ export function rebuildActiveCatalog() {
   for (const k of Object.keys(MODEL_PRICING)) delete MODEL_PRICING[k];
   Object.assign(MODEL_PRICING, nextPricing);
 
-  const boundarySet = new Set();
-  for (const entry of Object.values(nextPricing)) {
-    if (!Array.isArray(entry?.phases)) continue;
-    for (const ph of entry.phases) {
-      if (Number.isFinite(ph.fromMs) && ph.fromMs > 0) boundarySet.add(ph.fromMs);
-      if (Number.isFinite(ph.untilMs) && ph.untilMs > 0) boundarySet.add(ph.untilMs);
+  const modelKeys = Object.keys(MODEL_PRICING);
+  activeModelCount = modelKeys.length;
+  pricingModelsByBoundary.clear();
+  for (const key of modelKeys) {
+    const phases = MODEL_PRICING[key].phases;
+    if (!phases) continue;
+    for (const { fromMs, untilMs } of phases) {
+      for (const ms of [fromMs, untilMs]) {
+        if (!Number.isFinite(ms) || ms <= 0) continue;
+        if (!pricingModelsByBoundary.has(ms)) pricingModelsByBoundary.set(ms, new Set());
+        pricingModelsByBoundary.get(ms).add(key);
+      }
     }
   }
-  pricingPhaseBoundariesMs = Array.from(boundarySet).sort((a, b) => a - b);
+  pricingPhaseBoundariesMs = [...pricingModelsByBoundary.keys()].sort((a, b) => a - b);
 
   for (const k of Object.keys(PLACEHOLDER_MAP)) delete PLACEHOLDER_MAP[k];
   Object.assign(PLACEHOLDER_MAP, nextPlaceholders);
+  activePlaceholderCount = Object.keys(PLACEHOLDER_MAP).length;
   pricingCatalogRevision += 1;
+  nextPricingChangeCache = null;
 
   cloudSyncState.source = activeSource;
   cloudSyncState.catalogVersion = catalogVersion;
@@ -797,8 +865,9 @@ export function getCloudStatus() {
     catalogUpdatedAt: cloudSyncState.updatedAt || null,
     lastSyncedAtMs: cloudSyncState.fetchedAtMs || 0,
     source: cloudSyncState.source || 'builtin',
-    modelCount: Object.keys(MODEL_PRICING).length,
-    placeholderCount: Object.keys(PLACEHOLDER_MAP).length,
+    modelCount: activeModelCount,
+    placeholderCount: activePlaceholderCount,
+    nextPricingChange: computeNextPricingChange(),
     isSyncing: Boolean(cloudSyncState.isSyncing),
     lastSyncError: cloudSyncState.lastError || null,
     isUpdating: Boolean(pluginUpdateState.isUpdating || isGitUpdateClaimActiveOnDisk(PLUGIN_ROOT)),

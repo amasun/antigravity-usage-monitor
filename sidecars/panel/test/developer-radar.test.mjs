@@ -23,6 +23,7 @@ import {
   rewriteFetchAvailableModelsPayload,
 } from '../backend/bridge/cloudcode-proxy.mjs';
 import {
+  buildDeveloperExperimentExplorerView,
   diffDeveloperRadarSnapshots,
   markDeveloperRadarReportsRead,
   resetDeveloperRadarRuntimeMemo,
@@ -148,6 +149,95 @@ test('normalizeDeveloperExperimentOverrides validates types, bounds rules, and g
     }),
     true
   );
+});
+
+test('ruleCoverage reports partial and full wildcard shadowing with the final enum winner', () => {
+  const snapshot = { models: { beta: { model: 'MODEL_B' }, alpha: { model: 'MODEL_A' } } };
+  const explorer = buildDeveloperExperimentExplorerView(snapshot, {
+    developerModeEnabled: true,
+    riskyFeaturesEnabled: true,
+    developerExperimentRiskAccepted: true,
+    developerExperimentOverrides: {
+      '*': { experiments: { PARTIAL: { value: 'global' }, FULL: { value: 'global' } } },
+      alpha: { experiments: { FULL: { value: 'local' }, PARTIAL: { value: 'local' } } },
+      MODEL_A: { experiments: { FULL: { mode: 'delete' } } },
+      MODEL_B: { experiments: { FULL: { value: 'enum' } } },
+    },
+  });
+
+  assert.deepEqual(explorer.ruleCoverage, {
+    catalogAvailable: true,
+    savedRules: 6,
+    unmatchedTargets: [],
+    shadowedRules: [
+      { scope: '*', key: 'FULL', modelKey: 'alpha', winner: 'MODEL_A' },
+      { scope: 'alpha', key: 'FULL', modelKey: 'alpha', winner: 'MODEL_A' },
+      { scope: '*', key: 'PARTIAL', modelKey: 'alpha', winner: 'alpha' },
+      { scope: '*', key: 'FULL', modelKey: 'beta', winner: 'MODEL_B' },
+    ],
+  });
+  const beta = explorer.models.find((entry) => entry.modelKey === 'beta');
+  assert.equal(beta.experiments.find((row) => row.key === 'PARTIAL').overrideScope, '*');
+});
+
+test('ruleCoverage checks saved targets against the catalog even with the risk gate closed', () => {
+  const snapshot = {
+    models: { current: { model: 'MODEL_CURRENT', modelId: 'old-name' } },
+    experiments: { 'old-name': { values: {} } },
+  };
+  const settings = {
+    developerModeEnabled: true,
+    riskyFeaturesEnabled: false,
+    developerExperimentOverrides: {
+      '*': { experiments: { LEGACY: { mode: 'delete' } } },
+      'old-name': { experiments: { LEGACY: { value: 'old' } } },
+      MODEL_GONE: { unignore: ['HIDDEN'] },
+      current: { experiments: { BRAND_NEW: { value: 'custom' } } },
+      MODEL_CURRENT: { unignore: ['BRAND_NEW'] },
+    },
+  };
+  const original = structuredClone({ snapshot, settings });
+  const explorer = buildDeveloperExperimentExplorerView(snapshot, settings);
+  assert.deepEqual(explorer.ruleCoverage, {
+    catalogAvailable: true,
+    savedRules: 5,
+    unmatchedTargets: ['MODEL_GONE', 'old-name'],
+    shadowedRules: [],
+  });
+  assert.deepEqual(explorer.activeOverrides, {});
+  assert.equal(explorer.cloudCodeProxy.active, false);
+  assert.deepEqual({ snapshot, settings }, original);
+});
+
+test('ruleCoverage keeps saved counts without inferring a catalog from settings or experiments', () => {
+  const settings = {
+    developerExperimentOverrides: {
+      '*': { experiments: { FLAG: { value: 'global' } } },
+      alpha: { experiments: { FLAG: { mode: 'delete' } } },
+    },
+  };
+  for (const snapshot of [null, { models: {}, experiments: { alpha: { values: {} } } }]) {
+    const explorer = buildDeveloperExperimentExplorerView(snapshot, settings);
+    assert.deepEqual(explorer.ruleCoverage, {
+      catalogAvailable: false,
+      savedRules: 2,
+      unmatchedTargets: [],
+      shadowedRules: [],
+    });
+  }
+});
+
+test('ruleCoverage bounds shadowed rules in stable model key order', () => {
+  const experiments = Object.fromEntries(
+    Array.from({ length: 64 }, (_, i) => [`FLAG_${i}`, { mode: 'delete' }])
+  );
+  const settings = { developerExperimentOverrides: { '*': { experiments }, MODEL_X: { experiments } } };
+  const model = { model: 'MODEL_X', label: 'Shared' };
+  const coverage = (models) => buildDeveloperExperimentExplorerView({ models }, settings).ruleCoverage;
+  const result = coverage({ beta: model, alpha: model });
+  assert.equal(result.savedRules, 128);
+  assert.equal(result.shadowedRules.length, 120);
+  assert.deepEqual(result, coverage({ alpha: model, beta: model }));
 });
 
 test('bundle-fingerprint scans sliding-window >512KB binaries, embedded JSONC feature flags, and filters app_storage PII', async (t) => {
@@ -700,6 +790,12 @@ test('backend /api/developer-radar enforces developerMode gate, mutates override
   const scanBody = JSON.parse(scanRes.body);
   assert.equal(scanBody.ok, true);
   assert.equal(scanBody.explorer.models.length, 1);
+  assert.deepEqual(scanBody.explorer.ruleCoverage, {
+    catalogAvailable: true,
+    savedRules: 0,
+    unmatchedTargets: [],
+    shadowedRules: [],
+  });
 
   const blockedWithoutRiskyRes = await h.executeDeveloperRadarPostAction({
     action: 'set_experiment',
