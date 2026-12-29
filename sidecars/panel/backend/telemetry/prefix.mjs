@@ -428,3 +428,57 @@ export function selectSwarmSubagentHydrationSet(
   }
   return hydrateSet;
 }
+
+/**
+ * 主代理空闲而子代理/蜂群/旁路提问仍在运行时，构造卡片主行的回退活动摘要。
+ *
+ * @param {Array<object>} runningSubList
+ * @param {number} [rootFallbackMs=0]
+ * @returns {{ activity: object, runningSwarmCount: number, runningSideQuestionCount: number }}
+ */
+export function resolveRunningSubagentFallbackActivity(runningSubList = [], rootFallbackMs = 0) {
+  const list = Array.isArray(runningSubList) ? runningSubList : [];
+  const runningSwarmCount = list.filter((s) => s?.agentKind === 'swarm_worker').length;
+  const runningSideQuestionCount = list.filter(
+    (s) => s?.agentKind === 'side_question' || s?.isSideQuestion
+  ).length;
+  const allSwarm = list.length > 0 && runningSwarmCount === list.length;
+  const allSide = list.length > 0 && runningSideQuestionCount === list.length;
+  const detail = list.map((s) => s?.customRole || s?.role).join(', ');
+  const startedAtMs = list[0]?.liveActivity?.startedAtMs || rootFallbackMs;
+  if (allSide) {
+    const phase = list.some((s) => s?.liveActivity?.phase === 'waiting')
+      ? 'waiting'
+      : list[0]?.liveActivity?.phase || 'thinking';
+    return {
+      runningSwarmCount,
+      runningSideQuestionCount,
+      activity: {
+        phase,
+        actionKey: 'running_side_question',
+        waitingApproval: list.some((s) => Boolean(s?.liveActivity?.waitingApproval)),
+        detailKey: '',
+        label: '旁路提问中',
+        detail,
+        stepProgress: '',
+        startedAtMs,
+        signature: `run-side:${list.length}:${list[0]?.cascadeId || ''}:${phase}`,
+      },
+    };
+  }
+  return {
+    runningSwarmCount,
+    runningSideQuestionCount,
+    activity: {
+      phase: 'waiting',
+      actionKey: allSwarm ? 'waiting_swarm' : 'waiting_subagent',
+      waitingApproval: false,
+      detailKey: '',
+      label: allSwarm ? '等待工蜂' : '等待子代理',
+      detail,
+      stepProgress: '',
+      startedAtMs,
+      signature: `wait-subs:${list.length}:${list[0]?.cascadeId || ''}`,
+    },
+  };
+}

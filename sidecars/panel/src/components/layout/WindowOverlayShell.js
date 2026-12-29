@@ -980,6 +980,7 @@ export function mountWindowOverlay() {
         runningCount,
         runningSubCount,
         runningSwarmCount,
+        runningSideQuestionCount,
         hasWaiting,
         multiBtnText,
       } = resolveMultiSessionCapsuleState(telemetry, {
@@ -1035,7 +1036,8 @@ export function mountWindowOverlay() {
         runningCount,
         runningSubCount,
         telSt.hostRouteConversationId,
-        runningSwarmCount
+        runningSwarmCount,
+        runningSideQuestionCount
       );
 
       const isSlotHoverMode =

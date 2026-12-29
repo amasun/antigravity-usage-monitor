@@ -5,9 +5,27 @@ import {
   extractLiveActivity,
   isDaemonBackgroundTaskStep,
 } from '../backend/metrics/activity.mjs';
+import {
+  clearLocalLiveTailState,
+  probeLocalRunningLiveTailSteps,
+} from '../backend/scanner/live-tail-probe.mjs';
+import {
+  cacheLocalSideQuestionRunningProbe,
+  isRpcPromotedSideQuestion,
+  isSideQuestionSqlProbeSuppressed,
+  readCachedLocalSideQuestionRunningState,
+  resolveLocalSideQuestionSqliteRunProbe,
+} from '../backend/storage/sqlite/native-live.mjs';
+import { finalizeScannerConversations } from '../backend/scanner/conversation-family.mjs';
+import { resolveRunningSubagentFallbackActivity } from '../backend/telemetry/prefix.mjs';
+import { buildRunningConversationViews } from '../backend/telemetry/views.mjs';
+import { resolveMultiSessionCapsuleState } from '../src/components/widgets/CapsuleBarWidget.js';
+import { buildFallbackRunningConversations } from '../src/components/widgets/LiveActivityWidget.js';
+import { i18nStore, setI18nLanguage } from '../src/i18n/index.js';
 import { extractContextBreakdown } from '../backend/metrics/context.mjs';
 import { extractModelSteps } from '../backend/metrics/model-steps.mjs';
 import {
+  inspectLiveTailOwnRunState,
   normalizeCachedStep,
   speedMetric,
   streamSpeedMetric,
@@ -1186,4 +1204,1119 @@ test('extractActiveBackgroundTasks reconciles manage_task(kill/cancel) and post-
     cascadeId: 'conv-1',
   });
   assert.deepEqual(extractActiveBackgroundTasks([unprefixedTask, sameOriginPrefixedKill]), []);
+});
+
+test('extractLiveActivity distinguishes waiting_response (waiting-ttft) from streaming thinking and responding', () => {
+  const waitingStep = {
+    stepIndex: 41,
+    type: 'CORTEX_STEP_TYPE_PLANNER_RESPONSE',
+    status: 'CORTEX_STEP_STATUS_GENERATING',
+    metadata: { createdAt: '2026-12-25T00:00:10Z' },
+    plannerResponse: {},
+  };
+  const actWait = extractLiveActivity([waitingStep], true);
+  assert.equal(actWait.phase, 'thinking');
+  assert.equal(actWait.actionKey, 'waiting_response');
+  assert.equal(actWait.label, '等待响应');
+  assert.equal(actWait.detail, '');
+  assert.equal(actWait.signature, 'waiting-ttft:41');
+
+  const streamingThink = {
+    ...waitingStep,
+    plannerResponse: { thinking: 'Checking upload stream latency' },
+  };
+  const actThink = extractLiveActivity([streamingThink], true);
+  assert.equal(actThink.actionKey, 'thinking');
+  assert.equal(actThink.label, '推理中');
+  assert.equal(actThink.detail, 'Checking upload stream latency');
+  assert.match(actThink.signature, /^thinking:41:/);
+});
+
+test('probeLocalRunningLiveTailSteps & finalizeScannerConversations surface live streaming steps, preserve taskSteps, and enforce safety guards', async () => {
+  clearLocalLiveTailState();
+  const rpcCalls = [];
+  const lsEndpoint = { baseUrl: 'http://127.0.0.1:41234', addr: '127.0.0.1:41234' };
+  const fakeTaskSteps = {
+    done: 1,
+    total: 3,
+    inProgress: 1,
+    failed: 0,
+    skipped: 0,
+    currentTitle: 'Verify live tail RPC',
+    items: [
+      { title: 'Read files', status: 'done' },
+      { title: 'Verify live tail RPC', status: 'in_progress' },
+      { title: 'Run tests', status: 'pending' },
+    ],
+  };
+
+  let mockTailSteps = [
+    {
+      type: 'CORTEX_STEP_TYPE_GENERIC',
+      status: 'CORTEX_STEP_STATUS_DONE',
+      metadata: { createdAt: '2026-12-25T00:00:01Z' },
+    },
+    {
+      type: 'CORTEX_STEP_TYPE_PLANNER_RESPONSE',
+      status: 'CORTEX_STEP_STATUS_DONE',
+      metadata: { createdAt: '2026-12-25T00:00:02Z', finishedGeneratingAt: '2026-12-25T00:00:04Z' },
+      plannerResponse: {
+        toolCalls: [{ name: 'read_file', argumentsJson: JSON.stringify({ Path: '/repo/a.mjs' }) }],
+      },
+    },
+    {
+      type: 'CORTEX_STEP_TYPE_GENERIC',
+      status: 'CORTEX_STEP_STATUS_DONE',
+      metadata: { createdAt: '2026-12-25T00:00:04Z', completedAt: '2026-12-25T00:00:05Z' },
+    },
+    {
+      type: 'CORTEX_STEP_TYPE_PLANNER_RESPONSE',
+      status: 'CORTEX_STEP_STATUS_GENERATING',
+      metadata: { createdAt: '2026-12-25T00:00:06Z' },
+      plannerResponse: {},
+    },
+  ];
+  const makeRpc = () => async (method, body, timeoutMs) => {
+    rpcCalls.push({ method, body, timeoutMs });
+    if (method === 'GetCascadeTrajectorySteps') {
+      return { steps: mockTailSteps };
+    }
+    return {};
+  };
+
+  const makeFinalizeArgs = (convOverrides = {}, isRemote = false) => {
+    const conv = {
+      cascadeId: 'conv-live-1',
+      title: 'Live Test',
+      status: 'CASCADE_RUN_STATUS_RUNNING',
+      rawStepCount: 41,
+      stepCount: 10,
+      lastModifiedMs: 1700000010000,
+      createdTimeMs: 1700000000000,
+      inSummaries: true,
+      appSource: 'desktop',
+      liveActivity: {
+        phase: 'thinking',
+        actionKey: 'thinking',
+        label: '推理中',
+        detail: '',
+        signature: 'post-step-think:40',
+        taskSteps: fakeTaskSteps,
+      },
+      ...convOverrides,
+    };
+    const memo = new Map([['conv-live-1', conv.liveActivity]]);
+    const rawConversations = [conv];
+    return {
+      conv,
+      memo,
+      args: {
+        rawConversations,
+        getEntry: () => ({ rawStepCount: 41, steps: [] }),
+        setEntry: () => {},
+        isRemote,
+        buildConvSig: () => 'sig-1',
+        activeLiveActivityMemo: memo,
+        canonicalIdByLower: new Map([['conv-live-1', 'conv-live-1']]),
+        diskScan: { brainCascadeIdsByDir: new Map() },
+        sliceYielder: async () => {},
+        snapshotDeferredCascadeIds: () => [],
+        cacheWriteState: { cacheDirty: false },
+        persistCacheIfNeeded: () => {},
+        byId: new Map([['conv-live-1', conv]]),
+        deferredCidSet: new Set(),
+        endpoint: null,
+        getHydratedEntry: () => null,
+        getPollSwarmManifest: () => null,
+        localSummaryByLower: new Map(),
+        reqLower: 'conv-live-1',
+        requestedConvId: 'conv-live-1',
+        hiddenArchivedIds: new Set(),
+        callLsRpcFn: makeRpc(),
+        lsEndpoint,
+      },
+    };
+  };
+
+  // Poll 1: waiting-ttft without explicit stepIndex -> normalized to stepOffset + 3 = 40, carries taskSteps
+  const run1 = makeFinalizeArgs();
+  await finalizeScannerConversations(run1.args);
+  assert.equal(rpcCalls.length, 1);
+  assert.equal(rpcCalls[0].method, 'GetCascadeTrajectorySteps');
+  assert.equal(rpcCalls[0].body.stepOffset, 37);
+  assert.equal(run1.conv.liveActivity.actionKey, 'waiting_response');
+  assert.equal(run1.conv.liveActivity.label, '等待响应');
+  assert.equal(run1.conv.liveActivity.signature, 'waiting-ttft:40');
+  assert.equal(run1.conv.liveActivity.taskSteps?.total, 3);
+  assert.equal(run1.conv.liveActivity.taskSteps?.done, 1);
+
+  // Poll 2: live thinking tokens stream in -> transitions to thinking + snippet while keeping taskSteps
+  mockTailSteps = mockTailSteps.slice(1).concat([
+    {
+      type: 'CORTEX_STEP_TYPE_PLANNER_RESPONSE',
+      status: 'CORTEX_STEP_STATUS_GENERATING',
+      metadata: { createdAt: '2026-12-25T00:00:06Z' },
+      plannerResponse: { thinking: 'Tracing real-time RPC tail steps' },
+    },
+  ]);
+  const run2 = makeFinalizeArgs();
+  await finalizeScannerConversations(run2.args);
+  assert.equal(run2.conv.liveActivity.actionKey, 'thinking');
+  assert.equal(run2.conv.liveActivity.detail, 'Tracing real-time RPC tail steps');
+  assert.equal(run2.conv.liveActivity.taskSteps?.total, 3);
+
+  // Poll 3: new USER_INPUT in tail clears stale previous-turn taskSteps
+  mockTailSteps = [
+    {
+      type: 'CORTEX_STEP_TYPE_USER_INPUT',
+      status: 'CORTEX_STEP_STATUS_DONE',
+      metadata: { createdAt: '2026-12-25T00:01:00Z' },
+    },
+    {
+      type: 'CORTEX_STEP_TYPE_PLANNER_RESPONSE',
+      status: 'CORTEX_STEP_STATUS_GENERATING',
+      metadata: { createdAt: '2026-12-25T00:01:01Z' },
+      plannerResponse: { response: 'Starting next turn' },
+    },
+  ];
+  const run3 = makeFinalizeArgs();
+  await finalizeScannerConversations(run3.args);
+  assert.equal(run3.conv.liveActivity.actionKey, 'responding');
+  assert.equal(run3.conv.liveActivity.detail, 'Starting next turn');
+  assert.equal(run3.conv.liveActivity.taskSteps, undefined);
+
+  // Remote endpoints must NEVER invoke local live tail RPC
+  const callsBeforeRemote = rpcCalls.length;
+  const runRemote = makeFinalizeArgs({}, true);
+  await finalizeScannerConversations(runRemote.args);
+  assert.equal(rpcCalls.length, callsBeforeRemote);
+
+  // Skip isBackgroundTaskOnly and non-summary CLI sessions; respect 6-session cap & reqLower priority
+  const manyConvs = [];
+  for (let i = 0; i < 8; i += 1) {
+    manyConvs.push({
+      cascadeId: `conv-${i}`,
+      status: 'CASCADE_RUN_STATUS_RUNNING',
+      rawStepCount: 12,
+      lastModifiedMs: 1000 + i,
+      inSummaries: true,
+      appSource: 'desktop',
+    });
+  }
+  manyConvs.push({
+    cascadeId: 'conv-bg-only',
+    status: 'CASCADE_RUN_STATUS_RUNNING',
+    isBackgroundTaskOnly: true,
+    rawStepCount: 12,
+    lastModifiedMs: 99999,
+    inSummaries: true,
+  });
+  manyConvs.push({
+    cascadeId: 'conv-cli-only',
+    status: 'CASCADE_RUN_STATUS_RUNNING',
+    rawStepCount: 12,
+    lastModifiedMs: 99998,
+    inSummaries: false,
+    appSource: 'cli',
+  });
+  const probedIds = [];
+  await probeLocalRunningLiveTailSteps({
+    rawConversations: manyConvs,
+    reqLower: 'conv-0',
+    lsEndpoint,
+    callLsRpcFn: async (_m, body) => {
+      probedIds.push(body.cascadeId);
+      return { steps: [] };
+    },
+  });
+  assert.equal(probedIds.length, 6);
+  assert.equal(probedIds[0], 'conv-0');
+  assert.equal(probedIds.includes('conv-bg-only'), false);
+  assert.equal(probedIds.includes('conv-cli-only'), false);
+
+  // Per-cascadeId 30s failure cooldown
+  let failAttempts = 0;
+  const failingConv = [{ cascadeId: 'conv-fail', status: 'CASCADE_RUN_STATUS_RUNNING', rawStepCount: 10, inSummaries: true }];
+  await probeLocalRunningLiveTailSteps({
+    rawConversations: failingConv,
+    lsEndpoint,
+    nowMs: 100_000,
+    callLsRpcFn: async () => {
+      failAttempts += 1;
+      throw new Error('404 conversation not found');
+    },
+  });
+  await probeLocalRunningLiveTailSteps({
+    rawConversations: failingConv,
+    lsEndpoint,
+    nowMs: 110_000,
+    callLsRpcFn: async () => {
+      failAttempts += 1;
+      return { steps: [] };
+    },
+  });
+  assert.equal(failAttempts, 1);
+  await probeLocalRunningLiveTailSteps({
+    rawConversations: failingConv,
+    lsEndpoint,
+    nowMs: 135_000,
+    callLsRpcFn: async () => {
+      failAttempts += 1;
+      return { steps: [] };
+    },
+  });
+  assert.equal(failAttempts, 2);
+
+  // Ignored stepOffset trips endpoint circuit breaker until clearLocalLiveTailState()
+  let breakerCalls = 0;
+  const bigConv = [{ cascadeId: 'conv-big', status: 'CASCADE_RUN_STATUS_RUNNING', rawStepCount: 50, inSummaries: true }];
+  const ignoredSteps = Array.from({ length: 50 }, (_, idx) => ({
+    type: 'CORTEX_STEP_TYPE_GENERIC',
+    status: 'CORTEX_STEP_STATUS_DONE',
+    metadata: { sourceTrajectoryStepInfo: { stepIndex: idx } },
+  }));
+  const res1 = await probeLocalRunningLiveTailSteps({
+    rawConversations: bigConv,
+    lsEndpoint: { baseUrl: 'http://127.0.0.1:49999', addr: '127.0.0.1:49999' },
+    callLsRpcFn: async () => {
+      breakerCalls += 1;
+      return { steps: ignoredSteps };
+    },
+  });
+  assert.equal(res1.size, 0);
+  await probeLocalRunningLiveTailSteps({
+    rawConversations: bigConv,
+    lsEndpoint: { baseUrl: 'http://127.0.0.1:49999', addr: '127.0.0.1:49999' },
+    callLsRpcFn: async () => {
+      breakerCalls += 1;
+      return { steps: [] };
+    },
+  });
+  assert.equal(breakerCalls, 1);
+  clearLocalLiveTailState();
+});
+
+test('side-question live tail promotion, inferred-running demotion, and capsule/card projection', async () => {
+  clearLocalLiveTailState();
+  const baseMs = Date.parse('2026-12-26T08:15:00.000Z');
+  const lsEndpoint = { baseUrl: 'http://127.0.0.1:41235', addr: '127.0.0.1:41235' };
+
+  // 1. Pure tail run-state classification
+  assert.equal(
+    inspectLiveTailOwnRunState(
+      [
+        {
+          stepIndex: 24742,
+          type: 'CORTEX_STEP_TYPE_PLANNER_RESPONSE',
+          status: 'CORTEX_STEP_STATUS_GENERATING',
+          metadata: { createdAt: '2026-12-26T08:14:58.000Z' },
+        },
+        {
+          stepIndex: 24743,
+          type: 'CORTEX_STEP_TYPE_EPHEMERAL_MESSAGE',
+          status: 'CORTEX_STEP_STATUS_DONE',
+          metadata: { createdAt: '2026-12-26T08:14:59.000Z' },
+        },
+      ],
+      { nowMs: baseMs }
+    ).state,
+    'active'
+  );
+  assert.equal(
+    inspectLiveTailOwnRunState(
+      [
+        {
+          stepIndex: 24742,
+          type: 'CORTEX_STEP_TYPE_USER_INPUT',
+          status: 'CORTEX_STEP_STATUS_DONE',
+          metadata: { createdAt: '2026-12-26T08:14:53.000Z' },
+        },
+      ],
+      { nowMs: baseMs }
+    ).state,
+    'pending_user_input',
+    '7s pending USER_INPUT stays pending within 15s grace window'
+  );
+  assert.equal(
+    inspectLiveTailOwnRunState(
+      [
+        {
+          stepIndex: 24742,
+          type: 'CORTEX_STEP_TYPE_USER_INPUT',
+          status: 'CORTEX_STEP_STATUS_DONE',
+          metadata: { createdAt: '2026-12-26T08:14:40.000Z' },
+        },
+      ],
+      { nowMs: baseMs }
+    ).state,
+    'idle'
+  );
+  // Canceled/errored or far-future-skewed steps must NEVER be promoted as pending
+  assert.equal(
+    inspectLiveTailOwnRunState(
+      [
+        {
+          stepIndex: 24742,
+          type: 'CORTEX_STEP_TYPE_USER_INPUT',
+          status: 'CORTEX_STEP_STATUS_CANCELED',
+          metadata: { createdAt: '2026-12-26T08:14:59.000Z' },
+        },
+      ],
+      { nowMs: baseMs }
+    ).confirmedTerminal,
+    true
+  );
+  assert.equal(
+    inspectLiveTailOwnRunState(
+      [
+        {
+          stepIndex: 24742,
+          type: 'CORTEX_STEP_TYPE_PLANNER_RESPONSE',
+          status: 'CORTEX_STEP_STATUS_CANCELED',
+          metadata: { createdAt: '2026-12-26T08:14:59.000Z' },
+          plannerResponse: { toolCalls: [{ name: 'read_file' }] },
+        },
+      ],
+      { nowMs: baseMs }
+    ).state,
+    'idle'
+  );
+  assert.equal(
+    inspectLiveTailOwnRunState(
+      [
+        {
+          stepIndex: 24742,
+          type: 'CORTEX_STEP_TYPE_USER_INPUT',
+          status: 'CORTEX_STEP_STATUS_DONE',
+          metadata: { createdAt: '2026-12-26T08:15:30.000Z' },
+        },
+      ],
+      { nowMs: baseMs }
+    ).state,
+    'idle',
+    'clock-skewed future timestamp beyond 5s is rejected'
+  );
+  // Unfinished multi-tool batch (1 of 3 tools completed) stays pending_tool
+  assert.equal(
+    inspectLiveTailOwnRunState(
+      [
+        {
+          stepIndex: 24742,
+          type: 'CORTEX_STEP_TYPE_PLANNER_RESPONSE',
+          status: 'CORTEX_STEP_STATUS_DONE',
+          metadata: { createdAt: '2026-12-26T08:14:50.000Z', finishedGeneratingAt: '2026-12-26T08:14:52.000Z' },
+          plannerResponse: {
+            toolCalls: [{ name: 'read_file' }, { name: 'edit_file' }, { name: 'run_command' }],
+          },
+        },
+        {
+          stepIndex: 24743,
+          type: 'CORTEX_STEP_TYPE_GENERIC',
+          status: 'CORTEX_STEP_STATUS_DONE',
+          metadata: { createdAt: '2026-12-26T08:14:52.000Z', completedAt: '2026-12-26T08:14:55.000Z' },
+        },
+      ],
+      { nowMs: baseMs }
+    ).state,
+    'pending_tool',
+    'multi-tool batch with outstanding calls must not be classified as idle'
+  );
+  assert.equal(
+    inspectLiveTailOwnRunState(
+      [
+        {
+          stepIndex: 24742,
+          type: 'CORTEX_STEP_TYPE_PLANNER_RESPONSE',
+          status: 'CORTEX_STEP_STATUS_DONE',
+          metadata: { createdAt: '2026-12-26T08:14:58.000Z' },
+          plannerResponse: { response: 'All set.' },
+        },
+      ],
+      { nowMs: baseMs }
+    ).state,
+    'idle'
+  );
+
+  // 2. Speculative tail probe promotes an in-memory running side question (missing from summaries) without displacing running main convs
+  const mainId = 'aaaaaaaa-1111-4111-8111-111111111111';
+  const sqLiveId = 'bbbbbbbb-2222-4222-8222-222222222222';
+  const sqIdleId = 'cccccccc-3333-4333-8333-333333333333';
+  const sqOldId = 'dddddddd-4444-4444-8444-444444444444';
+  const mainConv = {
+    cascadeId: mainId,
+    title: 'Main Session',
+    status: 'IDLE',
+    rawStepCount: 24750,
+    stepCount: 100,
+    lastModifiedMs: baseMs - 60_000,
+    createdTimeMs: baseMs - 300_000,
+    inSummaries: true,
+    appSource: 'desktop',
+  };
+  const sqLive = {
+    cascadeId: sqLiveId,
+    title: 'Number 1 Meaning',
+    status: 'IDLE',
+    isSubagent: true,
+    isSideQuestion: true,
+    parentConversationId: mainId,
+    rootConversationId: mainId,
+    subagentSpec: { typeName: 'side_question', role: 'Number 1 Meaning' },
+    rawStepCount: 24742,
+    stepCount: 2,
+    lastModifiedMs: baseMs - 10_000,
+    createdTimeMs: baseMs - 120_000,
+    inSummaries: false,
+    appSource: 'desktop',
+  };
+  const sqIdle = {
+    ...sqLive,
+    cascadeId: sqIdleId,
+    title: 'Older Side Q',
+    lastModifiedMs: baseMs - 20_000,
+  };
+  const sqOld = {
+    ...sqLive,
+    cascadeId: sqOldId,
+    title: 'Third Side Q (capped)',
+    lastModifiedMs: baseMs - 30_000,
+  };
+  const probedSideIds = [];
+  const entries = new Map([
+    [mainId, { rawStepCount: 24750, steps: [] }],
+    [sqLiveId, { rawStepCount: 24742, steps: [], isSideQuestion: true }],
+    [sqIdleId, { rawStepCount: 24742, steps: [], isSideQuestion: true }],
+    [sqOldId, { rawStepCount: 24742, steps: [], isSideQuestion: true }],
+  ]);
+  const finalized = await finalizeScannerConversations({
+    rawConversations: [mainConv, sqLive, sqIdle, sqOld],
+    getEntry: (id) => entries.get(id) || null,
+    setEntry: (id, val) => entries.set(id, val),
+    isRemote: false,
+    buildConvSig: () => 'sig-sq',
+    activeLiveActivityMemo: new Map(),
+    canonicalIdByLower: new Map([
+      [mainId, mainId],
+      [sqLiveId, sqLiveId],
+      [sqIdleId, sqIdleId],
+      [sqOldId, sqOldId],
+    ]),
+    diskScan: { brainCascadeIdsByDir: new Map() },
+    sliceYielder: { maybeYield: () => null },
+    snapshotDeferredCascadeIds: () => [],
+    cacheWriteState: { cacheDirty: false },
+    persistCacheIfNeeded: () => {},
+    byId: new Map([
+      [mainId, mainConv],
+      [sqLiveId, sqLive],
+      [sqIdleId, sqIdle],
+      [sqOldId, sqOld],
+    ]),
+    deferredCidSet: new Set(),
+    endpoint: null,
+    getHydratedEntry: () => null,
+    getPollSwarmManifest: () => null,
+    localSummaryByLower: new Map(),
+    reqLower: mainId,
+    requestedConvId: mainId,
+    hiddenArchivedIds: new Set(),
+    nowMs: baseMs,
+    lsEndpoint,
+    callLsRpcFn: async (method, body) => {
+      assert.equal(method, 'GetCascadeTrajectorySteps');
+      probedSideIds.push(body.cascadeId);
+      if (body.cascadeId === sqLiveId) {
+        return {
+          steps: [
+            // Cloned parent step must be filtered out without triggering serverIgnoredOffset
+            {
+              type: 'CORTEX_STEP_TYPE_PLANNER_RESPONSE',
+              status: 'CORTEX_STEP_STATUS_RUNNING',
+              metadata: { sourceTrajectoryStepInfo: { cascadeId: mainId, stepIndex: 24738 } },
+            },
+            {
+              type: 'CORTEX_STEP_TYPE_USER_INPUT',
+              status: 'CORTEX_STEP_STATUS_DONE',
+              metadata: {
+                createdAt: '2026-12-26T08:14:55.000Z',
+                sourceTrajectoryStepInfo: { cascadeId: sqLiveId, stepIndex: 24742 },
+              },
+            },
+            {
+              type: 'CORTEX_STEP_TYPE_PLANNER_RESPONSE',
+              status: 'CORTEX_STEP_STATUS_GENERATING',
+              metadata: {
+                createdAt: '2026-12-26T08:14:56.000Z',
+                sourceTrajectoryStepInfo: { cascadeId: sqLiveId, stepIndex: 24743 },
+              },
+              plannerResponse: { thinking: 'Checking side question state' },
+            },
+          ],
+        };
+      }
+      return {
+        steps: [
+          {
+            type: 'CORTEX_STEP_TYPE_PLANNER_RESPONSE',
+            status: 'CORTEX_STEP_STATUS_DONE',
+            metadata: {
+              createdAt: '2026-12-26T08:10:00.000Z',
+              sourceTrajectoryStepInfo: { cascadeId: sqIdleId, stepIndex: 24741 },
+            },
+            plannerResponse: { response: 'Done.' },
+          },
+        ],
+      };
+    },
+  });
+  assert.deepEqual(probedSideIds, [sqLiveId, sqIdleId], 'speculative side-question probe caps at 2 newest');
+  assert.equal(sqLive.status, 'CASCADE_RUN_STATUS_RUNNING');
+  assert.equal(sqLive.liveActivity?.actionKey, 'thinking');
+  assert.equal(sqLive.liveActivity?.detail, 'Checking side question state');
+  assert.equal(sqIdle.status, 'IDLE');
+  assert.equal(sqOld.status, 'IDLE');
+
+  // 3. Running-conversation & capsule projection for pure running side question
+  const runningViews = buildRunningConversationViews({
+    conversations: finalized.conversations,
+    cacheStore: {
+      getCachedTrajectory: (k) => entries.get(k) || null,
+      get: (k) => entries.get(k) || null,
+      has: (k) => entries.has(k),
+    },
+    activeCascadeId: mainId,
+    getConversationQuickStats: () => ({
+      modelShort: 'Neon',
+      modelUpstream: 'gemini-4-neon',
+      latestTokPerSec: 60,
+      contextUsedPct: 12,
+      sessionCostUsd: 0.1,
+      sessionUnpricedCalls: 0,
+    }),
+  });
+  assert.equal(runningViews.length, 1);
+  assert.equal(runningViews[0].isMainRunning, false);
+  assert.equal(runningViews[0].runningSubagentCount, 1);
+  assert.equal(runningViews[0].runningSideQuestionCount, 1);
+  assert.equal(runningViews[0].mainActivity?.actionKey, 'running_side_question');
+  assert.equal(runningViews[0].mainActivity?.phase, 'thinking');
+  assert.equal(runningViews[0].mainActivity?.label, '旁路提问中');
+
+  const prevLocale = i18nStore.getState().locale;
+  try {
+    setI18nLanguage('zh-CN');
+    const zhCapsule = resolveMultiSessionCapsuleState({ runningConversations: runningViews });
+    assert.equal(zhCapsule.runningCount, 1);
+    assert.equal(zhCapsule.runningSideQuestionCount, 1);
+    assert.equal(zhCapsule.hasWaiting, false);
+    assert.equal(zhCapsule.multiBtnText, '1 运行 · 1 旁');
+
+    setI18nLanguage('en-US');
+    const enCapsule = resolveMultiSessionCapsuleState({ runningConversations: runningViews });
+    assert.equal(enCapsule.multiBtnText, '1 active · 1 side');
+  } finally {
+    setI18nLanguage(prevLocale);
+  }
+
+  // Waiting approval in side question propagates phase='waiting'
+  const waitingFallback = resolveRunningSubagentFallbackActivity([
+    {
+      cascadeId: sqLiveId,
+      agentKind: 'side_question',
+      isSideQuestion: true,
+      role: 'Number 1 Meaning',
+      liveActivity: { phase: 'waiting', waitingApproval: true, startedAtMs: baseMs },
+    },
+  ]);
+  assert.equal(waitingFallback.activity.actionKey, 'running_side_question');
+  assert.equal(waitingFallback.activity.phase, 'waiting');
+  assert.equal(waitingFallback.activity.waitingApproval, true);
+
+  // 4. SQLite-inferred running side question demotes cleanly to IDLE, suppresses repeated SQLite promotion for unchanged diskFileSig, and clears cached.wasRunning
+  const sqDemote = {
+    ...sqLive,
+    dbPath: '/fake/sq.db',
+    diskFileSig: '1700000:100|1700000:50',
+    status: 'CASCADE_RUN_STATUS_RUNNING',
+    sideQuestionInferredRunning: true,
+    sideQuestionInferredStepIdx: 24742,
+    liveActivity: { phase: 'thinking', actionKey: 'thinking', signature: 'stale' },
+  };
+  entries.set(sqLiveId, { rawStepCount: 24743, steps: [], isSideQuestion: true, wasRunning: true });
+  const demoteMemo = new Map([[sqLiveId, sqDemote.liveActivity]]);
+  await finalizeScannerConversations({
+    rawConversations: [mainConv, sqDemote],
+    getEntry: (id) => entries.get(id) || null,
+    setEntry: (id, val) => entries.set(id, val),
+    isRemote: false,
+    buildConvSig: () => 'sig-sq2',
+    activeLiveActivityMemo: demoteMemo,
+    canonicalIdByLower: new Map([
+      [mainId, mainId],
+      [sqLiveId, sqLiveId],
+    ]),
+    diskScan: { brainCascadeIdsByDir: new Map() },
+    sliceYielder: { maybeYield: () => null },
+    snapshotDeferredCascadeIds: () => [],
+    cacheWriteState: { cacheDirty: false },
+    persistCacheIfNeeded: () => {},
+    byId: new Map([
+      [mainId, mainConv],
+      [sqLiveId, sqDemote],
+    ]),
+    deferredCidSet: new Set(),
+    endpoint: null,
+    getHydratedEntry: () => null,
+    getPollSwarmManifest: () => null,
+    localSummaryByLower: new Map(),
+    reqLower: mainId,
+    requestedConvId: mainId,
+    hiddenArchivedIds: new Set(),
+    nowMs: baseMs,
+    lsEndpoint,
+    callLsRpcFn: async () => ({
+      steps: [
+        {
+          type: 'CORTEX_STEP_TYPE_PLANNER_RESPONSE',
+          status: 'CORTEX_STEP_STATUS_DONE',
+          metadata: {
+            createdAt: '2026-12-26T08:14:56.000Z',
+            finishedGeneratingAt: '2026-12-26T08:14:59.000Z',
+            sourceTrajectoryStepInfo: { cascadeId: sqLiveId, stepIndex: 24743 },
+          },
+          plannerResponse: { response: 'Finished.' },
+        },
+      ],
+    }),
+  });
+  assert.equal(sqDemote.status, 'IDLE');
+  assert.equal(sqDemote.liveActivity, null);
+  assert.equal(demoteMemo.has(sqLiveId), false);
+  assert.equal(entries.get(sqLiveId)?.wasRunning, false);
+  assert.equal(
+    isSideQuestionSqlProbeSuppressed(sqLiveId, '/fake/sq.db', '1700000:100|1700000:50', 24742),
+    true,
+    'demoted SQLite signature must suppress re-promotion on unchanged disk state'
+  );
+  assert.equal(
+    isSideQuestionSqlProbeSuppressed(sqLiveId, '/fake/sq.db', '1700005:100|1700005:80', 24742),
+    false,
+    'new WAL diskFileSig immediately clears demotion suppression'
+  );
+
+  // 5. Valid lagged response (baseStepCount=12, offset=8, actual=20, returned=12 with explicit idx=8) must NOT trip endpoint circuit breaker
+  const laggedEndpoint = { baseUrl: 'http://127.0.0.1:41236', addr: '127.0.0.1:41236' };
+  const laggedConv = {
+    cascadeId: 'eeeeeeee-5555-4555-8555-555555555555',
+    status: 'CASCADE_RUN_STATUS_RUNNING',
+    rawStepCount: 12,
+    inSummaries: true,
+  };
+  const laggedSteps = Array.from({ length: 12 }, (_, i) => ({
+    type: 'CORTEX_STEP_TYPE_PLANNER_RESPONSE',
+    status: i === 11 ? 'CORTEX_STEP_STATUS_GENERATING' : 'CORTEX_STEP_STATUS_DONE',
+    metadata: {
+      createdAt: '2026-12-26T08:14:58.000Z',
+      sourceTrajectoryStepInfo: {
+        cascadeId: laggedConv.cascadeId,
+        stepIndex: 8 + i,
+      },
+    },
+  }));
+  let laggedCalls = 0;
+  const laggedRes1 = await probeLocalRunningLiveTailSteps({
+    rawConversations: [laggedConv],
+    lsEndpoint: laggedEndpoint,
+    nowMs: baseMs,
+    callLsRpcFn: async () => {
+      laggedCalls += 1;
+      return { steps: laggedSteps };
+    },
+  });
+  assert.equal(laggedRes1.get(laggedConv.cascadeId)?.length, 12);
+  await probeLocalRunningLiveTailSteps({
+    rawConversations: [laggedConv],
+    lsEndpoint: laggedEndpoint,
+    nowMs: baseMs + 1000,
+    callLsRpcFn: async () => {
+      laggedCalls += 1;
+      return { steps: laggedSteps };
+    },
+  });
+  assert.equal(laggedCalls, 2, 'valid lagged offset response must not poison endpoint breaker');
+
+  // 6. Auto-follow (empty reqLower), empty side-question DB on small parent, and cross-switch RPC-promoted persistence
+  clearLocalLiveTailState();
+  const smallParentId = '11111111-aaaa-4aaa-8aaa-111111111111';
+  const otherParentId = '22222222-bbbb-4bbb-8bbb-222222222222';
+  const brandNewSqId = '33333333-cccc-4ccc-8ccc-333333333333';
+  const smallParent = {
+    cascadeId: smallParentId,
+    title: 'Small Parent',
+    status: 'IDLE',
+    rawStepCount: 10,
+    stepCount: 4,
+    lastModifiedMs: baseMs - 1000,
+    inSummaries: true,
+  };
+  const brandNewSq = {
+    cascadeId: brandNewSqId,
+    title: 'New Side Q',
+    status: 'IDLE',
+    isSubagent: true,
+    isSideQuestion: true,
+    parentConversationId: smallParentId,
+    rootConversationId: smallParentId,
+    rawStepCount: 0,
+    stepCount: 0,
+    lastModifiedMs: baseMs - 500,
+    inSummaries: false,
+  };
+  await finalizeScannerConversations({
+    rawConversations: [smallParent, brandNewSq],
+    getEntry: () => null,
+    setEntry: () => {},
+    isRemote: false,
+    buildConvSig: () => 'sig-new',
+    activeLiveActivityMemo: new Map(),
+    canonicalIdByLower: new Map([[smallParentId, smallParentId], [brandNewSqId, brandNewSqId]]),
+    diskScan: { brainCascadeIdsByDir: new Map() },
+    sliceYielder: { maybeYield: () => null },
+    snapshotDeferredCascadeIds: () => [],
+    cacheWriteState: { cacheDirty: false },
+    persistCacheIfNeeded: () => {},
+    byId: new Map([[smallParentId, smallParent], [brandNewSqId, brandNewSq]]),
+    deferredCidSet: new Set(),
+    endpoint: null,
+    getHydratedEntry: () => null,
+    getPollSwarmManifest: () => null,
+    localSummaryByLower: new Map(),
+    reqLower: '',
+    requestedConvId: '',
+    hiddenArchivedIds: new Set(),
+    nowMs: baseMs,
+    lsEndpoint,
+    callLsRpcFn: async (_m, body) => {
+      assert.equal(body.cascadeId, brandNewSqId);
+      assert.equal(body.stepOffset, 0);
+      return {
+        steps: [
+          {
+            type: 'CORTEX_STEP_TYPE_PLANNER_RESPONSE',
+            status: 'CORTEX_STEP_STATUS_GENERATING',
+            metadata: { createdAt: '2026-12-26T08:14:59.000Z', sourceTrajectoryStepInfo: { cascadeId: brandNewSqId, stepIndex: 10 } },
+            plannerResponse: {},
+          },
+        ],
+      };
+    },
+  });
+  assert.equal(brandNewSq.status, 'CASCADE_RUN_STATUS_RUNNING');
+  assert.equal(isRpcPromotedSideQuestion(brandNewSqId, baseMs), true);
+  // Switching reqLower to another parent must keep probing the already-RPC-promoted side question
+  const switchedProbed = [];
+  await probeLocalRunningLiveTailSteps({
+    rawConversations: [
+      smallParent,
+      { cascadeId: otherParentId, status: 'IDLE', rawStepCount: 10, lastModifiedMs: baseMs, inSummaries: true },
+      { ...brandNewSq, status: 'IDLE' },
+    ],
+    reqLower: otherParentId,
+    lsEndpoint,
+    nowMs: baseMs + 2000,
+    callLsRpcFn: async (_m, body) => {
+      switchedProbed.push(body.cascadeId);
+      return { steps: [] };
+    },
+  });
+  assert.equal(switchedProbed.includes(brandNewSqId), true);
+
+  // 7. Transient unreadable SQLite DB returns 'unavailable' (never memoized as idle)
+  assert.equal(
+    readCachedLocalSideQuestionRunningState('missing-sq', '/nonexistent/path/missing.db', 'sig-1').state,
+    'unavailable'
+  );
+  assert.equal(
+    resolveLocalSideQuestionSqliteRunProbe({
+      cidLower: 'missing-sq',
+      dbPath: '/nonexistent/path/missing.db',
+      diskFileSig: 'sig-1',
+      latestLocalTouchMs: baseMs,
+      nowSweepMs: baseMs,
+      maxActiveAgeMs: 600_000,
+    }),
+    null
+  );
+
+  // 8. Capsule hasWaiting detects waiting running child even while main agent is thinking, and fallback aligns mainActivity
+  const mainThinkingChildWaiting = [
+    {
+      ...runningViews[0],
+      isMainRunning: true,
+      mainActivity: { phase: 'thinking', actionKey: 'thinking', signature: 'think:1' },
+      subagents: [
+        {
+          cascadeId: sqLiveId,
+          agentKind: 'side_question',
+          isSideQuestion: true,
+          isRunning: true,
+          liveActivity: { phase: 'waiting', waitingApproval: true, signature: 'wait:1' },
+        },
+      ],
+    },
+  ];
+  assert.equal(
+    resolveMultiSessionCapsuleState({ runningConversations: mainThinkingChildWaiting }).hasWaiting,
+    true,
+    'capsule hasWaiting must reflect waiting running side question while main runs'
+  );
+
+  const fallbackCards = buildFallbackRunningConversations(
+    {
+      activeConversation: { cascadeId: mainId, title: 'Main Session', isRunning: false, stepCount: 10 },
+    },
+    {
+      agents: [
+        { agentId: 'main', cascadeId: mainId, isMain: true, isRunning: false, stepCount: 10 },
+        {
+          agentId: 'side-1',
+          cascadeId: sqLiveId,
+          isMain: false,
+          isRunning: true,
+          agentKind: 'side_question',
+          isSideQuestion: true,
+          sideIndex: 1,
+          customRole: 'Number 1 Meaning',
+          liveActivity: { phase: 'thinking', actionKey: 'thinking', startedAtMs: baseMs },
+        },
+      ],
+      aggregated: { isRunning: true, liveActivity: { phase: 'thinking', actionKey: 'thinking' } },
+    }
+  );
+  assert.equal(fallbackCards.length, 1);
+  assert.equal(fallbackCards[0].mainActivity?.actionKey, 'running_side_question');
+  assert.equal(fallbackCards[0].runningSideQuestionCount, 1);
+
+  // 9. Round 2 Astra regression checks:
+  // (a) Truncated 4-step tool tail without preceding planner does NOT falsely confirm terminal
+  const truncatedToolTail = inspectLiveTailOwnRunState(
+    [
+      { stepIndex: 10, type: 'CORTEX_STEP_TYPE_GENERIC', status: 'CORTEX_STEP_STATUS_DONE' },
+      { stepIndex: 11, type: 'CORTEX_STEP_TYPE_GENERIC', status: 'CORTEX_STEP_STATUS_DONE' },
+      { stepIndex: 12, type: 'CORTEX_STEP_TYPE_GENERIC', status: 'CORTEX_STEP_STATUS_DONE' },
+      { stepIndex: 13, type: 'CORTEX_STEP_TYPE_GENERIC', status: 'CORTEX_STEP_STATUS_DONE' },
+    ],
+    { nowMs: baseMs }
+  );
+  assert.equal(truncatedToolTail.state, 'idle');
+  assert.equal(truncatedToolTail.confirmedTerminal, false);
+
+  // (b) 16s pending USER_INPUT (idle/confirmedTerminal=false in RPC) must NOT prematurely demote or suppress SQLite 90s pending state
+  clearLocalLiveTailState();
+  const sqSlowWait = {
+    ...sqLive,
+    dbPath: '/fake/sq-slow.db',
+    diskFileSig: '1700000:100|1700000:50',
+    status: 'CASCADE_RUN_STATUS_RUNNING',
+    sideQuestionInferredRunning: true,
+    sideQuestionInferredStepIdx: 24742,
+    liveActivity: null,
+  };
+  await finalizeScannerConversations({
+    rawConversations: [mainConv, sqSlowWait],
+    getEntry: () => ({ rawStepCount: 24743, steps: [], isSideQuestion: true }),
+    setEntry: () => {},
+    isRemote: false,
+    buildConvSig: () => 'sig-slow',
+    activeLiveActivityMemo: new Map(),
+    canonicalIdByLower: new Map([[mainId, mainId], [sqLiveId, sqLiveId]]),
+    diskScan: { brainCascadeIdsByDir: new Map() },
+    sliceYielder: { maybeYield: () => null },
+    snapshotDeferredCascadeIds: () => [],
+    cacheWriteState: { cacheDirty: false },
+    persistCacheIfNeeded: () => {},
+    byId: new Map([[mainId, mainConv], [sqLiveId, sqSlowWait]]),
+    deferredCidSet: new Set(),
+    endpoint: null,
+    getHydratedEntry: () => null,
+    getPollSwarmManifest: () => null,
+    localSummaryByLower: new Map(),
+    reqLower: mainId,
+    requestedConvId: mainId,
+    hiddenArchivedIds: new Set(),
+    nowMs: baseMs,
+    lsEndpoint,
+    callLsRpcFn: async () => ({
+      steps: [
+        {
+          type: 'CORTEX_STEP_TYPE_USER_INPUT',
+          status: 'CORTEX_STEP_STATUS_DONE',
+          metadata: {
+            createdAt: '2026-12-26T08:14:40.000Z', // 20s old -> >15s RPC grace, still within 90s SQLite window
+            sourceTrajectoryStepInfo: { cascadeId: sqLiveId, stepIndex: 24742 },
+          },
+        },
+      ],
+    }),
+  });
+  assert.equal(sqSlowWait.status, 'CASCADE_RUN_STATUS_RUNNING', 'unconfirmed idle USER_INPUT must not demote 90s SQLite pending state');
+  assert.equal(isSideQuestionSqlProbeSuppressed(sqLiveId, '/fake/sq-slow.db', '1700000:100|1700000:50', 24742), false);
+
+  // (c) Cloned-first-step lagged side question response (isSpeculative=false) cools down only that cid, NEVER disables endpoint
+  const sqLagEp = { baseUrl: 'http://127.0.0.1:41237', addr: '127.0.0.1:41237' };
+  const runningSideLag = {
+    cascadeId: sqLiveId,
+    status: 'CASCADE_RUN_STATUS_RUNNING',
+    isSideQuestion: true,
+    rawStepCount: 12,
+    inSummaries: false,
+  };
+  const healthyMain = {
+    cascadeId: mainId,
+    status: 'CASCADE_RUN_STATUS_RUNNING',
+    rawStepCount: 20,
+    inSummaries: true,
+  };
+  const clonedFirstLaggedSteps = [
+    {
+      type: 'CORTEX_STEP_TYPE_GENERIC',
+      status: 'CORTEX_STEP_STATUS_DONE',
+      metadata: { sourceTrajectoryStepInfo: { cascadeId: mainId, stepIndex: 8 } },
+    },
+    ...Array.from({ length: 11 }, (_, i) => ({
+      type: 'CORTEX_STEP_TYPE_PLANNER_RESPONSE',
+      status: i === 10 ? 'CORTEX_STEP_STATUS_GENERATING' : 'CORTEX_STEP_STATUS_DONE',
+      metadata: { sourceTrajectoryStepInfo: { cascadeId: sqLiveId, stepIndex: 9 + i } },
+    })),
+  ];
+  let mainProbesAfterSideLag = 0;
+  const sideLagRes = await probeLocalRunningLiveTailSteps({
+    rawConversations: [runningSideLag],
+    lsEndpoint: sqLagEp,
+    nowMs: baseMs,
+    callLsRpcFn: async () => ({ steps: clonedFirstLaggedSteps }),
+  });
+  assert.equal(
+    sideLagRes.get(sqLiveId)?.length,
+    11,
+    'cloned-first lagged side-question response derives offset from first own step and preserves all 11 own steps'
+  );
+  await probeLocalRunningLiveTailSteps({
+    rawConversations: [healthyMain],
+    lsEndpoint: sqLagEp,
+    nowMs: baseMs + 1000,
+    callLsRpcFn: async () => {
+      mainProbesAfterSideLag += 1;
+      return { steps: [] };
+    },
+  });
+  assert.equal(mainProbesAfterSideLag, 1, 'ambiguous side-question response must not disable endpoint for main sessions');
+
+  // Cached pending_tool probe from full trajectory read is reused by resolveLocalSideQuestionSqliteRunProbe without re-reading SQLite
+  cacheLocalSideQuestionRunningProbe('sq-tool-cache', '/fake/tool.db', 'sig-tool-1', {
+    state: 'pending_tool',
+    lastOwnStepIdx: 12,
+    createdAtMs: baseMs - 2000,
+  });
+  assert.equal(
+    resolveLocalSideQuestionSqliteRunProbe({
+      cidLower: 'sq-tool-cache',
+      dbPath: '/fake/tool.db',
+      diskFileSig: 'sig-tool-1',
+      latestLocalTouchMs: baseMs - 2000,
+      nowSweepMs: baseMs,
+      maxActiveAgeMs: 600_000,
+    })?.state,
+    'pending_tool'
+  );
+  assert.equal(
+    resolveLocalSideQuestionSqliteRunProbe({
+      cidLower: 'sq-tool-cache',
+      dbPath: '/fake/tool.db',
+      diskFileSig: 'sig-tool-1',
+      latestLocalTouchMs: baseMs - 2000,
+      nowSweepMs: baseMs + 120_000,
+      maxActiveAgeMs: 600_000,
+    }),
+    null,
+    'cached pending_tool expires cleanly past pending max age'
+  );
+
+  // (d) Transient empty RPC result must NOT drop rpcPromotedSideQuestion tracking after parent switch
+  clearLocalLiveTailState();
+  await finalizeScannerConversations({
+    rawConversations: [smallParent, { ...brandNewSq, status: 'IDLE' }],
+    getEntry: () => null,
+    setEntry: () => {},
+    isRemote: false,
+    buildConvSig: () => 'sig-p1',
+    activeLiveActivityMemo: new Map(),
+    canonicalIdByLower: new Map([[smallParentId, smallParentId], [brandNewSqId, brandNewSqId]]),
+    diskScan: { brainCascadeIdsByDir: new Map() },
+    sliceYielder: { maybeYield: () => null },
+    snapshotDeferredCascadeIds: () => [],
+    cacheWriteState: { cacheDirty: false },
+    persistCacheIfNeeded: () => {},
+    byId: new Map([[smallParentId, smallParent], [brandNewSqId, brandNewSq]]),
+    deferredCidSet: new Set(),
+    endpoint: null,
+    getHydratedEntry: () => null,
+    getPollSwarmManifest: () => null,
+    localSummaryByLower: new Map(),
+    reqLower: '',
+    requestedConvId: '',
+    hiddenArchivedIds: new Set(),
+    nowMs: baseMs,
+    lsEndpoint,
+    callLsRpcFn: async () => ({
+      steps: [{ type: 'CORTEX_STEP_TYPE_PLANNER_RESPONSE', status: 'CORTEX_STEP_STATUS_GENERATING', metadata: { sourceTrajectoryStepInfo: { cascadeId: brandNewSqId, stepIndex: 10 } } }],
+    }),
+  });
+  assert.equal(isRpcPromotedSideQuestion(brandNewSqId, baseMs), true);
+  await finalizeScannerConversations({
+    rawConversations: [smallParent, { ...brandNewSq, status: 'IDLE' }],
+    getEntry: () => null,
+    setEntry: () => {},
+    isRemote: false,
+    buildConvSig: () => 'sig-p2',
+    activeLiveActivityMemo: new Map(),
+    canonicalIdByLower: new Map([[smallParentId, smallParentId], [brandNewSqId, brandNewSqId]]),
+    diskScan: { brainCascadeIdsByDir: new Map() },
+    sliceYielder: { maybeYield: () => null },
+    snapshotDeferredCascadeIds: () => [],
+    cacheWriteState: { cacheDirty: false },
+    persistCacheIfNeeded: () => {},
+    byId: new Map([[smallParentId, smallParent], [brandNewSqId, brandNewSq]]),
+    deferredCidSet: new Set(),
+    endpoint: null,
+    getHydratedEntry: () => null,
+    getPollSwarmManifest: () => null,
+    localSummaryByLower: new Map(),
+    reqLower: otherParentId,
+    requestedConvId: otherParentId,
+    hiddenArchivedIds: new Set(),
+    nowMs: baseMs + 1000,
+    lsEndpoint,
+    callLsRpcFn: async () => ({ steps: [] }),
+  });
+  assert.equal(isRpcPromotedSideQuestion(brandNewSqId, baseMs + 1000), true, 'transient empty RPC result must retain tracked side question');
+
+  // (e) Auto-follow picks root by groupLastModifiedMs (including newer child/side-question)
+  clearLocalLiveTailState();
+  const olderRootWithNewSq = { cascadeId: smallParentId, status: 'IDLE', rawStepCount: 10, lastModifiedMs: baseMs - 60_000, inSummaries: true };
+  const newerRootNoSq = { cascadeId: otherParentId, status: 'IDLE', rawStepCount: 10, lastModifiedMs: baseMs - 10_000, inSummaries: true };
+  const newestSq = { ...brandNewSq, status: 'IDLE', lastModifiedMs: baseMs - 1000 };
+  const autoFollowProbed = [];
+  await probeLocalRunningLiveTailSteps({
+    rawConversations: [olderRootWithNewSq, newerRootNoSq, newestSq],
+    reqLower: '',
+    lsEndpoint,
+    nowMs: baseMs,
+    callLsRpcFn: async (_m, body) => {
+      autoFollowProbed.push(body.cascadeId);
+      return { steps: [] };
+    },
+  });
+  assert.deepEqual(autoFollowProbed, [brandNewSqId], 'auto-follow must rank root focus by groupLastModifiedMs');
+  clearLocalLiveTailState();
 });

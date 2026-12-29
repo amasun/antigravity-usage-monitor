@@ -102,6 +102,48 @@ export function buildFallbackRunningConversations(
     contextUsedPct;
   const childAgents = (agents || []).filter((a) => !a.isMain);
   const swarmChildren = childAgents.filter((a) => a.agentKind === 'swarm_worker');
+  const sideChildren = childAgents.filter(
+    (a) => a.agentKind === 'side_question' || a.isSideQuestion
+  );
+  const runningChildren = childAgents.filter((a) => a.isRunning);
+  const runningSwarmCount = swarmChildren.filter((a) => a.isRunning).length;
+  const runningSideQuestionCount = sideChildren.filter((a) => a.isRunning).length;
+  let fallbackMainActivity = activeConv.liveActivity || aggregated?.liveActivity || null;
+  if (!activeConv.isRunning && runningChildren.length > 0) {
+    const allSwarm = runningSwarmCount === runningChildren.length;
+    const allSide = runningSideQuestionCount === runningChildren.length;
+    const detail = runningChildren.map((s) => s.customRole || s.role || s.shortLabel || '').filter(Boolean).join(', ');
+    const startedAtMs =
+      runningChildren[0]?.liveActivity?.startedAtMs || runningChildren[0]?.lastModifiedMs || 0;
+    if (allSide) {
+      const phase = runningChildren.some((s) => s?.liveActivity?.phase === 'waiting')
+        ? 'waiting'
+        : runningChildren[0]?.liveActivity?.phase || 'thinking';
+      fallbackMainActivity = {
+        phase,
+        actionKey: 'running_side_question',
+        waitingApproval: runningChildren.some((s) => Boolean(s?.liveActivity?.waitingApproval)),
+        detailKey: '',
+        label: t('live.act.running_side_question'),
+        detail,
+        stepProgress: '',
+        startedAtMs,
+        signature: `run-side:${runningChildren.length}:${runningChildren[0]?.cascadeId || runningChildren[0]?.agentId || ''}:${phase}`,
+      };
+    } else {
+      fallbackMainActivity = {
+        phase: 'waiting',
+        actionKey: allSwarm ? 'waiting_swarm' : 'waiting_subagent',
+        waitingApproval: false,
+        detailKey: '',
+        label: t(allSwarm ? 'live.act.waiting_swarm' : 'live.act.waiting_subagent'),
+        detail,
+        stepProgress: '',
+        startedAtMs,
+        signature: `wait-subs:${runningChildren.length}:${runningChildren[0]?.cascadeId || runningChildren[0]?.agentId || ''}`,
+      };
+    }
+  }
   return [
     {
       cascadeId: activeConv.cascadeId || 'current',
@@ -112,11 +154,13 @@ export function buildFallbackRunningConversations(
       isRunning: true,
       stepCount: Number(activeConv.stepCount || 0),
       totalStepCount: Number(activeConv.totalStepCount || activeConv.stepCount || 0),
-      mainActivity: activeConv.liveActivity || aggregated?.liveActivity || null,
+      mainActivity: fallbackMainActivity,
       subagentCount: childAgents.length,
       swarmCount: swarmChildren.length,
-      runningSubagentCount: childAgents.filter((a) => a.isRunning).length,
-      runningSwarmCount: swarmChildren.filter((a) => a.isRunning).length,
+      sideQuestionCount: sideChildren.length,
+      runningSubagentCount: runningChildren.length,
+      runningSwarmCount,
+      runningSideQuestionCount,
       ...(latestTokPerSec !== undefined ? { latestTokPerSec } : {}),
       ...(resolvedMainCtxPct !== undefined ? { contextUsedPct: resolvedMainCtxPct } : {}),
       subagents: childAgents.map((s, idx) => {
@@ -634,10 +678,10 @@ export const LiveActivityWidget = defineComponent({
           const subSig = (item.subagents || [])
             .map(
               (s) =>
-                `${s.cascadeId}:${s.isRunning}:${s.swarmState || ''}:${s.stepCount}:${s.contextUsedPct ?? ''}:${s.liveActivity?.signature || ''}:${s.liveActivity?.startedAtMs || 0}`
+                `${s.cascadeId}:${s.agentKind || ''}:${s.isSideQuestion ? 1 : 0}:${s.customRole || s.role || ''}:${s.isRunning}:${s.swarmState || ''}:${s.stepCount}:${s.contextUsedPct ?? ''}:${s.liveActivity?.signature || ''}:${s.liveActivity?.startedAtMs || 0}`
             )
             .join('|');
-          return `${locale}:${liveCfgSig}:${stageSig}:${item.cascadeId}:${item.title}:${isHere}:${item.isMainRunning}:${item.subagentCount}:${item.swarmCount || 0}:${item.runningSubagentCount}:${isExp}:${isStepsExp}:${stepsSig}:${item.latestTokPerSec ?? ''}:${item.contextUsedPct ?? ''}:${item.mainActivity?.signature || ''}:${item.mainActivity?.startedAtMs || 0}:${subSig}`;
+          return `${locale}:${liveCfgSig}:${stageSig}:${item.cascadeId}:${item.title}:${isHere}:${item.isMainRunning}:${item.subagentCount}:${item.swarmCount || 0}:${item.sideQuestionCount || 0}:${item.runningSubagentCount}:${item.runningSideQuestionCount || 0}:${isExp}:${isStepsExp}:${stepsSig}:${item.latestTokPerSec ?? ''}:${item.contextUsedPct ?? ''}:${item.mainActivity?.signature || ''}:${item.mainActivity?.startedAtMs || 0}:${subSig}`;
         },
         createRow: createLiveTaskCard,
         updateRow: (refs, item) => {
@@ -725,7 +769,14 @@ export const LiveActivityWidget = defineComponent({
             item.swarmCount ??
               (item.subagents || []).filter((s) => s?.agentKind === 'swarm_worker').length
           );
+          const sideQuestionCount = Number(
+            item.sideQuestionCount ??
+              (item.subagents || []).filter(
+                (s) => s?.agentKind === 'side_question' || s?.isSideQuestion
+              ).length
+          );
           const isPureSwarm = subCount > 0 && swarmCount === subCount;
+          const isPureSide = subCount > 0 && sideQuestionCount === subCount;
           const runSubCount = Number(item.runningSubagentCount || 0);
           const isExpanded = resolveIsExpanded(item);
           patchText(refs.mainBadge, t('fmt.mainBadge'));
@@ -736,13 +787,27 @@ export const LiveActivityWidget = defineComponent({
           if (showSubToggle) {
             const toggleText =
               runSubCount > 0
-                ? t(isPureSwarm ? 'live.swarmToggleRunning' : 'live.subToggleRunning', {
-                    run: runSubCount,
-                    total: subCount,
-                  })
-                : t(isPureSwarm ? 'live.swarmToggleIdle' : 'live.subToggleIdle', {
-                    total: subCount,
-                  });
+                ? t(
+                    isPureSwarm
+                      ? 'live.swarmToggleRunning'
+                      : isPureSide
+                        ? 'live.sideToggleRunning'
+                        : 'live.subToggleRunning',
+                    {
+                      run: runSubCount,
+                      total: subCount,
+                    }
+                  )
+                : t(
+                    isPureSwarm
+                      ? 'live.swarmToggleIdle'
+                      : isPureSide
+                        ? 'live.sideToggleIdle'
+                        : 'live.subToggleIdle',
+                    {
+                      total: subCount,
+                    }
+                  );
             patchText(refs.subToggleLabel, toggleText);
             patchClasses(refs.subToggleBtn, { 'is-expanded': isExpanded });
             if (interactive) {

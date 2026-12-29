@@ -9,7 +9,11 @@ import {
   isCarbonModelIdentifier,
 } from '../pricing/model-pricing.mjs';
 import { extractActiveContextTelemetry, findTrajectoryCacheEntry } from './steps.mjs';
-import { activeStepPrefix, sameTelemetryModelMap } from './prefix.mjs';
+import {
+  activeStepPrefix,
+  resolveRunningSubagentFallbackActivity,
+  sameTelemetryModelMap,
+} from './prefix.mjs';
 import { extractLiveActivity } from '../metrics/activity.mjs';
 import { getNextMondayResetIso } from '../usage/calculation.mjs';
 import { isDeepStrictEqual } from 'node:util';
@@ -927,23 +931,14 @@ export function buildRunningConversationViews({
     }
 
     const runningSubList = subItems.filter((s) => s.isRunning);
-    const allRunningAreSwarm =
-      runningSubList.length > 0 && runningSubList.every((s) => s.agentKind === 'swarm_worker');
+    const {
+      activity: subFallbackActivity,
+      runningSwarmCount,
+      runningSideQuestionCount,
+    } = resolveRunningSubagentFallbackActivity(runningSubList, rootFallbackMs);
     const resolvedMainActivity =
       mainLiveAct ||
-      (runningSubList.length > 0
-        ? {
-            phase: 'waiting',
-            actionKey: allRunningAreSwarm ? 'waiting_swarm' : 'waiting_subagent',
-            waitingApproval: false,
-            detailKey: '',
-            label: allRunningAreSwarm ? '等待工蜂' : '等待子代理',
-            detail: runningSubList.map((s) => s.customRole || s.role).join(', '),
-            stepProgress: '',
-            startedAtMs: runningSubList[0]?.liveActivity?.startedAtMs || rootFallbackMs,
-            signature: `wait-subs:${runningSubList.length}:${runningSubList[0]?.cascadeId || ''}`,
-          }
-        : extractLiveActivity([], true, rootFallbackMs));
+      (runningSubList.length > 0 ? subFallbackActivity : extractLiveActivity([], true, rootFallbackMs));
 
     const qStats = getConversationQuickStats(rootConv);
     runningConversations.push({
@@ -965,7 +960,8 @@ export function buildRunningConversationViews({
       normalSubagentCount: runCounters.normal,
       sideQuestionCount: runCounters.side,
       runningSubagentCount: runningSubList.length,
-      runningSwarmCount: runningSubList.filter((s) => s.agentKind === 'swarm_worker').length,
+      runningSwarmCount,
+      runningSideQuestionCount,
       subagents: subItems,
       modelShort: qStats.modelShort,
       modelUpstream: qStats.modelUpstream,

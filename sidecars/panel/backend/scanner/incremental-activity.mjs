@@ -701,11 +701,13 @@ export function buildSeedRemoteIncrementalCursorFromCachedEntry(prev, conv = nul
   };
 }
 
+const LIVE_ACTIVITY_SCORE_ACTIVE_TOOL = 5;
+
 function scoreLiveActivitySpecificity(act) {
   if (!act || typeof act !== 'object') return 0;
   const sig = String(act.signature || '');
   if (sig.startsWith('compacting:') || sig.startsWith('compacting-done:')) {
-    return 5;
+    return 6;
   }
   if (
     sig.startsWith('planner-tool:') ||
@@ -713,7 +715,7 @@ function scoreLiveActivitySpecificity(act) {
     sig.startsWith('pending-tool:') ||
     sig.startsWith('bg-task:')
   ) {
-    return 4;
+    return LIVE_ACTIVITY_SCORE_ACTIVE_TOOL;
   }
   if (
     sig.startsWith('responding:') ||
@@ -721,6 +723,9 @@ function scoreLiveActivitySpecificity(act) {
     sig.startsWith('responding-done:') ||
     sig.startsWith('thinking-done:')
   ) {
+    return 4;
+  }
+  if (sig.startsWith('waiting-ttft:')) {
     return 3;
   }
   if (
@@ -777,7 +782,7 @@ export function resolveBestLiveActivity(
       transStepIdx >= 0 && hasUserTurnAfter(rpcRawSteps, transStepIdx);
 
     // 0. SQLite/RPC 确认后台任务运行中时，不因 transcript 尾部已写入本轮结束回复（responding-done）而覆盖后台任务状态
-    if (rpcIsBgTask && transScore < 4 && !transcriptHasNewUserTurn) {
+    if (rpcIsBgTask && transScore < LIVE_ACTIVITY_SCORE_ACTIVE_TOOL && !transcriptHasNewUserTurn) {
       return attachTaskSteps(rpcAct, transcriptAct.taskSteps, fallbackTaskSteps);
     }
 

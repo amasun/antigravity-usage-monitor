@@ -914,7 +914,8 @@ export function createOverlayPanels({ capsuleBtn, multiBtn, topbarUpdateBtn, zon
     runningCount,
     runningSubCount,
     hostRouteConversationId,
-    runningSwarmCount = 0
+    runningSwarmCount = 0,
+    runningSideQuestionCount = 0
   ) {
     const isEmpty = runningCount === 0;
     const wasEmpty = Boolean(multiPanelEl.classList?.contains?.('is-empty'));
@@ -922,13 +923,21 @@ export function createOverlayPanels({ capsuleBtn, multiBtn, topbarUpdateBtn, zon
     patchAttr(multiRunningMetaEl, 'hidden', isEmpty);
     if (!isEmpty) {
       const isPureSwarm = runningSubCount > 0 && runningSwarmCount === runningSubCount;
+      const isPureSide = runningSubCount > 0 && runningSideQuestionCount === runningSubCount;
       patchText(
         multiRunningMetaEl,
         runningSubCount > 0
-          ? t(isPureSwarm ? 'multi.metaWithSwarm' : 'multi.metaWithSubs', {
-              main: runningCount,
-              subs: runningSubCount,
-            })
+          ? t(
+              isPureSwarm
+                ? 'multi.metaWithSwarm'
+                : isPureSide
+                  ? 'multi.metaWithSide'
+                  : 'multi.metaWithSubs',
+              {
+                main: runningCount,
+                subs: runningSubCount,
+              }
+            )
           : t('multi.metaMainOnly', { main: runningCount })
       );
     }

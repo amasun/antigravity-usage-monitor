@@ -384,16 +384,39 @@ export function resolveMultiSessionCapsuleState(
     (acc, item) => acc + Number(item.runningSwarmCount || 0),
     0
   );
+  const runningSideQuestionCount = rawRunningList.reduce(
+    (acc, item) =>
+      acc +
+      Number(
+        item.runningSideQuestionCount ??
+          (item.subagents || []).filter(
+            (s) => s?.isRunning && (s?.agentKind === 'side_question' || s?.isSideQuestion)
+          ).length
+      ),
+    0
+  );
   const isPureSwarmSubs = runningSubCount > 0 && runningSwarmCount === runningSubCount;
-  const hasWaiting = rawRunningList.some((item) => item.mainActivity?.phase === 'waiting');
+  const isPureSideSubs = runningSubCount > 0 && runningSideQuestionCount === runningSubCount;
+  const hasWaiting = rawRunningList.some(
+    (item) =>
+      item.mainActivity?.phase === 'waiting' ||
+      (item.subagents || []).some((s) => s?.isRunning && s?.liveActivity?.phase === 'waiting')
+  );
   const multiStyle = normalizeMultiSessionCapsuleStyle(data?.settings?.multiSessionCapsuleStyle);
   const fullText =
     runningCount > 0
       ? runningSubCount > 0
-        ? t(isPureSwarmSubs ? 'capsule.multiRunningWithSwarm' : 'capsule.multiRunningWithSubs', {
-            count: runningCount,
-            subs: runningSubCount,
-          })
+        ? t(
+            isPureSwarmSubs
+              ? 'capsule.multiRunningWithSwarm'
+              : isPureSideSubs
+                ? 'capsule.multiRunningWithSide'
+                : 'capsule.multiRunningWithSubs',
+            {
+              count: runningCount,
+              subs: runningSubCount,
+            }
+          )
         : t('capsule.multiRunning', { count: runningCount })
       : t('capsule.multiZero');
   const multiBtnText =
@@ -407,6 +430,7 @@ export function resolveMultiSessionCapsuleState(
     runningCount,
     runningSubCount,
     runningSwarmCount,
+    runningSideQuestionCount,
     hasWaiting,
     multiStyle,
     multiBtnText,

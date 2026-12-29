@@ -34,6 +34,7 @@ import {
   resetLocalCacheRebuildState,
   scheduleScannerBackgroundDrain,
 } from './background-drain.mjs';
+import { clearLocalLiveTailState } from './live-tail-probe.mjs';
 import {
   activeTasksMemo,
   liveActivityMemo,
@@ -43,6 +44,10 @@ import {
   sqliteIncrementalCursorMap,
   sqliteReconciledInputSigMap,
 } from './incremental-activity.mjs';
+import {
+  isRpcPromotedSideQuestion,
+  resolveLocalSideQuestionSqliteRunProbe,
+} from '../storage/sqlite/native-live.mjs';
 import {
   clearLocalDirListingMemos,
   clearScannerLiveCascadeIds,
@@ -189,6 +194,7 @@ export function clearScannerRuntimeMemos(endpointId = null, { totalHint = 0, arm
   resetLocalCacheRebuildState({ totalHint, armed });
   failedFetchCooldownMap.clear();
   liveActivityMemo.clear();
+  clearLocalLiveTailState();
   transcriptTailMemo.clear();
   transcriptBackfillMemo.clear();
   stepTitleProbeMemo.clear();
@@ -339,9 +345,36 @@ export async function enumerateAndSyncConversations({
     const localSum = localSummaryByLower.get(cidLower) || null;
     let cached = getEntry(cascadeId);
     const diskFiles = diskConvMap.get(cidLower) || [];
+    const sqParentInfo = mergedSideQuestionParents[cidLower] || null;
+    const isSideQuestion = Boolean(
+      sqParentInfo ||
+        item?.isSideQuestion ||
+        Number(item?.trajectoryType) === 22 ||
+        item?.trajectoryType === 'CORTEX_TRAJECTORY_TYPE_SIDE_QUESTION' ||
+        localSum?.isSideQuestion ||
+        Number(localSum?.trajectoryType) === 22 ||
+        cached?.isSideQuestion ||
+        cached?.subagentSpec?.typeName === 'side_question'
+    );
+    const sqParentLower = isSideQuestion
+      ? String(
+          sqParentInfo?.parentConversationId ||
+            cached?.rootConversationId ||
+            cached?.parentConversationId ||
+            ''
+        )
+          .trim()
+          .toLowerCase()
+      : '';
     const needsFreshDiskInfo =
       forceRefresh ||
       cidLower === reqLower ||
+      Boolean(
+        isSideQuestion &&
+          (!cached ||
+            (reqLower && sqParentLower === reqLower) ||
+            isRpcPromotedSideQuestion(cidLower, nowSweepMs))
+      ) ||
       Boolean(cached?.wasRunning || item?.notFullyIdle || localSum?.notFullyIdle) ||
       item?.status === 'CASCADE_RUN_STATUS_RUNNING' ||
       localSum?.status === 'CASCADE_RUN_STATUS_RUNNING';
@@ -395,18 +428,6 @@ export async function enumerateAndSyncConversations({
             : {}),
         }
       : null;
-
-    const sqParentInfo = mergedSideQuestionParents[cidLower] || null;
-    const isSideQuestion = Boolean(
-      sqParentInfo ||
-        item?.isSideQuestion ||
-        Number(item?.trajectoryType) === 22 ||
-        item?.trajectoryType === 'CORTEX_TRAJECTORY_TYPE_SIDE_QUESTION' ||
-        localSum?.isSideQuestion ||
-        Number(localSum?.trajectoryType) === 22 ||
-        cached?.isSideQuestion ||
-        cached?.subagentSpec?.typeName === 'side_question'
-    );
 
     const {
       rawMeta,
@@ -462,7 +483,24 @@ export async function enumerateAndSyncConversations({
         : 'IDLE';
     const localRunning = !isRemote && summariesFromLocalDb && localSum &&
       item?.status === 'CASCADE_RUN_STATUS_RUNNING';
-    const baseConvStatus = !item || localRunning ? localStatus : isKilled ? 'IDLE' : item.status || '';
+    let baseConvStatus = !item || localRunning ? localStatus : isKilled ? 'IDLE' : item.status || '';
+    let sideQuestionInferredRunning = false;
+    let sideQuestionInferredStepIdx = -1;
+    if (!isRemote && !isKilled && isSideQuestion && !item && !localSum && sqliteAvailable && baseConvStatus !== 'CASCADE_RUN_STATUS_RUNNING') {
+      const sqProbe = resolveLocalSideQuestionSqliteRunProbe({
+        cidLower,
+        dbPath,
+        diskFileSig,
+        latestLocalTouchMs,
+        nowSweepMs,
+        maxActiveAgeMs: STALE_LOCAL_RUNNING_MAX_AGE_MS,
+      });
+      if (sqProbe) {
+        baseConvStatus = 'CASCADE_RUN_STATUS_RUNNING';
+        sideQuestionInferredRunning = true;
+        sideQuestionInferredStepIdx = sqProbe.lastOwnStepIdx;
+      }
+    }
     let activeBackgroundTasks = [];
     let isBackgroundTaskOnly = false;
     if (
@@ -540,6 +578,9 @@ export async function enumerateAndSyncConversations({
     const baseConv = {
       cascadeId,
       status: resolvedConvStatus,
+      ...(sideQuestionInferredRunning
+        ? { sideQuestionInferredRunning: true, sideQuestionInferredStepIdx }
+        : {}),
       ...(isBackgroundTaskOnly ? { isBackgroundTaskOnly: true } : {}),
       ...(activeBackgroundTasks.length > 0 ? { activeBackgroundTasks } : {}),
       killed: isKilled,
@@ -1173,6 +1214,7 @@ export async function enumerateAndSyncConversations({
       byId,
       deferredCidSet,
       endpoint,
+      lsEndpoint: !isRemote && endpoint?.isLocalVsCode ? endpoint : null,
       getHydratedEntry,
       getPollSwarmManifest,
       localSummaryByLower,

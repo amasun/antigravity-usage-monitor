@@ -19,15 +19,30 @@ import {
 import {
   hasDroppedContextGroups,
   hasMissingTurnRailFields,
+  mergeLiveStepsWithActiveBackgroundTasks,
   mergeSubagentSpecs,
   needsWakeupTurnRefresh,
+  resolveTurnTaskStepsFromRaw,
   sanitizeSubagentSpec,
 } from './trajectory-steps.mjs';
 import { isCloudSubagentKilledByParent } from './cloud-trajectory.mjs';
 import { hasMissingStepFields } from './trajectory-refresh.mjs';
+import { callLsRpc } from '../upstream/rpc.mjs';
 import { isParkedOnSwarmWait, parseSwarmWorkerRole } from '../metrics/activity.mjs';
+import { inspectLiveTailOwnRunState } from '../metrics/measurement.mjs';
+import {
+  SIDE_QUESTION_LIVE_TAIL_PENDING_GRACE_MS,
+  clearRpcPromotedSideQuestion,
+  clearSideQuestionTerminalDemotion,
+  markRpcPromotedSideQuestion,
+  recordSideQuestionTerminalDemotion,
+} from '../storage/sqlite/native-live.mjs';
 import { readTranscriptTailSteps } from './transcript-recovery.mjs';
-import { resolveBestLiveActivity, sqliteIncrementalCursorMap } from './incremental-activity.mjs';
+import { probeLocalRunningLiveTailSteps } from './live-tail-probe.mjs';
+import {
+  resolveBestLiveActivity,
+  sqliteIncrementalCursorMap,
+} from './incremental-activity.mjs';
 
 const MAX_SUBAGENT_RECONCILE_DEPTH = 4;
 const billableStepCountMemo = new WeakMap();
@@ -423,14 +438,146 @@ export async function finalizeScannerConversations({
   reqLower,
   requestedConvId,
   hiddenArchivedIds,
+  callLsRpcFn = null,
+  lsEndpoint = null,
+  nowMs = Date.now(),
 }) {
+  const effectiveLsEndpoint =
+    lsEndpoint || (!isRemote && endpoint?.isLocalVsCode ? endpoint : null);
+  const localLiveTailByLower = !isRemote
+    ? await probeLocalRunningLiveTailSteps({
+        rawConversations,
+        getEntry,
+        reqLower,
+        callLsRpcFn: typeof callLsRpcFn === 'function' ? callLsRpcFn : callLsRpc,
+        useDefaultRpc: !callLsRpcFn || callLsRpcFn === callLsRpc,
+        lsEndpoint: effectiveLsEndpoint,
+        nowMs,
+      })
+    : null;
+
   // 确保所有处于 RUNNING 状态的会话（含本轮未触发 RPC 拉取的会话）都同步了最新的实时动作摘要，并剔除已进入 swarm_wait 待命的假运行态
   for (const conv of rawConversations) {
+    const cidLower = conv.cascadeId.toLowerCase();
+    const liveTailSteps = localLiveTailByLower?.get(cidLower) || null;
+    const localSqSum = conv.isSideQuestion ? localSummaryByLower?.get(cidLower) || null : null;
+    if (
+      !isRemote &&
+      conv.isSideQuestion &&
+      !conv.killed &&
+      conv.status !== 'CASCADE_RUN_STATUS_RUNNING' &&
+      liveTailSteps &&
+      liveTailSteps.length > 0
+    ) {
+      const tailRun = inspectLiveTailOwnRunState(liveTailSteps, {
+        nowMs,
+        pendingGraceMs: SIDE_QUESTION_LIVE_TAIL_PENDING_GRACE_MS,
+      });
+      const summaryConfirmedIdle = Boolean(
+        localSqSum &&
+          !localSqSum.notFullyIdle &&
+          localSqSum.status === 'CASCADE_RUN_STATUS_IDLE' &&
+          tailRun.state !== 'active' &&
+          (tailRun.state === 'idle' ||
+            (Number(localSqSum.stepCount || 0) > tailRun.lastIdx && tailRun.lastIdx >= 0))
+      );
+      if (
+        !summaryConfirmedIdle &&
+        (tailRun.state === 'active' ||
+          tailRun.state === 'pending_user_input' ||
+          tailRun.state === 'pending_tool') &&
+        !isParkedOnSwarmWait(liveTailSteps)
+      ) {
+        conv.status = 'CASCADE_RUN_STATUS_RUNNING';
+        markRpcPromotedSideQuestion(cidLower, nowMs);
+        clearSideQuestionTerminalDemotion(cidLower);
+      } else if (
+        summaryConfirmedIdle ||
+        (tailRun.state === 'idle' && (tailRun.confirmedTerminal || tailRun.expiredPending))
+      ) {
+        clearRpcPromotedSideQuestion(cidLower);
+      }
+    }
     if (conv.status === 'CASCADE_RUN_STATUS_RUNNING') {
-      if (!conv.liveActivity) {
-        const cidLower = conv.cascadeId.toLowerCase();
-        const hasActiveBgTasks =
-          Array.isArray(conv.activeBackgroundTasks) && conv.activeBackgroundTasks.length > 0;
+      const hasActiveBgTasks =
+        Array.isArray(conv.activeBackgroundTasks) && conv.activeBackgroundTasks.length > 0;
+      if (liveTailSteps && liveTailSteps.length > 0) {
+        if (conv.sideQuestionInferredRunning && !hasActiveBgTasks) {
+          const tailRun = inspectLiveTailOwnRunState(liveTailSteps, {
+            nowMs,
+            pendingGraceMs: SIDE_QUESTION_LIVE_TAIL_PENDING_GRACE_MS,
+          });
+          const inferredIdx = Number(conv.sideQuestionInferredStepIdx);
+          const summaryConfirmedIdle = Boolean(
+            localSqSum &&
+              !localSqSum.notFullyIdle &&
+              localSqSum.status === 'CASCADE_RUN_STATUS_IDLE' &&
+              tailRun.state !== 'active' &&
+              (tailRun.state === 'idle' ||
+                (Number(localSqSum.stepCount || 0) > tailRun.lastIdx && tailRun.lastIdx >= 0))
+          );
+          if (
+            summaryConfirmedIdle ||
+            (tailRun.state === 'idle' &&
+              (tailRun.confirmedTerminal || tailRun.expiredPending) &&
+              (!Number.isFinite(inferredIdx) || inferredIdx < 0 || tailRun.lastIdx >= inferredIdx))
+          ) {
+            conv.status = 'IDLE';
+            conv.liveActivity = null;
+            activeLiveActivityMemo.delete(cidLower);
+            clearRpcPromotedSideQuestion(cidLower);
+            recordSideQuestionTerminalDemotion(
+              cidLower,
+              conv.dbPath,
+              conv.diskFileSig,
+              inferredIdx
+            );
+            const cachedSq = getEntry(conv.cascadeId);
+            if (cachedSq?.wasRunning) {
+              setEntry(conv.cascadeId, { ...cachedSq, wasRunning: false });
+              if (cacheWriteState) cacheWriteState.cacheDirty = true;
+            }
+            continue;
+          }
+        }
+        const mergedTailSteps = hasActiveBgTasks
+          ? mergeLiveStepsWithActiveBackgroundTasks(liveTailSteps, conv.activeBackgroundTasks)
+          : liveTailSteps;
+        if (!hasActiveBgTasks && isParkedOnSwarmWait(mergedTailSteps)) {
+          conv.status = 'IDLE';
+          conv.liveActivity = null;
+          activeLiveActivityMemo.delete(cidLower);
+          continue;
+        }
+        const fallbackMs = conv.lastModifiedMs || conv.createdTimeMs || 0;
+        const prevTaskSteps =
+          conv.liveActivity?.taskSteps ||
+          activeLiveActivityMemo.get(cidLower)?.taskSteps ||
+          sqliteIncrementalCursorMap.get(cidLower)?.lastTaskSteps ||
+          null;
+        const fallbackTaskSteps = resolveTurnTaskStepsFromRaw(liveTailSteps, prevTaskSteps);
+        const resolved = resolveBestLiveActivity(
+          conv.cascadeId,
+          mergedTailSteps,
+          true,
+          fallbackMs,
+          {
+            isRemote,
+            liveActivityMemoMap: activeLiveActivityMemo,
+            fallbackTaskSteps,
+          }
+        );
+        if (resolved?.actionKey === 'swarm_wait' && !hasActiveBgTasks) {
+          conv.status = 'IDLE';
+          conv.liveActivity = null;
+          activeLiveActivityMemo.delete(cidLower);
+          continue;
+        }
+        if (resolved) {
+          conv.liveActivity = resolved;
+          activeLiveActivityMemo.set(cidLower, resolved);
+        }
+      } else if (!conv.liveActivity) {
         if (!hasActiveBgTasks) {
           const cachedConv = getEntry(conv.cascadeId);
           const parkedByCache =
@@ -474,7 +621,7 @@ export async function finalizeScannerConversations({
       } else if (conv.liveActivity.actionKey === 'swarm_wait') {
         conv.status = 'IDLE';
         conv.liveActivity = null;
-        activeLiveActivityMemo.delete(conv.cascadeId.toLowerCase());
+        activeLiveActivityMemo.delete(cidLower);
       }
     } else {
       conv.liveActivity = null;
@@ -740,11 +887,12 @@ export async function finalizeScannerConversations({
     rootConv.groupLastModifiedMs = Math.max(rootConv.lastModifiedMs || 0, maxSubModMs);
   }
 
-  if (titleBackfillDirty) {
+  if (titleBackfillDirty || cacheWriteState?.cacheDirty) {
     const hasRunningSessions = rawConversations.some(
       (c) => c.status === 'CASCADE_RUN_STATUS_RUNNING'
     );
     persistCacheIfNeeded({ hasRunningSessions });
+    if (cacheWriteState) cacheWriteState.cacheDirty = false;
   }
 
   conversations.sort(

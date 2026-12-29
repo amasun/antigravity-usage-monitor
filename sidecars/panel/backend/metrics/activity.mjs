@@ -501,10 +501,10 @@ export function extractLiveActivity(rawSteps = [], isRunning = false, fallbackSt
 
     return {
       phase: 'thinking',
-      actionKey: 'thinking',
+      actionKey: 'waiting_response',
       waitingApproval: false,
       detailKey: '',
-      label: '推理中',
+      label: '等待响应',
       detail: '',
       stepProgress: '',
       startedAtMs: startMs,

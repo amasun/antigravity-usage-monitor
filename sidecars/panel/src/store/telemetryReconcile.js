@@ -1283,8 +1283,10 @@ export function isEquivalentTelemetry(prev, next) {
       pr?.isMainRunning !== nr?.isMainRunning ||
       pr?.subagentCount !== nr?.subagentCount ||
       (pr?.swarmCount || 0) !== (nr?.swarmCount || 0) ||
+      (pr?.sideQuestionCount || 0) !== (nr?.sideQuestionCount || 0) ||
       pr?.runningSubagentCount !== nr?.runningSubagentCount ||
       (pr?.runningSwarmCount || 0) !== (nr?.runningSwarmCount || 0) ||
+      (pr?.runningSideQuestionCount || 0) !== (nr?.runningSideQuestionCount || 0) ||
       pr?.latestTokPerSec !== nr?.latestTokPerSec ||
       pr?.contextUsedPct !== nr?.contextUsedPct ||
       pr?.mainActivity?.signature !== nr?.mainActivity?.signature ||
