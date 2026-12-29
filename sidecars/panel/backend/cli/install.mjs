@@ -1,7 +1,7 @@
 /** @fileoverview CLI 托管命令、flags、安装状态和 settings.json 原子配置。 */
 
 import { homedir } from 'node:os';
-import { delimiter, dirname, join } from 'node:path';
+import { basename, delimiter, dirname, join } from 'node:path';
 import { HERE } from '../core/paths.mjs';
 import { existsSync, readFileSync } from 'node:fs';
 import { pathToFileURL } from 'node:url';
@@ -187,9 +187,13 @@ export function buildCliNodeScriptCommand(
     const base = `node "${normScript.replace(/"/g, '\\"')}"`;
     return cleanFlags ? `${base} ${cleanFlags}` : base;
   }
-  const escapedExec = String(execPath || 'node').replace(/"/g, '\\"');
+  const rawExec = String(execPath || 'node');
+  const escapedExec = rawExec.replace(/"/g, '\\"');
   const escapedScript = normScript.replace(/"/g, '\\"');
-  const base = `"${escapedExec}" "${escapedScript}"`;
+  // Electron host binaries (e.g. "Antigravity Helper") need this env flag to
+  // run as Node; a real node executable ignores it.
+  const runAsNode = !/^node(?:\.exe)?$/i.test(basename(rawExec));
+  const base = `${runAsNode ? 'ELECTRON_RUN_AS_NODE=1 ' : ''}"${escapedExec}" "${escapedScript}"`;
   return cleanFlags ? `${base} ${cleanFlags}` : base;
 }
 

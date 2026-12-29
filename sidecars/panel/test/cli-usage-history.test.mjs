@@ -25,6 +25,10 @@ import {
   ensureCliUsageHookConfigured,
   getCliUsageHookRuntimeStatus,
 } from '../backend/cli/usage-hook-config.mjs';
+import {
+  buildCliNodeScriptCommand,
+  buildCliStatusLineCommand,
+} from '../backend/cli/install.mjs';
 import { cliDisplayWidth } from '../backend/cli/terminal.mjs';
 import { buildMergedCliCapsuleContext } from '../backend/cli/statusline.mjs';
 import { normalizeCliUsageAppSourceKey } from '../backend/cli/usage-dataset.mjs';
@@ -280,6 +284,54 @@ test('cli-usage-hook-config: safe relative command, Windows quote-free fallback,
   } finally {
     rmSync(root, { recursive: true, force: true });
   }
+});
+
+test('cli node script fallback sets ELECTRON_RUN_AS_NODE=1 for non-node POSIX executables', () => {
+  const script = '/Users/alice/.gemini/config/plugins/usage-monitor/sidecars/panel/cli-statusline.mjs';
+  const helper =
+    '/Applications/Antigravity.app/Contents/Frameworks/Antigravity Helper.app/Contents/MacOS/Antigravity Helper';
+
+  assert.equal(
+    buildCliStatusLineCommand(script, {
+      platform: 'darwin',
+      execPath: helper,
+      nodeOnPath: false,
+    }),
+    `ELECTRON_RUN_AS_NODE=1 "${helper}" "${script}"`
+  );
+  assert.equal(
+    buildCliStatusLineCommand(script, {
+      platform: 'linux',
+      execPath: '/opt/Antigravity/antigravity',
+      nodeOnPath: false,
+      extraFlags: '--slots tps,cost',
+    }),
+    `ELECTRON_RUN_AS_NODE=1 "/opt/Antigravity/antigravity" "${script}" --slots tps,cost`
+  );
+  assert.equal(
+    buildCliStatusLineCommand(script, {
+      platform: 'darwin',
+      execPath: '/usr/local/bin/node',
+      nodeOnPath: false,
+    }),
+    `"/usr/local/bin/node" "${script}"`
+  );
+  assert.equal(
+    buildCliNodeScriptCommand(script, {
+      platform: 'linux',
+      execPath: 'node',
+      nodeOnPath: false,
+    }),
+    `"node" "${script}"`
+  );
+  assert.equal(
+    buildCliUsageHookCommand(script, {
+      platform: 'linux',
+      execPath: '/usr/lib/electron/electron',
+      nodeOnPath: false,
+    }),
+    `ELECTRON_RUN_AS_NODE=1 "/usr/lib/electron/electron" "${script}"`
+  );
 });
 
 test('CLI quota freshness follows the quota fetch, including stale data in a new snapshot', () => {
