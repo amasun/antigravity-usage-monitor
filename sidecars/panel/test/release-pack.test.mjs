@@ -43,6 +43,7 @@ test('pack-release-zip ships only runtime-essential files, excludes dev bloat, a
     'sidecars/panel/backend/metrics/activity.mjs',
     'sidecars/panel/backend/metrics/model-evidence.mjs',
     'sidecars/panel/backend/metrics/model-steps.mjs',
+    'sidecars/panel/backend/metrics/rail-relations.mjs',
     'sidecars/panel/backend/pricing/catalog.mjs',
     'sidecars/panel/backend/pricing/model-pricing.mjs',
     'sidecars/panel/backend/pricing/fx-rates.mjs',

@@ -859,7 +859,8 @@ export function isEquivalentTelemetry(prev, next) {
         bs?.isLatestTurn !== as?.isLatestTurn ||
         bs?.isRootLatestTurn !== as?.isRootLatestTurn ||
         bs?.turnPrompt !== as?.turnPrompt ||
-        bs?.rootTurnPrompt !== as?.rootTurnPrompt
+        bs?.rootTurnPrompt !== as?.rootTurnPrompt ||
+        bs?.railSig !== as?.railSig
       ) {
         return false;
       }
@@ -925,7 +926,8 @@ export function isEquivalentTelemetry(prev, next) {
       before.isLatestTurn !== after.isLatestTurn ||
       before.isRootLatestTurn !== after.isRootLatestTurn ||
       before.turnPrompt !== after.turnPrompt ||
-      before.rootTurnPrompt !== after.rootTurnPrompt
+      before.rootTurnPrompt !== after.rootTurnPrompt ||
+      before.railSig !== after.railSig
     ) {
       return false;
     }
@@ -1422,7 +1424,7 @@ export function readDisplaySteps(payload) {
     agentIds: agents.map((agent) => String(agent?.agentId || '')),
     agentCascadeIds: agents.map((agent) => String(agent?.cascadeId || '')),
     agentSteps: agents.map((agent) =>
-      agent.recentSteps === active.recentSteps ? undefined : agent.recentSteps
+      agent?.recentSteps === active.recentSteps ? undefined : agent?.recentSteps
     ),
   };
 }

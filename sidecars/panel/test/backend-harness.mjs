@@ -54,6 +54,7 @@ import {
   inferCompactionStepModels,
 } from '../backend/metrics/model-evidence.mjs';
 import { extractModelSteps } from '../backend/metrics/model-steps.mjs';
+import { attachMultiAgentRailRelations } from '../backend/metrics/rail-relations.mjs';
 import {
   extractLatestTaskSteps,
   summarizeToolCall,
@@ -93,6 +94,7 @@ export const DEFAULT_METRICS_BINDINGS = {
   classifyStepAnomalyError,
   estimateImageGenStepUsage,
   extractModelSteps,
+  attachMultiAgentRailRelations,
   inferCompactionStepModels,
   normalizeCachedStep,
   speedMetric,

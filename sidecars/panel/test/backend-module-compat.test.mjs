@@ -36,7 +36,7 @@ function fixture(t) {
 
 test('backend Wave 13 exact graph, original VM injection and native-only boundaries pass', () => {
   const result = checkBackend();
-  assert.deepEqual(result, { wave: 13, modules: 162, vmModules: 119, nativeModules: 37, remainingLegacyFiles: 0, expectedLegacyImports: 0 });
+  assert.deepEqual(result, { wave: 13, modules: 165, vmModules: 121, nativeModules: 38, remainingLegacyFiles: 0, expectedLegacyImports: 0 });
   const harness = readFileSync(new URL('./backend-harness.mjs', import.meta.url), 'utf8');
   const files = readHarnessModuleFiles(harness);
   assert.ok(files.includes('backend/core/paths.mjs'));
@@ -282,6 +282,7 @@ test('accounting revisions remain monotonic across cache instances and clears', 
 test('metrics VM bindings contain the original public API plus roundMetric and support partial overrides', async () => {
   const names = ['MEASUREMENT_VERSION', 'MODEL_IDENTITY_VERSION', 'MIN_SPEED_DURATION_SECONDS', 'MIN_MEAN_OUTPUT_TOKENS',
     'parseIsoMs', 'inspectLiveTailOwnRunState', 'extractContextBreakdown', 'classifyStepAnomalyError', 'estimateImageGenStepUsage', 'extractModelSteps',
+    'attachMultiAgentRailRelations',
     'inferCompactionStepModels', 'normalizeCachedStep', 'speedMetric', 'streamSpeedMetric', 'createSpeedAccumulator',
     'accumulateSpeed', 'finishSpeed', 'summarizeSpeed', 'summarizeTtft', 'extractLatestTaskSteps', 'summarizeToolCall',
     'getMaxMeaningfulStepIndex', 'isDaemonBackgroundTaskStep', 'extractActiveBackgroundTasks', 'extractLiveActivity',

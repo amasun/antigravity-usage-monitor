@@ -59,6 +59,7 @@ let lastPublishedFullConvId = '';
 let endpointSwitchEpoch = 0;
 let telemetryReadEpoch = 0;
 let overlayStepsDemanded = false;
+const MAX_OMITTED_STEPS_RETRIES = 1;
 const forceDelays = new Map();
 
 export function seedActiveBundleVersion(version) {
@@ -71,6 +72,98 @@ export function setOverlayStepsDemand(needed) {
 
 function shouldOmitOverlaySteps() {
   return isWindowOverlayMode() && !overlayStepsDemanded;
+}
+
+function hasMissingDisplaySteps(tel) {
+  if (!tel || typeof tel !== 'object') return false;
+  if (tel.stepsOmitted) return true;
+  const active = tel.activeConversation;
+  if (!active || typeof active !== 'object') return false;
+  if (!Array.isArray(active.recentSteps)) return true;
+  if (
+    active.hasSubagents &&
+    Array.isArray(active.agents) &&
+    active.agents.some((ag) => ag && !Array.isArray(ag.recentSteps))
+  ) {
+    return true;
+  }
+  return false;
+}
+
+function mergeCachedStepsIntoTelemetry(curTel, cachedEntry) {
+  const active = curTel?.activeConversation;
+  const cachedActive = cachedEntry?.activeConversation;
+  if (!active || !cachedActive || !Array.isArray(cachedActive.recentSteps)) return null;
+  const curCid = String(active.cascadeId || '').trim().toLowerCase();
+  const cachedCid = String(cachedActive.cascadeId || '').trim().toLowerCase();
+  if (!curCid || curCid !== cachedCid) return null;
+
+  const curAgents = Array.isArray(active.agents) ? active.agents : [];
+  const cachedAgents = Array.isArray(cachedActive.agents) ? cachedActive.agents : [];
+  const cachedById = new Map();
+  for (const ag of cachedAgents) {
+    if (ag?.agentId) cachedById.set(String(ag.agentId), ag);
+  }
+
+  let allAgentsMatched = curAgents.length === cachedAgents.length;
+  const mergedAgents = curAgents.map((ag, idx) => {
+    if (!ag || typeof ag !== 'object') return ag;
+    if (Array.isArray(ag.recentSteps)) return ag;
+    const matched = cachedById.get(String(ag.agentId || '')) || (ag.isMain ? cachedAgents.find((x) => x?.isMain) : null);
+    if (!matched || !Array.isArray(matched.recentSteps)) {
+      allAgentsMatched = false;
+      return { ...ag, recentSteps: ag.isMain ? cachedActive.recentSteps : [] };
+    }
+    if (cachedAgents[idx]?.agentId !== ag.agentId) {
+      allAgentsMatched = false;
+    }
+    return { ...ag, recentSteps: matched.recentSteps };
+  });
+
+  const nextActive = {
+    ...active,
+    recentSteps: Array.isArray(active.recentSteps) ? active.recentSteps : cachedActive.recentSteps,
+    ...(curAgents.length > 0 ? { agents: mergedAgents } : {}),
+  };
+  const nextStepRev = allAgentsMatched && cachedEntry.stepRevision ? String(cachedEntry.stepRevision) : '';
+  return {
+    ...curTel,
+    stepsOmitted: false,
+    ...(nextStepRev ? { stepRevision: nextStepRev } : { stepRevision: '' }),
+    activeConversation: nextActive,
+  };
+}
+
+/**
+ * 悬浮弹窗重新展开或切回可见时调用：
+ * 1. 中止仍在途的收起态 `includeSteps=0` 轮询，避免晚到的精简回包把已展开的调用明细清空；
+ * 2. 若当前遥测缺失步骤但前端 `conversationViewCache` 命中同一会话，0ms 同步回填步骤并恢复 `stepRevision`，
+ *    随后发起轻量增量校验（未变动时后端直接返回 `stepsUnchanged: true`）。
+ */
+export function hydrateOverlayStepsOnOpen() {
+  let abortedSlimPoll = false;
+  if (inFlightTelemetryPoll && String(inFlightTelemetryPoll.query || '').includes('includeSteps=0')) {
+    inFlightTelemetryPoll = null;
+    abortSidecarApiKey('telemetry-poll');
+    abortedSlimPoll = true;
+  }
+  const curTel = telemetryStore.getState().telemetry;
+  const missingSteps = hasMissingDisplaySteps(curTel);
+  if (missingSteps && curTel?.activeConversation?.cascadeId) {
+    const lookupRootId = resolveCachedConversationRootId(curTel, curTel.activeConversation.cascadeId);
+    const cachedEntry = lookupRootId ? getConversationViewCacheEntry(lookupRootId) : null;
+    const hydrated = cachedEntry ? mergeCachedStepsIntoTelemetry(curTel, cachedEntry) : null;
+    if (hydrated) {
+      const restoredSteps = readDisplaySteps(hydrated);
+      if (restoredSteps) {
+        lastReceivedSteps = restoredSteps;
+      }
+      telemetryStore.setState({ telemetry: hydrated }, { sync: true });
+    }
+  }
+  if (missingSteps || abortedSlimPoll) {
+    void fetchTelemetry({ force: false });
+  }
 }
 
 export function captureEndpointContext(isCurrent = () => true, scope = {}) {
@@ -148,7 +241,7 @@ export function resetTelemetryForEndpointSwitch() {
   }, { sync: true });
 }
 
-export async function fetchTelemetry({ force = false, silent = false } = {}) {
+export async function fetchTelemetry({ force = false, silent = false, _omittedRetryCount = 0 } = {}) {
   if (!force && !silent && activeForceCount > 0) {
     return telemetryStore.getState().telemetry;
   }
@@ -215,13 +308,14 @@ export async function fetchTelemetry({ force = false, silent = false } = {}) {
   }
   if (force) {
     inFlightTelemetryPoll = null;
-    return requestTelemetry(params, true);
+    return requestTelemetry(params, true, _omittedRetryCount);
   }
   const query = params.toString();
   const bridge = overlay ? getWindowBridgeConfig() : null;
   const endpointId = bridge?.[WINDOW_BRIDGE_ENDPOINT_KEY] || LOCAL_ENDPOINT_ID;
   const existing = inFlightTelemetryPoll;
   if (
+    _omittedRetryCount === 0 &&
     existing?.query === query &&
     existing.port === bridge?.port &&
     existing.token === bridge?.token &&
@@ -230,7 +324,7 @@ export async function fetchTelemetry({ force = false, silent = false } = {}) {
     return existing.promise;
   }
   const poll = { query, port: bridge?.port, token: bridge?.token, endpointId, promise: null };
-  poll.promise = requestTelemetry(params, false).finally(() => {
+  poll.promise = requestTelemetry(params, false, _omittedRetryCount).finally(() => {
     if (inFlightTelemetryPoll === poll) inFlightTelemetryPoll = null;
   });
   inFlightTelemetryPoll = poll;
@@ -243,7 +337,7 @@ function clearCachesIfRebuildFinished(prevTelemetry, nextPayload) {
   }
 }
 
-async function requestTelemetry(params, force) {
+async function requestTelemetry(params, force, omittedRetryCount = 0) {
   const reqSeq = ++latestRequestSeq;
   const readEpoch = telemetryReadEpoch;
   const context = captureEndpointContext(() => reqSeq === latestRequestSeq && readEpoch === telemetryReadEpoch);
@@ -406,6 +500,22 @@ async function requestTelemetry(params, force) {
       restoreDisplayRankings(payload, previousRankings);
     }
     if (reqSeq !== latestRequestSeq) {
+      return payload;
+    }
+    if (payload?.stepsOmitted && !shouldOmitOverlaySteps()) {
+      // 悬浮窗在 includeSteps=0 轮询在途期间已重新展开：丢弃这份精简覆盖帧并立即补拉完整步骤（单次触发最多重试 1 次，防止持续 stepsOmitted 造成无限递归）
+      if (omittedRetryCount < MAX_OMITTED_STEPS_RETRIES) {
+        const nextRetryCount = omittedRetryCount + 1;
+        if (force) {
+          setTimeout(() => {
+            if (readEpoch === telemetryReadEpoch && !shouldOmitOverlaySteps()) {
+              void fetchTelemetry({ force: false, _omittedRetryCount: nextRetryCount });
+            }
+          }, 0);
+          return payload;
+        }
+        return fetchTelemetry({ force: false, _omittedRetryCount: nextRetryCount });
+      }
       return payload;
     }
     lastReceivedSteps = payload?.stepsOmitted ? null : readDisplaySteps(payload);
@@ -692,7 +802,10 @@ export async function selectConversation(
       : null;
 
   if (cachedEntry && prevTelemetry) {
-    const optimisticTelemetry = applyConversationSliceToTelemetry(prevTelemetry, cachedEntry);
+    const optimisticTelemetry = applyConversationSliceToTelemetry(prevTelemetry, {
+      ...cachedEntry,
+      stepsOmitted: false,
+    });
     if (cachedSteps) {
       lastReceivedSteps = cachedSteps;
     }
@@ -802,6 +915,9 @@ export async function selectConversation(
     }
 
     if (payload.scope === 'conversation' && active) {
+      if (payload.stepsOmitted && !shouldOmitOverlaySteps()) {
+        return fetchTelemetry({ force: false, _omittedRetryCount: MAX_OMITTED_STEPS_RETRIES });
+      }
       lastReceivedSteps = payload.stepsOmitted
         ? null
         : readDisplaySteps(payload) || lastReceivedSteps;

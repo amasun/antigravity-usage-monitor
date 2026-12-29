@@ -21,6 +21,8 @@ import {
   findTrajectoryCacheEntry,
   readTrajectoryModelFacts,
 } from './steps.mjs';
+import { attachMultiAgentRailRelations } from '../metrics/rail-relations.mjs';
+import { readSwarmBoardForCascade } from '../scanner/local-sources.mjs';
 import { extractLiveActivity, parseSwarmWorkerRole } from '../metrics/activity.mjs';
 import { mergeCacheMissSummaries } from '../metrics/cache-attribution.mjs';
 import { finalizeModelBreakdownMap } from '../usage/calculation.mjs';
@@ -519,8 +521,14 @@ export function buildActiveConversationAssembly({
     for (const key of agent.fallbackModelKeys) combinedFallbackKeys.add(key);
   }
 
+  const hasSwarmSubs = subagentSummaries.some((s) => Boolean(s?.isSwarmWorker));
+  const swarmBoard =
+    hasSwarmSubs && epKey === LOCAL_ENDPOINT_ID && activeCascadeId
+      ? readSwarmBoardForCascade(activeCascadeId)
+      : null;
   const assemblyMetaSig = JSON.stringify([
     activeCascadeId || '',
+    swarmBoard?.sig || '',
     activeConvSummary?.title || '',
     activeConvSummary?.swarmTitle || '',
     activeConvSummary?.status || 'IDLE',
@@ -773,6 +781,7 @@ export function buildActiveConversationAssembly({
   let aggregatedTelemetry = mainAgentTelemetry;
   let mainRecentSteps = mainUnit.recentSteps;
   let familyTurns = null;
+  let familyRails = null;
 
   if (subAgentTelemetries.length > 0) {
     if (slimAssembly) {
@@ -787,7 +796,20 @@ export function buildActiveConversationAssembly({
 
       familyTurns = assignFamilyTurns(mainStepsForFamily, allCombinedEnrichedSteps,
         sameScope ? cachedAssembly.familyTurns : null);
-      const mapped = step => familyTurns.get(step) || step;
+      familyRails = attachMultiAgentRailRelations({
+        activeCascadeId,
+        mainStepsForFamily: mainStepsForFamily.map((step) => familyTurns.get(step) || step),
+        subagentSummaries,
+        subAgentTelemetries,
+        allCombinedEnrichedSteps,
+        swarmBoard,
+        immutable: true,
+        previous: sameScope ? cachedAssembly.familyRails : null,
+      });
+      const mapped = (step) => {
+        const turned = familyTurns.get(step) || step;
+        return familyRails?.get(turned) || turned;
+      };
       mainRecentSteps = mainRecentSteps.map(mapped);
       for (const agent of subAgentTelemetries) agent.recentSteps = agent.recentSteps.map(mapped);
     }
@@ -1058,7 +1080,7 @@ export function buildActiveConversationAssembly({
   const data = new WeakMap();
   data.set(activeSteps, {
     writtenSeq: assemblyWriteSeq,
-    familyTurns, accountScope, endpointSig: modelInputs.endpointSig,
+    familyTurns, familyRails, accountScope, endpointSig: modelInputs.endpointSig,
     byAgent: agentReuseInputs.byAgent,
     subRawStepsList: subRawStepsList.map(steps => new WeakRef(steps)),
     preparedAgentSteps,

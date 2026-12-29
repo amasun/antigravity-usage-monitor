@@ -61,6 +61,10 @@
       "wave": 1,
       "loader": "native"
     },
+    "backend/metrics/rail-relations.mjs": {
+      "wave": 1,
+      "loader": "native"
+    },
     "backend/metrics/tool-summary.mjs": {
       "wave": 1,
       "loader": "native"
@@ -974,6 +978,7 @@
     "backend/metrics/measurement.mjs",
     "backend/metrics/model-evidence.mjs",
     "backend/metrics/model-steps.mjs",
+    "backend/metrics/rail-relations.mjs",
     "backend/metrics/tool-summary.mjs",
     "backend/runtime/account-switch-posix-worker.mjs",
     "backend/runtime/session-page-worker.mjs",
