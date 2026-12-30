@@ -74,6 +74,23 @@ export const App = defineComponent({
       },
     });
 
+    // 先于子视图注册显隐切换订阅，确保切入「调用明细」等视图时 DOM 已可见、可同步测出真实视口高度
+    let viewMap = null;
+    function syncActiveViewDomVisibility(activeView) {
+      if (!viewMap) return;
+      for (const [key, paneEl] of Object.entries(viewMap)) {
+        patchAttr(paneEl, 'hidden', key !== activeView);
+      }
+    }
+    const unsubViewDomVisibility = uiStore.subscribe(
+      (st) => st.activeView,
+      (activeView) => {
+        if (activeView === 'consumption' && !isConsumptionTabEnabled()) return;
+        syncActiveViewDomVisibility(activeView);
+      },
+      { immediate: false }
+    );
+
     const overviewView = LiveOverviewView();
     const consumptionView = ConsumptionView();
     const stepsView = StepsDetailView({ onLayoutChange });
@@ -112,7 +129,7 @@ export const App = defineComponent({
       patchAttr(bannerSlotEl, 'hidden', globalBridgeNotice.el.hasAttribute('hidden'));
     }
 
-    const viewMap = {
+    viewMap = {
       overview: overviewView.el,
       consumption: consumptionView.el,
       steps: stepsView.el,
@@ -215,9 +232,7 @@ export const App = defineComponent({
           return;
         }
         topPillNav.setValue(activeView);
-        for (const [key, paneEl] of Object.entries(viewMap)) {
-          patchAttr(paneEl, 'hidden', key !== activeView);
-        }
+        syncActiveViewDomVisibility(activeView);
         if (activeView === 'overview') {
           overviewView.refs?.viewScrollbar?.refresh();
         } else if (activeView === 'consumption') {
@@ -417,6 +432,7 @@ export const App = defineComponent({
     onCleanup(() => {
       stopStandaloneCacheTicker();
       toastComponent.destroy();
+      unsubViewDomVisibility();
       unsubUi();
       unsubStepCount();
       unsubScopeBadge();

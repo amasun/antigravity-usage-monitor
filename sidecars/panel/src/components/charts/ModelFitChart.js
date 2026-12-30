@@ -201,6 +201,9 @@ export function createModelFitChart() {
       }
     }
     activeScatterDotCount = 0;
+    if (scatterDotPool.length > 256) {
+      scatterDotPool.length = 256;
+    }
     while (scatterGroup.firstChild) {
       scatterGroup.removeChild(scatterGroup.firstChild);
     }
@@ -1454,5 +1457,21 @@ export function createModelFitChart() {
     lastRenderedViewW = viewW;
   }
 
-  return { el: rootEl, update, destroy };
+  function resetCache() {
+    fitCache.clear();
+    fitMorphCtrl.reset();
+    cachedPrepared = null;
+    lastUpdateParams = null;
+    currentSamples = [];
+    lastInputKey = '';
+    lastSig = '';
+    lastLegendDataSig = '';
+    lastRenderedViewW = 0;
+    lastFitMode = '';
+    lastSingleFitKey = '';
+    clearHover();
+    clearScatterCircles();
+  }
+
+  return { el: rootEl, update, clearHover, resetCache, destroy };
 }

@@ -48,6 +48,7 @@ function mapFtsAppSourceToClientId(appSource) {
   const s = String(appSource || '').toLowerCase();
   if (s === 'cli') return 'cli';
   if (s === 'ide') return 'ide_legacy';
+  if (s === 'cloud') return 'cloud';
   return 'desktop';
 }
 
@@ -108,6 +109,7 @@ function buildSessionSizeTooltip(session) {
 function getClientDisplayName(clientId) {
   if (clientId === 'cli') return t('settings.smgr.sourceCli');
   if (clientId === 'ide_legacy') return t('settings.smgr.sourceIde');
+  if (clientId === 'cloud') return t('settings.smgr.sourceCloud');
   return t('settings.smgr.sourceDesktop');
 }
 
@@ -1039,6 +1041,26 @@ export const SessionManagerCard = defineComponent({
       confirmBoxEl.appendChild(h('div', { className: 'smgr-confirm-actions' }, [execBtn, cancelBtn]));
     }
 
+    const rowSelectionRefs = new WeakMap();
+
+    function syncSelectionInPlace(filtered) {
+      syncSelectionButtons(filtered);
+      virtualList.forEachMountedRow((s, itemEl) => {
+        const refs = rowSelectionRefs.get(itemEl);
+        if (!refs || !s) return;
+        const checked = Boolean(s.canDelete && state.selectedKeys.has(refs.key));
+        if (refs.checked === checked) return;
+        refs.checked = checked;
+        patchClasses(itemEl, { 'is-checked': checked });
+        patchClasses(refs.checkBtn, { 'is-checked': checked });
+        patchAttr(refs.checkBtn, 'aria-checked', checked ? 'true' : 'false');
+        refs.checkBtn.textContent = '';
+        if (checked) {
+          refs.checkBtn.appendChild(createSvgIcon('check', { size: 9 }));
+        }
+      });
+    }
+
     function handleToggleSessionSelection(session, filtered, event) {
       if (!session?.canDelete || state.isDeleting || state.partial) return;
       const key = sessionItemKey(session);
@@ -1059,7 +1081,7 @@ export const SessionManagerCard = defineComponent({
             else state.selectedKeys.delete(k);
           }
           dismissConfirmDrawer();
-          renderList();
+          syncSelectionInPlace(filtered);
           return;
         }
       }
@@ -1068,7 +1090,7 @@ export const SessionManagerCard = defineComponent({
       else state.selectedKeys.delete(key);
       state.lastAnchorKey = key;
       dismissConfirmDrawer();
-      renderList();
+      syncSelectionInPlace(filtered);
     }
 
     const virtualList = createSessionVirtualList(
@@ -1294,6 +1316,7 @@ export const SessionManagerCard = defineComponent({
           h('div', { className: 'smgr-item-body' }, bodyChildren),
         ]
       );
+      rowSelectionRefs.set(itemEl, { checkBtn, key, checked: isChecked });
       return itemEl;
     }
 

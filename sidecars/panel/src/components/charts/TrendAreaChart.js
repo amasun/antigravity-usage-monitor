@@ -718,6 +718,42 @@ export function createTrendAreaChart({ onSelectSlot = null, previewEditable = fa
   const xAxisTickPool = [];
   const hmMonthPool = [];
   const hmCellPool = [];
+  const hmCellStaticState = new WeakMap();
+  const trendSlotSigCache = new WeakMap();
+
+  function getTrendSlotSig(s) {
+    if (!s || typeof s !== 'object') return ':::0:0:0:0:0:0:0:0:';
+    const cached = trendSlotSigCache.get(s);
+    if (
+      cached &&
+      cached.modelsRef === s.mergedModels &&
+      cached.segsRef === s.modelSegments &&
+      cached.tokens === s.tokens &&
+      cached.calls === s.calls &&
+      cached.costUsd === s.costUsd
+    ) {
+      return cached.sig;
+    }
+    const mSig = Array.isArray(s.modelSegments)
+      ? s.modelSegments
+          .map(
+            (m) =>
+              `${m.key}:${m.color}:${m.pctText}:${m.inputTokens || 0}:${m.cacheReadTokens || 0}:${m.thinkingTokens || 0}:${m.responseTokens || 0}`
+          )
+          .join(',')
+      : '';
+    const mergedCnt = Array.isArray(s.mergedModels) ? s.mergedModels.length : 0;
+    const sig = `${s.startMs || ''}:${s.label || ''}:${s.fullLabel || ''}:${safeSlotTokens(s.tokens)}:${safeSlotTokens(s.inputTokens)}:${safeSlotTokens(s.cacheReadTokens)}:${safeSlotTokens(s.thinkingTokens)}:${safeSlotTokens(s.responseTokens)}:${Number(s.costUsd || 0)}:${Number(s.calls || 0)}:${mergedCnt}:${mSig}`;
+    trendSlotSigCache.set(s, {
+      modelsRef: s.mergedModels,
+      segsRef: s.modelSegments,
+      tokens: s.tokens,
+      calls: s.calls,
+      costUsd: s.costUsd,
+      sig,
+    });
+    return sig;
+  }
 
   const curveMorphCtrl = createCubicCurveMorphController();
   const peakReadyArmer = createReadyClassArmer(peakPill, 'is-ready');
@@ -1325,20 +1361,11 @@ export function createTrendAreaChart({ onSelectSlot = null, previewEditable = fa
         }
       }
 
-      const sig = key + slots
-        .map((s) => {
-          const mSig = Array.isArray(s?.modelSegments)
-            ? s.modelSegments
-                .map(
-                  (m) =>
-                    `${m.key}:${m.color}:${m.pctText}:${m.inputTokens || 0}:${m.cacheReadTokens || 0}:${m.thinkingTokens || 0}:${m.responseTokens || 0}`
-                )
-                .join(',')
-            : '';
-          const mergedCnt = Array.isArray(s?.mergedModels) ? s.mergedModels.length : 0;
-          return `${s?.startMs || ''}:${s?.label || ''}:${s?.fullLabel || ''}:${safeSlotTokens(s?.tokens)}:${safeSlotTokens(s?.inputTokens)}:${safeSlotTokens(s?.cacheReadTokens)}:${safeSlotTokens(s?.thinkingTokens)}:${safeSlotTokens(s?.responseTokens)}:${Number(s?.costUsd || 0)}:${Number(s?.calls || 0)}:${mergedCnt}:${mSig}`;
-        })
-        .join('|');
+      const sigParts = new Array(slots.length);
+      for (let i = 0; i < slots.length; i += 1) {
+        sigParts[i] = getTrendSlotSig(slots[i]);
+      }
+      const sig = key + sigParts.join('|');
       prepared = { slots, key, count: slots.length, sig, maxTokens, peakIdx, activeDays, nonZeroVals };
     }
     const { sig, maxTokens, peakIdx, activeDays, nonZeroVals } = prepared;
@@ -1409,22 +1436,26 @@ export function createTrendAreaChart({ onSelectSlot = null, previewEditable = fa
               hmCellPool.push(cellEl);
             }
             if (nodeIdx < firstDow) {
-              patchClasses(cellEl, {
-                'is-pad': true,
-                'is-hovered': false,
-                'is-bar-hovered': false,
-                'is-month-edge': false,
-                'lv-0': false,
-                'lv-1': false,
-                'lv-2': false,
-                'lv-3': false,
-                'lv-4': false,
-              });
-              patchAttr(cellEl, 'aria-hidden', 'true');
-              patchAttr(cellEl, 'role', null);
-              patchAttr(cellEl, 'data-slot-idx', null);
-              patchAttr(cellEl, 'data-hm-col', null);
-              patchAttr(cellEl, 'data-hm-row', null);
+              const prevSt = hmCellStaticState.get(cellEl);
+              if (!prevSt || prevSt.mode !== 'pad') {
+                patchClasses(cellEl, {
+                  'is-pad': true,
+                  'is-hovered': false,
+                  'is-bar-hovered': false,
+                  'is-month-edge': false,
+                  'lv-0': false,
+                  'lv-1': false,
+                  'lv-2': false,
+                  'lv-3': false,
+                  'lv-4': false,
+                });
+                patchAttr(cellEl, 'aria-hidden', 'true');
+                patchAttr(cellEl, 'role', null);
+                patchAttr(cellEl, 'data-slot-idx', null);
+                patchAttr(cellEl, 'data-hm-col', null);
+                patchAttr(cellEl, 'data-hm-row', null);
+                hmCellStaticState.set(cellEl, { mode: 'pad' });
+              }
             } else {
               const i = nodeIdx - firstDow;
               const slot = slots[i];
@@ -1432,22 +1463,38 @@ export function createTrendAreaChart({ onSelectSlot = null, previewEditable = fa
               const lv = resolveHeatmapLevel(tok, thresholds);
               const col = Math.floor(nodeIdx / 7);
               const row = nodeIdx % 7;
-              patchClasses(cellEl, {
-                'is-pad': false,
-                'is-hovered': hoveredIdx === i,
-                'is-bar-hovered': false,
-                'is-month-edge': false,
-                'lv-0': lv === 0,
-                'lv-1': lv === 1,
-                'lv-2': lv === 2,
-                'lv-3': lv === 3,
-                'lv-4': lv === 4,
-              });
-              patchAttr(cellEl, 'aria-hidden', null);
-              patchAttr(cellEl, 'role', 'gridcell');
-              patchAttr(cellEl, 'data-slot-idx', String(i));
-              patchAttr(cellEl, 'data-hm-col', String(col));
-              patchAttr(cellEl, 'data-hm-row', String(row));
+              const isHov = hoveredIdx === i;
+              const prevSt = hmCellStaticState.get(cellEl);
+              if (
+                !prevSt ||
+                prevSt.mode !== 'day' ||
+                prevSt.lv !== lv ||
+                prevSt.slotIdx !== i ||
+                prevSt.col !== col ||
+                prevSt.row !== row
+              ) {
+                patchClasses(cellEl, {
+                  'is-pad': false,
+                  'is-hovered': isHov,
+                  'is-bar-hovered': false,
+                  'is-month-edge': false,
+                  'lv-0': lv === 0,
+                  'lv-1': lv === 1,
+                  'lv-2': lv === 2,
+                  'lv-3': lv === 3,
+                  'lv-4': lv === 4,
+                });
+                if (!prevSt || prevSt.mode !== 'day') {
+                  patchAttr(cellEl, 'aria-hidden', null);
+                  patchAttr(cellEl, 'role', 'gridcell');
+                }
+                if (!prevSt || prevSt.slotIdx !== i) patchAttr(cellEl, 'data-slot-idx', String(i));
+                if (!prevSt || prevSt.col !== col) patchAttr(cellEl, 'data-hm-col', String(col));
+                if (!prevSt || prevSt.row !== row) patchAttr(cellEl, 'data-hm-row', String(row));
+                hmCellStaticState.set(cellEl, { mode: 'day', lv, slotIdx: i, col, row });
+              } else {
+                patchClasses(cellEl, { 'is-hovered': isHov, 'is-bar-hovered': false });
+              }
               currentCellEls[i] = cellEl;
             }
             if (nodeIdx < prevMountedCount) {
@@ -1531,23 +1578,46 @@ export function createTrendAreaChart({ onSelectSlot = null, previewEditable = fa
             const lv = isLit ? spec.lv : 0;
             const isBarHovered =
               hoveredIdx === bIdx && (isLit || (spec.litRows === 0 && row === 6));
-
-            patchClasses(cellEl, {
-              'is-pad': false,
-              'is-hovered': false,
-              'is-bar-hovered': isBarHovered,
-              'is-month-edge': Boolean(spec.isMonthEdge),
-              'lv-0': lv === 0,
-              'lv-1': lv === 1,
-              'lv-2': lv === 2,
-              'lv-3': lv === 3,
-              'lv-4': lv === 4,
-            });
-            patchAttr(cellEl, 'aria-hidden', null);
-            patchAttr(cellEl, 'role', 'gridcell');
-            patchAttr(cellEl, 'data-slot-idx', String(bIdx));
-            patchAttr(cellEl, 'data-hm-col', String(col));
-            patchAttr(cellEl, 'data-hm-row', String(row));
+            const isMonthEdge = Boolean(spec.isMonthEdge);
+            const prevSt = hmCellStaticState.get(cellEl);
+            if (
+              !prevSt ||
+              prevSt.mode !== 'bar' ||
+              prevSt.lv !== lv ||
+              prevSt.monthEdge !== isMonthEdge ||
+              prevSt.slotIdx !== bIdx ||
+              prevSt.col !== col ||
+              prevSt.row !== row
+            ) {
+              patchClasses(cellEl, {
+                'is-pad': false,
+                'is-hovered': false,
+                'is-bar-hovered': isBarHovered,
+                'is-month-edge': isMonthEdge,
+                'lv-0': lv === 0,
+                'lv-1': lv === 1,
+                'lv-2': lv === 2,
+                'lv-3': lv === 3,
+                'lv-4': lv === 4,
+              });
+              if (!prevSt || prevSt.mode !== 'bar') {
+                patchAttr(cellEl, 'aria-hidden', null);
+                patchAttr(cellEl, 'role', 'gridcell');
+              }
+              if (!prevSt || prevSt.slotIdx !== bIdx) patchAttr(cellEl, 'data-slot-idx', String(bIdx));
+              if (!prevSt || prevSt.col !== col) patchAttr(cellEl, 'data-hm-col', String(col));
+              if (!prevSt || prevSt.row !== row) patchAttr(cellEl, 'data-hm-row', String(row));
+              hmCellStaticState.set(cellEl, {
+                mode: 'bar',
+                lv,
+                monthEdge: isMonthEdge,
+                slotIdx: bIdx,
+                col,
+                row,
+              });
+            } else {
+              patchClasses(cellEl, { 'is-hovered': false, 'is-bar-hovered': isBarHovered });
+            }
 
             if (bIdx >= 0 && bIdx < bucketCount) {
               if (isLit) bucketLitCells[bIdx].push(cellEl);

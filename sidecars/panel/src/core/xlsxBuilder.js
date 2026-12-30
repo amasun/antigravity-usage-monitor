@@ -80,9 +80,11 @@ function computeCrc32(bytes) {
   return (crc ^ 0xffffffff) >>> 0;
 }
 
+const SHARED_TEXT_ENCODER = typeof TextEncoder !== 'undefined' ? new TextEncoder() : null;
+
 function encodeUtf8Bytes(str) {
-  if (typeof TextEncoder !== 'undefined') {
-    return new TextEncoder().encode(String(str ?? ''));
+  if (SHARED_TEXT_ENCODER) {
+    return SHARED_TEXT_ENCODER.encode(String(str ?? ''));
   }
   if (typeof Buffer !== 'undefined') {
     return new Uint8Array(Buffer.from(String(str ?? ''), 'utf8'));
@@ -207,6 +209,190 @@ function buildZipStoreArchive(entries) {
   return archive;
 }
 
+async function deflateRawBytes(rawBytes) {
+  const cs = new CompressionStream('deflate-raw');
+  const writer = cs.writable.getWriter();
+  const reader = cs.readable.getReader();
+  const writeDone = writer.write(rawBytes).then(() => writer.close());
+  const chunks = [];
+  let total = 0;
+  try {
+    while (true) {
+      const { done, value } = await reader.read();
+      if (done) break;
+      if (value && value.length > 0) {
+        chunks.push(value);
+        total += value.length;
+      }
+    }
+    await writeDone;
+  } catch (err) {
+    try {
+      await writeDone;
+    } catch {
+      // ignore secondary close error
+    }
+    throw err;
+  }
+  if (chunks.length === 1) return chunks[0];
+  const out = new Uint8Array(total);
+  let offset = 0;
+  for (let i = 0; i < chunks.length; i += 1) {
+    out.set(chunks[i], offset);
+    offset += chunks[i].length;
+  }
+  return out;
+}
+
+/**
+ * 将 `buildZipStoreArchive` 产出的无压缩 ZIP（Method 0）异步重打包为标准 PKZIP Deflate（Method 8）。
+ * 浏览器 / Electron / Node 均走原生 `CompressionStream('deflate-raw')`，长会话 `.xlsx` 通常可压缩 8–15 倍；
+ * 若运行环境不支持 `deflate-raw` 或输入非标准 STORE 容器则原样返回。
+ *
+ * @param {Uint8Array} zipBytes
+ * @returns {Promise<Uint8Array>}
+ */
+export async function compressZipStoreArchive(zipBytes) {
+  if (
+    !(zipBytes instanceof Uint8Array) ||
+    zipBytes.length < 22 ||
+    typeof CompressionStream !== 'function'
+  ) {
+    return zipBytes;
+  }
+  const view = new DataView(zipBytes.buffer, zipBytes.byteOffset, zipBytes.byteLength);
+  if (view.getUint32(0, true) !== 0x04034b50) {
+    return zipBytes;
+  }
+
+  const parsedEntries = [];
+  let pos = 0;
+  while (pos + 30 <= zipBytes.length && view.getUint32(pos, true) === 0x04034b50) {
+    const flags = view.getUint16(pos + 6, true);
+    if ((flags & 0x0008) !== 0) return zipBytes;
+    const method = view.getUint16(pos + 8, true);
+    const modTime = view.getUint16(pos + 10, true);
+    const modDate = view.getUint16(pos + 12, true);
+    const crc = view.getUint32(pos + 14, true);
+    const compSize = view.getUint32(pos + 18, true);
+    const uncompSize = view.getUint32(pos + 22, true);
+    const nameLen = view.getUint16(pos + 26, true);
+    const extraLen = view.getUint16(pos + 28, true);
+    const dataStart = pos + 30 + nameLen + extraLen;
+    const dataEnd = dataStart + compSize;
+    if (dataEnd > zipBytes.length) return zipBytes;
+    parsedEntries.push({
+      flags,
+      method,
+      modTime,
+      modDate,
+      crc,
+      uncompSize,
+      nameBytes: zipBytes.subarray(pos + 30, pos + 30 + nameLen),
+      rawData: zipBytes.subarray(dataStart, dataEnd),
+    });
+    pos = dataEnd;
+  }
+  if (parsedEntries.length === 0) return zipBytes;
+
+  const localParts = [];
+  const centralParts = [];
+  let offset = 0;
+  let anyCompressed = false;
+
+  try {
+    const processed = await Promise.all(
+      parsedEntries.map(async (entry) => {
+        if (entry.method === 0 && entry.rawData.length === entry.uncompSize && entry.uncompSize >= 1024) {
+          const deflated = await deflateRawBytes(entry.rawData);
+          if (deflated.length < entry.rawData.length) {
+            return { entry, outMethod: 8, payload: deflated, compressed: true };
+          }
+        }
+        return { entry, outMethod: entry.method, payload: entry.rawData, compressed: false };
+      })
+    );
+
+    for (let i = 0; i < processed.length; i += 1) {
+      const { entry, outMethod, payload, compressed } = processed[i];
+      if (compressed) anyCompressed = true;
+
+      const nameBytes = entry.nameBytes;
+      const lh = new Uint8Array(30 + nameBytes.length);
+      const lv = new DataView(lh.buffer);
+      lv.setUint32(0, 0x04034b50, true);
+      lv.setUint16(4, 20, true);
+      lv.setUint16(6, entry.flags, true);
+      lv.setUint16(8, outMethod, true);
+      lv.setUint16(10, entry.modTime, true);
+      lv.setUint16(12, entry.modDate, true);
+      lv.setUint32(14, entry.crc, true);
+      lv.setUint32(18, payload.length, true);
+      lv.setUint32(22, entry.uncompSize, true);
+      lv.setUint16(26, nameBytes.length, true);
+      lv.setUint16(28, 0, true);
+      lh.set(nameBytes, 30);
+      localParts.push(lh, payload);
+
+      const ch = new Uint8Array(46 + nameBytes.length);
+      const cv = new DataView(ch.buffer);
+      cv.setUint32(0, 0x02014b50, true);
+      cv.setUint16(4, 20, true);
+      cv.setUint16(6, 20, true);
+      cv.setUint16(8, entry.flags, true);
+      cv.setUint16(10, outMethod, true);
+      cv.setUint16(12, entry.modTime, true);
+      cv.setUint16(14, entry.modDate, true);
+      cv.setUint32(16, entry.crc, true);
+      cv.setUint32(20, payload.length, true);
+      cv.setUint32(24, entry.uncompSize, true);
+      cv.setUint16(28, nameBytes.length, true);
+      cv.setUint16(30, 0, true);
+      cv.setUint16(32, 0, true);
+      cv.setUint16(34, 0, true);
+      cv.setUint16(36, 0, true);
+      cv.setUint32(38, 0, true);
+      cv.setUint32(42, offset, true);
+      ch.set(nameBytes, 46);
+      centralParts.push(ch);
+
+      offset += lh.length + payload.length;
+    }
+  } catch {
+    return zipBytes;
+  }
+
+  if (!anyCompressed) return zipBytes;
+
+  let cdSize = 0;
+  for (let i = 0; i < centralParts.length; i += 1) cdSize += centralParts[i].length;
+
+  const eocd = new Uint8Array(22);
+  const ev = new DataView(eocd.buffer);
+  ev.setUint32(0, 0x06054b50, true);
+  ev.setUint16(4, 0, true);
+  ev.setUint16(6, 0, true);
+  ev.setUint16(8, parsedEntries.length, true);
+  ev.setUint16(10, parsedEntries.length, true);
+  ev.setUint32(12, cdSize, true);
+  ev.setUint32(16, offset, true);
+  ev.setUint16(20, 0, true);
+
+  const totalLen = offset + cdSize + eocd.length;
+  const archive = new Uint8Array(totalLen);
+  let outPos = 0;
+  for (let i = 0; i < localParts.length; i += 1) {
+    archive.set(localParts[i], outPos);
+    outPos += localParts[i].length;
+  }
+  for (let i = 0; i < centralParts.length; i += 1) {
+    archive.set(centralParts[i], outPos);
+    outPos += centralParts[i].length;
+  }
+  archive.set(eocd, outPos);
+  return archive;
+}
+
 function sanitizeExcelCellText(val) {
   const clean = String(val ?? '')
     .replace(INVALID_XML_CTRL_RE, '')
@@ -223,13 +409,22 @@ function sanitizeExcelCellText(val) {
   return `${clean.slice(0, cut)}…`;
 }
 
+const NEEDS_XML_ESCAPE_OR_SANITIZE_RE =
+  /[&<>"'\x00-\x08\x0B\x0C\x0E-\x1F\uD800-\uDFFF\uFFFE\uFFFF]/;
+const XML_ENTITY_MAP = Object.freeze({
+  '&': '&amp;',
+  '<': '&lt;',
+  '>': '&gt;',
+  '"': '&quot;',
+  "'": '&apos;',
+});
+
 function escapeXmlText(val) {
-  return sanitizeExcelCellText(val)
-    .replace(/&/g, '&amp;')
-    .replace(/</g, '&lt;')
-    .replace(/>/g, '&gt;')
-    .replace(/"/g, '&quot;')
-    .replace(/'/g, '&apos;');
+  const s = typeof val === 'string' ? val : String(val ?? '');
+  if (s.length <= MAX_EXCEL_CELL_CHARS && !NEEDS_XML_ESCAPE_OR_SANITIZE_RE.test(s)) {
+    return s;
+  }
+  return sanitizeExcelCellText(s).replace(/[&<>"']/g, (ch) => XML_ENTITY_MAP[ch]);
 }
 
 function columnIndexToLetter(index) {
@@ -267,26 +462,49 @@ function measureExcelVisualWidth(str) {
   return w;
 }
 
+function countDecimalIntDigits(absInt) {
+  if (absInt < 10) return 1;
+  if (absInt < 100) return 2;
+  if (absInt < 1000) return 3;
+  if (absInt < 10000) return 4;
+  if (absInt < 100000) return 5;
+  if (absInt < 1000000) return 6;
+  return String(Math.floor(absInt)).length;
+}
+
 function estimateFormattedValueWidth(val, colType) {
   if (val === null || val === undefined || val === '') return 0;
   if (typeof val === 'number' && Number.isFinite(val)) {
+    const signLen = val < 0 ? 1 : 0;
+    const absVal = Math.abs(val);
     if (colType === 'int') {
-      return Math.round(val).toLocaleString('en-US').length * 1.1;
+      const d = countDecimalIntDigits(Math.round(absVal));
+      return (signLen + d + Math.floor((d - 1) / 3)) * 1.1;
     }
     if (colType === 'usd2') {
-      return (`$${val.toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`).length * 1.1;
+      const intPart = Math.floor(Math.round(absVal * 100) / 100);
+      const d = countDecimalIntDigits(intPart);
+      return (1 + signLen + d + Math.floor((d - 1) / 3) + 3) * 1.1;
     }
     if (colType === 'usd4') {
-      return (`$${val.toLocaleString('en-US', { minimumFractionDigits: 4, maximumFractionDigits: 4 })}`).length * 1.1;
+      const intPart = Math.floor(Math.round(absVal * 10000) / 10000);
+      const d = countDecimalIntDigits(intPart);
+      return (1 + signLen + d + Math.floor((d - 1) / 3) + 5) * 1.1;
     }
     if (colType === 'pct') {
-      return (`${(val * 100).toFixed(1)}%`).length * 1.1;
+      const intPart = Math.floor(Math.round(absVal * 1000) / 10);
+      const d = countDecimalIntDigits(intPart);
+      return (signLen + d + 3) * 1.1;
     }
     if (colType === 'dec1') {
-      return (`${val.toFixed(1)}`).length * 1.1;
+      const intPart = Math.floor(Math.round(absVal * 10) / 10);
+      const d = countDecimalIntDigits(intPart);
+      return (signLen + d + 2) * 1.1;
     }
     if (colType === 'dec2') {
-      return (`${val.toFixed(2)}`).length * 1.1;
+      const intPart = Math.floor(Math.round(absVal * 100) / 100);
+      const d = countDecimalIntDigits(intPart);
+      return (signLen + d + 3) * 1.1;
     }
   }
   return measureExcelVisualWidth(String(val));
@@ -470,6 +688,89 @@ function buildStylesXml() {
 </styleSheet>`;
 }
 
+function resolveFilteredSubtotalLabel(sheetName) {
+  const s = String(sheetName || '');
+  // 简体/繁体中文明细表使用对应中文标签，其他语言使用清晰英文标签
+  if (/呼叫明細|步驟明細/.test(s)) return '篩選小計';
+  if (/[\u4e00-\u9fff]/.test(s)) return '筛选小计';
+  return 'Filtered Subtotal';
+}
+
+function unwrapCellValue(rawVal) {
+  return rawVal && typeof rawVal === 'object' && !Array.isArray(rawVal) ? rawVal.value : rawVal;
+}
+
+function buildFilteredSubtotalRowXml({
+  sheetName,
+  columns,
+  rows,
+  filterEndRow,
+  excelRowIdx,
+  costColIdx,
+}) {
+  const dataRowCount = Math.max(0, filterEndRow - 1);
+  let visibleStepCount = 0;
+  let pricedCount = 0;
+  let pricedCostSum = 0;
+
+  for (let r = 0; r < dataRowCount; r += 1) {
+    const rowObj = rows[r];
+    const rowValues = Array.isArray(rowObj) ? rowObj : Array.isArray(rowObj?.values) ? rowObj.values : [];
+    const stepVal = unwrapCellValue(rowValues[0]);
+    if (typeof stepVal === 'number' && Number.isFinite(stepVal)) {
+      visibleStepCount += 1;
+    }
+    const costVal = unwrapCellValue(rowValues[costColIdx]);
+    if (typeof costVal === 'number' && Number.isFinite(costVal)) {
+      pricedCount += 1;
+      pricedCostSum += costVal;
+    }
+  }
+
+  const stepColLetter = columnIndexToLetter(0);
+  const costColLetter = columnIndexToLetter(costColIdx);
+  const stepRange = `${stepColLetter}2:${stepColLetter}${filterEndRow}`;
+  const costRange = `${costColLetter}2:${costColLetter}${filterEndRow}`;
+  const labelColIdx =
+    columns.length > 3 && costColIdx !== 3
+      ? 3
+      : columns.findIndex((_, idx) => idx > 0 && idx !== costColIdx);
+  const pricedCountColIdx = columns.length > 4 && costColIdx !== 4 && labelColIdx !== 4 ? 4 : -1;
+  const subtotalLabel = resolveFilteredSubtotalLabel(sheetName);
+  const cachedCostSum = Number(pricedCostSum.toFixed(10));
+
+  const cellXmls = [];
+  for (let c = 0; c < columns.length; c += 1) {
+    const col = columns[c];
+    const ref = `${columnIndexToLetter(c)}${excelRowIdx}`;
+    const styleId = resolveCellStyle(col, false, 'summary');
+
+    if (c === 0) {
+      cellXmls.push(
+        `<c r="${ref}" s="${styleId}"><f>SUBTOTAL(102,${stepRange})</f><v>${visibleStepCount}</v></c>`
+      );
+    } else if (c === labelColIdx) {
+      cellXmls.push(
+        `<c r="${ref}" t="inlineStr" s="${STYLE_SUMMARY_LABEL}"><is><t xml:space="preserve">${escapeXmlText(subtotalLabel)}</t></is></c>`
+      );
+    } else if (c === pricedCountColIdx) {
+      cellXmls.push(
+        `<c r="${ref}" s="${STYLE_SUMMARY_INT}"><f>SUBTOTAL(102,${costRange})</f><v>${pricedCount}</v></c>`
+      );
+    } else if (c === costColIdx) {
+      const formula = `IF(SUBTOTAL(102,${costRange})&gt;0,SUBTOTAL(109,${costRange}),"")`;
+      if (pricedCount > 0) {
+        cellXmls.push(`<c r="${ref}" s="${styleId}"><f>${formula}</f><v>${cachedCostSum}</v></c>`);
+      } else {
+        cellXmls.push(`<c r="${ref}" t="str" s="${styleId}"><f>${formula}</f><v></v></c>`);
+      }
+    } else {
+      cellXmls.push(`<c r="${ref}" s="${styleId}"/>`);
+    }
+  }
+  return `<row r="${excelRowIdx}" ht="24" customHeight="1">${cellXmls.join('')}</row>`;
+}
+
 function buildWorksheetXml(sheet, isFirstSheet) {
   const columns = Array.isArray(sheet.columns) ? sheet.columns : [];
   const rows = Array.isArray(sheet.rows) ? sheet.rows : [];
@@ -480,55 +781,84 @@ function buildWorksheetXml(sheet, isFirstSheet) {
     return Math.max(Number(col.minWidth || 9), headerW);
   });
 
-  const rowXmls = [];
-  // Row 1: Header
-  const headerCells = [];
-  for (let c = 0; c < columns.length; c += 1) {
-    const ref = `${columnIndexToLetter(c)}1`;
-    const styleId = resolveHeaderStyle(columns[c]);
-    headerCells.push(
-      `<c r="${ref}" t="inlineStr" s="${styleId}"><is><t xml:space="preserve">${escapeXmlText(columns[c].header || '')}</t></is></c>`
-    );
+  const colCount = columns.length;
+  const colLetters = new Array(colCount);
+  const colMaxWidths = new Array(colCount);
+  const colStyleNormal = new Array(colCount);
+  const colStyleAlt = new Array(colCount);
+  const colStyleDanger = new Array(colCount);
+  const colStyleInfo = new Array(colCount);
+  const colStyleSummary = new Array(colCount);
+  for (let c = 0; c < colCount; c += 1) {
+    const col = columns[c];
+    colLetters[c] = columnIndexToLetter(c);
+    colMaxWidths[c] = Number(col.maxWidth || 52);
+    colStyleNormal[c] = resolveCellStyle(col, false, '');
+    colStyleAlt[c] = resolveCellStyle(col, true, '');
+    colStyleDanger[c] = resolveCellStyle(col, false, 'danger');
+    colStyleInfo[c] = resolveCellStyle(col, false, 'info');
+    colStyleSummary[c] = resolveCellStyle(col, false, 'summary');
   }
-  rowXmls.push(`<row r="1" ht="26" customHeight="1">${headerCells.join('')}</row>`);
+
+  const rowXmls = new Array(rows.length + 1);
+  // Row 1: Header
+  const headerCells = new Array(colCount);
+  for (let c = 0; c < colCount; c += 1) {
+    const ref = `${colLetters[c]}1`;
+    const styleId = resolveHeaderStyle(columns[c]);
+    headerCells[c] = `<c r="${ref}" t="inlineStr" s="${styleId}"><is><t xml:space="preserve">${escapeXmlText(columns[c].header || '')}</t></is></c>`;
+  }
+  rowXmls[0] = `<row r="1" ht="26" customHeight="1">${headerCells.join('')}</row>`;
 
   // Data Rows
+  const cellXmls = new Array(colCount);
   for (let r = 0; r < rows.length; r += 1) {
     const rowObj = rows[r];
     const rowValues = Array.isArray(rowObj) ? rowObj : Array.isArray(rowObj?.values) ? rowObj.values : [];
     const rowTone = !Array.isArray(rowObj) && rowObj?.tone ? rowObj.tone : '';
-    const isAlt = r % 2 === 1;
+    const isAlt = (r & 1) === 1;
     const excelRowIdx = r + 2;
-    const cellXmls = [];
+    const rowStyles =
+      rowTone === 'summary'
+        ? colStyleSummary
+        : rowTone === 'danger'
+          ? colStyleDanger
+          : rowTone === 'info'
+            ? colStyleInfo
+            : isAlt
+              ? colStyleAlt
+              : colStyleNormal;
 
-    for (let c = 0; c < columns.length; c += 1) {
+    for (let c = 0; c < colCount; c += 1) {
       const col = columns[c];
       const rawVal = rowValues[c];
-      const ref = `${columnIndexToLetter(c)}${excelRowIdx}`;
-      const isCellObj = rawVal && typeof rawVal === 'object' && !Array.isArray(rawVal);
+      const ref = `${colLetters[c]}${excelRowIdx}`;
+      const isCellObj = rawVal !== null && typeof rawVal === 'object' && !Array.isArray(rawVal);
       const val = isCellObj ? rawVal.value : rawVal;
-      const cellCol = isCellObj && rawVal.type ? { ...col, type: rawVal.type } : col;
-      const styleId = resolveCellStyle(cellCol, isAlt, rowTone);
+      const hasOverrideType = Boolean(isCellObj && rawVal.type);
+      const styleId = hasOverrideType
+        ? resolveCellStyle({ ...col, type: rawVal.type }, isAlt, rowTone)
+        : rowStyles[c];
 
-      const estW = estimateFormattedValueWidth(val, cellCol.type) + 3.8;
-      const maxW = Number(col.maxWidth || 52);
-      if (estW > colWidths[c]) {
-        colWidths[c] = Math.min(maxW, estW);
+      const maxW = colMaxWidths[c];
+      if (colWidths[c] < maxW) {
+        const estW = estimateFormattedValueWidth(val, hasOverrideType ? rawVal.type : col.type) + 3.8;
+        if (estW > colWidths[c]) {
+          colWidths[c] = estW > maxW ? maxW : estW;
+        }
       }
 
       if (val === null || val === undefined || val === '') {
-        cellXmls.push(`<c r="${ref}" s="${styleId}"/>`);
+        cellXmls[c] = `<c r="${ref}" s="${styleId}"/>`;
       } else if (typeof val === 'number' && Number.isFinite(val)) {
-        cellXmls.push(`<c r="${ref}" s="${styleId}"><v>${val}</v></c>`);
+        cellXmls[c] = `<c r="${ref}" s="${styleId}"><v>${val}</v></c>`;
       } else {
-        const textVal = String(val);
-        cellXmls.push(
-          `<c r="${ref}" t="inlineStr" s="${styleId}"><is><t xml:space="preserve">${escapeXmlText(textVal)}</t></is></c>`
-        );
+        const textVal = typeof val === 'string' ? val : String(val);
+        cellXmls[c] = `<c r="${ref}" t="inlineStr" s="${styleId}"><is><t xml:space="preserve">${escapeXmlText(textVal)}</t></is></c>`;
       }
     }
     const rowHeight = rowTone === 'summary' ? 24 : 21;
-    rowXmls.push(`<row r="${excelRowIdx}" ht="${rowHeight}" customHeight="1">${cellXmls.join('')}</row>`);
+    rowXmls[r + 1] = `<row r="${excelRowIdx}" ht="${rowHeight}" customHeight="1">${cellXmls.join('')}</row>`;
   }
 
   const colsXml = columns
@@ -539,7 +869,7 @@ function buildWorksheetXml(sheet, isFirstSheet) {
     .join('');
 
   const lastCol = columnIndexToLetter(Math.max(0, columns.length - 1));
-  const lastRow = Math.max(1, rows.length + 1);
+  let lastRow = Math.max(1, rows.length + 1);
   // 若末尾包含合计行，自动筛选区自动排除合计行，避免按列排序时把合计行混入明细
   let filterEndRow = lastRow;
   while (filterEndRow > 1) {
@@ -549,6 +879,29 @@ function buildWorksheetXml(sheet, isFirstSheet) {
     } else {
       break;
     }
+  }
+  // 仅对带自动筛选、静态合计行、整数步序列和精确美元费用列的首张明细表追加动态筛选小计行
+  const costColIdx = columns.findIndex((c) => c?.type === 'usd4');
+  if (
+    isFirstSheet &&
+    hasAutoFilter &&
+    filterEndRow > 1 &&
+    filterEndRow < lastRow &&
+    columns[0]?.type === 'int' &&
+    costColIdx > 0
+  ) {
+    const filteredRowIdx = lastRow + 1;
+    rowXmls.push(
+      buildFilteredSubtotalRowXml({
+        sheetName: sheet.safeName || sheet.name,
+        columns,
+        rows,
+        filterEndRow,
+        excelRowIdx: filteredRowIdx,
+        costColIdx,
+      })
+    );
+    lastRow = filteredRowIdx;
   }
   const autoFilterXml =
     hasAutoFilter && columns.length > 0 && filterEndRow > 1

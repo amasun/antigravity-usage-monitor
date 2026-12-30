@@ -227,6 +227,7 @@ export function scheduleScannerBackgroundDrain({
         scanGeneration !== localRebuildGeneration || localBackgroundDrainStopped;
       const drainQueue = remainingDeferred.slice();
       const drainTask = (async () => {
+        cacheWriteState.background = true;
         for (let off = 0; off < drainQueue.length; off += LS_SCAN_BG_DRAIN_BATCH) {
           if (shouldAbortBg()) return;
           await lsScanWaitUnrefDelay(LS_SCAN_BG_INTER_BATCH_DELAY_MS);
@@ -343,4 +344,88 @@ export function scheduleScannerBackgroundDrain({
     };
   }
   return { snapshotDeferredCascadeIds };
+}
+
+export function partitionProgressiveLocalQueue({
+  toFetch = [],
+  reqLower = '',
+  contextTelemetryCascadeId = '',
+  selectedRootId = '',
+  scanGeneration = 0,
+  foregroundBudget = 16,
+  deferredCidSet = new Set(),
+} = {}) {
+  const priorityConvs = [];
+  const nonPriorityConvs = [];
+  for (const conv of toFetch) {
+    const lowerCid = conv.cascadeId.toLowerCase();
+    const parentLower = String(conv.parentConversationId || '').toLowerCase();
+    const rootLower = String(conv.rootConversationId || '').toLowerCase();
+    const isPriority =
+      conv.status === 'CASCADE_RUN_STATUS_RUNNING' ||
+      lowerCid === reqLower ||
+      lowerCid === contextTelemetryCascadeId ||
+      lowerCid === selectedRootId ||
+      Boolean(parentLower && parentLower === selectedRootId) ||
+      Boolean(rootLower && rootLower === selectedRootId);
+    if (isPriority) {
+      priorityConvs.push(conv);
+    } else {
+      nonPriorityConvs.push(conv);
+    }
+  }
+  const drainAlreadyRunning =
+    Boolean(activeLocalBackgroundDrain) && localRebuildState.generation === scanGeneration;
+  let fetchQueue = toFetch;
+  let deferredConvs = [];
+  if (drainAlreadyRunning) {
+    fetchQueue = priorityConvs;
+    deferredConvs = nonPriorityConvs;
+  } else if (nonPriorityConvs.length > foregroundBudget) {
+    fetchQueue = [...priorityConvs, ...nonPriorityConvs.slice(0, foregroundBudget)];
+    deferredConvs = nonPriorityConvs.slice(foregroundBudget);
+  }
+  for (const dc of deferredConvs) {
+    deferredCidSet.add(dc.cascadeId.toLowerCase());
+  }
+  return { fetchQueue, deferredConvs };
+}
+
+export async function promoteDeferredAncestors({
+  rawConversations = [],
+  deferredCidSet,
+  reqLower = '',
+  isStaleLocalGeneration = () => false,
+  fetchTrajectoryBatch,
+  shouldAbort,
+} = {}) {
+  if (!deferredCidSet || deferredCidSet.size === 0 || !reqLower || isStaleLocalGeneration()) {
+    return;
+  }
+  const rawByLower = new Map(rawConversations.map((c) => [c.cascadeId.toLowerCase(), c]));
+  const visitedAnc = new Set([reqLower]);
+  let frontier = [rawByLower.get(reqLower)].filter(Boolean);
+  for (let hop = 0; hop < 8 && frontier.length > 0 && deferredCidSet.size > 0; hop++) {
+    if (isStaleLocalGeneration()) break;
+    const promotedBatch = [];
+    const nextFrontier = [];
+    for (const cur of frontier) {
+      for (const rawAnc of [cur.parentConversationId, cur.rootConversationId]) {
+        const cleanAnc = String(rawAnc || '').trim().toLowerCase();
+        if (!cleanAnc || visitedAnc.has(cleanAnc)) continue;
+        visitedAnc.add(cleanAnc);
+        const ancConv = rawByLower.get(cleanAnc);
+        if (!ancConv) continue;
+        nextFrontier.push(ancConv);
+        if (deferredCidSet.has(cleanAnc)) {
+          deferredCidSet.delete(cleanAnc);
+          promotedBatch.push(ancConv);
+        }
+      }
+    }
+    if (promotedBatch.length > 0) {
+      await fetchTrajectoryBatch(promotedBatch, { shouldAbort });
+    }
+    frontier = nextFrontier;
+  }
 }

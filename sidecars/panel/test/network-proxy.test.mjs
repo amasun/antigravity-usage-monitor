@@ -26,6 +26,7 @@ import {
 } from '../shared/settings-normalization.mjs';
 
 import { normalizeFullSettings } from '../backend/settings/schema.mjs';
+import { NETWORK_PROXY_PROBE_SERVICES } from '../backend/api/network-proxy.mjs';
 
 import {
   clearOsSystemProxyCache,
@@ -846,8 +847,11 @@ test('backend /api/network-proxy exposes plugin-only status & test, blocks SSRF 
     }
   );
   assert.equal(testRes.status, 200);
-  assert.equal(capturedProbeOpts?.targetHost, undefined);
-  assert.equal(capturedProbeOpts?.targetPort, undefined);
+  assert.equal(capturedProbeOpts?.targetHost, 'daily-cloudcode-pa.googleapis.com');
+  assert.equal(capturedProbeOpts?.targetPort, 443);
+  const testBody = JSON.parse(testRes.body);
+  assert.equal(testBody.service, 'cloudcode');
+  assert.equal(testBody.target, 'daily-cloudcode-pa.googleapis.com:443');
 
   // Removed host-proxy actions return HTTP 400 unsupported_action
   for (const removedAction of ['relaunch', 'restore_direct']) {
@@ -890,6 +894,138 @@ test('backend /api/network-proxy exposes plugin-only status & test, blocks SSRF 
   assert.equal(afterDevOffGet.status, 200);
 });
 
+test('network proxy probes use only fixed service destinations and ignore body overrides', async () => {
+  const h = backendHarness();
+  assert.deepEqual(Object.keys(NETWORK_PROXY_PROBE_SERVICES).sort(), ['cloudcode', 'oauth', 'userinfo']);
+  assert.ok(Object.isFrozen(NETWORK_PROXY_PROBE_SERVICES));
+  assert.ok(Object.values(NETWORK_PROXY_PROBE_SERVICES).every(Object.isFrozen));
+  const proxyUrl = 'http://127.0.0.1:7890';
+  for (const [input, service, host] of [
+    [undefined, 'cloudcode', 'daily-cloudcode-pa.googleapis.com'],
+    [null, 'cloudcode', 'daily-cloudcode-pa.googleapis.com'],
+    ['', 'cloudcode', 'daily-cloudcode-pa.googleapis.com'],
+    ['cloudcode', 'cloudcode', 'daily-cloudcode-pa.googleapis.com'],
+    ['oauth', 'oauth', 'oauth2.googleapis.com'],
+    ['userinfo', 'userinfo', 'www.googleapis.com'],
+    ['  OAuTh  ', 'oauth', 'oauth2.googleapis.com'],
+  ]) {
+    const res = await h.executeNetworkProxyPostAction(
+      {
+        action: 'test',
+        mode: 'manual',
+        proxyUrl,
+        service: input,
+        targetHost: '169.254.169.254',
+        targetPort: 80,
+      },
+      {
+        probeProxyFn: async (url, opts) => {
+          assert.equal(url, proxyUrl);
+          assert.deepEqual({ ...opts }, { targetHost: host, targetPort: 443 });
+          return { ok: true, stage: 'ok', tcpOk: true, tunnelOk: true };
+        },
+      }
+    );
+    assert.equal(res.status, 200);
+    assert.deepEqual(JSON.parse(res.body), {
+      ok: true,
+      stage: 'ok',
+      tcpOk: true,
+      tunnelOk: true,
+      service,
+      target: `${host}:443`,
+    });
+  }
+});
+
+test('network proxy keeps internal target overrides in probe diagnostics and response metadata', async () => {
+  const h = backendHarness();
+  const res = await h.executeNetworkProxyPostAction(
+    { action: 'test', mode: 'manual', proxyUrl: '', service: 'oauth' },
+    { targetHost: 'echo.local', targetPort: '8443' }
+  );
+  assert.equal(res.status, 200);
+  const body = JSON.parse(res.body);
+  assert.equal(body.errorCode, 'invalid_url');
+  assert.equal(body.targetHost, 'echo.local');
+  assert.equal(body.targetPort, 8443);
+  assert.equal(body.service, 'oauth');
+  assert.equal(body.target, 'echo.local:8443');
+});
+
+test('network proxy rejects invalid services before system proxy discovery or probing', async () => {
+  const h = backendHarness();
+  for (const service of ['unknown', '   ', '__proto__', 'constructor', 0, false, ['oauth'], {}]) {
+    const res = await h.executeNetworkProxyPostAction(
+      { action: 'test', mode: 'system', service },
+      {
+        detectSystemProxyFn: () => assert.fail('unexpected system proxy discovery'),
+        probeProxyFn: () => assert.fail('unexpected probe'),
+      }
+    );
+    assert.equal(res.status, 400);
+    assert.deepEqual(JSON.parse(res.body), { ok: false, error: 'invalid_service' });
+  }
+});
+
+test('network proxy reports the selected target when the system proxy is unavailable', async () => {
+  const h = backendHarness();
+  const res = await h.executeNetworkProxyPostAction(
+    { action: 'test', mode: 'system', service: ' UserInfo ' },
+    { detectSystemProxyFn: async () => '', probeProxyFn: () => assert.fail('unexpected probe') }
+  );
+  assert.equal(res.status, 200);
+  assert.deepEqual(JSON.parse(res.body), {
+    ok: false,
+    stage: 'system',
+    tcpOk: false,
+    tunnelOk: false,
+    errorCode: 'system_proxy_unavailable',
+    error: 'No OS system proxy detected',
+    service: 'userinfo',
+    target: 'www.googleapis.com:443',
+  });
+});
+
+test('network proxy preserves HTTP 407 and SOCKS5 timeout diagnostics with service and target', async () => {
+  const h = backendHarness();
+  const proxy = net.createServer((socket) => {
+    socket.on('error', () => {});
+    socket.once('data', (chunk) => {
+      if (chunk[0] === 0x05) return;
+      socket.end('HTTP/1.1 407 Proxy Authentication Required\r\nContent-Length: 0\r\n\r\n');
+    });
+  });
+  const port = await listenEphemeral(proxy);
+  try {
+    for (const [protocol, service, target, statusCode, errorCode] of [
+      ['http', 'oauth', 'oauth2.googleapis.com:443', 407, 'auth_required_407'],
+      ['socks5', 'userinfo', 'www.googleapis.com:443', 0, 'tunnel_timeout'],
+    ]) {
+      const proxyUrl = `${protocol}://127.0.0.1:${port}`;
+      const res = await h.executeNetworkProxyPostAction(
+        { action: 'test', mode: 'manual', proxyUrl, service },
+        { probeProxyFn: (url, opts) => probeNetworkProxyDiagnostics(url, { ...opts, timeoutMs: 250 }) }
+      );
+      assert.equal(res.status, 200);
+      const body = JSON.parse(res.body);
+      assert.equal(body.service, service);
+      assert.equal(body.target, target);
+      assert.equal(body.ok, false);
+      assert.equal(body.stage, 'tunnel');
+      assert.equal(body.tcpOk, true);
+      assert.equal(body.tunnelOk, false);
+      assert.ok(body.tcpLatencyMs >= 0);
+      assert.ok(body.tunnelLatencyMs >= 0);
+      assert.equal(body.statusCode, statusCode);
+      assert.equal(body.errorCode, errorCode);
+      assert.ok(body.error);
+    }
+  } finally {
+    await closeServer(proxy);
+  }
+});
+
 test('SettingsOtherTab & NetworkProxyCard expose Plugin Proxy only (single plugin pill, immediate save, connectivity test)', async () => {
   const { document } = createMockDom();
   const origDocument = globalThis.document;
@@ -897,6 +1033,8 @@ test('SettingsOtherTab & NetworkProxyCard expose Plugin Proxy only (single plugi
   const origFetch = globalThis.fetch;
   const savedPatches = [];
   const fetchHits = [];
+  const testPayloads = [];
+  let holdNextTest = null;
 
   globalThis.document = document;
   globalThis.window = {
@@ -914,11 +1052,34 @@ test('SettingsOtherTab & NetworkProxyCard expose Plugin Proxy only (single plugi
       return { ok: true, status: 200, json: async () => ({ ...patch }) };
     }
     if (u.includes('/api/network-proxy') && method === 'POST') {
+      const parsedBody = JSON.parse(init.body || '{}');
+      testPayloads.push(parsedBody);
+      if (holdNextTest) {
+        const release = holdNextTest;
+        holdNextTest = null;
+        return new Promise((resolve) => {
+          release(() =>
+            resolve({
+              ok: true,
+              status: 200,
+              json: async () => ({
+                ok: true,
+                service: parsedBody.service || 'cloudcode',
+                tcpOk: true,
+                tunnelOk: true,
+                tcpLatencyMs: 99,
+                tunnelLatencyMs: 999,
+              }),
+            })
+          );
+        });
+      }
       return {
         ok: true,
         status: 200,
         json: async () => ({
           ok: true,
+          service: parsedBody.service || 'cloudcode',
           tcpOk: true,
           tunnelOk: true,
           tcpLatencyMs: 8,
@@ -986,10 +1147,12 @@ test('SettingsOtherTab & NetworkProxyCard expose Plugin Proxy only (single plugi
     );
     assert.equal(proxyCard.el.hasAttribute('hidden'), false);
     assert.equal(tab.refs.baselinePanel.hasAttribute('hidden'), true);
-    assert.equal(proxyCard.refs.actionsRowEl.children[0], proxyCard.refs.testBtn);
-    assert.equal(proxyCard.refs.actionsRowEl.children[1], proxyCard.refs.saveBtn);
-    assert.equal(proxyCard.refs.actionsRowEl.children.length, 2);
+    assert.equal(proxyCard.refs.actionsRowEl.children[0], proxyCard.refs.serviceSelect.el);
+    assert.equal(proxyCard.refs.actionsRowEl.children[1], proxyCard.refs.testBtn);
+    assert.equal(proxyCard.refs.actionsRowEl.children[2], proxyCard.refs.saveBtn);
+    assert.equal(proxyCard.refs.actionsRowEl.children.length, 3);
     assert.equal(proxyCard.refs.actionsRowEl.hasAttribute('hidden'), true);
+    assert.equal(proxyCard.refs.serviceSelect.el.hasAttribute('hidden'), true);
     assert.equal(proxyCard.refs.testBtn.hasAttribute('hidden'), true);
     assert.equal(proxyCard.refs.saveBtn.hasAttribute('hidden'), true);
 
@@ -1110,14 +1273,40 @@ test('SettingsOtherTab & NetworkProxyCard expose Plugin Proxy only (single plugi
     assert.equal(proxyCard.refs.saveBtn.hasAttribute('disabled'), false);
     assert.equal(bypassHintEl.hasAttribute('hidden'), true, 'Valid bypass hides hint again');
 
-    // Clicking Test posts action='test' to /api/network-proxy and reports latency inline in header
+    // Clicking Test posts action='test' + default service='cloudcode' and reports latency inline in header
     fetchHits.length = 0;
+    testPayloads.length = 0;
     proxyCard.refs.testBtn.dispatchEvent({ type: 'click', stopPropagation() {}, preventDefault() {} });
     await new Promise((r) => setTimeout(r, 20));
     assert.equal(fetchHits.filter((h) => h === 'POST /api/network-proxy').length, 1);
+    assert.equal(testPayloads[0]?.service, 'cloudcode');
     assert.equal(proxyCard.refs.headerStatusEl.classList.contains('is-ok'), true);
+    assert.ok(proxyCard.refs.headerStatusEl.textContent.includes('CloudCode'));
     assert.ok(proxyCard.refs.headerStatusEl.textContent.includes('8ms'));
     assert.ok(proxyCard.refs.headerStatusEl.textContent.includes('145ms'));
+
+    // Switching probe target while a test is in-flight ignores stale response and probes the newly selected service
+    let finishStale = null;
+    holdNextTest = (fn) => {
+      finishStale = fn;
+    };
+    proxyCard.refs.testBtn.dispatchEvent({ type: 'click', stopPropagation() {}, preventDefault() {} });
+    await new Promise((r) => setTimeout(r, 10));
+    const serviceTrigger = proxyCard.refs.serviceSelect.el.querySelector('.select-trigger');
+    serviceTrigger.dispatchEvent({ type: 'click', target: serviceTrigger, stopPropagation() {} });
+    const serviceOpts = proxyCard.refs.serviceSelect.el.querySelectorAll('.select-option');
+    assert.equal(serviceOpts.length, 3);
+    serviceOpts[1].dispatchEvent({ type: 'click', target: serviceOpts[1], stopPropagation() {} });
+    assert.equal(proxyCard.refs.headerStatusEl.textContent, '');
+    if (finishStale) finishStale();
+    await new Promise((r) => setTimeout(r, 20));
+    assert.equal(proxyCard.refs.headerStatusEl.textContent, '', 'stale response must be ignored after target switch');
+
+    testPayloads.length = 0;
+    proxyCard.refs.testBtn.dispatchEvent({ type: 'click', stopPropagation() {}, preventDefault() {} });
+    await new Promise((r) => setTimeout(r, 20));
+    assert.equal(testPayloads[0]?.service, 'oauth');
+    assert.ok(proxyCard.refs.headerStatusEl.textContent.includes('OAuth'));
 
     // Clicking Save persists only plugin proxy fields via /api/settings (zero host-proxy keys)
     savedPatches.length = 0;

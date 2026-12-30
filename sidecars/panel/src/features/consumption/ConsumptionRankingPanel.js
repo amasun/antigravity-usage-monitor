@@ -40,44 +40,248 @@ export function createConsumptionRankingPanel({
   let lastAnimatedRangeSig = '';
   let lastAnimatedRankingKey = '';
   let lastAnimatedSortSig = '';
-  const consAnimTimers = new Map();
-  const TRANSIENT_CONS_CLASSES = ['is-bars-revealing'];
+  const BAR_MORPH_DURATION_MS = 240;
+  const BAR_MORPH_EASING = 'cubic-bezier(0.22, 1, 0.36, 1)';
+  const activeBarAnims = new Set();
 
-  function cleanupConsAnim(el) {
-    const rec = consAnimTimers.get(el);
-    if (!rec) return;
-    clearTimeout(rec.tid);
-    el?.removeEventListener?.('animationend', rec.onEnd);
-    el?.classList?.remove(...TRANSIENT_CONS_CLASSES);
-    consAnimTimers.delete(el);
+  function parseSegWidthPct(segEl) {
+    const raw = segEl?.style?.getPropertyValue?.('--seg-w') || '';
+    const num = Number.parseFloat(raw);
+    return Number.isFinite(num) && num > 0 ? num : 0;
   }
 
-  function triggerConsAnim(el, cls, fallbackMs = 650) {
+  function isElementOrAncestorHidden(el) {
+    let cur = el;
+    while (cur) {
+      if (cur.hasAttribute?.('hidden')) return true;
+      cur = cur.parentNode || cur.host || null;
+    }
+    return false;
+  }
+
+  function findVisibleRowTrack(rowEl) {
+    if (!rowEl || typeof rowEl.querySelectorAll !== 'function') return null;
+    const tracks = rowEl.querySelectorAll('.progress-track');
+    for (let i = 0; i < tracks.length; i += 1) {
+      if (!tracks[i].hasAttribute?.('hidden')) return tracks[i];
+    }
+    return null;
+  }
+
+  function captureListBarSnapshots(listEl) {
+    const snapshots = [];
+    if (!listEl || isElementOrAncestorHidden(listEl) || !listEl.children) return snapshots;
+    const canCheckComputed =
+      typeof window !== 'undefined' && typeof window.getComputedStyle === 'function';
+    for (let i = 0; i < listEl.children.length; i += 1) {
+      const track = findVisibleRowTrack(listEl.children[i]);
+      if (!track) {
+        snapshots.push({ track: null, totalPct: 0, segPcts: null });
+        continue;
+      }
+      const segs = track.querySelectorAll('.progress-seg');
+      const segPcts = new Map();
+      let useLiveRects = false;
+      let trackWidth = 0;
+      if (canCheckComputed && Number.parseFloat(window.getComputedStyle(track)?.width || '') > 0) {
+        trackWidth = Number(track.getBoundingClientRect?.()?.width || 0);
+        if (trackWidth > 0) {
+          let filledPx = 0;
+          for (let j = 0; j < segs.length; j += 1) {
+            const sw = Number(segs[j].getBoundingClientRect?.()?.width || 0);
+            if (sw > 0) filledPx += sw;
+          }
+          if (filledPx <= trackWidth + 1) {
+            useLiveRects = true;
+          }
+        }
+      }
+      let sumPct = 0;
+      for (let j = 0; j < segs.length; j += 1) {
+        const pct = useLiveRects
+          ? Math.min(
+              100,
+              Math.max(0, (Number(segs[j].getBoundingClientRect?.()?.width || 0) / trackWidth) * 100)
+            )
+          : parseSegWidthPct(segs[j]);
+        segPcts.set(segs[j], pct);
+        sumPct += pct;
+      }
+      if (sumPct > 100) {
+        const norm = 100 / sumPct;
+        for (const [el, val] of segPcts.entries()) {
+          segPcts.set(el, val * norm);
+        }
+        sumPct = 100;
+      }
+      snapshots.push({
+        track,
+        totalPct: Math.min(100, Math.max(0, sumPct)),
+        segPcts,
+      });
+    }
+    return snapshots;
+  }
+
+  function cancelActiveBarAnims() {
+    if (activeBarAnims.size === 0) return false;
+    for (const anim of Array.from(activeBarAnims)) {
+      activeBarAnims.delete(anim);
+      try {
+        anim.cancel?.();
+      } catch {
+        // Ignore already-cancelled animation handles.
+      }
+    }
+    return true;
+  }
+
+  function suppressListWidthTransitions(listEl) {
+    if (!listEl || !listEl.classList) return;
+    listEl.classList.add('is-no-width-transition');
+    void listEl.offsetWidth;
+    listEl.classList.remove('is-no-width-transition');
+  }
+
+  function runSegmentMorphAnim(segEl, fromPct, toPct) {
+    if (typeof segEl?.animate !== 'function') return;
+    try {
+      const anim = segEl.animate(
+        [{ width: `${fromPct.toFixed(2)}%` }, { width: `${toPct.toFixed(2)}%` }],
+        { duration: BAR_MORPH_DURATION_MS, easing: BAR_MORPH_EASING }
+      );
+      if (!anim) return;
+      activeBarAnims.add(anim);
+      const cleanup = () => activeBarAnims.delete(anim);
+      if (typeof anim.addEventListener === 'function') {
+        anim.addEventListener('finish', cleanup, { once: true });
+        anim.addEventListener('cancel', cleanup, { once: true });
+      } else {
+        anim.onfinish = cleanup;
+        anim.oncancel = cleanup;
+      }
+    } catch {
+      // Fallback gracefully to direct CSS width when WAAPI is unavailable.
+    }
+  }
+
+  function animateListBarMorph(listEl, prevSnapshots, hadInterruptedAnims = false) {
     if (
-      !el ||
-      !el.classList ||
-      typeof window === 'undefined' ||
-      typeof window.getComputedStyle !== 'function' ||
-      window.matchMedia?.('(prefers-reduced-motion: reduce)')?.matches
+      !listEl ||
+      isElementOrAncestorHidden(listEl) ||
+      !Array.isArray(prevSnapshots) ||
+      prevSnapshots.length === 0 ||
+      (typeof window !== 'undefined' &&
+        window.matchMedia?.('(prefers-reduced-motion: reduce)')?.matches)
     ) {
       return;
     }
-    cleanupConsAnim(el);
-    el.classList.remove(...TRANSIENT_CONS_CLASSES);
-    void el.offsetWidth;
-    const onEnd = (ev) => {
-      if (ev && ev.target && ev.target !== el) return;
-      cleanupConsAnim(el);
-    };
-    const tid = setTimeout(() => cleanupConsAnim(el), fallbackMs);
-    consAnimTimers.set(el, { cls, tid, onEnd });
-    el.addEventListener?.('animationend', onEnd);
-    el.classList.add(cls);
-  }
 
-  function clearConsAnimTimers() {
-    for (const el of Array.from(consAnimTimers.keys())) {
-      cleanupConsAnim(el);
+    const rowCount = Math.min(listEl.children?.length || 0, prevSnapshots.length);
+    const pendingAnims = [];
+    let needsSuppressTransitions = hadInterruptedAnims;
+
+    for (let i = 0; i < rowCount; i += 1) {
+      const snap = prevSnapshots[i];
+      const fromTotal = Math.min(100, Math.max(0, Number(snap?.totalPct) || 0));
+      const track = findVisibleRowTrack(listEl.children[i]);
+      if (!track) continue;
+      const segs = track.querySelectorAll('.progress-seg');
+      if (!segs || segs.length === 0) continue;
+
+      let toTotal = 0;
+      const targets = [];
+      for (let j = 0; j < segs.length; j += 1) {
+        const toPct = parseSegWidthPct(segs[j]);
+        targets.push(toPct);
+        toTotal += toPct;
+      }
+
+      const sameTrack = Boolean(snap?.track && snap.track === track && snap.segPcts);
+      if (sameTrack) {
+        const fromPcts = new Array(segs.length).fill(0);
+        const matchedFlags = new Array(segs.length).fill(false);
+        let matchedCapturedSum = 0;
+        let unmatchedTargetSum = 0;
+
+        for (let j = 0; j < segs.length; j += 1) {
+          if (snap.segPcts.has(segs[j])) {
+            const cap = Math.min(100, Math.max(0, Number(snap.segPcts.get(segs[j])) || 0));
+            fromPcts[j] = cap;
+            matchedCapturedSum += cap;
+            matchedFlags[j] = true;
+          } else {
+            unmatchedTargetSum += targets[j];
+          }
+        }
+
+        const remainingFrom = Math.max(0, fromTotal - matchedCapturedSum);
+        if (remainingFrom > 0 && unmatchedTargetSum > 0) {
+          for (let j = 0; j < segs.length; j += 1) {
+            if (!matchedFlags[j] && targets[j] > 0) {
+              fromPcts[j] = remainingFrom * (targets[j] / unmatchedTargetSum);
+            }
+          }
+        }
+
+        let fromSum = 0;
+        for (let j = 0; j < fromPcts.length; j += 1) fromSum += fromPcts[j];
+        if (fromSum > 100) {
+          const norm = 100 / fromSum;
+          for (let j = 0; j < fromPcts.length; j += 1) fromPcts[j] *= norm;
+        }
+
+        for (let j = 0; j < segs.length; j += 1) {
+          const fromPct = fromPcts[j];
+          const toPct = targets[j];
+          if (Math.abs(fromPct - toPct) >= 0.2) {
+            pendingAnims.push({ segEl: segs[j], fromPct, toPct });
+          } else if (hadInterruptedAnims) {
+            needsSuppressTransitions = true;
+          }
+        }
+        continue;
+      }
+
+      needsSuppressTransitions = true;
+      if (Math.abs(fromTotal - toTotal) < 0.2) continue;
+      if (toTotal > 0) {
+        const scale = fromTotal / toTotal;
+        const fromPcts = targets.map((toPct) =>
+          toPct > 0 ? Math.min(100, Math.max(0, toPct * scale)) : 0
+        );
+        let fromSum = 0;
+        for (let j = 0; j < fromPcts.length; j += 1) fromSum += fromPcts[j];
+        if (fromSum > 100) {
+          const norm = 100 / fromSum;
+          for (let j = 0; j < fromPcts.length; j += 1) fromPcts[j] *= norm;
+        }
+        for (let j = 0; j < segs.length; j += 1) {
+          const toPct = targets[j];
+          if (toPct <= 0) continue;
+          const fromPct = fromPcts[j];
+          pendingAnims.push({ segEl: segs[j], fromPct, toPct });
+        }
+      } else if (
+        fromTotal > 0 &&
+        segs.length === 1 &&
+        !segs[0].classList?.contains?.('seg-input')
+      ) {
+        pendingAnims.push({ segEl: segs[0], fromPct: fromTotal, toPct: 0 });
+      }
+    }
+
+    const hasWaapi =
+      typeof listEl.animate === 'function' ||
+      (pendingAnims.length > 0 && typeof pendingAnims[0].segEl?.animate === 'function');
+    if (hasWaapi && (needsSuppressTransitions || pendingAnims.length > 0)) {
+      suppressListWidthTransitions(listEl);
+    }
+    if (hasWaapi && pendingAnims.length > 0) {
+      for (let i = 0; i < pendingAnims.length; i += 1) {
+        const { segEl, fromPct, toPct } = pendingAnims[i];
+        runSegmentMorphAnim(segEl, fromPct, toPct);
+      }
     }
   }
 
@@ -306,32 +510,24 @@ export function createConsumptionRankingPanel({
     const rowCfgSig = `${rowConfig.showSharePill ? 1 : 0}${rowConfig.showTotalTokens ? 1 : 0}${rowConfig.showCost ? 1 : 0}${rowConfig.showSegBar ? 1 : 0}${rowConfig.showTokenFoot ? 1 : 0}${rowConfig.showPerfFoot ? 1 : 0}`;
     const { models, modelsTotalTok, modelsTotalCost, modelsTotalCalls, modelsMaxAvgTps, modelsTotalsCtx, modelsCurrencySig, topConvsWithModels, topWorkspacesWithModels, localeSig, modelColorMap } = model;
     // 3. 同步统一排行卡片（分段切换「模型排行 | 项目排行 | 会话排行」及对应排序控制）
-    const sortedTopConvs = [...topConvsWithModels].sort((a, b) =>
-      topConvsSortBy === 'tokens'
-        ? (b.totalTokens || 0) - (a.totalTokens || 0) || (b.costUsd || 0) - (a.costUsd || 0)
-        : (b.costUsd || 0) - (a.costUsd || 0) || (b.totalTokens || 0) - (a.totalTokens || 0)
-    );
-    const sortedTopWorkspaces = [...topWorkspacesWithModels].sort((a, b) =>
-      topConvsSortBy === 'tokens'
-        ? (b.totalTokens || 0) - (a.totalTokens || 0) || (b.costUsd || 0) - (a.costUsd || 0)
-        : (b.costUsd || 0) - (a.costUsd || 0) || (b.totalTokens || 0) - (a.totalTokens || 0)
-    );
+    const convsCount = topConvsWithModels.length;
+    const workspacesCount = topWorkspacesWithModels.length;
     const tabOpts = getRankingTabOptions(
       models.length,
-      sortedTopConvs.length,
-      sortedTopWorkspaces.length,
+      convsCount,
+      workspacesCount,
       visibleTabs
     );
     const allowedValues = tabOpts.map((o) => o.value);
     if (!allowedValues.includes(activeRankingTab)) {
       activeRankingTab = allowedValues[0] || 'models';
     }
-    if (activeRankingTab === 'workspaces' && sortedTopWorkspaces.length === 0 && !previewEditable) {
+    if (activeRankingTab === 'workspaces' && workspacesCount === 0 && !previewEditable) {
       activeRankingTab = allowedValues.find((v) => v !== 'workspaces') || 'models';
     }
     lastModelsCount = models.length;
-    lastWorkspacesCount = sortedTopWorkspaces.length;
-    lastConvsCount = sortedTopConvs.length;
+    lastWorkspacesCount = workspacesCount;
+    lastConvsCount = convsCount;
     patchAttr(rankingHeaderEl, 'hidden', !showHeader);
     rankingPanel.classList?.toggle?.('is-headerless', !showHeader);
     const isSingleTab = tabOpts.length <= 1;
@@ -348,8 +544,38 @@ export function createConsumptionRankingPanel({
     }
     const showSessionsTab = activeRankingTab === 'sessions';
     const showWorkspacesTab =
-      activeRankingTab === 'workspaces' && (sortedTopWorkspaces.length > 0 || previewEditable);
+      activeRankingTab === 'workspaces' && (workspacesCount > 0 || previewEditable);
     const showModelsTab = !showSessionsTab && !showWorkspacesTab;
+
+    const nextRangeSig = `${slice.range || ''}:${activePoolFilter || 'all'}:${slice.customStartMs || 0}:${slice.customEndMs || 0}`;
+    const nextRankingKey = showWorkspacesTab
+      ? 'workspaces'
+      : showSessionsTab
+        ? 'sessions'
+        : 'models';
+    const nextSortSig = showModelsTab ? `m:${modelsSortBy}` : `c:${topConvsSortBy}`;
+    const rangeSwitched = hasCompletedInitialDraw && nextRangeSig !== lastAnimatedRangeSig;
+    const tabSwitched =
+      hasCompletedInitialDraw && !rangeSwitched && nextRankingKey !== lastAnimatedRankingKey;
+    const sortSwitched =
+      hasCompletedInitialDraw &&
+      !rangeSwitched &&
+      !tabSwitched &&
+      nextSortSig !== lastAnimatedSortSig;
+    const shouldMorphBars = rangeSwitched || tabSwitched || sortSwitched;
+    let prevSnapshots = null;
+    let hadInterruptedAnims = false;
+    if (shouldMorphBars) {
+      const prevActiveListEl =
+        lastAnimatedRankingKey === 'workspaces'
+          ? workspacesListEl
+          : lastAnimatedRankingKey === 'sessions'
+            ? topConvsListEl
+            : modelsListEl;
+      prevSnapshots = captureListBarSnapshots(prevActiveListEl);
+      hadInterruptedAnims = cancelActiveBarAnims();
+    }
+
     patchAttr(rankingSortWrap, 'hidden', !showSortBar);
     patchAttr(modelsSortSwitch.el, 'hidden', !showSortBar || !showModelsTab);
     patchAttr(
@@ -357,8 +583,8 @@ export function createConsumptionRankingPanel({
       'hidden',
       !showSortBar ||
         showModelsTab ||
-        (showSessionsTab && sortedTopConvs.length === 0) ||
-        (showWorkspacesTab && sortedTopWorkspaces.length === 0)
+        (showSessionsTab && convsCount === 0) ||
+        (showWorkspacesTab && workspacesCount === 0)
     );
     patchAttr(modelsListEl, 'hidden', !showModelsTab);
     if (modelsLimit === 0 || models.length <= modelsLimit) {
@@ -379,9 +605,9 @@ export function createConsumptionRankingPanel({
       );
       patchSvgIcon(modelsMoreIconEl, modelsShowAll ? 'chevron-up' : 'chevron-down');
     }
-    patchAttr(topConvsListEl, 'hidden', !showSessionsTab || sortedTopConvs.length === 0);
+    patchAttr(topConvsListEl, 'hidden', !showSessionsTab || convsCount === 0);
     patchAttr(workspacesListEl, 'hidden', !showWorkspacesTab);
-    patchAttr(topConvsEmptyEl, 'hidden', !showSessionsTab || sortedTopConvs.length > 0);
+    patchAttr(topConvsEmptyEl, 'hidden', !showSessionsTab || convsCount > 0);
     patchText(topConvsEmptyEl, t('cons.topConvsEmpty'));
     if (modelsLimit > 0 && lastModelsCount > modelsLimit) {
       const hiddenCount = modelsShowAll ? 0 : Math.max(0, lastModelsCount - modelsLimit);
@@ -393,98 +619,94 @@ export function createConsumptionRankingPanel({
       );
     }
 
-    const nextRangeSig = `${slice.range || ''}:${activePoolFilter || 'all'}:${slice.customStartMs || 0}:${slice.customEndMs || 0}`;
-    const nextRankingKey = showWorkspacesTab
-      ? 'workspaces'
-      : showSessionsTab
-        ? 'sessions'
-        : 'models';
-    const nextSortSig = showModelsTab ? `m:${modelsSortBy}` : `c:${topConvsSortBy}`;
     const activeRankingEl = showWorkspacesTab
       ? workspacesListEl
       : showSessionsTab
-        ? sortedTopConvs.length > 0
+        ? convsCount > 0
           ? topConvsListEl
           : topConvsEmptyEl
         : modelsListEl;
 
-    const rangeSwitched = hasCompletedInitialDraw && nextRangeSig !== lastAnimatedRangeSig;
-    const tabSwitched =
-      hasCompletedInitialDraw && !rangeSwitched && nextRankingKey !== lastAnimatedRankingKey;
-    const sortSwitched =
-      hasCompletedInitialDraw &&
-      !rangeSwitched &&
-      !tabSwitched &&
-      nextSortSig !== lastAnimatedSortSig;
-
-    patchKeyedList(modelsListEl, visibleModels, {
-      keyFn: (m) => m.displayText || m.label || m.shortName,
-      sigFn: (m) =>
-        `${rowCfgSig}:${localeSig}:${modelsCurrencySig}:${modelsSortBy}:${m.displayText}:${m.displayTitle}:${m.totalTokens}:${m.inputTokens}:${m.cacheReadTokens}:${m.responseTokens}:${m.thinkingTokens}:${m.costUsd}:${m.unpricedCalls}:${m.calls}:${m.avgTokPerSec ?? ''}:${m.avgTtftSec ?? ''}:${m.cacheHitPct ?? ''}:${m.isSafetyMonitor ? 1 : 0}:${m.safetyBlockedMs || 0}:${m.estInputTokensUpper || 0}:${m.estOutputTokensUpper || 0}:${modelsTotalTok}:${modelsTotalCost.toFixed(4)}:${modelsTotalCalls}:${modelsMaxAvgTps}`,
-      createRow: () =>
-        createBreakdownItemRow(
-          previewEditable ? { previewEditable: true, onClickSubElement } : null
-        ),
-      updateRow: (refs, m) => {
-        updateBreakdownItemRow(
-          refs,
-          { ...m, label: m.displayText, title: m.displayTitle },
-          modelsTotalsCtx,
-          modelsSortBy,
-          rowConfig
-        );
-      },
-    });
-
-    const topConvsBaseTokens =
-      totalTokens > 0
-        ? totalTokens
-        : sortedTopConvs.reduce((s, c) => s + Number(c.totalTokens || 0), 0);
-    const topConvsBaseCost =
-      costUsd > 0
-        ? costUsd
-        : sortedTopConvs.reduce((s, c) => s + Math.max(0, Number(c.costUsd || 0)), 0);
-    const topConvsBases = { tokens: topConvsBaseTokens, cost: topConvsBaseCost };
-    patchKeyedList(topConvsListEl, sortedTopConvs, {
-      keyFn: (c) => c.cascadeId,
-      sigFn: (c) => {
-        const modelsSig = c.mergedModels
-          .map((m) => {
-            const seed = getCanonicalModelColorSeed(m);
-            return `${m.displayText}:${m.totalTokens}:${m.inputTokens || 0}:${m.cacheReadTokens || 0}:${m.thinkingTokens || 0}:${m.responseTokens || 0}:${m.calls}:${modelColorMap.get(seed) || ''}`;
-          })
-          .join('|');
-        return `${rowCfgSig}:${localeSig}:${topConvsSortBy}:${c.cascadeId}:${c.title}:${c.totalTokens}:${c.inputTokens || 0}:${c.cacheReadTokens || 0}:${c.thinkingTokens || 0}:${c.responseTokens || 0}:${c.costUsd}:${c.unpricedCalls}:${c.calls}:${c.cacheHitPct}:${c.sourceName}:${c.canJump ? 1 : 0}:${topConvsBaseTokens}:${topConvsBaseCost.toFixed(4)}:${modelsSig}`;
-      },
-      createRow: createTopConversationRow,
-      updateRow: (refs, c) =>
-        updateTopConversationRow(refs, c, topConvsBases, modelColorMap, topConvsSortBy, rowConfig),
-    });
-
-    const topWsBaseTokens =
-      totalTokens > 0
-        ? totalTokens
-        : sortedTopWorkspaces.reduce((s, w) => s + Number(w.totalTokens || 0), 0);
-    const topWsBaseCost =
-      costUsd > 0
-        ? costUsd
-        : sortedTopWorkspaces.reduce((s, w) => s + Math.max(0, Number(w.costUsd || 0)), 0);
-    const topWsBases = { tokens: topWsBaseTokens, cost: topWsBaseCost };
-    patchKeyedList(workspacesListEl, sortedTopWorkspaces, {
-      keyFn: (w) => w.workspaceKey,
-      sigFn: (w) => {
-        const modelsSig = w.mergedModels
-          .map((m) => {
-            const seed = getCanonicalModelColorSeed(m);
-            return `${m.displayText}:${m.totalTokens}:${m.inputTokens || 0}:${m.cacheReadTokens || 0}:${m.thinkingTokens || 0}:${m.responseTokens || 0}:${m.calls}:${modelColorMap.get(seed) || ''}`;
-          })
-          .join('|');
-        return `${rowCfgSig}:${localeSig}:${topConvsSortBy}:${w.workspaceKey}:${w.label}:${w.sessionCount}:${w.totalTokens}:${w.inputTokens || 0}:${w.cacheReadTokens || 0}:${w.thinkingTokens || 0}:${w.responseTokens || 0}:${w.costUsd}:${w.unpricedCalls}:${w.calls}:${w.cacheHitPct}:${w.latestCascadeId}:${w.canJump ? 1 : 0}:${topWsBaseTokens}:${topWsBaseCost.toFixed(4)}:${modelsSig}`;
-      },
-      createRow: createTopConversationRow,
-      updateRow: (refs, w) =>
-        updateTopConversationRow(refs, w, topWsBases, modelColorMap, topConvsSortBy, rowConfig),
-    });
+    if (showModelsTab) {
+      patchKeyedList(modelsListEl, visibleModels, {
+        keyFn: (m) => m.displayText || m.label || m.shortName,
+        sigFn: (m) =>
+          `${rowCfgSig}:${localeSig}:${modelsCurrencySig}:${modelsSortBy}:${m.displayText}:${m.displayTitle}:${m.totalTokens}:${m.inputTokens}:${m.cacheReadTokens}:${m.responseTokens}:${m.thinkingTokens}:${m.costUsd}:${m.unpricedCalls}:${m.calls}:${m.avgTokPerSec ?? ''}:${m.avgTtftSec ?? ''}:${m.cacheHitPct ?? ''}:${m.isSafetyMonitor ? 1 : 0}:${m.safetyBlockedMs || 0}:${m.estInputTokensUpper || 0}:${m.estOutputTokensUpper || 0}:${modelsTotalTok}:${modelsTotalCost.toFixed(4)}:${modelsTotalCalls}:${modelsMaxAvgTps}`,
+        createRow: () =>
+          createBreakdownItemRow(
+            previewEditable ? { previewEditable: true, onClickSubElement } : null
+          ),
+        updateRow: (refs, m) => {
+          updateBreakdownItemRow(
+            refs,
+            { ...m, label: m.displayText, title: m.displayTitle },
+            modelsTotalsCtx,
+            modelsSortBy,
+            rowConfig
+          );
+        },
+      });
+    } else if (showSessionsTab) {
+      const sortedTopConvs = [...topConvsWithModels].sort((a, b) =>
+        topConvsSortBy === 'tokens'
+          ? (b.totalTokens || 0) - (a.totalTokens || 0) || (b.costUsd || 0) - (a.costUsd || 0)
+          : (b.costUsd || 0) - (a.costUsd || 0) || (b.totalTokens || 0) - (a.totalTokens || 0)
+      );
+      const topConvsBaseTokens =
+        totalTokens > 0
+          ? totalTokens
+          : sortedTopConvs.reduce((s, c) => s + Number(c.totalTokens || 0), 0);
+      const topConvsBaseCost =
+        costUsd > 0
+          ? costUsd
+          : sortedTopConvs.reduce((s, c) => s + Math.max(0, Number(c.costUsd || 0)), 0);
+      const topConvsBases = { tokens: topConvsBaseTokens, cost: topConvsBaseCost };
+      patchKeyedList(topConvsListEl, sortedTopConvs, {
+        keyFn: (c) => c.cascadeId,
+        sigFn: (c) => {
+          const modelsSig = c.mergedModels
+            .map((m) => {
+              const seed = getCanonicalModelColorSeed(m);
+              return `${m.displayText}:${m.totalTokens}:${m.inputTokens || 0}:${m.cacheReadTokens || 0}:${m.thinkingTokens || 0}:${m.responseTokens || 0}:${m.calls}:${modelColorMap.get(seed) || ''}`;
+            })
+            .join('|');
+          return `${rowCfgSig}:${localeSig}:${topConvsSortBy}:${c.cascadeId}:${c.title}:${c.totalTokens}:${c.inputTokens || 0}:${c.cacheReadTokens || 0}:${c.thinkingTokens || 0}:${c.responseTokens || 0}:${c.costUsd}:${c.unpricedCalls}:${c.calls}:${c.cacheHitPct}:${c.sourceName}:${c.canJump ? 1 : 0}:${topConvsBaseTokens}:${topConvsBaseCost.toFixed(4)}:${modelsSig}`;
+        },
+        createRow: createTopConversationRow,
+        updateRow: (refs, c) =>
+          updateTopConversationRow(refs, c, topConvsBases, modelColorMap, topConvsSortBy, rowConfig),
+      });
+    } else if (showWorkspacesTab) {
+      const sortedTopWorkspaces = [...topWorkspacesWithModels].sort((a, b) =>
+        topConvsSortBy === 'tokens'
+          ? (b.totalTokens || 0) - (a.totalTokens || 0) || (b.costUsd || 0) - (a.costUsd || 0)
+          : (b.costUsd || 0) - (a.costUsd || 0) || (b.totalTokens || 0) - (a.totalTokens || 0)
+      );
+      const topWsBaseTokens =
+        totalTokens > 0
+          ? totalTokens
+          : sortedTopWorkspaces.reduce((s, w) => s + Number(w.totalTokens || 0), 0);
+      const topWsBaseCost =
+        costUsd > 0
+          ? costUsd
+          : sortedTopWorkspaces.reduce((s, w) => s + Math.max(0, Number(w.costUsd || 0)), 0);
+      const topWsBases = { tokens: topWsBaseTokens, cost: topWsBaseCost };
+      patchKeyedList(workspacesListEl, sortedTopWorkspaces, {
+        keyFn: (w) => w.workspaceKey,
+        sigFn: (w) => {
+          const modelsSig = w.mergedModels
+            .map((m) => {
+              const seed = getCanonicalModelColorSeed(m);
+              return `${m.displayText}:${m.totalTokens}:${m.inputTokens || 0}:${m.cacheReadTokens || 0}:${m.thinkingTokens || 0}:${m.responseTokens || 0}:${m.calls}:${modelColorMap.get(seed) || ''}`;
+            })
+            .join('|');
+          return `${rowCfgSig}:${localeSig}:${topConvsSortBy}:${w.workspaceKey}:${w.label}:${w.sessionCount}:${w.totalTokens}:${w.inputTokens || 0}:${w.cacheReadTokens || 0}:${w.thinkingTokens || 0}:${w.responseTokens || 0}:${w.costUsd}:${w.unpricedCalls}:${w.calls}:${w.cacheHitPct}:${w.latestCascadeId}:${w.canJump ? 1 : 0}:${topWsBaseTokens}:${topWsBaseCost.toFixed(4)}:${modelsSig}`;
+        },
+        createRow: createTopConversationRow,
+        updateRow: (refs, w) =>
+          updateTopConversationRow(refs, w, topWsBases, modelColorMap, topConvsSortBy, rowConfig),
+      });
+    }
 
     if (restoreBarEl) {
       const hiddenItems = [];
@@ -502,8 +724,8 @@ export function createConsumptionRankingPanel({
       syncCanvasSubRestoreBar(restoreBarEl, hiddenItems, onRestoreSubElement);
     }
 
-    if (tabSwitched || sortSwitched) {
-      triggerConsAnim(activeRankingEl, 'is-bars-revealing');
+    if (shouldMorphBars && prevSnapshots && prevSnapshots.length > 0) {
+      animateListBarMorph(activeRankingEl, prevSnapshots, hadInterruptedAnims);
     }
     if (!hasCompletedInitialDraw) {
       hasCompletedInitialDraw = true;
@@ -542,7 +764,7 @@ export function createConsumptionRankingPanel({
     }
   }
   function destroy() {
-    clearConsAnimTimers();
+    cancelActiveBarAnims();
     rankingTabSwitch.destroy();
     modelsSortSwitch.destroy();
     topConvsSortSwitch.destroy();

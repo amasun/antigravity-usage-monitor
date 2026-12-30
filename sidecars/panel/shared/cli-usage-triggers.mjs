@@ -116,6 +116,8 @@ const CLI_USAGE_LANG_ALIAS_MAP = Object.freeze({
   'ru-ru': 'ru-RU',
   it: 'it-IT',
   'it-it': 'it-IT',
+  pt: 'pt-BR',
+  'pt-br': 'pt-BR',
 });
 
 const CLI_USAGE_MAX_TRIGGER_INPUT_LENGTH = 80;
@@ -252,7 +254,8 @@ export function isCliHookPayload(payload) {
     const norm = rawPath.replace(/\\/g, '/');
     return (
       /(?:^|\/)\.gemini\/antigravity-cli(?:\/|$)/i.test(norm) ||
-      /(?:^|\/)antigravity-cli\/(?:brain|conversations|logs)(?:\/|$)/i.test(norm)
+      /(?:^|\/)antigravity-cli\/(?:brain|conversations|logs)(?:\/|$)/i.test(norm) ||
+      /(?:^|\/)\.?orca\/agy-sessions\/[^/]+\/(?:brain|conversations|logs)(?:\/|$)/i.test(norm)
     );
   });
 }

@@ -35,6 +35,7 @@ const LOCALE_MONTH_SHORT = Object.freeze({
   'fr-FR': Object.freeze(['janv.', 'févr.', 'mars', 'avr.', 'mai', 'juin', 'juil.', 'août', 'sept.', 'oct.', 'nov.', 'déc.']),
   'ru-RU': Object.freeze(['янв', 'фев', 'мар', 'апр', 'май', 'июн', 'июл', 'авг', 'сен', 'окт', 'ноя', 'дек']),
   'it-IT': Object.freeze(['gen', 'feb', 'mar', 'apr', 'mag', 'giu', 'lug', 'ago', 'set', 'ott', 'nov', 'dic']),
+  'pt-BR': Object.freeze(['jan', 'fev', 'mar', 'abr', 'mai', 'jun', 'jul', 'ago', 'set', 'out', 'nov', 'dez']),
 });
 
 const LOCALE_WEEKDAY_SHORT = Object.freeze({
@@ -48,6 +49,7 @@ const LOCALE_WEEKDAY_SHORT = Object.freeze({
   'fr-FR': Object.freeze(['dim.', 'lun.', 'mar.', 'mer.', 'jeu.', 'ven.', 'sam.']),
   'ru-RU': Object.freeze(['Вс', 'Пн', 'Вт', 'Ср', 'Чт', 'Пт', 'Сб']),
   'it-IT': Object.freeze(['dom', 'lun', 'mar', 'mer', 'gio', 'ven', 'sab']),
+  'pt-BR': Object.freeze(['dom', 'seg', 'ter', 'qua', 'qui', 'sex', 'sáb']),
 });
 
 const MAX_INTL_LOCALE_CACHE = 64;
@@ -267,7 +269,13 @@ function formatLocalizedDayDate(dateObj, locale, includeYear) {
   if (locale === 'de-DE') {
     return includeYear ? `${d}. ${mon} ${y}` : `${d}. ${mon}`;
   }
-  if (locale === 'fr-FR' || locale === 'vi-VN' || locale === 'ru-RU' || locale === 'it-IT') {
+  if (
+    locale === 'fr-FR' ||
+    locale === 'vi-VN' ||
+    locale === 'ru-RU' ||
+    locale === 'it-IT' ||
+    locale === 'pt-BR'
+  ) {
     return includeYear ? `${d} ${mon} ${y}` : `${d} ${mon}`;
   }
   return includeYear ? `${mon} ${d}, ${y}` : `${mon} ${d}`;

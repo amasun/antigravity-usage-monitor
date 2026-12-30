@@ -210,21 +210,98 @@ export function mergeRetainedRevertedSteps(liveSteps, prev) {
   const prevSteps = Array.isArray(prev.steps) ? prev.steps : [];
   if (prevSteps.length === 0) return safeLive;
 
+  // 快路径：无历史撤回、liveSteps 严格单调递增且完整覆盖 prevSteps 前缀时直接返回，零 Map/字符串分配
+  if (safeLive.length >= prevSteps.length) {
+    let fastOk = true;
+    let lastLiveIdx = -Infinity;
+    for (let i = 0; i < prevSteps.length; i += 1) {
+      const ps = prevSteps[i];
+      const ls = safeLive[i];
+      if (!ps || typeof ps !== 'object' || ps.isReverted || !ls || typeof ls !== 'object' || ls.isReverted) {
+        fastOk = false;
+        break;
+      }
+      const lIdx = Number(ls.stepIndex);
+      if (!Number.isFinite(lIdx) || lIdx <= lastLiveIdx) {
+        fastOk = false;
+        break;
+      }
+      lastLiveIdx = lIdx;
+      if (ls !== ps && !ps.isFailedAttemptStep && !isSameStepSlot(ls, ps)) {
+        fastOk = false;
+        break;
+      }
+    }
+    if (fastOk) {
+      for (let i = prevSteps.length; i < safeLive.length; i += 1) {
+        const ls = safeLive[i];
+        if (!ls || typeof ls !== 'object' || ls.isReverted) {
+          fastOk = false;
+          break;
+        }
+        const lIdx = Number(ls.stepIndex);
+        if (!Number.isFinite(lIdx) || lIdx <= lastLiveIdx) {
+          fastOk = false;
+          break;
+        }
+        lastLiveIdx = lIdx;
+      }
+      if (fastOk) return safeLive;
+    }
+  }
+
   const liveByIndex = new Map();
+  const existingRevertedRefCounts = new Map();
+  const existingRevertedSigCounts = new Map();
+  const makeRevertedSig = (s) =>
+    `${Number(s?.stepIndex ?? -1)}|${Number(s?.createdAtMs || 0)}|${Number(s?.inputTokens || 0)}|${Number(s?.cacheReadTokens || 0)}|${Number(s?.outputTokens || 0)}|${s?.isCompactionStep ? 1 : 0}|${s?.isImageGenStep ? 1 : 0}|${String(s?.modelKey || '')}|${normalizeScannerOwnerAccount(s?.accountName)}`;
   for (const st of safeLive) {
     if (!st || typeof st !== 'object') continue;
+    if (st.isReverted) {
+      existingRevertedRefCounts.set(st, (existingRevertedRefCounts.get(st) || 0) + 1);
+      const sig = makeRevertedSig(st);
+      existingRevertedSigCounts.set(sig, (existingRevertedSigCounts.get(sig) || 0) + 1);
+      continue;
+    }
     const idx = Number(st.stepIndex);
     if (Number.isFinite(idx)) {
       liveByIndex.set(idx, st);
     }
   }
 
+  // 先为精确对象引用匹配扣减签名计数，避免同一批重复零时间戳撤回步被引用匹配和签名匹配双重消费或误吞
+  const matchedPrevRevertedIdx = new Set();
+  if (existingRevertedRefCounts.size > 0) {
+    for (let i = 0; i < prevSteps.length; i += 1) {
+      const ps = prevSteps[i];
+      if (!ps || typeof ps !== 'object' || ps.isFailedAttemptStep || !ps.isReverted) continue;
+      const refRem = existingRevertedRefCounts.get(ps) || 0;
+      if (refRem > 0) {
+        existingRevertedRefCounts.set(ps, refRem - 1);
+        const sig = makeRevertedSig(ps);
+        const sigRem = existingRevertedSigCounts.get(sig) || 0;
+        if (sigRem > 0) existingRevertedSigCounts.set(sig, sigRem - 1);
+        matchedPrevRevertedIdx.add(i);
+      }
+    }
+  }
+
   const retainedReverted = [];
-  for (const ps of prevSteps) {
+  for (let i = 0; i < prevSteps.length; i += 1) {
+    const ps = prevSteps[i];
     if (!ps || typeof ps !== 'object' || ps.isFailedAttemptStep) continue;
     const idx = Number(ps.stepIndex);
     const liveMatch = Number.isFinite(idx) ? liveByIndex.get(idx) : null;
     if (ps.isReverted) {
+      if (matchedPrevRevertedIdx.has(i)) {
+        continue;
+      }
+      const sig = makeRevertedSig(ps);
+      const sigRem = existingRevertedSigCounts.get(sig) || 0;
+      if (sigRem > 0) {
+        existingRevertedSigCounts.set(sig, sigRem - 1);
+        continue;
+      }
       if (liveMatch && isSameHistoricalStep(liveMatch, ps)) {
         continue;
       }
@@ -267,53 +344,65 @@ export function preserveCachedContextTelemetry(steps, prev) {
   let preservedSteps = steps;
   const prevSteps = Array.isArray(prev?.steps) ? prev.steps : [];
   if (prevSteps.length > 0) {
-    const prevWithBdByIdx = new Map();
-    for (const ps of prevSteps) {
-      if (!ps || typeof ps !== 'object' || !ps.contextBreakdown) continue;
-      const idx = Number(ps.stepIndex);
-      if (Number.isFinite(idx) && (!ps.isReverted || !prevWithBdByIdx.has(idx))) {
-        prevWithBdByIdx.set(idx, ps);
+    let lastCompIdx = -1;
+    for (let i = steps.length - 1; i >= 0; i -= 1) {
+      if (steps[i]?.isReverted) continue;
+      if (steps[i]?.isCompactionStep) {
+        lastCompIdx = i;
+        break;
       }
     }
+    let keepStartIdx = Math.max(0, steps.length - MAX_PRESERVED_BREAKDOWN_STEPS);
+    if (lastCompIdx >= 0) {
+      const anchorIdx = Math.max(0, lastCompIdx - 1);
+      keepStartIdx = Math.max(keepStartIdx, anchorIdx);
+    }
 
-    if (prevWithBdByIdx.size > 0) {
-      let lastCompIdx = -1;
-      for (let i = steps.length - 1; i >= 0; i -= 1) {
-        if (steps[i]?.isCompactionStep) {
-          lastCompIdx = i;
-          break;
+    let neededIndices = null;
+    for (let pos = keepStartIdx; pos < steps.length; pos += 1) {
+      const st = steps[pos];
+      if (!st || st.isReverted || st.isCompactionStep || st.contextBreakdown) continue;
+      const idx = Number(st.stepIndex);
+      if (!Number.isFinite(idx)) continue;
+      if (!neededIndices) neededIndices = new Set();
+      neededIndices.add(idx);
+    }
+
+    if (neededIndices) {
+      const prevWithBdByIdx = new Map();
+      for (let i = 0; i < prevSteps.length; i += 1) {
+        const ps = prevSteps[i];
+        if (!ps || typeof ps !== 'object' || !ps.contextBreakdown) continue;
+        const idx = Number(ps.stepIndex);
+        if (!neededIndices.has(idx)) continue;
+        if (!ps.isReverted || !prevWithBdByIdx.has(idx)) {
+          prevWithBdByIdx.set(idx, ps);
         }
       }
-      let keepStartIdx = Math.max(0, steps.length - MAX_PRESERVED_BREAKDOWN_STEPS);
-      if (lastCompIdx >= 0) {
-        const anchorIdx = Math.max(0, lastCompIdx - 1);
-        keepStartIdx = Math.max(keepStartIdx, anchorIdx);
-      }
 
-      let mutated = false;
-      const nextList = steps.map((st, pos) => {
-        if (!st || st.isCompactionStep || st.contextBreakdown || pos < keepStartIdx) {
-          return st;
+      if (prevWithBdByIdx.size > 0) {
+        let nextList = null;
+        for (let pos = keepStartIdx; pos < steps.length; pos += 1) {
+          const st = steps[pos];
+          if (!st || st.isReverted || st.isCompactionStep || st.contextBreakdown) continue;
+          const idx = Number(st.stepIndex);
+          const matchedPrev = Number.isFinite(idx) ? prevWithBdByIdx.get(idx) : null;
+          if (!matchedPrev || !isSameHistoricalStep(st, matchedPrev)) continue;
+          if (!nextList) nextList = steps.slice();
+          nextList[pos] = {
+            ...st,
+            contextBreakdown: matchedPrev.contextBreakdown,
+            ...(!st.reportedContextLimitTokens && matchedPrev.reportedContextLimitTokens
+              ? {
+                  reportedContextLimitTokens: matchedPrev.reportedContextLimitTokens,
+                  maxContextBudgetTokens: matchedPrev.maxContextBudgetTokens,
+                }
+              : {}),
+          };
         }
-        const idx = Number(st.stepIndex);
-        const matchedPrev = Number.isFinite(idx) ? prevWithBdByIdx.get(idx) : null;
-        if (!matchedPrev || !isSameHistoricalStep(st, matchedPrev)) {
-          return st;
+        if (nextList) {
+          preservedSteps = nextList;
         }
-        mutated = true;
-        return {
-          ...st,
-          contextBreakdown: matchedPrev.contextBreakdown,
-          ...(!st.reportedContextLimitTokens && matchedPrev.reportedContextLimitTokens
-            ? {
-                reportedContextLimitTokens: matchedPrev.reportedContextLimitTokens,
-                maxContextBudgetTokens: matchedPrev.maxContextBudgetTokens,
-              }
-            : {}),
-        };
-      });
-      if (mutated) {
-        preservedSteps = nextList;
       }
     }
   }
@@ -334,11 +423,16 @@ export function preserveCachedContextTelemetry(steps, prev) {
     let compBoundary = -1;
     for (let p = i - 1; p >= 0; p -= 1) {
       const prevSt = preservedSteps[p];
-      if (!prevSt || prevSt.isCompactionStep) {
+      if (!prevSt) {
         compBoundary = p;
         break;
       }
-      if (prevSt.isImageGenStep || prevSt.isFailedAttemptStep || prevSt.isReverted) continue;
+      if (prevSt.isReverted) continue;
+      if (prevSt.isCompactionStep) {
+        compBoundary = p;
+        break;
+      }
+      if (prevSt.isImageGenStep || prevSt.isFailedAttemptStep) continue;
       if (prevPrompt === 0) {
         const pt = Number(prevSt.inputTokens || 0) + Number(prevSt.cacheReadTokens || 0);
         if (pt > 0) prevPrompt = pt;
@@ -399,6 +493,7 @@ export function attachStepAccountOwners(
     if (!needOwner && !validLiveChannel) return steps;
     let changed = false;
     const mapped = steps.map((s) => {
+      if (!s || s.isReverted) return s;
       const cMs = Number(s?.createdAtMs || 0);
       const isFreshLiveStep =
         validLiveChannel && !s?.billingChannel && cMs > 0 && nowMs - cMs <= TS_LIVE_CHANNEL_STAMP_MAX_AGE_MS;
@@ -411,6 +506,70 @@ export function attachStepAccountOwners(
       };
     });
     return changed ? mapped : steps;
+  }
+
+  // 增量追加快路径：当 steps 前缀与 prevSteps 按引用逐位一致且严格单调，仅处理尾部新增步，跳过全量 Map 与数组拷贝
+  if (steps.length >= prevSteps.length) {
+    let prefixFastOk = true;
+    let maxPrevStepIndex = -1;
+    let maxPrevCreatedAtMs = 0;
+    for (let i = 0; i < prevSteps.length; i += 1) {
+      const ps = prevSteps[i];
+      if (!ps || typeof ps !== 'object' || steps[i] !== ps || ps.isReverted) {
+        prefixFastOk = false;
+        break;
+      }
+      const idx = Number(ps.stepIndex);
+      if (!Number.isFinite(idx) || idx <= maxPrevStepIndex) {
+        prefixFastOk = false;
+        break;
+      }
+      maxPrevStepIndex = idx;
+      const cMs = Number(ps.createdAtMs || 0);
+      if (cMs > maxPrevCreatedAtMs) maxPrevCreatedAtMs = cMs;
+      const stepOwner = normalizeScannerOwnerAccount(ps.accountName) || prevOwner;
+      const storedAccount = stepOwner && stepOwner !== entryOwner ? stepOwner : undefined;
+      if (ps.accountName !== storedAccount) {
+        prefixFastOk = false;
+        break;
+      }
+    }
+    if (prefixFastOk) {
+      for (let i = prevSteps.length; i < steps.length; i += 1) {
+        const s = steps[i];
+        if (!s || s.isReverted) continue;
+        const idx = Number(s.stepIndex);
+        if (!Number.isFinite(idx) || idx <= maxPrevStepIndex) {
+          prefixFastOk = false;
+          break;
+        }
+      }
+    }
+    if (prefixFastOk) {
+      let nextList = null;
+      for (let i = prevSteps.length; i < steps.length; i += 1) {
+        const s = steps[i];
+        if (!s || s.isReverted) continue;
+        const cMs = Number(s.createdAtMs || 0);
+        const hasComparableTs = cMs > 0 && maxPrevCreatedAtMs > 0;
+        const isHistoricalBackfill = hasComparableTs ? cMs <= maxPrevCreatedAtMs : false;
+        const stepOwner = isHistoricalBackfill ? prevOwner || activeOwner : activeOwner || prevOwner;
+        let stepChannel = s.billingChannel || undefined;
+        if (!isHistoricalBackfill && !stepChannel && validLiveChannel) {
+          stepChannel = validLiveChannel;
+        }
+        const storedAccount = stepOwner && stepOwner !== entryOwner ? stepOwner : undefined;
+        if (s.accountName === storedAccount && s.billingChannel === stepChannel) continue;
+        if (!nextList) nextList = steps.slice();
+        const nextStep = { ...s };
+        if (storedAccount) nextStep.accountName = storedAccount;
+        else delete nextStep.accountName;
+        if (stepChannel) nextStep.billingChannel = stepChannel;
+        else delete nextStep.billingChannel;
+        nextList[i] = nextStep;
+      }
+      return nextList || steps;
+    }
   }
 
   const prevByIndex = new Map();
@@ -431,6 +590,7 @@ export function attachStepAccountOwners(
 
   let mutated = false;
   const out = steps.map((s) => {
+    if (!s || s.isReverted) return s;
     const idx = Number(s?.stepIndex);
     const candidatePrev = Number.isFinite(idx) ? prevByIndex.get(idx) : null;
     const matchedPrev = candidatePrev && isSameStepSlot(s, candidatePrev) ? candidatePrev : null;
@@ -544,6 +704,7 @@ export function findLastExplicitDonorStep(steps, maxCount) {
     const st = steps[i];
     if (
       st &&
+      !st.isReverted &&
       !st.isImageGenStep &&
       st.modelKey &&
       st.modelKey !== 'unknown' &&
@@ -556,6 +717,10 @@ export function findLastExplicitDonorStep(steps, maxCount) {
   return null;
 }
 
+function isCloudDevboxOriginCascadeId(originCid) {
+  return typeof originCid === 'string' && originCid.includes('/');
+}
+
 export function filterClonedTrajectorySteps(rawSteps, generatorMeta, targetCidLower) {
   if (!targetCidLower) {
     return { steps: rawSteps || [], generatorMeta: generatorMeta || [] };
@@ -564,13 +729,13 @@ export function filterClonedTrajectorySteps(rawSteps, generatorMeta, targetCidLo
     const originCid = String(s?.metadata?.sourceTrajectoryStepInfo?.cascadeId || '')
       .trim()
       .toLowerCase();
-    return !originCid || originCid === targetCidLower;
+    return !originCid || originCid === targetCidLower || isCloudDevboxOriginCascadeId(originCid);
   });
   const filteredGen = (generatorMeta || []).filter((gm) => {
     const gmCid = String(gm?.chatModel?.customMetadata?.cascade_id || '')
       .trim()
       .toLowerCase();
-    return !gmCid || gmCid === targetCidLower;
+    return !gmCid || gmCid === targetCidLower || isCloudDevboxOriginCascadeId(gmCid);
   });
   return { steps: filteredSteps, generatorMeta: filteredGen };
 }
@@ -618,7 +783,30 @@ export function extractSubagentRefsFromSteps(rawSteps = []) {
   let orderCounter = 0;
   for (const st of rawSteps || []) {
     const inv = st?.invokeSubagent;
-    if (!inv) continue;
+    if (!inv) {
+      const tcName = String(st?.metadata?.toolCall?.name || '')
+        .trim()
+        .toLowerCase()
+        .replace(/^default_api:/, '');
+      const renderInfo = tcName === 'swarm' ? st?.generic?.result?.stepRenderInfo : null;
+      if (renderInfo && String(renderInfo.titlePrefix || '').trim().toLowerCase() === 'spawned') {
+        const createdTimeMs = parseIsoMs(st?.metadata?.createdAt) || 0;
+        for (const blk of Array.isArray(renderInfo.contentBlocks) ? renderInfo.contentBlocks : []) {
+          const cid = String(blk?.agent?.conversationId || '').trim().toLowerCase();
+          if (!cid) continue;
+          const memberName = String(blk?.agent?.title || '').replace(/^@+/, '').trim();
+          const prev = refsMap.get(cid);
+          refsMap.set(cid, {
+            cascadeId: cid,
+            role: memberName || prev?.role || '',
+            typeName: 'worker',
+            createdTimeMs: createdTimeMs || prev?.createdTimeMs || 0,
+            spawnOrder: prev ? prev.spawnOrder : orderCounter++,
+          });
+        }
+      }
+      continue;
+    }
     let toolArgs = {};
     const argsJson = st?.metadata?.toolCall?.argumentsJson;
     if (typeof argsJson === 'string' && argsJson.trim()) {

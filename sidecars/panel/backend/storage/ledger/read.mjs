@@ -6,8 +6,9 @@ import {
   openReadOnlySqliteDb,
   shouldFallbackFromImmutableRead,
 } from '../sqlite/client.mjs';
-import { existsSync, mkdirSync, statSync } from 'node:fs';
-import { dirname } from 'node:path';
+import { existsSync, mkdirSync, rmSync, statSync } from 'node:fs';
+import { dirname, posix as posixPath, win32 as pathWin32 } from 'node:path';
+import { DATA_DIR } from '../../core/environment.mjs';
 import { TSL_SIG_WORDS, buildSlimStepFromAccounting, mergeStepFromStorage, tslCreateInternPool, tslStoreStepSignature } from './codec.mjs';
 
 const TSL_BUSY_TIMEOUT_WRITE_MS = 3000;
@@ -206,6 +207,70 @@ export function tslReadMetaInt(db, key, fallback = 0) {
   const row = db.prepare('SELECT value FROM ledger_meta WHERE key = ?').get(key);
   const num = Number(row?.value);
   return Number.isFinite(num) && num >= 0 ? Math.floor(num) : fallback;
+}
+
+/**
+ * 从只读连接导出含已提交 WAL 数据的独立账本，所有回执统计均取自快照。
+ *
+ * @param {{ sourceDbPath?: string, outputDir: string, dataDir?: string }} options
+ */
+export function backupTrajectoryLedgerSnapshot({ sourceDbPath, outputDir, dataDir = DATA_DIR } = {}) {
+  if (typeof outputDir !== 'string' || !outputDir.trim()) {
+    throw Object.assign(new Error('Missing backup output directory (--out)'), { code: 'EINVAL' });
+  }
+  if (!getNodeSqliteDatabaseSync()) {
+    throw Object.assign(new Error('node:sqlite DatabaseSync unavailable'), { code: 'SQLITE_UNAVAILABLE' });
+  }
+  const path = process.platform === 'win32' ? pathWin32 : posixPath;
+  const fileName = 'trajectory_store.sqlite';
+  const sourcePath = sourceDbPath ? path.resolve(sourceDbPath) : path.resolve(dataDir, fileName);
+  if (!statSync(sourcePath, { throwIfNoEntry: false })?.isFile()) {
+    throw Object.assign(new Error(`Source ledger not found: ${sourcePath}`), { code: 'ENOENT' });
+  }
+  const dir = path.resolve(outputDir);
+  const pathKey = (value) => process.platform === 'win32' ? value.toLowerCase() : value;
+  const dirKey = pathKey(dir);
+  for (const suffix of ['', '-wal', '-shm', '-journal']) {
+    const reserved = pathKey(sourcePath + suffix);
+    if (dirKey === reserved || dirKey.startsWith(reserved + path.sep)) {
+      throw Object.assign(new Error('Backup directory overlaps the source ledger'), { code: 'EINVAL' });
+    }
+  }
+  const outputPath = path.join(dir, fileName);
+
+  // 仅在独占创建目录成功后才允许失败清理，避免误删已有目录。
+  mkdirSync(dirname(dir), { recursive: true, mode: 0o700 });
+  mkdirSync(dir, { mode: 0o700 });
+  try {
+    tslWithSqliteConnection(sourcePath, { readOnly: true }, (db) => {
+      const escapedPath = outputPath.replace(/'/g, "''");
+      db.exec(`VACUUM INTO '${escapedPath}'`);
+    });
+    return tslWithSqliteConnection(outputPath, { readOnly: true }, (db) => {
+      const check = db.prepare('PRAGMA quick_check').get();
+      if (check?.quick_check !== 'ok') {
+        throw new Error(`Ledger snapshot failed quick_check: ${check?.quick_check}`);
+      }
+      const epoch = tslReadMetaInt(db, 'ledger_epoch', null);
+      const writeSeq = tslReadMetaInt(db, 'last_write_seq', null);
+      if (epoch === null || writeSeq === null) {
+        throw new Error('Ledger snapshot has missing or invalid version metadata');
+      }
+      return {
+        sourcePath,
+        outputDir: dir,
+        outputPath,
+        conversations: db.prepare('SELECT COUNT(*) AS n FROM conversations').get().n,
+        steps: db.prepare('SELECT COUNT(*) AS n FROM steps').get().n,
+        epoch,
+        writeSeq,
+        bytes: statSync(outputPath).size,
+      };
+    });
+  } catch (err) {
+    rmSync(dir, { recursive: true, force: true });
+    throw err;
+  }
 }
 
 export function tslReadAllSlimRows(db, cacheObj, persistedByLower, internString) {

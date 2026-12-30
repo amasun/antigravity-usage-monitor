@@ -13,13 +13,17 @@ import {
   getAccountQuotaHistoryPayload,
   getLatestRecordedHostEmail,
 } from '../quota/account-history.mjs';
-import { handleAccountCredentialAction } from '../accounts/actions.mjs';
+import { handleAccountCredentialAction, normalizeAccountEmail } from '../accounts/actions.mjs';
 import { isAccountPlatformSupported } from '../accounts/keyring.mjs';
-import { isAccountSwitchFeatureActive } from '../settings/schema.mjs';
+import {
+  isAccountSwitchFeatureActive,
+  normalizeAccountAutoSwitchThreshold,
+} from '../settings/schema.mjs';
 import { isPlainObject } from '../core/http-helpers.mjs';
 import {
   issueAccountActionNonce,
   mergeAccountQuotaSnapshots,
+  selectAutoSwitchCandidate,
   verifyAccountActionNonce,
 } from '../accounts/credentials.mjs';
 import { loadSettings } from '../settings/store.mjs';
@@ -45,6 +49,70 @@ function mergeSafeHostQuotas(vaultQuotas, accounts) {
   return mergeAccountQuotaSnapshots(vaultQuotas, safeSnapshots);
 }
 
+function accountJsonResponse(status, payload) {
+  return {
+    status,
+    contentType: 'application/json',
+    headers: { 'Cache-Control': 'no-store' },
+    body: JSON.stringify(payload),
+  };
+}
+
+async function previewAccountPool(data, settings) {
+  const poolKey = typeof data.poolKey === 'string' ? data.poolKey.trim() : '';
+  if (!poolKey) return accountJsonResponse(400, { ok: false, error: 'invalid_pool_key' });
+
+  const rawThreshold =
+    data.threshold === undefined ? settings?.accountAutoSwitchThreshold : data.threshold;
+  const normalizedThreshold =
+    typeof rawThreshold === 'number' || typeof rawThreshold === 'string'
+      ? normalizeAccountAutoSwitchThreshold(rawThreshold)
+      : 0;
+  if (data.threshold !== undefined && !normalizedThreshold) {
+    return accountJsonResponse(400, { ok: false, error: 'invalid_threshold' });
+  }
+  const threshold = normalizedThreshold || 95;
+
+  const list = await handleAccountCredentialAction({ action: 'list', includeSecurity: true });
+  if (list.error || list.supported !== true) {
+    return accountJsonResponse(200, { ok: false, error: list.error || 'unsupported' });
+  }
+  if (list.security?.enabled && list.security.unlocked === false) {
+    return accountJsonResponse(200, { ok: false, error: 'vaultLocked', reason: 'vault_locked' });
+  }
+  if (list.switchState?.state === 'starting' || list.switchState?.state === 'written') {
+    return accountJsonResponse(200, { ok: false, error: 'busy', reason: 'switch_already_pending' });
+  }
+
+  const preview = { ok: true, snapshotOnly: true, poolKey, threshold };
+  const excludedEmail = normalizeAccountEmail(getLatestRecordedHostEmail());
+  if (!excludedEmail) {
+    return accountJsonResponse(200, { ...preview, candidate: null, reason: 'host_account_unknown' });
+  }
+  const candidate = selectAutoSwitchCandidate({
+    activeEmail: excludedEmail,
+    targetPoolKey: poolKey,
+    threshold,
+    accounts: list.accounts,
+    quotas: mergeSafeHostQuotas(list.quotas, list.accounts),
+  });
+  return accountJsonResponse(200, {
+    ...preview,
+    excludedEmail,
+    candidate: candidate
+      ? {
+          email: candidate.email,
+          usableRemainingPct: candidate.usableRemainingPct,
+          effective5hRemainingPct: candidate.effective5hRemainingPct,
+          effectiveWeeklyRemainingPct: candidate.effectiveWeeklyRemainingPct,
+          inferredReset: candidate.inferredReset,
+          fetchedAt: candidate.fetchedAt,
+        }
+      : null,
+    ...(!candidate ? { reason: 'no_eligible_candidate' } : {}),
+  });
+}
+
 export async function executeAccountCredentialAction(data, opts = {}) {
   const epCtx = resolveActionEndpoint(data, opts);
   if (!epCtx.ok) {
@@ -62,9 +130,9 @@ export async function executeAccountCredentialAction(data, opts = {}) {
   const action = cleanData?.action || 'list';
   const loadSettingsImpl =
     typeof opts?.loadSettingsFn === 'function' ? opts.loadSettingsFn : loadSettings;
-  const riskAccepted =
-    opts?.bypassRiskCheck === true || isAccountSwitchFeatureActive(loadSettingsImpl());
-  if (!riskAccepted) {
+  const bypassRiskCheck = opts?.bypassRiskCheck === true;
+  const settings = !bypassRiskCheck || action === 'preview_pool' ? loadSettingsImpl() : null;
+  if (!bypassRiskCheck && !isAccountSwitchFeatureActive(settings)) {
     if (action !== 'list') {
       return {
         status: 200,
@@ -93,6 +161,9 @@ export async function executeAccountCredentialAction(data, opts = {}) {
         actionNonce: issueAccountActionNonce(),
       }),
     };
+  }
+  if (action === 'preview_pool') {
+    return previewAccountPool(cleanData, settings);
   }
   if (NONCE_PROTECTED_ACCOUNT_ACTIONS.has(action) && !verifyAccountActionNonce(cleanData?.actionNonce)) {
     return {
@@ -142,10 +213,5 @@ export async function executeAccountCredentialAction(data, opts = {}) {
           actionNonce: issueAccountActionNonce(),
         }
       : result;
-  return {
-    status: 200,
-    contentType: 'application/json',
-    headers: { 'Cache-Control': 'no-store' },
-    body: JSON.stringify(enriched),
-  };
+  return accountJsonResponse(200, enriched);
 }

@@ -7,6 +7,7 @@ import {
   hasActiveDeveloperExperimentOverrides,
   hasActiveTopbarZoneItems,
   isContextWindowFeatureActive,
+  isUploadProgressFeatureActive,
   normalizeAutoConfigureLaunch,
   normalizeEnableRemoteSshTelemetry,
   normalizeEnableVsCodeIntegration,
@@ -165,7 +166,10 @@ export function createWindowSyncRunner({
     const hasDevExperimentOverrides = hasActiveDeveloperExperimentOverrides(curSettings);
     const needsMainCdpContext = hasContextWindows && ctxMainEnabled;
     const needsContextSwarmProxy = hasContextWindows && ctxSwarmEnabled;
-    const needsCloudCodeProxy = Boolean(needsContextSwarmProxy || hasDevExperimentOverrides);
+    const trackUploadProgress = isUploadProgressFeatureActive(curSettings);
+    const needsCloudCodeProxy = Boolean(
+      needsContextSwarmProxy || hasDevExperimentOverrides || trackUploadProgress
+    );
     const needsAnyCdpContext = hasContextWindows && (ctxMainEnabled || ctxSwarmEnabled);
     const hostI18nDesc =
       typeof getHostI18nDescriptorFn === 'function' ? getHostI18nDescriptorFn() : null;
@@ -177,7 +181,7 @@ export function createWindowSyncRunner({
     const antigravityNeedsCdp = Boolean(enabled || needsMainCdpContext || needsHostI18n);
 
 
-      return { curSettings, mountMode, vsCodeMountMode, enabled, hasSplitComposerZones, remoteSshEnabled, vsCodeIntegrationEnabled, localVsCodeSupport, hasPendingVsCodeCleanup, contextWindows, ctxMainEnabled, devExperimentOverrides, devProxyOptions, needsContextSwarmProxy, needsMainCdpContext, needsCloudCodeProxy, needsAnyCdpContext, hostI18nDesc, needsHostI18n, antigravityNeedsCdp };
+      return { curSettings, mountMode, vsCodeMountMode, enabled, hasSplitComposerZones, remoteSshEnabled, vsCodeIntegrationEnabled, localVsCodeSupport, hasPendingVsCodeCleanup, contextWindows, ctxMainEnabled, devExperimentOverrides, devProxyOptions, needsContextSwarmProxy, needsMainCdpContext, trackUploadProgress, needsCloudCodeProxy, needsAnyCdpContext, hostI18nDesc, needsHostI18n, antigravityNeedsCdp };
     }
     const {
       curSettings,
@@ -195,6 +199,7 @@ export function createWindowSyncRunner({
       devProxyOptions,
       needsContextSwarmProxy,
       needsMainCdpContext,
+      trackUploadProgress,
       needsCloudCodeProxy,
       needsAnyCdpContext,
       hostI18nDesc,
@@ -336,6 +341,7 @@ export function createWindowSyncRunner({
             developerOverrides: devExperimentOverrides,
             observeEnabled: devProxyOptions.observeEnabled,
             blockTelemetry: devProxyOptions.blockTelemetry,
+            trackUploadProgress,
             initialCatalogModels: catalogForSeed,
           });
         } else {

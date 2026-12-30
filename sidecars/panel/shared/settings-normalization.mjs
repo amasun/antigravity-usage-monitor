@@ -2,6 +2,15 @@
  * @fileoverview 前后端与 CLI 共用的偏好设置枚举常量、默认值与无状态纯函数归一化规则。
  */
 
+export {
+  DEFAULT_EXTRA_SCAN_ROOTS,
+  MAX_EXTRA_SCAN_ROOTS,
+  MAX_EXTRA_SCAN_ROOT_LEN,
+  normalizeExtraScanRoots,
+  sanitizeExtraScanRoots,
+  validateScanRootPattern,
+} from './scan-root-patterns.mjs';
+
 export const SUPPORTED_LOCALE_ENTRIES = Object.freeze([
   Object.freeze({
     locale: 'zh-CN',
@@ -53,6 +62,11 @@ export const SUPPORTED_LOCALE_ENTRIES = Object.freeze([
     locale: 'it-IT',
     nativeName: 'Italiano',
     prefixes: Object.freeze(['it']),
+  }),
+  Object.freeze({
+    locale: 'pt-BR',
+    nativeName: 'Português (Brasil)',
+    prefixes: Object.freeze(['pt']),
   }),
 ]);
 
@@ -107,6 +121,8 @@ export const TOPBAR_SLOT_KEYS = Object.freeze([
   'session_cost',
   'cache_hit',
   'cache_ttl',
+  'upload_bytes',
+  'upload_speed',
   'session_tokens',
   'quota_auto',
   'quota_current',
@@ -185,6 +201,8 @@ export const OVERVIEW_METRIC_KEYS = Object.freeze([
   'session_tokens',
   'context_usage',
   'quota_tightest',
+  'upload_bytes',
+  'upload_speed',
 ]);
 
 export const DEFAULT_OVERVIEW_METRICS = Object.freeze([
@@ -203,6 +221,8 @@ export const STEP_TABLE_COLUMN_KEYS = Object.freeze([
   'stream_tps',
   'ttft',
   'duration',
+  'upload_bytes',
+  'upload_speed',
   'tokens_combo',
   'tokens_io_cache',
   'tokens_custom',
@@ -545,6 +565,19 @@ export function normalizePluginUpdateMode(mode, legacyAutoUpdate) {
   if (m === 'off' || m === 'manual' || m === 'auto') return m;
   if (legacyAutoUpdate === true) return 'auto';
   return 'manual';
+}
+
+export const DEFAULT_PLUGIN_UPDATE_CHANNEL = 'stable';
+
+/**
+ * 归一化插件更新通道枚举（`'stable'` | `'prerelease'`，默认 `'stable'`）。
+ *
+ * @param {unknown} channel
+ * @returns {'stable'|'prerelease'}
+ */
+export function normalizePluginUpdateChannel(channel) {
+  const c = String(channel ?? '').trim().toLowerCase();
+  return c === 'prerelease' ? 'prerelease' : DEFAULT_PLUGIN_UPDATE_CHANNEL;
 }
 
 /**
@@ -1879,6 +1912,16 @@ export function isAccountSwitchFeatureActive(settings) {
   );
 }
 
+/**
+ * 判断基于本机透明反代的请求上传进度追踪是否已通过开发者模式和高风险总闸门。
+ *
+ * @param {Record<string, unknown> | null | undefined} settings
+ * @returns {boolean}
+ */
+export function isUploadProgressFeatureActive(settings) {
+  return Boolean(isRiskyFeaturesGateOpen(settings) && settings?.trackUploadProgress === true);
+}
+
 // ---------------------------------------------------------------------------
 // 全结构自定义、胶囊简/繁、全局阶段色阶与布局预设归一化规则
 // ---------------------------------------------------------------------------
@@ -2014,6 +2057,7 @@ export const QUOTA_LEGEND_ITEM_KEYS = Object.freeze([
 export const CAPSULE_HOVER_MODES = Object.freeze(['overview', 'slot', 'off']);
 export const DEFAULT_CAPSULE_HOVER_MODE = 'slot';
 export const DEFAULT_HOVER_INTERACTIVE = true;
+export const DEFAULT_ENABLE_SIDE_PANEL_COMPOSER_CAPSULE = true;
 export const CAPSULE_CLICK_ACTIONS = Object.freeze(['toggle_panel', 'slot_target', 'none']);
 export const DEFAULT_CAPSULE_CLICK_ACTION = 'toggle_panel';
 export const MULTI_SESSION_CAPSULE_STYLES = Object.freeze(['full', 'compact_count', 'dot_only']);
@@ -2279,6 +2323,18 @@ export function normalizeCapsuleHoverMode(raw) {
 
 export function normalizeHoverInteractive(raw) {
   if (raw === undefined || raw === null || raw === '') return DEFAULT_HOVER_INTERACTIVE;
+  if (typeof raw === 'string') {
+    const lower = raw.trim().toLowerCase();
+    if (lower === 'false' || lower === '0' || lower === 'off') return false;
+    return true;
+  }
+  return Boolean(raw);
+}
+
+export function normalizeEnableSidePanelComposerCapsule(raw) {
+  if (raw === undefined || raw === null || raw === '') {
+    return DEFAULT_ENABLE_SIDE_PANEL_COMPOSER_CAPSULE;
+  }
   if (typeof raw === 'string') {
     const lower = raw.trim().toLowerCase();
     if (lower === 'false' || lower === '0' || lower === 'off') return false;

@@ -151,6 +151,12 @@ export const LOGIN_CALLBACK_COPY = Object.freeze({
     failTitle: 'Accesso non completato',
     detail: 'Torna alla pagina account di Antigravity. Puoi chiudere questa scheda del browser.',
   },
+  'pt-BR': {
+    htmlLang: 'pt-BR',
+    okTitle: 'Conta adicionada',
+    failTitle: 'Login não concluído',
+    detail: 'Volte para a página de contas do Antigravity. Você pode fechar esta aba do navegador.',
+  },
 });
 
 function loginCallbackPage(language, success) {

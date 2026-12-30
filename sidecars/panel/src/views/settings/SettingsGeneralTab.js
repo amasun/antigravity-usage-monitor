@@ -31,9 +31,11 @@ import {
   resolveEffectiveCurrency,
 } from '../../../shared/currency-catalog.mjs';
 import {
+  DEFAULT_PLUGIN_UPDATE_CHANNEL,
   DEFAULT_TOKEN_UNIT_MODE,
   SUPPORTED_LOCALE_ENTRIES,
   deriveMetricCardStyleFromLayout,
+  normalizePluginUpdateChannel as normalizeClientUpdateChannel,
   normalizePluginUpdateMode as normalizeClientUpdateMode,
   normalizeStructurePresetSnapshot,
   normalizeStructurePresets,
@@ -204,6 +206,13 @@ function getUpdateModeOptions() {
   ];
 }
 
+function getUpdateChannelOptions() {
+  return [
+    { value: 'stable', label: t('settings.gen.channelStable') },
+    { value: 'prerelease', label: t('settings.gen.channelPrerelease') },
+  ];
+}
+
 function formatCloudSyncTimeText(tsMs, updatedAt) {
   if (Number(tsMs) > 0) {
     const d = new Date(Number(tsMs));
@@ -227,6 +236,7 @@ export const SettingsGeneralTab = defineComponent({
     let draftThemeAccent = 'host';
     let draftFontScale = 'md';
     let draftPluginUpdateMode = 'manual';
+    let draftPluginUpdateChannel = DEFAULT_PLUGIN_UPDATE_CHANNEL;
     let draftStructurePresets = [];
     let activePresetId = '';
     let latestSettings = null;
@@ -529,6 +539,14 @@ export const SettingsGeneralTab = defineComponent({
       className: 'form-label',
       text: t('settings.gen.updateMode'),
     });
+    const updateChannelLabelEl = h('span', {
+      className: 'form-label',
+      text: t('settings.gen.updateChannel'),
+    });
+    const updateChannelDescEl = h('span', {
+      className: 'settings-action-desc',
+      text: t('settings.gen.updateChannelDesc'),
+    });
     const pricingCellLabelEl = h('span', {
       className: 'cell-label',
       text: t('settings.gen.pricingLabel'),
@@ -555,6 +573,42 @@ export const SettingsGeneralTab = defineComponent({
             pluginUpdateMode: nextMode,
             autoUpdatePlugin: nextMode === 'auto',
           });
+          if (disposed) return;
+          showCloudFeedback(t('settings.saved'), 1800);
+        } catch (error) {
+          console.error('General setting operation failed', error);
+          if (disposed) return;
+          if (latestSettings) renderSettings(latestSettings);
+          if (latestCloudStatus) renderCloudStatus(latestCloudStatus);
+          showCloudFeedback(t('settings.saveFailed'), 2500);
+        }
+      },
+    });
+
+    function syncUpdateChannelDesc() {
+      patchText(
+        updateChannelDescEl,
+        latestCloudStatus?.installMode === 'git'
+          ? t('settings.gen.updateChannelGitDesc')
+          : t('settings.gen.updateChannelDesc')
+      );
+    }
+
+    const updateChannelSelect = CustomSelect({
+      ariaLabel: t('settings.gen.updateChannel'),
+      icon: 'layers',
+      modelValue: draftPluginUpdateChannel,
+      options: getUpdateChannelOptions(),
+      onUpdateModelValue: async (val) => {
+        const nextChannel = normalizeClientUpdateChannel(val);
+        draftPluginUpdateChannel = nextChannel;
+        updateChannelSelect.setValue(nextChannel);
+        if (latestCloudStatus) {
+          renderCloudStatus(latestCloudStatus);
+        }
+        showCloudFeedback(t('settings.saving'), 0);
+        try {
+          await saveSettingsPatch({ pluginUpdateChannel: nextChannel });
           if (disposed) return;
           showCloudFeedback(t('settings.saved'), 1800);
         } catch (error) {
@@ -804,6 +858,13 @@ export const SettingsGeneralTab = defineComponent({
       actions: cloudStatusMsg,
       content: [
       SettingRow({ label: updateModeLabelEl, control: autoUpdateSelect.el, inline: true }).el,
+      SettingRow({
+        label: updateChannelLabelEl,
+        subtitle: updateChannelDescEl,
+        control: updateChannelSelect.el,
+        inline: true,
+        wrapNarrow: true,
+      }).el,
       h('div', { className: 'dual-grid' }, [
         h('div', { className: 'matrix-cell' }, [
           pricingCellLabelEl,
@@ -842,6 +903,7 @@ export const SettingsGeneralTab = defineComponent({
         settings.pluginUpdateMode,
         settings.autoUpdatePlugin
       );
+      draftPluginUpdateChannel = normalizeClientUpdateChannel(settings.pluginUpdateChannel);
       draftStructurePresets = normalizeStructurePresets(settings.structurePresets);
       activePresetId = resolveMatchingStructurePresetId(
         settings,
@@ -869,6 +931,12 @@ export const SettingsGeneralTab = defineComponent({
         modelValue: draftPluginUpdateMode,
         options: getUpdateModeOptions(),
       });
+      updateChannelSelect.setProps({
+        ariaLabel: t('settings.gen.updateChannel'),
+        modelValue: draftPluginUpdateChannel,
+        options: getUpdateChannelOptions(),
+      });
+      syncUpdateChannelDesc();
     }
 
     function renderFxStatus(fx) {
@@ -936,19 +1004,24 @@ export const SettingsGeneralTab = defineComponent({
       const curVer = cs.currentPluginVersion || '';
       const latVer = cs.latestPluginVersion || curVer;
       const modeTag = cs.installMode === 'git' ? 'Git' : 'ZIP';
+      const effectiveModeTag =
+        cs.updateAvailable && cs.latestReleaseChannel === 'prerelease'
+          ? `${t('settings.gen.channelPrerelease')} · ${modeTag}`
+          : modeTag;
       const updatingNow = isUpdateClickBusy || Boolean(cs.isUpdating);
+      syncUpdateChannelDesc();
       patchText(versionVal, curVer ? `v${curVer}` : '—');
       if (cs.updateAvailable && draftPluginUpdateMode !== 'off') {
         if (cs.upstreamNotifyOnly) {
           patchText(
             versionSub,
-            t('settings.gen.upstreamCanUpgradeSub', { ver: latVer, mode: modeTag })
+            t('settings.gen.upstreamCanUpgradeSub', { ver: latVer, mode: effectiveModeTag })
           );
           patchClasses(versionSub, { 'accent-ok': true });
           patchText(updatePluginBtnText, t('settings.gen.viewUpstreamBtn', { ver: latVer }));
           patchClasses(updatePluginBtn, { 'btn-primary': true, 'btn-secondary': false });
         } else {
-          patchText(versionSub, t('settings.gen.canUpgradeSub', { ver: latVer, mode: modeTag }));
+          patchText(versionSub, t('settings.gen.canUpgradeSub', { ver: latVer, mode: effectiveModeTag }));
           patchClasses(versionSub, { 'accent-ok': true });
           patchText(updatePluginBtnText, updatingNow ? t('capsule.updating') : t('settings.gen.upgradeToBtn', { ver: latVer }));
           patchClasses(updatePluginBtn, { 'btn-primary': true, 'btn-secondary': false });
@@ -972,7 +1045,9 @@ export const SettingsGeneralTab = defineComponent({
           versionSub,
           cs.lastSyncError
             ? t('settings.gen.checkFailedMsg', { err: cs.lastSyncError })
-            : t('settings.gen.latestSub', { mode: modeTag })
+            : cs.isPrereleaseInstalled && draftPluginUpdateChannel === 'stable'
+              ? t('settings.gen.prereleaseAwaitStableSub', { mode: modeTag })
+              : t('settings.gen.latestSub', { mode: modeTag })
         );
         patchClasses(versionSub, { 'accent-ok': false });
         patchText(updatePluginBtnText, updatingNow ? t('capsule.updating') : t('settings.gen.checkUpdateBtn'));
@@ -999,6 +1074,8 @@ export const SettingsGeneralTab = defineComponent({
       patchText(presetDescEl, t('settings.gen.presetDesc'));
       patchText(updateTitleEl, t('settings.gen.updateTitle'));
       patchText(updateModeLabelEl, t('settings.gen.updateMode'));
+      patchText(updateChannelLabelEl, t('settings.gen.updateChannel'));
+      syncUpdateChannelDesc();
       patchText(pricingCellLabelEl, t('settings.gen.pricingLabel'));
       patchText(versionCellLabelEl, t('settings.gen.versionLabel'));
       patchAttr(updateAlertCloseBtn, 'aria-label', t('export.closeToast'));
@@ -1021,6 +1098,11 @@ export const SettingsGeneralTab = defineComponent({
       autoUpdateSelect.setProps({
         modelValue: draftPluginUpdateMode,
         options: getUpdateModeOptions(),
+      });
+      updateChannelSelect.setProps({
+        ariaLabel: t('settings.gen.updateChannel'),
+        modelValue: draftPluginUpdateChannel,
+        options: getUpdateChannelOptions(),
       });
       if (latestCloudStatus) {
         renderCloudStatus(latestCloudStatus);
@@ -1047,6 +1129,7 @@ export const SettingsGeneralTab = defineComponent({
       fontScaleSwitch.destroy();
       presetBar.destroy();
       autoUpdateSelect.destroy();
+      updateChannelSelect.destroy();
       hostI18nCard.destroy();
     });
 
@@ -1060,6 +1143,7 @@ export const SettingsGeneralTab = defineComponent({
         fontScaleSwitch,
         presetBar,
         autoUpdateSelect,
+        updateChannelSelect,
         syncPricingBtn,
         updatePluginBtn,
         versionCellEl,

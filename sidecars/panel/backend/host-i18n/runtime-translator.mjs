@@ -630,19 +630,12 @@ export function applyHostI18nInPage(
           }
         }
       },
-      walkSubtree(rootNode, budgetRef, rootAncestorsVerifiedSafe = false) {
-        if (!rootNode || budgetRef.remaining <= 0) return false;
-        const stack = [{ node: rootNode, ancestorsVerifiedSafe: rootAncestorsVerifiedSafe }];
+      walkSubtree(rootNode, budgetRef, rootAncestorsVerifiedSafe = false, resumeStack = null) {
+        if ((!rootNode && (!resumeStack || resumeStack.length === 0)) || budgetRef.remaining <= 0) return false;
+        const stack = resumeStack || [{ node: rootNode, ancestorsVerifiedSafe: rootAncestorsVerifiedSafe }];
         while (stack.length > 0) {
           if (budgetRef.remaining <= 0) {
-            for (let s = stack.length - 1; s >= 0; s -= 1) {
-              const pending = stack[s];
-              if (pending?.run?.[0]) {
-                state.pendingRuns.add(pending.run[0]);
-              } else if (pending?.node) {
-                state.pendingNodes.add(pending.node);
-              }
-            }
+            if (!resumeStack) state.resumeStack = stack;
             return false;
           }
           const item = stack.pop();
@@ -696,34 +689,31 @@ export function applyHostI18nInPage(
         }
         return true;
       },
+      stepSib(n, d) {
+        if (!n) return null;
+        const direct = d < 0 ? n.previousSibling : n.nextSibling;
+        if (direct !== undefined) return direct;
+        const kids = n.parentNode?.childNodes;
+        const idx = kids ? Array.prototype.indexOf.call(kids, n) : -1;
+        return idx >= 0 ? (kids[idx + d] || null) : null;
+      },
       walkPendingRun(startNode, budgetRef) {
         if (!startNode || startNode.nodeType !== 3 || budgetRef.remaining <= 0) return true;
         const parent = startNode.parentElement || startNode.parentNode;
-        if (!parent) return true;
-        if (parent.nodeType === 1 && isSkippedElement(parent)) return true;
+        if (!parent || (parent.nodeType === 1 && isSkippedElement(parent))) return true;
         let runStart = startNode;
-        while (runStart.previousSibling && runStart.previousSibling.nodeType === 3) {
-          runStart = runStart.previousSibling;
-        }
+        for (let p = state.stepSib(runStart, -1); p && p.nodeType === 3; p = state.stepSib(runStart, -1)) runStart = p;
         const liveRun = [];
-        let cur = runStart;
-        while (cur && cur.nodeType === 3) {
-          liveRun.push(cur);
-          cur = cur.nextSibling;
-        }
-        if (liveRun.length >= 2) {
-          budgetRef.remaining -= liveRun.length;
-          state.applyTextNodeRun(liveRun, true);
-        } else if (liveRun.length === 1) {
-          budgetRef.remaining -= 1;
-          state.applyTextNode(liveRun[0], true);
-        }
+        for (let cur = runStart; cur && cur.nodeType === 3; cur = state.stepSib(cur, 1)) liveRun.push(cur);
+        if (liveRun.length >= 2) { budgetRef.remaining -= liveRun.length; state.applyTextNodeRun(liveRun, true); }
+        else if (liveRun.length === 1) { budgetRef.remaining -= 1; state.applyTextNode(liveRun[0], true); }
         return true;
       },
       flushPending() {
         state.frameHandle = null;
         if (state.fullRescanPending) {
           state.fullRescanPending = false;
+          state.resumeStack = null;
           state.pendingNodes.clear();
           state.pendingAttrs.clear();
           state.pendingRuns.clear();
@@ -731,19 +721,22 @@ export function applyHostI18nInPage(
           if (scanRoot) state.pendingNodes.add(scanRoot);
         }
         const budgetRef = { remaining: FRAME_NODE_BUDGET };
+        if (state.resumeStack && state.resumeStack.length > 0) {
+          if (state.walkSubtree(null, budgetRef, true, state.resumeStack)) state.resumeStack = null;
+        }
         // 同一帧内父节点的遍历已覆盖子树，保留相邻文本的合并顺序。
         const batch = [];
-        for (const node of state.pendingNodes) {
-          let parent = node.parentNode;
-          while (parent && !state.pendingNodes.has(parent)) parent = parent.parentNode;
-          if (!parent) batch.push(node);
+        if (budgetRef.remaining > 0 && state.pendingNodes.size > 0) {
+          for (const node of state.pendingNodes) {
+            let parent = node.parentNode;
+            while (parent && !state.pendingNodes.has(parent)) parent = parent.parentNode;
+            if (!parent) batch.push(node);
+          }
+          state.pendingNodes.clear();
         }
-        state.pendingNodes.clear();
         for (let i = 0; i < batch.length; i += 1) {
           if (budgetRef.remaining <= 0) {
-            for (let j = i; j < batch.length; j += 1) {
-              state.pendingNodes.add(batch[j]);
-            }
+            for (let j = i; j < batch.length; j += 1) state.pendingNodes.add(batch[j]);
             break;
           }
           state.walkSubtree(batch[i], budgetRef, false);
@@ -753,9 +746,7 @@ export function applyHostI18nInPage(
           state.pendingRuns.clear();
           for (let i = 0; i < runBatch.length; i += 1) {
             if (budgetRef.remaining <= 0) {
-              for (let j = i; j < runBatch.length; j += 1) {
-                state.pendingRuns.add(runBatch[j]);
-              }
+              for (let j = i; j < runBatch.length; j += 1) state.pendingRuns.add(runBatch[j]);
               break;
             }
             state.walkPendingRun(runBatch[i], budgetRef);
@@ -767,7 +758,13 @@ export function applyHostI18nInPage(
           budgetRef.remaining--;
           state.applyElementAttrs(el);
         }
-        if (state.pendingNodes.size || state.pendingRuns.size || state.pendingAttrs.size || state.fullRescanPending) {
+        if (
+          (state.resumeStack && state.resumeStack.length > 0) ||
+          state.pendingNodes.size ||
+          state.pendingRuns.size ||
+          state.pendingAttrs.size ||
+          state.fullRescanPending
+        ) {
           state.scheduleFlush();
         }
       },
@@ -775,22 +772,29 @@ export function applyHostI18nInPage(
         if (state.frameHandle) return;
         state.frameHandle = scheduleFrame(() => state.flushPending());
       },
+      enqueueRun(node) {
+        if (!node || node.nodeType !== 3 || state.fullRescanPending) return;
+        let start = node;
+        for (let p = state.stepSib(start, -1); p && p.nodeType === 3; p = state.stepSib(start, -1)) start = p;
+        if (state.pendingRuns.size >= MAX_PENDING_NODES) {
+          state.fullRescanPending = true; state.resumeStack = null;
+          state.pendingNodes.clear(); state.pendingAttrs.clear(); state.pendingRuns.clear();
+        } else state.pendingRuns.add(start);
+        state.scheduleFlush();
+      },
       enqueue(node, attrsOnly = false) {
         if (!node || state.fullRescanPending || state.pendingNodes.has(node)) return;
         if (state.pendingNodes.size + state.pendingAttrs.size >= MAX_PENDING_NODES) {
-          state.fullRescanPending = true;
-          state.pendingNodes.clear();
-          state.pendingAttrs.clear();
-        } else if (attrsOnly) {
-          state.pendingAttrs.add(node);
-        } else {
-          state.pendingNodes.add(node);
-        }
+          state.fullRescanPending = true; state.resumeStack = null;
+          state.pendingNodes.clear(); state.pendingAttrs.clear(); state.pendingRuns.clear();
+        } else if (attrsOnly) state.pendingAttrs.add(node);
+        else state.pendingNodes.add(node);
         state.scheduleFlush();
       },
       scanAllNow() {
         cancelFrame(state.frameHandle);
         state.frameHandle = null;
+        state.resumeStack = null;
         state.pendingNodes.clear();
         state.pendingAttrs.clear();
         state.pendingRuns.clear();
@@ -799,7 +803,7 @@ export function applyHostI18nInPage(
         if (!scanRoot) return;
         const budgetRef = { remaining: INITIAL_SCAN_BUDGET };
         state.walkSubtree(scanRoot, budgetRef, true);
-        if (state.pendingNodes.size > 0 || state.pendingRuns.size > 0) {
+        if ((state.resumeStack && state.resumeStack.length > 0) || state.pendingNodes.size > 0 || state.pendingRuns.size > 0) {
           state.scheduleFlush();
         }
       },
@@ -820,6 +824,7 @@ export function applyHostI18nInPage(
           // 忽略断开异常
         }
         state.observer = null;
+        state.resumeStack = null;
         state.pendingNodes.clear();
         state.pendingAttrs.clear();
         state.pendingRuns.clear();
@@ -842,50 +847,38 @@ export function applyHostI18nInPage(
     if (typeof window.MutationObserver === 'function') {
       state.observer = new window.MutationObserver((mutations) => {
         if (state.isMutating) return;
-        const checkedParents = new Set();
+        const hasAdjText = (n) => state.stepSib(n, -1)?.nodeType === 3 || state.stepSib(n, 1)?.nodeType === 3;
         for (let i = 0; i < mutations.length; i += 1) {
           const m = mutations[i];
           if (m.type === 'characterData') {
             const rec = state.textRecords.get(m.target);
             if (rec && m.target.nodeValue === rec.translated) continue;
-            const hasAdjacentText =
-              m.target?.previousSibling?.nodeType === 3 || m.target?.nextSibling?.nodeType === 3;
-            state.enqueue(
-              (rec?.runGroup || hasAdjacentText) && m.target?.parentNode
-                ? m.target.parentNode
-                : m.target
-            );
+            if (rec?.runGroup || hasAdjText(m.target)) state.enqueueRun(m.target);
+            else state.enqueue(m.target);
           } else if (m.type === 'attributes') {
             const attr = m.attributeName;
             if (attr && !SKIP_ATTRS.includes(attr)) {
               const value = m.target.getAttribute(attr);
               if (!value || state.attrRecords.get(m.target)?.get(attr)?.translated === value) continue;
               state.enqueue(m.target, true);
-            } else {
-              state.enqueue(m.target);
-            }
+            } else state.enqueue(m.target);
           } else if (m.type === 'childList') {
             const added = m.addedNodes || [];
-            let shouldCheckParent = m.removedNodes?.length > 0;
-            for (let j = 0; !shouldCheckParent && j < added.length; j += 1) {
-              shouldCheckParent = added[j]?.nodeType === 3;
-            }
-            let enqueuedParent = false;
-            if (m.target && shouldCheckParent && !checkedParents.has(m.target)) {
-              checkedParents.add(m.target);
-              const kids = m.target.childNodes || [];
-              for (let c = 0; c < kids.length - 1; c += 1) {
-                if (kids[c]?.nodeType === 3 && kids[c + 1]?.nodeType === 3) {
-                  state.enqueue(m.target);
-                  enqueuedParent = true;
-                  break;
+            if (m.removedNodes?.length > 0) {
+              if (m.previousSibling !== undefined || m.nextSibling !== undefined) {
+                if (m.previousSibling?.nodeType === 3) state.enqueueRun(m.previousSibling);
+                if (m.nextSibling?.nodeType === 3) state.enqueueRun(m.nextSibling);
+              } else if (m.target?.childNodes) {
+                const kids = m.target.childNodes;
+                for (let c = 0; c < kids.length - 1; c += 1) {
+                  if (kids[c]?.nodeType === 3 && kids[c + 1]?.nodeType === 3) { state.enqueueRun(kids[c]); while (c + 1 < kids.length && kids[c + 1]?.nodeType === 3) c += 1; }
                 }
               }
             }
-            if (!enqueuedParent) {
-              for (let j = 0; j < added.length; j += 1) {
-                state.enqueue(added[j]);
-              }
+            for (let j = 0; j < added.length; j += 1) {
+              const node = added[j];
+              if (node?.nodeType === 3 && hasAdjText(node)) state.enqueueRun(node);
+              else state.enqueue(node);
             }
           }
         }

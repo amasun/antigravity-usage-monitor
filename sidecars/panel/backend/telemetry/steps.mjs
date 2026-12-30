@@ -1,7 +1,13 @@
 /** @fileoverview 步骤模型事实、模型映射、丰富步骤和活跃上下文五阶段计算。 */
 
 import { isDeepStrictEqual } from 'node:util';
-import { activeTailBoundary, assignActiveTurns, cloneMissAccumulator, selectActiveCheckpoint } from './prefix.mjs';
+import {
+  activeTailBoundary,
+  assignActiveTurns,
+  cloneMissAccumulator,
+  resolveColdStepContextLimit,
+  selectActiveCheckpoint,
+} from './prefix.mjs';
 import { computeStepCost, formatUpstreamModelId } from '../pricing/model-pricing.mjs';
 import { getEndpointCacheStore } from '../upstream/endpoints.mjs';
 import {
@@ -155,13 +161,14 @@ export function enrichActiveConversationSteps(
   let block = start && reuse.previous.block?.count === boundary ? reuse.previous.block : null;
 
   const knownUpstreamByModelKey = sharedUpstreamMap;
+  const skipColdCacheDiag = Boolean(activeSteps?._isColdSlimSteps);
   const enrichedActiveSteps = reused ? reuse.previous.steps.slice(0, reused) : [];
   for (let i = reused; i < activeSteps.length; i++) {
     if (reuse && i === boundary && i > 0) block = checkpoint(i);
     const st = activeSteps[i];
     const isFailedAttempt = Boolean(st?.isFailedAttemptStep);
     const mInfo = resolveStepModel(st);
-    const cacheDiagnosis = isFailedAttempt ? null : cacheTracker.observeStep(st, mInfo);
+    const cacheDiagnosis = isFailedAttempt || skipColdCacheDiag ? null : cacheTracker.observeStep(st, mInfo);
     if (cacheDiagnosis) {
       accumulateCacheDiagnosis(cacheMissAcc, cacheDiagnosis);
     }
@@ -463,7 +470,8 @@ export function extractActiveContextTelemetry(
   latestEnriched,
   sessionInputTokens,
   sessionCacheReadTokens,
-  fallbackStaticContext = null
+  fallbackStaticContext = null,
+  coldModelLimits = null
 ) {
   const { lastCompactionIdx, latestBreakdown, breakdownIdx } = findActiveContextBoundary();
 
@@ -830,10 +838,14 @@ export function extractActiveContextTelemetry(
         ? ctxBreakdownTotal
         : (isNonCtxRef ? 0 : ctxCached + ctxFreshInput + ctxOut) ||
           Number(ctxRefStep?.estimatedContextTokens || 0);
+    const coldLimit =
+      !ctxRefStep?.maxContextBudgetTokens && coldModelLimits
+        ? resolveColdStepContextLimit({ modelLimits: coldModelLimits }, ctxRefStep?.modelKey)
+        : 0;
     const compactionLimitTokens = Number(
       (isLatestCompaction && !ctxRefStep?.reportedContextLimitTokens && fallbackPreCompactionLimit > 0
         ? fallbackPreCompactionLimit
-        : ctxRefStep?.maxContextBudgetTokens) || 256000
+        : ctxRefStep?.maxContextBudgetTokens || coldLimit) || 256000
     );
     const compactionUsedTokens = isLatestCompaction
       ? Number(ctxTotal)
@@ -903,6 +915,8 @@ export function projectDisplayStep(st) {
     streamBufferedHint, anomaly, anomalySig,
     safetyReview, safetyReviewSig,
     cacheDiagnosis, cacheDiagnosisSig,
+    railEvent, railIncoming, parentAgentId, railSig,
+    uploadBytes, uploadDurationMs, uploadSpeedBps,
     contextTokens, inputTokens, cacheReadTokens,
     outputTokens, thinkingTokens, responseTokens, cacheHitPct, costUsd, inCostUsd,
     cacheCostUsd, outCostUsd, agentId, agentCascadeId, agentKind, agentOrdinal,
@@ -923,6 +937,17 @@ export function projectDisplayStep(st) {
     ...(anomaly ? { anomaly, anomalySig } : {}),
     ...(safetyReview ? { safetyReview, safetyReviewSig } : {}),
     ...(cacheDiagnosis ? { cacheDiagnosis, cacheDiagnosisSig } : {}),
+    ...(railEvent ? { railEvent } : {}),
+    ...(railIncoming ? { railIncoming } : {}),
+    ...(parentAgentId ? { parentAgentId } : {}),
+    ...(railSig ? { railSig } : {}),
+    ...(Number(uploadBytes) > 0
+      ? {
+          uploadBytes: Math.floor(Number(uploadBytes)),
+          ...(Number(uploadDurationMs) > 0 ? { uploadDurationMs: Math.floor(Number(uploadDurationMs)) } : {}),
+          ...(Number(uploadSpeedBps) > 0 ? { uploadSpeedBps: Math.round(Number(uploadSpeedBps)) } : {}),
+        }
+      : {}),
     contextTokens, inputTokens, cacheReadTokens,
     outputTokens, thinkingTokens, responseTokens, cacheHitPct, costUsd, inCostUsd,
     cacheCostUsd, outCostUsd, agentId, agentCascadeId, agentKind, agentOrdinal,
@@ -985,7 +1010,14 @@ export function areExactDisplayStepsEqual(before, after) {
     before.rootTurnHasMedia === after.rootTurnHasMedia && before.rootTurnMediaOnly === after.rootTurnMediaOnly &&
     sameOptionalDisplayPayload(before.anomaly, before.anomalySig, after.anomaly, after.anomalySig) &&
     sameOptionalDisplayPayload(before.safetyReview, before.safetyReviewSig, after.safetyReview, after.safetyReviewSig) &&
-    sameOptionalDisplayPayload(before.cacheDiagnosis, before.cacheDiagnosisSig, after.cacheDiagnosis, after.cacheDiagnosisSig)
+    sameOptionalDisplayPayload(before.cacheDiagnosis, before.cacheDiagnosisSig, after.cacheDiagnosis, after.cacheDiagnosisSig) &&
+    String(before.parentAgentId || '') === String(after.parentAgentId || '') &&
+    String(before.railSig || '') === String(after.railSig || '') &&
+    sameOptionalDisplayPayload(before.railEvent, before.railSig, after.railEvent, after.railSig) &&
+    sameOptionalDisplayPayload(before.railIncoming, before.railSig, after.railIncoming, after.railSig) &&
+    before.uploadBytes === after.uploadBytes &&
+    before.uploadDurationMs === after.uploadDurationMs &&
+    before.uploadSpeedBps === after.uploadSpeedBps
   );
 }
 

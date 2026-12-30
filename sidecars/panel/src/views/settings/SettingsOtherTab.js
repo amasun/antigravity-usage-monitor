@@ -39,6 +39,7 @@ import { BridgeStatusNotice } from '../../components/settings/BridgeStatusNotice
 import { ModelDisplayCard } from '../../components/settings/ModelDisplayCard.js';
 import { NetworkProxyCard } from '../../components/settings/NetworkProxyCard.js';
 import { PromptCacheAlertConfig } from '../../components/settings/PromptCacheAlertConfig.js';
+import { ScanRootsConfig } from '../../components/settings/ScanRootsConfig.js';
 import { lockDeepDeveloperMode } from '../../store/uiStore.js';
 
 function formatQuotaReservationLogForClipboard(snapshot) {
@@ -65,6 +66,7 @@ export const SettingsOtherTab = defineComponent({
     let draftEnableVsCodeIntegration = true;
     let draftEnableRemoteSshTelemetry = true;
     let draftDetectExternalQuotaUsage = false;
+    let draftTrackUploadProgress = false;
     let draftEnableCliUsageHook = false;
     let draftExperimentalQuotaReservation = true;
     let draftDeveloperModeEnabled = false;
@@ -247,6 +249,11 @@ export const SettingsOtherTab = defineComponent({
       onSavePatch: (patch) => savePreferencePatch(patch, showHostFeedback),
     });
 
+    const scanRootsConfig = ScanRootsConfig({
+      onLayoutChange: () => getProps().onLayoutChange?.(),
+      onSavePatch: (patch) => savePreferencePatch(patch, showHostFeedback),
+    });
+
     const cliUsageHookLabelEl = h('span', {
       className: 'settings-action-title',
       text: t('settings.str.cliUsageHookToggle'),
@@ -392,6 +399,7 @@ export const SettingsOtherTab = defineComponent({
           detectExternalQuotaToggle.el,
         ]),
         promptCacheConfig.el,
+        scanRootsConfig.el,
         cliUsageHookRow,
         macWrapperCleanRow,
       ],
@@ -540,6 +548,14 @@ export const SettingsOtherTab = defineComponent({
       className: 'settings-action-desc',
       text: t('settings.oth.riskyAccountDesc'),
     });
+    const trackUploadProgressLabelEl = h('span', {
+      className: 'form-label',
+      text: t('settings.oth.trackUploadProgressLabel'),
+    });
+    const trackUploadProgressDescEl = h('span', {
+      className: 'settings-action-desc',
+      text: t('settings.oth.trackUploadProgressDesc'),
+    });
 
     const developerModeToggle = ToggleSwitch({
       modelValue: 'off',
@@ -553,6 +569,7 @@ export const SettingsOtherTab = defineComponent({
         const prevRiskyCtx = draftRiskyContextWindowEnabled;
         const prevRiskyAuto = draftRiskyAutoCompactEnabled;
         const prevRiskyAcc = draftRiskyAccountEnabled;
+        const prevTrackUpload = draftTrackUploadProgress;
         const prevCtxRisk = draftContextRiskAccepted;
         const prevSwarm = draftContextSwarmEnabled;
         const prevSettings = latestSettings;
@@ -564,6 +581,7 @@ export const SettingsOtherTab = defineComponent({
           draftRiskyContextWindowEnabled = false;
           draftRiskyAutoCompactEnabled = false;
           draftRiskyAccountEnabled = false;
+          draftTrackUploadProgress = false;
           draftContextRiskAccepted = false;
           draftContextSwarmEnabled = false;
           latestSettings = {
@@ -573,6 +591,7 @@ export const SettingsOtherTab = defineComponent({
             riskyAccountEnabled: false,
             riskyContextWindowEnabled: false,
             riskyAutoCompactEnabled: false,
+            trackUploadProgress: false,
             accountSwitchRiskAccepted: false,
             accountAutoSwitchThreshold: 0,
             contextWindowRiskAccepted: false,
@@ -600,6 +619,7 @@ export const SettingsOtherTab = defineComponent({
           draftRiskyContextWindowEnabled = prevRiskyCtx;
           draftRiskyAutoCompactEnabled = prevRiskyAuto;
           draftRiskyAccountEnabled = prevRiskyAcc;
+          draftTrackUploadProgress = prevTrackUpload;
           draftContextRiskAccepted = prevCtxRisk;
           draftContextSwarmEnabled = prevSwarm;
           latestSettings = prevSettings;
@@ -626,6 +646,7 @@ export const SettingsOtherTab = defineComponent({
         const prevRiskyCtx = draftRiskyContextWindowEnabled;
         const prevRiskyAuto = draftRiskyAutoCompactEnabled;
         const prevRiskyAcc = draftRiskyAccountEnabled;
+        const prevTrackUpload = draftTrackUploadProgress;
         const prevCtxRisk = draftContextRiskAccepted;
         const prevSwarm = draftContextSwarmEnabled;
         const prevSettings = latestSettings;
@@ -635,6 +656,7 @@ export const SettingsOtherTab = defineComponent({
           draftRiskyContextWindowEnabled = false;
           draftRiskyAutoCompactEnabled = false;
           draftRiskyAccountEnabled = false;
+          draftTrackUploadProgress = false;
           draftContextRiskAccepted = false;
           draftContextSwarmEnabled = false;
           latestSettings = {
@@ -643,6 +665,7 @@ export const SettingsOtherTab = defineComponent({
             riskyAccountEnabled: false,
             riskyContextWindowEnabled: false,
             riskyAutoCompactEnabled: false,
+            trackUploadProgress: false,
             accountSwitchRiskAccepted: false,
             accountAutoSwitchThreshold: 0,
             contextWindowRiskAccepted: false,
@@ -669,6 +692,7 @@ export const SettingsOtherTab = defineComponent({
           draftRiskyContextWindowEnabled = prevRiskyCtx;
           draftRiskyAutoCompactEnabled = prevRiskyAuto;
           draftRiskyAccountEnabled = prevRiskyAcc;
+          draftTrackUploadProgress = prevTrackUpload;
           draftContextRiskAccepted = prevCtxRisk;
           draftContextSwarmEnabled = prevSwarm;
           latestSettings = prevSettings;
@@ -819,6 +843,39 @@ export const SettingsOtherTab = defineComponent({
       },
     });
 
+    const trackUploadProgressToggle = ToggleSwitch({
+      modelValue: 'off',
+      ariaLabelKey: 'settings.oth.trackUploadProgressLabel',
+      preset: 'enable',
+      onUpdateModelValue: async (val) => {
+        if (savingDeveloperGate || !draftDeveloperModeEnabled || !draftRiskyFeaturesEnabled) return;
+        const nextVal = val === 'on';
+        const prevVal = draftTrackUploadProgress;
+        const prevSettings = latestSettings;
+        savingDeveloperGate = true;
+        draftTrackUploadProgress = nextVal;
+        latestSettings = { ...(latestSettings || {}), trackUploadProgress: nextVal };
+        renderDeveloperOptions();
+        showDevFeedback(t('settings.saving'), 0);
+        try {
+          await saveSettingsPatch({ trackUploadProgress: nextVal });
+          if (disposed) return;
+          showDevFeedback(t('settings.saved'), 1500);
+        } catch (error) {
+          console.error('Track upload progress save failed', error);
+          if (disposed) return;
+          draftTrackUploadProgress = prevVal;
+          latestSettings = prevSettings;
+          showDevFeedback(t('settings.saveFailed'), 2500);
+        } finally {
+          if (!disposed) {
+            savingDeveloperGate = false;
+            renderDeveloperOptions();
+          }
+        }
+      },
+    });
+
     const devModeRow = h('div', { className: 'settings-action-block settings-dev-mode-row' }, [
       h('div', { className: 'settings-action-info' }, [devModeLabelEl]),
       developerModeToggle.el,
@@ -861,10 +918,26 @@ export const SettingsOtherTab = defineComponent({
         riskyAccountToggle.el,
       ]
     );
+    const uploadProxyStatusEl = h('span', {
+      className: 'settings-hint-text upload-proxy-status is-error',
+      hidden: true,
+    });
+    const riskyUploadProgressRow = h(
+      'div',
+      { className: 'settings-action-block settings-risky-subrow settings-risky-upload-row' },
+      [
+        h('div', { className: 'settings-action-info' }, [
+          trackUploadProgressLabelEl,
+          trackUploadProgressDescEl,
+          uploadProxyStatusEl,
+        ]),
+        trackUploadProgressToggle.el,
+      ]
+    );
     const riskySubFeaturesBox = h(
       'div',
       { className: 'settings-risky-subfeatures', hidden: true },
-      [riskyContextWindowRow, riskyAutoCompactRow, riskyAccountRow]
+      [riskyContextWindowRow, riskyAutoCompactRow, riskyAccountRow, riskyUploadProgressRow]
     );
 
     let lastDevLayoutSig = '';
@@ -882,9 +955,20 @@ export const SettingsOtherTab = defineComponent({
       riskyAccountToggle.setProps({
         modelValue: riskyEnabled && draftRiskyAccountEnabled ? 'on' : 'off',
       });
+      const uploadActive = riskyEnabled && Boolean(draftTrackUploadProgress);
+      trackUploadProgressToggle.setProps({
+        modelValue: uploadActive ? 'on' : 'off',
+      });
+      const uploadProxyState = String(latestCloudCodeProxy?.state || 'disabled');
+      const uploadErrorText =
+        uploadActive && uploadProxyState === 'error' && latestCloudCodeProxy?.error
+          ? t('settings.oth.ctxSwarmError', { error: latestCloudCodeProxy.error })
+          : '';
+      patchAttr(uploadProxyStatusEl, 'hidden', !uploadErrorText);
+      patchText(uploadProxyStatusEl, uploadErrorText);
       patchAttr(riskyFeaturesRow, 'hidden', !devEnabled);
       patchAttr(riskySubFeaturesBox, 'hidden', !riskyEnabled);
-      const nextDevLayoutSig = `${devEnabled ? 1 : 0}|${riskyEnabled ? 1 : 0}`;
+      const nextDevLayoutSig = `${devEnabled ? 1 : 0}|${riskyEnabled ? 1 : 0}|${uploadErrorText ? 1 : 0}`;
       if (nextDevLayoutSig !== lastDevLayoutSig) {
         lastDevLayoutSig = nextDevLayoutSig;
         getProps().onLayoutChange?.();
@@ -1562,7 +1646,8 @@ export const SettingsOtherTab = defineComponent({
       cliStatusLine = latestCliStatusLine,
       cliUsageHook = latestCliUsageHook,
       activePromptCache = undefined,
-      endpoint = undefined
+      endpoint = undefined,
+      extraScanRootsStatus = undefined
     ) {
       if (!settings) return;
       latestSettings = settings;
@@ -1595,6 +1680,10 @@ export const SettingsOtherTab = defineComponent({
         draftRiskyContextWindowEnabled = isRiskyContextWindowEntryOpen(settings);
         draftRiskyAutoCompactEnabled = isRiskyAutoCompactEntryOpen(settings);
         draftRiskyAccountEnabled = isRiskyAccountEntryOpen(settings);
+        draftTrackUploadProgress =
+          draftDeveloperModeEnabled &&
+          draftRiskyFeaturesEnabled &&
+          settings.trackUploadProgress === true;
       }
       if (!acceptingContextRisk) {
         draftContextRiskAccepted =
@@ -1632,6 +1721,12 @@ export const SettingsOtherTab = defineComponent({
         ...(activePromptCache !== undefined ? { promptCache: activePromptCache } : {}),
         ...(endpoint !== undefined ? { endpoint } : {}),
       });
+      scanRootsConfig.refs.update({
+        settings,
+        hostPlatform: latestHostPlatform,
+        ...(extraScanRootsStatus !== undefined ? { extraScanRootsStatus } : {}),
+        ...(endpoint !== undefined ? { endpoint } : {}),
+      });
       syncHostIntegrationRows();
       quotaReserveToggle.setProps({
         modelValue: draftExperimentalQuotaReservation ? 'on' : 'off',
@@ -1655,6 +1750,8 @@ export const SettingsOtherTab = defineComponent({
       patchText(remoteSshDescEl, t('settings.oth.remoteSshDesc'));
       patchText(detectExternalQuotaLabelEl, t('settings.oth.detectExternalQuotaLabel'));
       patchText(detectExternalQuotaDescEl, t('settings.oth.detectExternalQuotaDesc'));
+      patchText(trackUploadProgressLabelEl, t('settings.oth.trackUploadProgressLabel'));
+      patchText(trackUploadProgressDescEl, t('settings.oth.trackUploadProgressDesc'));
       patchText(cliUsageHookLabelEl, t('settings.str.cliUsageHookToggle'));
       patchText(macWrapperLabelEl, t('settings.oth.macWrapperLabel'));
       patchText(macWrapperDescEl, t('settings.oth.macWrapperDesc'));
@@ -1675,6 +1772,7 @@ export const SettingsOtherTab = defineComponent({
         modelValue: draftEnableCliUsageHook ? 'on' : 'off',
       });
       promptCacheConfig.refs.refreshLabels();
+      scanRootsConfig.refs.refreshLabels();
       syncHostIntegrationRows();
       patchText(expTitleEl, t('settings.oth.expTitle'));
       patchText(quotaReserveLabelEl, t('settings.oth.quotaReserveLabel'));
@@ -1727,7 +1825,9 @@ export const SettingsOtherTab = defineComponent({
       vsCodeIntegrationToggle.destroy();
       remoteSshToggle.destroy();
       detectExternalQuotaToggle.destroy();
+      trackUploadProgressToggle.destroy();
       promptCacheConfig.destroy();
+      scanRootsConfig.destroy();
       cliUsageHookToggle.destroy();
       quotaReserveToggle.destroy();
       developerModeToggle.destroy();
@@ -1752,7 +1852,9 @@ export const SettingsOtherTab = defineComponent({
         vsCodeIntegrationToggle,
         remoteSshToggle,
         detectExternalQuotaToggle,
+        trackUploadProgressToggle,
         promptCacheConfig,
+        scanRootsConfig,
         promptCacheAutoCompactCard: promptCacheConfig.refs.autoCompactSection,
         cliUsageHookRow,
         cliUsageHookToggle,

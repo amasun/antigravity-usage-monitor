@@ -17,24 +17,15 @@ import { withReadOnlySqliteDb } from '../../storage/sqlite/client.mjs';
 // ---------------------------------------------------------------------------
 
 /**
- * 收集给定存储中，属于 `rootIds` 的同源嵌套子代理与旁路提问（递归级联，但绝不包含 `/fork`）。
+ * 为指定客户端存储构建一次父子/旁问级联关系图（仅限嵌套子代理与旁路提问，绝不包含 `/fork`）。
+ * 批量迁移等场景可在持锁期间构建一次并跨多个源会话复用。
  *
  * @param {string} clientRoot
- * @param {Set<string>} rootIds
- * @returns {{ expandedIds: Set<string>, cascadeSubagentIds: string[] }}
+ * @returns {{ childrenByParent: Map<string, Set<string>> }}
  */
-export function expandStoreCascadeTargets(clientRoot, rootIds) {
-  const expanded = new Set();
-  for (const id of rootIds || []) {
-    const norm = normalizeSessionUuid(id);
-    if (norm) expanded.add(norm);
-  }
-  if (!clientRoot || expanded.size === 0) {
-    return { expandedIds: expanded, cascadeSubagentIds: [] };
-  }
-
-  // 构建 parentId -> childId[]（仅限嵌套子代理 / 旁路提问，绝不包含 nesting_depth === 0 的 /fork）
+export function buildStoreCascadeGraph(clientRoot) {
   const childrenByParent = new Map();
+  if (!clientRoot) return { childrenByParent };
   const addEdge = (parentId, childId) => {
     const p = normalizeSessionUuid(parentId);
     const c = normalizeSessionUuid(childId);
@@ -175,6 +166,55 @@ export function expandStoreCascadeTargets(clientRoot, rootIds) {
       // ignore
     }
   }
+
+  return { childrenByParent };
+}
+
+export function invalidateCascadeGraphIds(graph, removedIds) {
+  const childrenByParent = graph?.childrenByParent;
+  if (!(childrenByParent instanceof Map)) return;
+  const removed = new Set();
+  for (const id of removedIds || []) {
+    const norm = normalizeSessionUuid(id);
+    if (norm) removed.add(norm);
+  }
+  if (removed.size === 0) return;
+  for (const id of removed) {
+    childrenByParent.delete(id);
+  }
+  for (const [parentId, children] of childrenByParent.entries()) {
+    for (const id of removed) {
+      children.delete(id);
+    }
+    if (children.size === 0) {
+      childrenByParent.delete(parentId);
+    }
+  }
+}
+
+/**
+ * 收集给定存储中，属于 `rootIds` 的同源嵌套子代理与旁路提问（递归级联，但绝不包含 `/fork`）。
+ *
+ * @param {string} clientRoot
+ * @param {Set<string>} rootIds
+ * @param {{ childrenByParent?: Map<string, Set<string>> } | null} [prebuiltGraph=null]
+ * @returns {{ expandedIds: Set<string>, cascadeSubagentIds: string[] }}
+ */
+export function expandStoreCascadeTargets(clientRoot, rootIds, prebuiltGraph = null) {
+  const expanded = new Set();
+  for (const id of rootIds || []) {
+    const norm = normalizeSessionUuid(id);
+    if (norm) expanded.add(norm);
+  }
+  if (!clientRoot || expanded.size === 0) {
+    return { expandedIds: expanded, cascadeSubagentIds: [] };
+  }
+
+  const graph =
+    prebuiltGraph?.childrenByParent instanceof Map
+      ? prebuiltGraph
+      : buildStoreCascadeGraph(clientRoot);
+  const { childrenByParent } = graph;
 
   const cascadeSubagentIds = [];
   const queue = Array.from(expanded);

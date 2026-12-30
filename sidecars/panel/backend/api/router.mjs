@@ -6,18 +6,25 @@
  * 2. Antigravity IDE / 2.0 后台守护桥接进程 (`mcp-entry.mjs` -> `bridge-daemon.mjs`)。
  */
 
-import { BRIDGE_API_ROUTE_DEFS } from '../../shared/window-bridge-protocol.mjs';
+import { BRIDGE_API_ROUTE_DEFS, LOCAL_ENDPOINT_ID } from '../../shared/window-bridge-protocol.mjs';
+import { isPromptCacheAutoCompactGateOpen } from '../../shared/settings-normalization.mjs';
+import { buildPromptCacheCycleKey } from '../../shared/telemetry-display-rules.mjs';
 import {
   bootBundleVersion,
   executePromptCacheAutoCompactAction,
+  executePromptCacheCompactCycle,
   executeQuotaReservationLogAction,
   executeRebuildCacheAction,
   executeTelemetryAction,
+  getPromptCacheAutoCompactSnapshot,
 } from './telemetry.mjs';
+import { getCompletedTelemetrySnapshot, tryBuildFastConversationPayload } from '../telemetry/fast-scopes.mjs';
 import { clearTelemetryBuilderMemo } from '../telemetry/service.mjs';
+import { findTrajectoryCacheEntry } from '../telemetry/steps.mjs';
 import { ensureCliStatusLineConfigured } from '../cli/install.mjs';
 import { ensureCliUsageHookConfigured } from '../cli/usage-hook-config.mjs';
 import { ensureLsEndpointDiscovered } from '../upstream/discovery.mjs';
+import { buildEndpointErrorResponse, resolveActionEndpoint } from '../upstream/endpoints.mjs';
 import { executeAccountCredentialAction } from './accounts.mjs';
 import {
   executeBridgeRelaunchAction,
@@ -66,6 +73,7 @@ import {
 } from '../updater/staged-apply.mjs';
 import { revealLocalExportFile, writeLocalExportFile } from './local-files.mjs';
 import { startDefaultWindowBridge, triggerCompactOnActiveTarget } from '../bridge/controller.mjs';
+import { sanitizeRouteCascadeId } from '../bridge/targets.mjs';
 import { syncFxRates } from '../pricing/fx-rates.mjs';
 import { warmAccountPublicListCache } from '../accounts/actions.mjs';
 
@@ -108,7 +116,10 @@ export async function executePluginUpdateAction() {
       status: 200,
       contentType: 'application/json',
       headers: { 'Cache-Control': 'no-store' },
-      body: JSON.stringify({ ...raceResult.result, cloudStatus: getCloudStatus() }),
+      body: JSON.stringify({
+        ...raceResult.result,
+        cloudStatus: getCloudStatus({ updateChannel: loadSettings()?.pluginUpdateChannel }),
+      }),
     };
   }
   if (!raceResult.settled) {
@@ -117,7 +128,7 @@ export async function executePluginUpdateAction() {
   const alreadyUpdating = Boolean(
     wasAlreadyUpdating || (raceResult.settled && raceResult.result?.inProgress)
   );
-  const statusNow = getCloudStatus();
+  const statusNow = getCloudStatus({ updateChannel: loadSettings()?.pluginUpdateChannel });
   return {
     status: 202,
     contentType: 'application/json',
@@ -186,6 +197,62 @@ export async function executeTriggerCompactAction(data, opts = undefined) {
       fallbackCommand: '/compact',
     }),
   };
+}
+
+async function executeManualPromptCacheCompactAction(data, opts) {
+  const epCtx = resolveActionEndpoint(data, opts);
+  if (!epCtx.ok) return buildEndpointErrorResponse(epCtx);
+  const respond = (status, payload) => ({
+    status,
+    contentType: 'application/json',
+    headers: { 'Cache-Control': 'no-store' },
+    body: JSON.stringify(payload),
+  });
+  const skip = (status, reason) => respond(status, { ok: false, status: 'skipped', reason });
+  if (epCtx.isRemote || epCtx.isTrueRemote) return skip(403, 'remote_not_supported');
+  const settings = loadSettings();
+  if (!isPromptCacheAutoCompactGateOpen(settings)) {
+    return respond(403, { ok: false, status: 'blocked', error: 'riskNotAccepted', reason: 'risk_not_accepted' });
+  }
+  const cascadeId = typeof data.cascadeId === 'string' ? sanitizeRouteCascadeId(data.cascadeId) : '';
+  if (!cascadeId) return skip(400, 'missing_cascade_id');
+
+  const cidLower = cascadeId.toLowerCase();
+  const conversations = getCompletedTelemetrySnapshot(LOCAL_ENDPOINT_ID)?.sessions?.conversations || [];
+  const matchesTarget = (session) => session.cascadeId.toLowerCase() === cidLower;
+  const main = conversations.find(matchesTarget);
+  if (
+    main?.isSubagent || main?.isSideQuestion ||
+    (!main && conversations.some((c) => c.subagents?.some(matchesTarget)))
+  ) {
+    return skip(409, 'not_main_session');
+  }
+  const isBusy = (session) => session.isRunning || /(?:^|_)(?:RUNNING|CANCELL?ING)$/i.test(session.status);
+  if (main && (isBusy(main) || main.subagents?.some(isBusy))) return skip(409, 'running');
+
+  const cachedTouchMs = main && tryBuildFastConversationPayload(cascadeId)?.activeConversation?.promptCache?.lastTouchMs;
+  const lastTouchMs = Number.isFinite(data.lastTouchMs) && data.lastTouchMs > 0 ? Math.floor(data.lastTouchMs) : 0;
+  if (main && lastTouchMs) {
+    const latestMs = cachedTouchMs ||
+      findTrajectoryCacheEntry(cascadeId)?.steps?.findLast((step) => !step.isReverted)?.createdAtMs;
+    if (latestMs > lastTouchMs) return skip(409, 'stale_target');
+  }
+
+  let cycleKey = buildPromptCacheCycleKey(cidLower, lastTouchMs || cachedTouchMs);
+  if (!cycleKey) {
+    // 下发成功会清空遥测快照，刷新前的重复点击仍需命中原周期。
+    const { lastResult } = getPromptCacheAutoCompactSnapshot({ cascadeId }, settings);
+    cycleKey = lastResult?.status === 'triggered' ? lastResult.cycleKey : `${cidLower}:manual`;
+  }
+  if (lsRuntimeEndpoint.addr === 'test.invalid' && !opts?.dispatchCompactFn) {
+    return respond(200, { ok: false, status: 'skipped_test_env', reason: 'skipped_test_env', cycleKey, cascadeId });
+  }
+  const result = await executePromptCacheCompactCycle(
+    { cycleKey, cascadeId },
+    { manual: true, dispatchCompactFn: opts?.dispatchCompactFn }
+  );
+  if (result.status === 'already_handled') return respond(200, result);
+  return respond(200, { ...result, ok: result.status === 'triggered', cycleKey, cascadeId });
 }
 
 const BRIDGE_ROUTE_LOOKUP = new Map(
@@ -343,6 +410,9 @@ export async function dispatchBridgeApiRequest(pathname, method, data, opts = un
     case 'trigger_compact':
       return executeTriggerCompactAction(data, opts);
     case 'prompt_cache_auto_compact':
+      if (String(data?.action || '').trim().toLowerCase() === 'compact_now') {
+        return executeManualPromptCacheCompactAction(data, opts);
+      }
       return executePromptCacheAutoCompactAction(data, opts);
     default:
       return {

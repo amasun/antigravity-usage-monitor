@@ -61,6 +61,10 @@
       "wave": 1,
       "loader": "native"
     },
+    "backend/metrics/rail-relations.mjs": {
+      "wave": 1,
+      "loader": "native"
+    },
     "backend/metrics/tool-summary.mjs": {
       "wave": 1,
       "loader": "native"
@@ -153,6 +157,10 @@
       "wave": 3,
       "loader": "vm"
     },
+    "backend/upstream/cloud-summaries-stream.mjs": {
+      "wave": 3,
+      "loader": "vm"
+    },
     "backend/upstream/endpoints.mjs": {
       "wave": 3,
       "loader": "vm"
@@ -202,6 +210,10 @@
       "loader": "native"
     },
     "backend/cli/usage-report.mjs": {
+      "wave": 4,
+      "loader": "native"
+    },
+    "backend/cli/usage-render-copy.mjs": {
       "wave": 4,
       "loader": "native"
     },
@@ -270,6 +282,10 @@
       "loader": "vm"
     },
     "backend/bridge/cloudcode-rewrites.mjs": {
+      "wave": 6,
+      "loader": "vm"
+    },
+    "backend/bridge/cloudcode-upload-tracker.mjs": {
       "wave": 6,
       "loader": "vm"
     },
@@ -365,6 +381,10 @@
       "wave": 8,
       "loader": "vm"
     },
+    "backend/scanner/live-tail-probe.mjs": {
+      "wave": 8,
+      "loader": "vm"
+    },
     "backend/scanner/local-sources.mjs": {
       "wave": 8,
       "loader": "vm"
@@ -378,6 +398,10 @@
       "loader": "vm"
     },
     "backend/scanner/trajectory-steps.mjs": {
+      "wave": 8,
+      "loader": "vm"
+    },
+    "backend/scanner/cloud-trajectory.mjs": {
       "wave": 8,
       "loader": "vm"
     },
@@ -840,6 +864,7 @@
   "remainingLegacyFiles": [],
   "expectedLegacyImports": [],
   "vmFiles": [
+    "shared/scan-root-patterns.mjs",
     "shared/settings-normalization.mjs",
     "shared/currency-catalog.mjs",
     "shared/telemetry-display-rules.mjs",
@@ -877,6 +902,7 @@
     "backend/host/bundle-fingerprint.mjs",
     "backend/quota/pools.mjs",
     "backend/upstream/discovery.mjs",
+    "backend/upstream/cloud-summaries-stream.mjs",
     "backend/upstream/endpoints.mjs",
     "backend/upstream/rpc.mjs",
     "backend/quota/account-history.mjs",
@@ -901,6 +927,7 @@
     "backend/launcher/ide-argv.mjs",
     "backend/cli/install.mjs",
     "backend/cli/usage-hook-config.mjs",
+    "backend/bridge/cloudcode-upload-tracker.mjs",
     "backend/bridge/cloudcode-rewrites.mjs",
     "backend/bridge/cloudcode-proxy.mjs",
     "backend/bridge/page-scripts.mjs",
@@ -923,7 +950,9 @@
     "backend/quota/reservation-tracker.mjs",
     "backend/scanner/local-sources.mjs",
     "backend/scanner/trajectory-steps.mjs",
+    "backend/scanner/cloud-trajectory.mjs",
     "backend/scanner/transcript-recovery.mjs",
+    "backend/scanner/live-tail-probe.mjs",
     "backend/scanner/incremental-activity.mjs",
     "backend/scanner/background-drain.mjs",
     "backend/scanner/trajectory-refresh.mjs",
@@ -969,6 +998,7 @@
     "backend/cli/statusline.mjs",
     "backend/cli/usage-dataset.mjs",
     "backend/cli/usage-report.mjs",
+    "backend/cli/usage-render-copy.mjs",
     "backend/cli/usage-render.mjs",
     "backend/api/local-files.mjs",
     "backend/host/vscode-support.mjs",
@@ -978,6 +1008,7 @@
     "backend/metrics/measurement.mjs",
     "backend/metrics/model-evidence.mjs",
     "backend/metrics/model-steps.mjs",
+    "backend/metrics/rail-relations.mjs",
     "backend/metrics/tool-summary.mjs",
     "backend/runtime/account-switch-posix-worker.mjs",
     "backend/runtime/session-page-worker.mjs",
@@ -1219,6 +1250,7 @@
     "cli-usage-hook.mjs": 2
   },
   "sharedFiles": [
+    "shared/scan-root-patterns.mjs",
     "shared/settings-normalization.mjs",
     "shared/currency-catalog.mjs",
     "shared/telemetry-display-rules.mjs",

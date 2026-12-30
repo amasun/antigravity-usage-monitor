@@ -1573,16 +1573,39 @@ export function createConsumptionCanvasHost({
         });
       const palette = JSON.stringify([...modelColorMap]);
       if (cachedTrend?.models !== trendMergedByIdx || cachedTrend.palette !== palette) {
-        const enrichedTrendSeries = rawTrendSeries.map((slot, idx) => {
+        const prevEnrichedBySlot =
+          cachedTrend && cachedTrend.palette === palette && cachedTrend.enrichedBySlot
+            ? cachedTrend.enrichedBySlot
+            : new WeakMap();
+        const enrichedTrendSeries = new Array(rawTrendSeries.length);
+        for (let idx = 0; idx < rawTrendSeries.length; idx += 1) {
+          const slot = rawTrendSeries[idx];
           const mergedSlotModels = trendMergedByIdx[idx];
-          if (!mergedSlotModels || mergedSlotModels.length === 0) return slot;
-          return {
-            ...slot,
-            mergedModels: mergedSlotModels,
-            modelSegments: buildTrendModelSegments(mergedSlotModels),
-          };
-        });
-        cachedTrend = { models: trendMergedByIdx, palette, enrichedTrendSeries };
+          if (!mergedSlotModels || mergedSlotModels.length === 0) {
+            enrichedTrendSeries[idx] = slot;
+            continue;
+          }
+          const hit = slot && typeof slot === 'object' ? prevEnrichedBySlot.get(slot) : null;
+          if (hit && hit.merged === mergedSlotModels) {
+            enrichedTrendSeries[idx] = hit.enriched;
+          } else {
+            const enriched = {
+              ...slot,
+              mergedModels: mergedSlotModels,
+              modelSegments: buildTrendModelSegments(mergedSlotModels),
+            };
+            if (slot && typeof slot === 'object') {
+              prevEnrichedBySlot.set(slot, { merged: mergedSlotModels, enriched });
+            }
+            enrichedTrendSeries[idx] = enriched;
+          }
+        }
+        cachedTrend = {
+          models: trendMergedByIdx,
+          palette,
+          enrichedBySlot: prevEnrichedBySlot,
+          enrichedTrendSeries,
+        };
       }
       const { enrichedTrendSeries } = cachedTrend;
       trendChart.update(enrichedTrendSeries, {

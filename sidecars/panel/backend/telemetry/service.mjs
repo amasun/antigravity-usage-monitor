@@ -9,7 +9,7 @@
  * 5. 调用 `aggregateMultiWindowUsage` 完成全量多窗口聚合，并组装精简的前端遥测 JSON。
  */
 
-import { CLI_STATUS_SNAPSHOT_FILE, lsRuntimeEndpoint } from '../core/environment.mjs';
+import { CLI_STATUS_SNAPSHOT_FILE, getDynamicDataRootsStatus, lsRuntimeEndpoint } from '../core/environment.mjs';
 import { isAccountSwitchFeatureActive, normalizeAccountAutoSwitchThreshold, normalizeNetworkProxyMode, resolveConsumptionComputeFlags } from '../../shared/settings-normalization.mjs';
 import { LOCAL_ENDPOINT_ID } from '../../shared/window-bridge-protocol.mjs';
 import { handleAccountCredentialAction, normalizeAccountEmail } from '../accounts/actions.mjs';
@@ -32,6 +32,7 @@ import {
   resolveActivePoolKeyFromStep,
 } from './views.mjs';
 import { buildActiveConversationAssembly, clearConversationAssemblyMemo, deleteConversationAssembliesByPrefix } from './agents.mjs';
+import { summarizeStepAnomalies } from './prefix.mjs';
 import { buildKnownUpstreamModelMap, findTrajectoryCacheEntry } from './steps.mjs';
 import { buildOfficialQuotaPools, selectVisibleQuotaPools } from '../quota/pools.mjs';
 import { buildForkQuotaAdditions, clearAccountQuotaSnapshotsMemo } from './fork-account-snapshots.mjs';
@@ -64,8 +65,8 @@ import {
   getPricingPhaseEpoch,
   pricingCatalogRevision,
 } from '../pricing/catalog.mjs';
-import { getContextWindowGroups, getContextWindowModels } from '../settings/schema.mjs';
-import { getDefaultCloudCodeProxyStatus } from '../bridge/cloudcode-proxy.mjs';
+import { getContextWindowGroups, getContextWindowModels, isUploadProgressFeatureActive } from '../settings/schema.mjs';
+import { applyActiveUploadsToRunningViews, getDefaultCloudCodeProxyStatus, getDefaultCloudCodeUploadHistory } from '../bridge/cloudcode-proxy.mjs';
 import { getDefaultWindowBridgeStatus } from '../bridge/controller.mjs';
 import {
   getDeveloperRadarTelemetrySummary,
@@ -77,7 +78,8 @@ import {
 } from '../proxy/system-proxy.mjs';
 import { getEffectiveHostTheme } from '../host/theme-store.mjs';
 import { getEndpointCacheStore, isTrueRemoteEndpoint } from '../upstream/endpoints.mjs';
-import { mergeLocalAndHubSummaries, recordMissingLocalHubSummaryProbe, resolveMissingLocalHubSummaryId } from '../scanner/local-sources.mjs';
+import { getLocalCloudSummariesSnapshot, peekLocalCloudSummariesSnapshot } from '../upstream/cloud-summaries-stream.mjs';
+import { mergeCloudSummaries, mergeLocalAndHubSummaries, recordMissingLocalHubSummaryProbe, resolveMissingLocalHubSummaryId } from '../scanner/local-sources.mjs';
 import { getFxStatus } from '../pricing/fx-rates.mjs';
 import {
   getLocalCacheRebuildStatus,
@@ -346,36 +348,33 @@ async function readTelemetrySources(
     : readLocalSummarySnapshot(undefined, {
         forceRefresh: Boolean(forceQuotaRefresh && !skipRedundantSummaryForce),
       });
-  const missingId = resolveMissingLocalHubSummaryId(isRemote, localSummaries, requestedConvId, forceQuotaRefresh);
+  const missingId = resolveMissingLocalHubSummaryId(isRemote, localSummaries, requestedConvId, forceQuotaRefresh, Date.now(), isRemote ? null : peekLocalCloudSummariesSnapshot());
   const needsHub = !localSummaries.available || endpoint?.isLocalVsCode || Boolean(missingId);
-  const [allTrajRes, officialQuotaInfo, contextModelCatalog] = await Promise.all([
+  const [allTrajRes, officialQuotaInfo, contextModelCatalog, cloudSummariesObj] = await Promise.all([
     needsHub ? callLsRpc('GetAllCascadeTrajectories', {}, 5000, endpoint).catch(() => null) : null,
     userStatus
       ? getOfficialQuotaSummary(forceQuotaRefresh, currentAccountName, endpoint)
       : !isRemote
-        ? getLocalQuotaFallbackWhenUserStatusMissing(forceQuotaRefresh, {
-            onUpdate: () => clearTelemetryBuilderMemo(LOCAL_ENDPOINT_ID),
-          })
+        ? getLocalQuotaFallbackWhenUserStatusMissing(forceQuotaRefresh, { onUpdate: () => clearTelemetryBuilderMemo(LOCAL_ENDPOINT_ID) })
         : null,
     getContextModelCatalog(endpoint),
+    !isRemote ? getLocalCloudSummariesSnapshot({ forceRefresh: forceQuotaRefresh, accountName: currentAccountName, signedOut: accountScope === null }).catch(() => null) : null,
   ]);
   if (missingId) recordMissingLocalHubSummaryProbe(missingId, allTrajRes?.trajectorySummaries, { rpcFailed: !allTrajRes || typeof allTrajRes !== 'object' });
 
-  const liveBillingChannel =
-    !isTrueRemote &&
-    (officialQuotaInfo?.geminiApiKeyStatus?.active || userStatus?.isUsingLocalGeminiApiKey)
-      ? 'gemini_api'
-      : userStatus?.isAdc || officialQuotaInfo?.vertexAdcActive
-        ? 'vertex_ai'
-        : '';
+  const liveBillingChannel = !isTrueRemote && (officialQuotaInfo?.geminiApiKeyStatus?.active || userStatus?.isUsingLocalGeminiApiKey)
+    ? 'gemini_api'
+    : userStatus?.isAdc || officialQuotaInfo?.vertexAdcActive ? 'vertex_ai' : '';
 
-  const mergedSummariesObj = localSummaries.available
+  const baseSummariesObj = localSummaries.available
     ? mergeLocalAndHubSummaries(localSummaries.summariesObj, allTrajRes?.trajectorySummaries, missingId)
     : allTrajRes?.trajectorySummaries || {};
+  const mergedSummariesObj = isRemote ? baseSummariesObj : mergeCloudSummaries(baseSummariesObj, cloudSummariesObj);
+  const hasCloudSummaries = Boolean(!isRemote && cloudSummariesObj && Object.keys(cloudSummariesObj).length > 0);
   const sessions = await enumerateAndSyncConversations({
     summariesObj: mergedSummariesObj,
     summariesFromLocalDb: localSummaries.available,
-    summariesAvailable: Boolean(localSummaries.available || allTrajRes?.trajectorySummaries),
+    summariesAvailable: Boolean(localSummaries.available || allTrajRes?.trajectorySummaries || hasCloudSummaries),
     localSummaryIndex: localSummaries.available ? localSummaries.byId : null,
     sideQuestionParents: localSummaries.available ? localSummaries.sideQuestionParents : {},
     currentAccountName: accountScope,
@@ -565,6 +564,7 @@ export async function buildTelemetryPayloadInternal(
     accountScope,
     endpointId,
     cacheStore,
+    omitSteps: Boolean(filterOpts?.omitSteps),
   });
 
   // 4. 识别当前活跃会话家族绑定的模型池（与 quota/pools.mjs 保持一致，将 Other 第三方模型归入 Claude & GPT）
@@ -852,7 +852,7 @@ export async function buildTelemetryPayloadInternal(
       ? summarizeSafetyMonitorForRange(safetyMonitorSnapshot, { key: selectedWindow.key, startMs: trendStartMs, endMs: trendEndMs }, nowMs)
       : null;
 
-  const activeConversationWithSafety = attachSafetyReviewsToActiveConversation(
+  let activeConversationWithSafety = attachSafetyReviewsToActiveConversation(
     assembledActiveConversation,
     {
       enabled: settings.showStepSafetyReview === true,
@@ -863,7 +863,7 @@ export async function buildTelemetryPayloadInternal(
       cacheStore,
     }
   );
-
+  if (!isRemote && isUploadProgressFeatureActive(settings)) activeConversationWithSafety = applyActiveUploadsToRunningViews(runningConversations, getDefaultCloudCodeUploadHistory(runningConversations, activeConversationWithSafety), activeConversationWithSafety);
   maybeScheduleBackgroundDeveloperRadarCheck(settings, isRemote ? endpoint : null);
 
   const finalPayload = {
@@ -888,6 +888,7 @@ export async function buildTelemetryPayloadInternal(
     }),
     cliStatusLine: getCliStatusLineRuntimeStatus(),
     cliUsageHook: getCliUsageHookRuntimeStatus(),
+    extraScanRootsStatus: isRemote ? null : getDynamicDataRootsStatus(),
     ...(hasSafetyMonitorData
       ? {
           safetyMonitor: {
@@ -912,7 +913,7 @@ export async function buildTelemetryPayloadInternal(
       }, null);
       return { ...group, reportedLimitTokens: latest?.tokens ?? null };
     }),
-    cloudStatus: getCloudStatus(),
+    cloudStatus: getCloudStatus({ updateChannel: settings?.pluginUpdateChannel }),
     fxStatus: getFxStatus(),
     account: {
       status: accountStatus,
@@ -1063,17 +1064,20 @@ export function buildCliStatusSnapshot(finalPayload, updatedAtMs = Date.now()) {
   const runningList = Array.isArray(finalPayload?.runningConversations)
     ? finalPayload.runningConversations
     : [];
-  const activeSteps = Array.isArray(ac.recentSteps) ? ac.recentSteps : [];
-  let sessionAnomalyCount = 0;
+  const hasExplicitCount =
+    typeof ac.sessionAnomalyCount === 'number' &&
+    Number.isFinite(ac.sessionAnomalyCount) &&
+    ac.sessionAnomalyCount >= 0;
+  const fallbackAnomalies =
+    !hasExplicitCount || ac.latestAnomaly === undefined
+      ? summarizeStepAnomalies(ac.recentSteps, { newestFirst: true })
+      : null;
+  const sessionAnomalyCount = hasExplicitCount
+    ? ac.sessionAnomalyCount
+    : fallbackAnomalies.sessionAnomalyCount;
+  const lastStepAnomaly =
+    ac.latestAnomaly !== undefined ? ac.latestAnomaly : fallbackAnomalies.latestAnomaly;
   let latestAnomaly = null;
-  for (let i = 0; i < activeSteps.length; i += 1) {
-    const a = activeSteps[i]?.anomaly;
-    if (a && Number(a.count) > 0) {
-      sessionAnomalyCount += Number(a.count);
-    }
-  }
-  // ac.recentSteps 按倒序排列（最新步在索引 0）
-  const lastStepAnomaly = activeSteps.length > 0 ? activeSteps[0]?.anomaly : null;
   if (lastStepAnomaly && Number(lastStepAnomaly.count) > 0) {
     latestAnomaly = {
       primaryKind: String(lastStepAnomaly.primaryKind || 'error'),
@@ -1144,44 +1148,30 @@ export function buildTelemetryPayload(
   if (!forceQuotaRefresh) {
     if (filterOpts?.scope === 'conversation') {
       const convPayload = tryBuildFastConversationPayload(requestedConvId, filterOpts);
-      if (convPayload) {
-        return Promise.resolve(convPayload);
-      }
+      if (convPayload) return Promise.resolve(convPayload);
     }
     if (filterOpts?.scope === 'consumption-presets') {
       const presetsPayload = tryBuildConsumptionPresetsPayload(filterOpts, requestedConvId);
-      if (presetsPayload) {
-        return Promise.resolve(presetsPayload);
-      }
+      if (presetsPayload) return Promise.resolve(presetsPayload);
       const key = `${endpointKey}::${requestedConvId || '__auto__'}::presets-cold::${filterOpts?.accountFilter || 'all'}`;
-      if (inFlightRequests.has(key)) {
-        return inFlightRequests.get(key);
-      }
+      if (inFlightRequests.has(key)) return inFlightRequests.get(key);
       const coldFilterOpts = { range: 'today', ...(filterOpts?.accountFilter ? { accountFilter: filterOpts.accountFilter } : {}), ...(filterOpts?.endpoint ? { endpoint: filterOpts.endpoint } : {}) };
       const p = buildTelemetryPayloadInternal(requestedConvId, false, coldFilterOpts)
         .then(() => tryBuildConsumptionPresetsPayload(filterOpts, requestedConvId))
-        .finally(() => {
-          if (inFlightRequests.get(key) === p) inFlightRequests.delete(key);
-        });
+        .finally(() => { if (inFlightRequests.get(key) === p) inFlightRequests.delete(key); });
       inFlightRequests.set(key, p);
       return p;
     }
     if (filterOpts?.scope === 'consumption') {
       const litePayload = tryBuildFastConsumptionPayload(filterOpts, requestedConvId);
-      if (litePayload) {
-        return Promise.resolve(litePayload);
-      }
+      if (litePayload) return Promise.resolve(litePayload);
     }
   }
-  const rangeSig = `${filterOpts.range || 'all'}:${filterOpts.pool || 'all'}:${filterOpts.startMs || 0}:${filterOpts.endMs || 0}:${filterOpts.accountFilter || 'all'}`;
+  const rangeSig = `${filterOpts.range || 'all'}:${filterOpts.pool || 'all'}:${filterOpts.startMs || 0}:${filterOpts.endMs || 0}:${filterOpts.omitSteps ? 'slim' : 'full'}:${filterOpts.accountFilter || 'all'}`;
   const key = `${endpointKey}::${requestedConvId || '__auto__'}::${forceQuotaRefresh ? 'force' : 'normal'}::${rangeSig}`;
-  if (inFlightRequests.has(key)) {
-    return inFlightRequests.get(key);
-  }
+  if (inFlightRequests.has(key)) return inFlightRequests.get(key);
   const p = buildTelemetryPayloadInternal(requestedConvId, forceQuotaRefresh, filterOpts).finally(
-    () => {
-      if (inFlightRequests.get(key) === p) inFlightRequests.delete(key);
-    }
+    () => { if (inFlightRequests.get(key) === p) inFlightRequests.delete(key); }
   );
   inFlightRequests.set(key, p);
   return p;

@@ -1,10 +1,10 @@
 /** @fileoverview CLI 托管命令、flags、安装状态和 settings.json 原子配置。 */
 
 import { homedir } from 'node:os';
-import { delimiter, dirname, join } from 'node:path';
+import { basename, delimiter, dirname, join, resolve } from 'node:path';
 import { HERE } from '../core/paths.mjs';
-import { existsSync, readFileSync } from 'node:fs';
-import { pathToFileURL } from 'node:url';
+import { existsSync, readFileSync, statSync } from 'node:fs';
+import { fileURLToPath, pathToFileURL } from 'node:url';
 import { lsRuntimeEndpoint } from '../core/environment.mjs';
 import { writeTextFileAtomicSync } from '../core/fs-atomic.mjs';
 
@@ -187,9 +187,13 @@ export function buildCliNodeScriptCommand(
     const base = `node "${normScript.replace(/"/g, '\\"')}"`;
     return cleanFlags ? `${base} ${cleanFlags}` : base;
   }
-  const escapedExec = String(execPath || 'node').replace(/"/g, '\\"');
+  const rawExec = String(execPath || 'node');
+  const escapedExec = rawExec.replace(/"/g, '\\"');
   const escapedScript = normScript.replace(/"/g, '\\"');
-  const base = `"${escapedExec}" "${escapedScript}"`;
+  // Electron host binaries (e.g. "Antigravity Helper") need this env flag to
+  // run as Node; a real node executable ignores it.
+  const runAsNode = !/^node(?:\.exe)?$/i.test(basename(rawExec));
+  const base = `${runAsNode ? 'ELECTRON_RUN_AS_NODE=1 ' : ''}"${escapedExec}" "${escapedScript}"`;
   return cleanFlags ? `${base} ${cleanFlags}` : base;
 }
 
@@ -293,6 +297,85 @@ export function getCliStatusLineRuntimeStatus({
     preservedCustom,
     managedFlags,
   };
+}
+
+// 只检查托管命令实际指向的文件，不能用当前插件目录的同名脚本替代已迁移的目标。
+function cliManagedScriptExists(command, configPath) {
+  try {
+    const args = command.trim().replace(/^(?:"[^"]+"|'[^']+'|\S+)\s+/, '');
+    const fileUrl = args.match(/^--input-type=module\s+-e\s+import\(['"](file:\/\/[^'"]+)['"]\)/i)?.[1];
+    const script = fileUrl || args.match(/^["']?(.+?\.mjs)(?:#autorun)?["']?(?:\s|$)/i)?.[1];
+    if (!script) return false;
+    const target = fileUrl
+      ? fileURLToPath(fileUrl)
+      : resolve(dirname(configPath), script.replace(/\\/g, '/'));
+    return statSync(target, { throwIfNoEntry: false })?.isFile() === true;
+  } catch {
+    return false;
+  }
+}
+
+/**
+ * 只读诊断 CLI 托管配置。仅返回状态和布尔值，不透出路径、命令、参数或解析错误原文。
+ *
+ * @param {{
+ *   cliDir: string,
+ *   filePath: string,
+ *   preferenceEnabled: boolean,
+ *   inspectEntry: (config: Record<string, any>) => { state: string, commands?: string[] },
+ * }} options
+ * @returns {{ state: string, enabled: boolean, scriptExists: boolean, preferenceEnabled: boolean, mismatch: boolean }}
+ */
+export function inspectManagedCliConfig({ cliDir, filePath, preferenceEnabled, inspectEntry }) {
+  function report(state, scriptExists = false) {
+    const enabled = state === 'managed' || state === 'managed_missing_script';
+    const known = !['missing_cli_dir', 'unreadable', 'invalid_json'].includes(state);
+    const mismatch = known && enabled !== preferenceEnabled;
+    return { state, enabled, scriptExists, preferenceEnabled, mismatch };
+  }
+
+  let config;
+  try {
+    if (!statSync(cliDir, { throwIfNoEntry: false })?.isDirectory()) return report('missing_cli_dir');
+    const raw = readFileSync(filePath, 'utf8').replace(/^\uFEFF/, '').trim();
+    if (!raw) return report('missing');
+    config = JSON.parse(raw);
+    if (!isCliStatusPlainObject(config)) return report('invalid_json');
+  } catch (err) {
+    if (err?.code === 'ENOENT') return report('missing');
+    return report(err instanceof SyntaxError ? 'invalid_json' : 'unreadable');
+  }
+
+  const { state, commands } = inspectEntry(config);
+  if (!commands) return report(state);
+  const scriptExists = commands.every((command) => cliManagedScriptExists(command, filePath));
+  return report(state === 'managed' && !scriptExists ? 'managed_missing_script' : state, scriptExists);
+}
+
+/**
+ * 只读诊断 CLI 状态栏托管命令及其与插件偏好的差异。
+ *
+ * @param {{ env?: Record<string, string|undefined>, homeDir?: string, preferenceEnabled?: boolean }} [options]
+ */
+export function inspectCliStatusLineDiagnostics({
+  env = process.env,
+  homeDir = homedir(),
+  preferenceEnabled,
+} = {}) {
+  const filePath = resolveCliSettingsPath(env, homeDir);
+  return inspectManagedCliConfig({
+    cliDir: dirname(filePath),
+    filePath,
+    preferenceEnabled: preferenceEnabled !== false,
+    inspectEntry({ statusLine }) {
+      if (statusLine == null) return { state: 'missing' };
+      if (!isCliStatusPlainObject(statusLine)) return { state: 'third_party' };
+      const command = typeof statusLine.command === 'string' ? statusLine.command.trim() : '';
+      if (!command) return { state: statusLine.enabled === false ? 'disabled' : 'missing' };
+      if (!isManagedCliStatusLineCommand(command)) return { state: 'third_party' };
+      return { state: statusLine.enabled === false ? 'disabled' : 'managed', commands: [command] };
+    },
+  });
 }
 
 /**

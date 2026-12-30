@@ -81,6 +81,7 @@ export const TopSessionHeader = defineComponent({
       searchable: true,
       searchThreshold: 6,
       searchPlaceholder: t('header.searchSessionPlaceholder'),
+      virtualize: true,
       options: [{ value: '', label: t('header.followLatest') }],
       onUpdateModelValue: (nextConvId) => {
         uiStore.setState({ selectedAgentScope: 'all', ctxInspectorAgentId: 'auto' });
@@ -180,6 +181,50 @@ export const TopSessionHeader = defineComponent({
     let lastActiveCascadeId = '';
     let lastAppliedHostChildRouteId = '';
     let preChildCtxInspectorAgentId = '';
+    let cachedStaticConvsRef = null;
+    let cachedStaticConvsLocale = '';
+    let cachedStaticConvOptions = [];
+    let cachedStaticConvIdSet = new Set();
+    let convOptionLocale = '';
+    let convOptionByObj = new WeakMap();
+
+    function getCachedStaticConvOptions(convs, locale) {
+      if (convs === cachedStaticConvsRef && locale === cachedStaticConvsLocale) {
+        return { staticOptions: cachedStaticConvOptions, idSet: cachedStaticConvIdSet };
+      }
+      if (locale !== convOptionLocale) {
+        convOptionLocale = locale;
+        convOptionByObj = new WeakMap();
+      }
+      const staticOptions = new Array(convs.length);
+      const idSet = new Set();
+      for (let i = 0; i < convs.length; i += 1) {
+        const c = convs[i];
+        if (c?.cascadeId) idSet.add(c.cascadeId);
+        let opt = c && typeof c === 'object' ? convOptionByObj.get(c) : null;
+        if (!opt) {
+          const rawTitle = c.title || c.cascadeId.slice(0, 8);
+          const cleanLabel = compactInlineUuids(rawTitle);
+          const wsName = String(c?.workspaceName || '').trim();
+          const optTitle = formatConvOptionTitle(c);
+          opt = {
+            value: c.cascadeId,
+            label: cleanLabel,
+            meta: formatCompactConvStepsMeta(c),
+            dimMeta: resolveConvTotalSteps(c) === 0,
+            searchText: `${rawTitle} ${wsName} ${c.workspacePath || ''} ${c.swarmTitle || ''}`,
+            ...(optTitle ? { title: optTitle } : {}),
+          };
+          if (c && typeof c === 'object') convOptionByObj.set(c, opt);
+        }
+        staticOptions[i] = opt;
+      }
+      cachedStaticConvsRef = convs;
+      cachedStaticConvsLocale = locale;
+      cachedStaticConvOptions = staticOptions;
+      cachedStaticConvIdSet = idSet;
+      return { staticOptions, idSet };
+    }
 
     function syncSessionScopeOnCascadeChange(telemetry, telSlice = telemetryStore.getState()) {
       const currentCascadeId = telemetry?.activeConversation?.cascadeId || '';
@@ -292,31 +337,18 @@ export const TopSessionHeader = defineComponent({
         ? t('header.followCurrentWindow')
         : t('header.followLatest');
 
-      const options = [
-        {
-          value: '',
-          label: defaultMenuLabel,
-          shortLabel: defaultTriggerLabel,
-          meta: t('header.autoFollowBadge'),
-          dividerAfter: convs.length > 0 || Boolean(lockedId),
-          ...(hostMatchedConv?.swarmTitle ? { title: hostMatchedConv.swarmTitle } : {}),
-        },
-        ...convs.map((c) => {
-          const rawTitle = c.title || c.cascadeId.slice(0, 8);
-          const cleanLabel = compactInlineUuids(rawTitle);
-          const wsName = String(c?.workspaceName || '').trim();
-          const optTitle = formatConvOptionTitle(c);
-          return {
-            value: c.cascadeId,
-            label: cleanLabel,
-            meta: formatCompactConvStepsMeta(c),
-            dimMeta: resolveConvTotalSteps(c) === 0,
-            searchText: `${rawTitle} ${wsName} ${c.workspacePath || ''} ${c.swarmTitle || ''}`,
-            ...(optTitle ? { title: optTitle } : {}),
-          };
-        }),
-      ];
-      if (lockedId && !convs.some((c) => c.cascadeId === lockedId)) {
+      const locale = i18nStore.getState().locale || 'zh-CN';
+      const { staticOptions, idSet: convIdSet } = getCachedStaticConvOptions(convs, locale);
+      const defaultOpt = {
+        value: '',
+        label: defaultMenuLabel,
+        shortLabel: defaultTriggerLabel,
+        meta: t('header.autoFollowBadge'),
+        dividerAfter: convs.length > 0 || Boolean(lockedId),
+        ...(hostMatchedConv?.swarmTitle ? { title: hostMatchedConv.swarmTitle } : {}),
+      };
+      let options;
+      if (lockedId && !convIdSet.has(lockedId)) {
         const isLoadedLocked = actConv?.cascadeId === lockedId;
         const rawLockedTitle =
           isLoadedLocked && actConv?.title
@@ -325,12 +357,15 @@ export const TopSessionHeader = defineComponent({
         const lockedLabel = compactInlineUuids(rawLockedTitle);
         const lockedWs = isLoadedLocked ? String(actConv?.workspaceName || '').trim() : '';
         const lockedMeta = isLoadedLocked ? formatCompactConvStepsMeta(actConv) : t('header.lockedMeta');
-        options.splice(1, 0, {
+        const lockedOpt = {
           value: lockedId,
           label: lockedLabel,
           meta: lockedMeta,
           searchText: `${rawLockedTitle} ${lockedWs}`,
-        });
+        };
+        options = [defaultOpt, lockedOpt, ...staticOptions];
+      } else {
+        options = [defaultOpt, ...staticOptions];
       }
       convSelect.setProps({
         modelValue: telSt.selectedConversationId,

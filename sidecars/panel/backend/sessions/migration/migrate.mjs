@@ -42,7 +42,11 @@ import {
   rmSync,
 } from 'node:fs';
 import { detectRunningClients } from '../storage/processes.mjs';
-import { expandStoreCascadeTargets } from '../cleanup/family.mjs';
+import {
+  buildStoreCascadeGraph,
+  expandStoreCascadeTargets,
+  invalidateCascadeGraphIds,
+} from '../cleanup/family.mjs';
 import { getLocalTrajectoryCacheStore } from '../../storage/cache/local-store.mjs';
 import { hasBuiltinNodeSqlite, normalizeSqliteIsoTime } from '../../storage/sqlite/client.mjs';
 import { join } from 'node:path';
@@ -65,6 +69,43 @@ import { randomUUID } from 'node:crypto';
 import { recordMigrationProtectionLink } from '../storage/artifacts.mjs';
 
 const MIGRATOR_MAX_BATCH_SIZE = 50;
+const MIGRATOR_PATH_ERROR_CODES = new Set([
+  'invalid_root',
+  'symlink_not_allowed',
+  'root_not_directory',
+  'root_missing',
+  'invalid_path_segment',
+  'path_escape',
+  'lstat_failed',
+  'not_a_regular_file',
+]);
+const MIGRATOR_WARNING_CODES = [
+  'summary_backup_failed',
+  'source_summary_cleanup_failed',
+  'source_proto_cleanup_failed',
+  'source_last_conversations_cleanup_failed',
+  'source_metadata_cache_cleanup_failed',
+  'source_history_cleanup_failed',
+  'ledger_rekey_failed',
+];
+
+function migratorBatchFailure(status, errorCode, error) {
+  return { ok: false, status, error: error || errorCode, errorCode, results: [], migrated: [], failed: [] };
+}
+
+function migratorItemFailure(sourceCascadeId, errorCode, error) {
+  return { ok: false, sourceCascadeId, error: error || errorCode, errorCode };
+}
+
+function migratorSourcePathFailure(sourceCascadeId, error) {
+  const errorCode = MIGRATOR_PATH_ERROR_CODES.has(error) ? error : 'unsafe_source_path';
+  return migratorItemFailure(sourceCascadeId, errorCode, error);
+}
+
+function migratorWarningCode(warning) {
+  return MIGRATOR_WARNING_CODES.find((code) => warning.startsWith(`${code}:`)) || 'migrate_failed';
+}
+
 /**
  * 将用户选定的单条或多条会话按选定模式（默认 `move` 完整迁移，可选 `clone` 新 UUID 克隆）迁移到目标端目录。
  *
@@ -85,14 +126,14 @@ const MIGRATOR_MAX_BATCH_SIZE = 50;
  */
 export function migrateSessions(params = {}, options = {}) {
   if (!hasBuiltinNodeSqlite()) {
-    return { ok: false, status: 503, error: 'sqlite_unavailable', results: [] };
+    return migratorBatchFailure(503, 'sqlite_unavailable');
   }
 
   const mode = String(params.mode || '').trim().toLowerCase() === 'clone' ? 'clone' : 'move';
   const srcDef = getSessionClientDef(params.sourceClient);
   const dstDef = getSessionClientDef(params.targetClient);
   if (!srcDef || !dstDef || srcDef.id === dstDef.id || !dstDef.allowTarget) {
-    return { ok: false, status: 400, error: 'invalid_client_direction', results: [] };
+    return migratorBatchFailure(400, 'invalid_client_direction');
   }
 
   const rawIds = Array.isArray(params.cascadeIds) ? params.cascadeIds : [];
@@ -106,7 +147,7 @@ export function migrateSessions(params = {}, options = {}) {
     if (uniqueIds.length >= MIGRATOR_MAX_BATCH_SIZE) break;
   }
   if (uniqueIds.length === 0) {
-    return { ok: false, status: 400, error: 'no_sessions_selected', results: [] };
+    return migratorBatchFailure(400, 'no_sessions_selected');
   }
 
   const geminiDir = resolveGeminiDir(options.geminiDir);
@@ -118,7 +159,7 @@ export function migrateSessions(params = {}, options = {}) {
   const dstSumDbPath = join(dstRoot, 'conversation_summaries.db');
 
   if (!existsSync(srcConvDir) || !existsSync(dstRoot) || !existsSync(dstSumDbPath)) {
-    return { ok: false, status: 400, error: 'client_storage_missing', results: [] };
+    return migratorBatchFailure(400, 'client_storage_missing');
   }
 
   // 移动模式进程守卫：真实本机目录或显式传入进程探测配置时，禁止从正在运行的源端直接拆走会话
@@ -131,13 +172,13 @@ export function migrateSessions(params = {}, options = {}) {
   if (mode === 'move' && shouldCheckProcesses) {
     const runningClients = detectRunningClients(options);
     if (runningClients.checked && runningClients[srcDef.id]) {
-      return { ok: false, status: 409, error: 'source_locked', results: [] };
+      return migratorBatchFailure(409, 'source_locked');
     }
     if (
       !runningClients.checked &&
       (options.runningClientsOverride || options.enforceRunningClients === true)
     ) {
-      return { ok: false, status: 409, error: 'process_check_failed', results: [] };
+      return migratorBatchFailure(409, 'process_check_failed');
     }
   }
 
@@ -152,12 +193,9 @@ export function migrateSessions(params = {}, options = {}) {
     while (releaseLocks.length > 0) {
       releaseLocks.pop()?.();
     }
-    return {
-      ok: false,
-      status: 409,
-      error: lockErr?.code === 'STORE_LOCKED' ? 'store_locked' : lockErr?.message || 'store_locked',
-      results: [],
-    };
+    const error = lockErr?.code === 'STORE_LOCKED' ? 'store_locked' : lockErr?.message || 'store_locked';
+    const errorCode = error.startsWith('store_lock_unsafe:') ? 'store_lock_unsafe' : 'store_locked';
+    return migratorBatchFailure(409, errorCode, error);
   }
 
   try {
@@ -218,26 +256,28 @@ export function migrateSessions(params = {}, options = {}) {
   const pendingSummaryInserts = [];
   const baseNowMs = Date.now();
   const batchStamp = new Date(baseNowMs).toISOString().replace(/[:.]/g, '-');
+  const srcCascadeGraph =
+    mode === 'move' && uniqueIds.length > 0 ? buildStoreCascadeGraph(srcRoot) : null;
 
   for (let i = 0; i < uniqueIds.length; i += 1) {
     const srcCid = uniqueIds[i];
     const srcDbCheck = resolveNoFollowFile(srcRoot, ['conversations', `${srcCid}.db`]);
     if (!srcDbCheck.ok) {
-      results.push({ ok: false, sourceCascadeId: srcCid, error: srcDbCheck.error || 'unsafe_source_path' });
+      results.push(migratorSourcePathFailure(srcCid, srcDbCheck.error));
       continue;
     }
     if (!srcDbCheck.exists) {
-      results.push({ ok: false, sourceCascadeId: srcCid, error: 'source_not_found' });
+      results.push(migratorItemFailure(srcCid, 'source_not_found'));
       continue;
     }
     const srcAnnCheck = resolveNoFollowFile(srcRoot, ['annotations', `${srcCid}.pbtxt`]);
     if (!srcAnnCheck.ok) {
-      results.push({ ok: false, sourceCascadeId: srcCid, error: srcAnnCheck.error || 'unsafe_source_path' });
+      results.push(migratorSourcePathFailure(srcCid, srcAnnCheck.error));
       continue;
     }
     const srcBrainCheck = resolveNoFollowPath(srcRoot, ['brain', srcCid]);
     if (!srcBrainCheck.ok) {
-      results.push({ ok: false, sourceCascadeId: srcCid, error: srcBrainCheck.error || 'unsafe_source_path' });
+      results.push(migratorSourcePathFailure(srcCid, srcBrainCheck.error));
       continue;
     }
     const srcDbPath = srcDbCheck.path;
@@ -252,7 +292,7 @@ export function migrateSessions(params = {}, options = {}) {
         (rawStatus === 'CASCADE_RUN_STATUS_RUNNING' ||
           (notFullyIdle && rawStatus !== 'CASCADE_RUN_STATUS_IDLE')));
     if (isRunning) {
-      results.push({ ok: false, sourceCascadeId: srcCid, error: 'session_running' });
+      results.push(migratorItemFailure(srcCid, 'session_running'));
       continue;
     }
 
@@ -261,7 +301,7 @@ export function migrateSessions(params = {}, options = {}) {
       needPromptTitle: !annTitle && !srcSummary?.title && !srcSummary?.preview,
     });
     if (isSummarySubagent(srcSummary) || isDbLightSubagent(dbLight)) {
-      results.push({ ok: false, sourceCascadeId: srcCid, error: 'non_root_session' });
+      results.push(migratorItemFailure(srcCid, 'non_root_session'));
       continue;
     }
     const stepCount = Math.max(
@@ -269,7 +309,7 @@ export function migrateSessions(params = {}, options = {}) {
       Number(srcSummary?.step_count ?? dbLight?.stepCount ?? 0)
     );
     if (stepCount === 0) {
-      results.push({ ok: false, sourceCascadeId: srcCid, error: 'empty_session' });
+      results.push(migratorItemFailure(srcCid, 'empty_session'));
       continue;
     }
 
@@ -313,7 +353,7 @@ export function migrateSessions(params = {}, options = {}) {
       mode === 'move' ? join(archiveSrcDir, `${srcCid}_${batchStamp}.db`) : '';
     const cascadeSubagentIds =
       mode === 'move'
-        ? expandStoreCascadeTargets(srcRoot, new Set([srcCid])).cascadeSubagentIds
+        ? expandStoreCascadeTargets(srcRoot, new Set([srcCid]), srcCascadeGraph).cascadeSubagentIds
         : [];
 
     try {
@@ -352,6 +392,7 @@ export function migrateSessions(params = {}, options = {}) {
       if (mode === 'move') {
         try {
           migratorRemoveMovedSourceArtifacts({ srcDbPath, srcRoot, srcCid, srcAnnCheck });
+          invalidateCascadeGraphIds(srcCascadeGraph, [srcCid]);
         } catch (unlinkErr) {
           migratorCleanupTargetArtifacts({
             dstDbPath,
@@ -366,13 +407,11 @@ export function migrateSessions(params = {}, options = {}) {
               // ignore
             }
           }
-          results.push({
-            ok: false,
-            sourceCascadeId: srcCid,
-            error: migratorIsFileLockError(unlinkErr)
-              ? 'source_locked'
-              : unlinkErr?.message || 'source_remove_failed',
-          });
+          results.push(
+            migratorIsFileLockError(unlinkErr)
+              ? migratorItemFailure(srcCid, 'source_locked')
+              : migratorItemFailure(srcCid, 'source_remove_failed', unlinkErr?.message)
+          );
           continue;
         }
       }
@@ -441,11 +480,7 @@ export function migrateSessions(params = {}, options = {}) {
         dstBrainDir,
         removeBrain: !dstBrainExistedBefore,
       });
-      results.push({
-        ok: false,
-        sourceCascadeId: srcCid,
-        error: err?.message || 'migrate_failed',
-      });
+      results.push(migratorItemFailure(srcCid, 'migrate_failed', err?.message));
     }
   }
 
@@ -525,32 +560,31 @@ export function migrateSessions(params = {}, options = {}) {
             // 忽略恢复异常（归档备份仍保留在 backupDir）
           }
         }
-        results.push({
-          ok: false,
-          sourceCascadeId: item.srcCid,
-          error: sumErr?.message || 'summary_write_failed',
-        });
+        results.push(migratorItemFailure(item.srcCid, 'summary_write_failed', sumErr?.message));
       }
     }
   }
 
-  const migratedCount = results.filter((r) => r.ok).length;
-  const failedCount = results.length - migratedCount;
-  const firstError = migratedCount === 0 ? results.find((r) => !r.ok)?.error || 'migrate_failed' : '';
+    const migrated = results.filter((r) => r.ok);
+    const failed = results.filter((r) => !r.ok);
+    const migratedCount = migrated.length;
+    const firstFailure = migratedCount === 0 ? failed[0] : null;
     return {
       ok: migratedCount > 0,
       status: migratedCount > 0 ? 200 : 400,
-      ...(firstError ? { error: firstError } : {}),
+      ...(firstFailure ? { error: firstFailure.error, errorCode: firstFailure.errorCode } : {}),
       mode,
       sourceClient: srcDef.id,
       targetClient: dstDef.id,
       targetProjectId: resolvedProjectId,
       migratedCount,
-      failedCount,
+      failedCount: failed.length,
       backupPath,
-      ...(warnings.length > 0 ? { warnings } : {}),
+      ...(warnings.length > 0 ? { warnings, warningCodes: warnings.map(migratorWarningCode) } : {}),
       needsWindowReload: dstDef.id === 'desktop' && migratedCount > 0,
       results,
+      migrated,
+      failed,
     };
   } finally {
     while (releaseLocks.length > 0) {

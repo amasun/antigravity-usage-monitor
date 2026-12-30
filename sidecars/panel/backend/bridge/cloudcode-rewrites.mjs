@@ -3,10 +3,22 @@
  */
 
 import { createHash } from 'node:crypto';
+import { dirname, join } from 'node:path';
 import {
   countDeveloperExperimentOverrides,
   normalizeDeveloperExperimentOverrides,
 } from '../settings/schema.mjs';
+import {
+  CC_UPLOAD_STEP_MAX_SPAN_MS,
+  buildUploadProgressLiveActivity,
+  ccUploadCanOverlayActivity,
+  ccUploadCloneActiveConversationWithOverlays,
+  correlateUploadsToSteps,
+  createCloudCodeUploadTracker,
+  formatCloudCodeUploadBytes,
+  isAuxiliarySafetyMonitorUpload,
+  toLatestUploadView,
+} from './cloudcode-upload-tracker.mjs';
 
 const CC_PROXY_CHECKPOINTER_KEY = 'CASCADE_USE_EXPERIMENT_CHECKPOINTER';
 const CC_PROXY_CHECKPOINTER_PREFIX = `${CC_PROXY_CHECKPOINTER_KEY}/`;
@@ -614,3 +626,468 @@ export function decompressCcProxyBody(zlib, buf, encoding) {
   if (enc.includes('br')) return zlib.brotliDecompressSync(buf);
   return buf;
 }
+
+const CC_UPLOAD_HISTORY_MAX_ITEMS = 200;
+const CC_UPLOAD_HISTORY_MAX_AGE_MS = 7 * 24 * 60 * 60 * 1000;
+const CC_UPLOAD_HISTORY_FILENAME = 'cloudcode-upload-history.json';
+
+export function resolveCloudCodeUploadHistoryPath(stateFilePath) {
+  const raw = String(stateFilePath || '').trim();
+  if (!raw) return '';
+  return join(dirname(raw), CC_UPLOAD_HISTORY_FILENAME);
+}
+
+export function sanitizePersistedUploadHistory(
+  raw,
+  {
+    maxItems = CC_UPLOAD_HISTORY_MAX_ITEMS,
+    maxAgeMs = CC_UPLOAD_HISTORY_MAX_AGE_MS,
+    nowMs = Date.now(),
+  } = {}
+) {
+  const list = Array.isArray(raw) ? raw : Array.isArray(raw?.records) ? raw.records : [];
+  if (list.length === 0) return [];
+  const limit = Math.max(1, Math.floor(Number(maxItems || CC_UPLOAD_HISTORY_MAX_ITEMS)));
+  const minTs = nowMs - Math.max(60_000, Number(maxAgeMs || CC_UPLOAD_HISTORY_MAX_AGE_MS));
+  const maxTs = nowMs + 60_000;
+  const dedup = new Map();
+  for (let i = 0; i < list.length; i += 1) {
+    const rec = list[i];
+    if (!rec || typeof rec !== 'object') continue;
+    const totalBytes = Math.floor(Number(rec.totalBytes || rec.uploadedBytes || 0));
+    const startedAtMs = Math.floor(Number(rec.startedAtMs || 0));
+    if (!(totalBytes > 0) || !(startedAtMs > 0)) continue;
+    if (startedAtMs < minTs || startedAtMs > maxTs) continue;
+    const id = String(rec.id || '').trim().slice(0, 64) || `up_${startedAtMs}_${totalBytes}`;
+    const endpoint = String(rec.endpoint || 'streamGenerateContent').trim().slice(0, 64);
+    const uploadDoneAtMs = Math.max(startedAtMs, Math.floor(Number(rec.uploadDoneAtMs || startedAtMs)));
+    const completedAtMs = Math.max(uploadDoneAtMs, Math.floor(Number(rec.completedAtMs || uploadDoneAtMs)));
+    const durationMs = Math.max(0, Math.floor(Number(rec.durationMs || 0)));
+    const speedBytesPerSec = Math.max(0, Math.round(Number(rec.speedBytesPerSec || 0)));
+    const model = String(rec.model || '').trim().toLowerCase().slice(0, 96);
+    const cascadeId = String(rec.cascadeId || '').trim().toLowerCase().slice(0, 64);
+    const cascadeIdExplicit = Boolean(cascadeId && rec.cascadeIdExplicit === true);
+    dedup.set(id, {
+      id,
+      endpoint,
+      phase: 'done',
+      uploadedBytes: totalBytes,
+      totalBytes,
+      percent: 100,
+      speedBytesPerSec,
+      durationMs,
+      startedAtMs,
+      uploadDoneAtMs,
+      completedAtMs,
+      ...(model ? { model } : {}),
+      ...(cascadeId ? { cascadeId, cascadeIdExplicit } : {}),
+    });
+  }
+  const normalized = Array.from(dedup.values()).sort((a, b) => a.startedAtMs - b.startedAtMs);
+  return normalized.length > limit ? normalized.slice(normalized.length - limit) : normalized;
+}
+
+export function loadPersistedUploadHistory(filePath, loadJsonFn, opts = {}) {
+  if (!filePath || typeof loadJsonFn !== 'function') return [];
+  try {
+    return sanitizePersistedUploadHistory(loadJsonFn(filePath, null), opts);
+  } catch {
+    return [];
+  }
+}
+
+export function savePersistedUploadHistory(filePath, records, saveJsonFn, opts = {}) {
+  if (!filePath || typeof saveJsonFn !== 'function') return false;
+  try {
+    const nowMs = Number(opts.nowMs || Date.now());
+    const clean = sanitizePersistedUploadHistory(records, { ...opts, nowMs });
+    saveJsonFn(filePath, { version: 1, updatedAtMs: nowMs, records: clean });
+    return true;
+  } catch {
+    return false;
+  }
+}
+
+export function createUploadHistoryPersister({
+  stateFilePath = '',
+  loadJsonFn = null,
+  saveJsonFn = null,
+  debounceMs = 1500,
+} = {}) {
+  const filePath = resolveCloudCodeUploadHistoryPath(stateFilePath);
+  let timer = null;
+  let dirty = false;
+  let getRecordsFn = () => [];
+  const flush = () => {
+    if (timer) {
+      clearTimeout(timer);
+      timer = null;
+    }
+    if (!dirty || !filePath) return false;
+    dirty = false;
+    return savePersistedUploadHistory(filePath, getRecordsFn(), saveJsonFn);
+  };
+  const schedule = () => {
+    if (!filePath) return;
+    dirty = true;
+    if (timer) return;
+    timer = setTimeout(() => {
+      timer = null;
+      flush();
+    }, debounceMs);
+    timer?.unref?.();
+  };
+  return {
+    filePath,
+    loadInitial: () => loadPersistedUploadHistory(filePath, loadJsonFn),
+    bindGetter: (fn) => {
+      if (typeof fn === 'function') getRecordsFn = fn;
+    },
+    schedule,
+    flush,
+  };
+}
+
+const CC_UPLOAD_RECENT_UNBOUND_TTL_MS = 10 * 60_000;
+
+export function applyActiveUploadsToRunningViews(
+  runningConversations,
+  activeUploadsOrHistory,
+  activeConversation = null
+) {
+  const isHistoryObj =
+    activeUploadsOrHistory &&
+    typeof activeUploadsOrHistory === 'object' &&
+    !Array.isArray(activeUploadsOrHistory);
+  const activeUploads = isHistoryObj
+    ? Array.isArray(activeUploadsOrHistory.active)
+      ? activeUploadsOrHistory.active
+      : []
+    : Array.isArray(activeUploadsOrHistory)
+      ? activeUploadsOrHistory
+      : [];
+  const recentUploads = isHistoryObj && Array.isArray(activeUploadsOrHistory.recent)
+    ? activeUploadsOrHistory.recent
+    : [];
+  const bindCascadeId =
+    isHistoryObj && typeof activeUploadsOrHistory.bindCascadeId === 'function'
+      ? activeUploadsOrHistory.bindCascadeId
+      : null;
+
+  if (activeUploads.length === 0 && recentUploads.length === 0) {
+    return activeConversation;
+  }
+
+  const nowMs = Date.now();
+  const targets = [];
+  const targetsByLower = new Map();
+  const knownConversationIds = new Set();
+  const registerKnownId = (rawId) => {
+    const lower = String(rawId || '').trim().toLowerCase();
+    if (lower) knownConversationIds.add(lower);
+    return lower;
+  };
+  if (activeConversation && typeof activeConversation === 'object') {
+    registerKnownId(activeConversation.cascadeId);
+    for (const ag of activeConversation.agents || []) registerKnownId(ag?.cascadeId);
+  }
+
+  const overlaidByCidLower = new Map();
+  const latestUploadByCidLower = new Map();
+  const runningList = Array.isArray(runningConversations) ? runningConversations : [];
+  for (const conv of runningList) {
+    if (!conv) continue;
+    const cidLower = registerKnownId(conv.cascadeId);
+    if (conv.isMainRunning) {
+      const target = {
+        cidLower,
+        model: String(conv.model || '').trim().toLowerCase(),
+        isSelected: Boolean(conv.isCurrentSelected),
+        lastModifiedMs: Number(conv.lastModifiedMs || 0),
+        getAct: () => conv.mainActivity,
+        setAct: (next) => {
+          conv.mainActivity = next;
+          if (cidLower) overlaidByCidLower.set(cidLower, next);
+        },
+        setLatestUpload: (uView) => {
+          if (!uView) return;
+          conv.latestUpload = uView;
+          target.currentUpload = uView;
+          if (cidLower) latestUploadByCidLower.set(cidLower, uView);
+        },
+        matched: false,
+        hasUpload: false,
+        hasActiveUpload: false,
+        currentUpload: null,
+      };
+      targets.push(target);
+      if (cidLower) targetsByLower.set(cidLower, target);
+    }
+    for (const sub of conv.subagents || []) {
+      if (!sub) continue;
+      const subLower = registerKnownId(sub.cascadeId);
+      if (!sub.isRunning) continue;
+      const target = {
+        cidLower: subLower,
+        model: String(sub.model || '').trim().toLowerCase(),
+        isSelected: false,
+        lastModifiedMs: Number(sub.lastModifiedMs || 0),
+        getAct: () => sub.liveActivity,
+        setAct: (next) => {
+          sub.liveActivity = next;
+          if (subLower) overlaidByCidLower.set(subLower, next);
+        },
+        setLatestUpload: (uView) => {
+          if (!uView) return;
+          sub.latestUpload = uView;
+          target.currentUpload = uView;
+          if (subLower) latestUploadByCidLower.set(subLower, uView);
+        },
+        matched: false,
+        hasUpload: false,
+        hasActiveUpload: false,
+        currentUpload: null,
+      };
+      targets.push(target);
+      if (subLower) targetsByLower.set(subLower, target);
+    }
+  }
+
+  for (let i = 0; i < recentUploads.length; i += 1) {
+    const rec = recentUploads[i];
+    const cidLower = String(rec?.cascadeId || '').trim().toLowerCase();
+    if (!cidLower) continue;
+    const view = toLatestUploadView(rec, nowMs);
+    if (!view) continue;
+    const prev = latestUploadByCidLower.get(cidLower);
+    if (!prev || view.startedAtMs >= prev.startedAtMs) {
+      latestUploadByCidLower.set(cidLower, view);
+    }
+  }
+
+  const remainingUploads = [];
+  for (const upload of activeUploads) {
+    const cidLower = String(upload?.cascadeId || '').trim().toLowerCase();
+    const uView = toLatestUploadView(upload, nowMs);
+    if (cidLower && uView) {
+      latestUploadByCidLower.set(cidLower, uView);
+    }
+    const exact = cidLower ? targetsByLower.get(cidLower) : null;
+    if (exact) {
+      if (uView) {
+        exact.setLatestUpload(uView);
+        exact.hasUpload = true;
+        exact.hasActiveUpload = true;
+      }
+      if (!exact.matched && ccUploadCanOverlayActivity(exact.getAct())) {
+        exact.matched = true;
+        exact.setAct(buildUploadProgressLiveActivity(upload, exact.getAct()));
+      }
+      continue;
+    }
+    if (cidLower && knownConversationIds.has(cidLower)) continue;
+    remainingUploads.push(upload);
+  }
+
+  if (remainingUploads.length > 0 && targets.length > 0) {
+    const eligibleTargets = targets
+      .filter((t) => !t.matched && ccUploadCanOverlayActivity(t.getAct()))
+      .sort((a, b) => {
+        const aWait = String(a.getAct()?.signature || '').startsWith('waiting-ttft:') ? 0 : 1;
+        const bWait = String(b.getAct()?.signature || '').startsWith('waiting-ttft:') ? 0 : 1;
+        if (aWait !== bWait) return aWait - bWait;
+        if (a.isSelected !== b.isSelected) return a.isSelected ? -1 : 1;
+        return b.lastModifiedMs - a.lastModifiedMs;
+      });
+    const pairCount = Math.min(remainingUploads.length, eligibleTargets.length);
+    for (let i = 0; i < pairCount; i += 1) {
+      const target = eligibleTargets[i];
+      const up = remainingUploads[i];
+      target.matched = true;
+      target.setAct(buildUploadProgressLiveActivity(up, target.getAct()));
+      if (target.cidLower && up?.id) bindCascadeId?.(up.id, target.cidLower);
+      const uView = toLatestUploadView(up, nowMs);
+      if (uView) {
+        target.setLatestUpload(uView);
+        target.hasUpload = true;
+        target.hasActiveUpload = true;
+      }
+    }
+    if (pairCount < remainingUploads.length) {
+      const fallbackActiveTargets = targets
+        .filter((t) => !t.hasActiveUpload)
+        .sort((a, b) => {
+          if (a.isSelected !== b.isSelected) return a.isSelected ? -1 : 1;
+          return b.lastModifiedMs - a.lastModifiedMs;
+        });
+      const extraPairs = Math.min(remainingUploads.length - pairCount, fallbackActiveTargets.length);
+      for (let i = 0; i < extraPairs; i += 1) {
+        const target = fallbackActiveTargets[i];
+        const up = remainingUploads[pairCount + i];
+        if (target.cidLower && up?.id) bindCascadeId?.(up.id, target.cidLower);
+        const uView = toLatestUploadView(up, nowMs);
+        if (uView) {
+          target.setLatestUpload(uView);
+          target.hasUpload = true;
+          target.hasActiveUpload = true;
+        }
+      }
+    }
+  }
+
+  for (const target of targets) {
+    if (target.hasUpload || !target.cidLower) continue;
+    const knownView = latestUploadByCidLower.get(target.cidLower);
+    if (knownView) {
+      target.setLatestUpload(knownView);
+      target.hasUpload = true;
+    }
+  }
+
+  const unboundFreshRecent = [];
+  for (let i = recentUploads.length - 1; i >= 0; i -= 1) {
+    const rec = recentUploads[i];
+    if (!rec || rec.cascadeId) continue;
+    const completedAt = Number(rec.completedAtMs || rec.startedAtMs || 0);
+    if (completedAt > 0 && nowMs - completedAt <= CC_UPLOAD_RECENT_UNBOUND_TTL_MS) {
+      unboundFreshRecent.push(rec);
+    }
+  }
+  const consumedUnboundIds = new Set();
+  if (unboundFreshRecent.length > 0 && targets.length > 0) {
+    const boundTargetsThisPass = new Set();
+    for (let uIdx = 0; uIdx < unboundFreshRecent.length; uIdx += 1) {
+      const rec = unboundFreshRecent[uIdx];
+      const uStart = Number(rec.startedAtMs || 0);
+      const uDone = Number(rec.completedAtMs || uStart);
+      const recModel = String(rec.model || '').trim().toLowerCase();
+      const candidates = targets.filter((t) => {
+        if (t.hasActiveUpload || boundTargetsThisPass.has(t)) return false;
+        if (recModel && t.model && recModel.includes('flash-lite') && !t.model.includes('flash-lite')) {
+          return false;
+        }
+        const prevStart = Number(t.currentUpload?.startedAtMs || 0);
+        if (t.currentUpload && !(uStart > prevStart)) return false;
+        const refTs = Math.max(Number(t.getAct?.()?.startedAtMs || 0), t.lastModifiedMs);
+        if (refTs > 0 && Math.min(Math.abs(uStart - refTs), Math.abs(uDone - refTs)) > CC_UPLOAD_STEP_MAX_SPAN_MS) {
+          return false;
+        }
+        return true;
+      });
+      if (candidates.length === 0) continue;
+      candidates.sort((a, b) => {
+        if (recModel) {
+          const aMatch = a.model && (a.model === recModel || a.model.includes(recModel) || recModel.includes(a.model)) ? 0 : 1;
+          const bMatch = b.model && (b.model === recModel || b.model.includes(recModel) || recModel.includes(b.model)) ? 0 : 1;
+          if (aMatch !== bMatch) return aMatch - bMatch;
+        }
+        const aRef = Math.max(Number(a.getAct?.()?.startedAtMs || 0), a.lastModifiedMs);
+        const bRef = Math.max(Number(b.getAct?.()?.startedAtMs || 0), b.lastModifiedMs);
+        const aDist = aRef > 0 ? Math.min(Math.abs(uStart - aRef), Math.abs(uDone - aRef)) : Number.MAX_SAFE_INTEGER;
+        const bDist = bRef > 0 ? Math.min(Math.abs(uStart - bRef), Math.abs(uDone - bRef)) : Number.MAX_SAFE_INTEGER;
+        if (Math.abs(aDist - bDist) > 3000) return aDist - bDist;
+        const aMissing = a.currentUpload ? 1 : 0;
+        const bMissing = b.currentUpload ? 1 : 0;
+        if (aMissing !== bMissing) return aMissing - bMissing;
+        if (a.isSelected !== b.isSelected) return a.isSelected ? -1 : 1;
+        return b.lastModifiedMs - a.lastModifiedMs;
+      });
+      const chosen = candidates[0];
+      const uView = toLatestUploadView(rec, nowMs);
+      if (uView) {
+        if (chosen.cidLower && rec.id) {
+          bindCascadeId?.(rec.id, chosen.cidLower);
+          consumedUnboundIds.add(rec.id);
+        }
+        chosen.setLatestUpload(uView);
+        chosen.hasUpload = true;
+        boundTargetsThisPass.add(chosen);
+      }
+    }
+  }
+
+  const allStepUploadCandidates = [
+    ...recentUploads,
+    ...activeUploads.filter((u) => Number(u?.totalBytes || 0) > 0),
+  ];
+  const matchedStepsMap = correlateUploadsToSteps(activeConversation, allStepUploadCandidates, bindCascadeId);
+
+  let fallbackActiveUpload = null;
+  const activeCidLower = String(activeConversation?.cascadeId || '').trim().toLowerCase();
+  const existingActiveUpload = activeCidLower ? latestUploadByCidLower.get(activeCidLower) : null;
+  const unconsumedUnbound = unboundFreshRecent.find((r) => !consumedUnboundIds.has(r.id));
+  if (activeConversation && unconsumedUnbound) {
+    const cand = unconsumedUnbound;
+    const candStart = Number(cand.startedAtMs || 0);
+    const existingStart = Number(existingActiveUpload?.startedAtMs || 0);
+    if (!existingActiveUpload || (existingActiveUpload.phase === 'done' && candStart > existingStart)) {
+      const newestStepTs = Number(activeConversation.recentSteps?.[0]?.createdAtMs || 0);
+      const convModTs = Number(activeConversation.lastModifiedMs || 0);
+      const refTs = Math.max(newestStepTs, convModTs);
+      if (activeConversation.isRunning || (refTs > 0 && Math.abs(candStart - refTs) <= 180_000)) {
+        fallbackActiveUpload = toLatestUploadView(cand, nowMs);
+        if (fallbackActiveUpload && activeCidLower && cand.id) {
+          bindCascadeId?.(cand.id, activeCidLower);
+          latestUploadByCidLower.set(activeCidLower, fallbackActiveUpload);
+        }
+      }
+    }
+  }
+
+  return ccUploadCloneActiveConversationWithOverlays(
+    activeConversation,
+    overlaidByCidLower,
+    latestUploadByCidLower,
+    matchedStepsMap,
+    fallbackActiveUpload
+  );
+}
+
+export function shouldReassertCloudCodeProxyLease({
+  lsSwitched = false,
+  hasServer = false,
+  lastSetUrlAtMs = 0,
+  lastProxyTrafficAtMs = 0,
+  lastProxyGenerateAtMs = 0,
+  runningConversations = null,
+  activeConversation = null,
+  nowMs = Date.now(),
+  minCooldownMs = 25_000,
+  bypassGraceMs = 8_000,
+  idleResyncMs = 180_000,
+  trafficSilenceMs = 60_000,
+} = {}) {
+  if (!lsSwitched || !hasServer || !(lastSetUrlAtMs > 0)) return false;
+  if (nowMs - lastSetUrlAtMs < minCooldownMs) return false;
+  let newestStepMs = Number(activeConversation?.recentSteps?.[0]?.createdAtMs || 0);
+  const runningList = Array.isArray(runningConversations) ? runningConversations : [];
+  for (let i = 0; i < runningList.length; i += 1) {
+    const conv = runningList[i];
+    if (!conv) continue;
+    const cm = Number(conv.lastModifiedMs || 0);
+    if (cm > newestStepMs) newestStepMs = cm;
+    for (const sub of conv.subagents || []) {
+      const sm = Number(sub?.lastModifiedMs || 0);
+      if (sub?.isRunning && sm > newestStepMs) newestStepMs = sm;
+    }
+  }
+  if (
+    newestStepMs > 0 &&
+    nowMs - newestStepMs <= 90_000 &&
+    newestStepMs > lastProxyGenerateAtMs + bypassGraceMs &&
+    newestStepMs > lastSetUrlAtMs + bypassGraceMs
+  ) {
+    return true;
+  }
+  return (
+    nowMs - lastSetUrlAtMs >= idleResyncMs &&
+    nowMs - lastProxyTrafficAtMs >= trafficSilenceMs
+  );
+}
+
+export {
+  buildUploadProgressLiveActivity,
+  createCloudCodeUploadTracker,
+  formatCloudCodeUploadBytes,
+  isAuxiliarySafetyMonitorUpload,
+};

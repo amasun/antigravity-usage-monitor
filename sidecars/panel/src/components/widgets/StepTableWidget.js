@@ -6,9 +6,20 @@
  */
 
 import { normalizeClientFontScale } from '../../core/appearance.js';
-import { buildColumnSizerSpec, createStepColumnSizer } from '../../features/steps/stepColumnSizing.js';
-import { buildRowTops, calculateStepVirtualWindow, measureStepRowHeight } from '../../features/steps/stepVirtualWindow.js';
+import {
+  buildColumnSizerSpec,
+  createStepColumnSizer,
+  selectVisibleModelProbe,
+  withModelSizerOverride,
+} from '../../features/steps/stepColumnSizing.js';
+import { buildRowTops, calculateStepVirtualWindow, findRowIndexAtOffset, measureStepRowHeight } from '../../features/steps/stepVirtualWindow.js';
 import { createStepTableInteractions } from '../../features/steps/stepTableInteractions.js';
+import {
+  BRANCH_LANE_STEP_PX,
+  computeStepBranchRailLayout,
+  computeVisibleMaxRailLanes,
+  isSameBranchRailInput,
+} from '../../features/steps/stepBranchRail.js';
 import { createStepRowRenderer } from '../../features/steps/stepRowRenderer.js';
 import { defineComponent } from '../../core/component.js';
 import {
@@ -45,6 +56,7 @@ export function formatTurnPromptText(rawPrompt, { hasMedia = false, mediaOnly = 
 const VIRTUAL_ROW_THRESHOLD = 80;
 const FALLBACK_VIEWPORT_H = 560;
 const BASE_SINGLE_ROW_H = 28;
+const RAIL_WIDTH_IDLE_MS = 500;
 const SIZER_ROW_KEY = '__vsizer__';
 const SPACER_TOP_KEY = '__vspacer_top__';
 const SPACER_BOTTOM_KEY = '__vspacer_bottom__';
@@ -60,6 +72,8 @@ export const StepTableWidget = defineComponent({
       typeof props.onSelectAgentScopes === 'function' ? props.onSelectAgentScopes : null;
     const onVirtualHeightChange =
       typeof props.onVirtualHeightChange === 'function' ? props.onVirtualHeightChange : null;
+    const onLayoutChange =
+      typeof props.onLayoutChange === 'function' ? props.onLayoutChange : null;
     const onSortChange =
       typeof props.onSortChange === 'function' ? props.onSortChange : null;
     const onPreviewColumns =
@@ -75,6 +89,7 @@ export const StepTableWidget = defineComponent({
     let currentHeaderColKeys = [...DEFAULT_STEP_COLUMN_KEYS];
     let lastRenderCallArgs = null;
     let pendingRenderCallArgs = null;
+    let cachedRailState = null;
     let activeColDrag = null;
     const colSettleAnimator = createDropSettleAnimator('is-col-settling');
     const clickSuppressor = createClickSuppressor();
@@ -345,7 +360,11 @@ export const StepTableWidget = defineComponent({
       activeColDrag = { startKeys, getWorkingKeys: session.getWorkingItems, colCells, session };
     }
 
-    const rowRenderer = createStepRowRenderer({ interactiveBadges, onSelectAgentScopes, interactions });
+    const rowRenderer = createStepRowRenderer({
+      interactiveBadges,
+      onSelectAgentScopes,
+      interactions,
+    });
     let lastRenderedRows = null;
     let lastRenderOptions = '';
     let trackedCascadeId = null;
@@ -361,6 +380,8 @@ export const StepTableWidget = defineComponent({
     let renderedBottomSpacerH = -1;
     let scrollRafId = 0;
     let calibrateRafId = 0;
+    let railWidthTimer = 0;
+    let lastAppliedRailExtraPx = 0;
     let lastFontScale = 1;
     let calibratedSingleRowH = 0;
 
@@ -368,7 +389,114 @@ export const StepTableWidget = defineComponent({
       tableEl: stepsTableEl, theadRow: stepsTheadRow, paneEl: stepsTablePane,
       getDataset: () => activeDataset, getFontScale: () => lastFontScale,
     });
-    const { lockColumnWidthsIfNeeded, unlockColumnWidths, readUiFontScale } = columnSizer;
+    const {
+      lockColumnWidthsIfNeeded,
+      unlockColumnWidths,
+      setRailExtraWidth,
+      applyRailExtraToLockedCols,
+      readUiFontScale,
+    } = columnSizer;
+
+    function clearScheduledRailWidthSync() {
+      if (railWidthTimer) {
+        clearTimeout(railWidthTimer);
+        railWidthTimer = 0;
+      }
+    }
+
+    function getVisibleRowRange(ds = activeDataset) {
+      if (!ds?.isVirtualized || !ds.rowTops || ds.tableSteps.length === 0) {
+        return null;
+      }
+      const n = ds.tableSteps.length;
+      const scrollTop = Math.max(0, Number(stepsTablePane.scrollTop || 0));
+      const rawClientH = Number(stepsTablePane.clientHeight || 0);
+      const viewportH = rawClientH > 0 ? rawClientH : FALLBACK_VIEWPORT_H;
+      const rawTheadH = Number(
+        stepsThead.offsetHeight || stepsThead.getBoundingClientRect?.()?.height || 0
+      );
+      const theadH = rawTheadH > 0 ? rawTheadH : getEstRowHeights().single;
+      const viewTop = scrollTop;
+      const viewBottom = scrollTop + Math.max(0, viewportH - theadH);
+      const firstVis = findRowIndexAtOffset(ds.rowTops, n, viewTop);
+      const lastVis = findRowIndexAtOffset(ds.rowTops, n, Math.max(viewTop, viewBottom - 1));
+      return { firstVis, lastVis };
+    }
+
+    function computeTargetBranchRailExtra(ds = activeDataset, visRange = undefined) {
+      if (!ds?.isVirtualized || !ds.branchRailLayout || !ds.rowTops || ds.tableSteps.length === 0) {
+        return 0;
+      }
+      const range = visRange !== undefined ? visRange : getVisibleRowRange(ds);
+      if (!range) return 0;
+      const visMaxLanes = computeVisibleMaxRailLanes(ds.branchRailLayout, range.firstVis, range.lastVis);
+      return (visMaxLanes - 1) * BRANCH_LANE_STEP_PX;
+    }
+
+    function resolveVisibleSizerSpec(ds = activeDataset, visRange = undefined) {
+      if (!ds?.isVirtualized || !ds.baseSizerSpec) return ds?.baseSizerSpec || null;
+      if (!ds.wantedSet?.has('model')) return ds.baseSizerSpec;
+      const range = visRange !== undefined ? visRange : getVisibleRowRange(ds);
+      if (!range) return ds.baseSizerSpec;
+      const visModelStep = selectVisibleModelProbe(ds.tableSteps, range.firstVis, range.lastVis, ds.cellCtx);
+      const currentSpec = ds.sizerSpec || ds.baseSizerSpec;
+      return withModelSizerOverride(currentSpec, visModelStep, ds.colKeys, ds.cellCtx);
+    }
+
+    function syncVisibleBranchRailWidth({ notifyLayout = false, rerenderSizer = false } = {}) {
+      clearScheduledRailWidthSync();
+      const ds = activeDataset;
+      const visRange = getVisibleRowRange(ds);
+      const targetExtra = computeTargetBranchRailExtra(ds, visRange);
+      const nextSizerSpec = resolveVisibleSizerSpec(ds, visRange);
+      const modelChanged = Boolean(
+        ds?.isVirtualized && nextSizerSpec && ds.sizerSpec && nextSizerSpec.sig !== ds.sizerSpec.sig
+      );
+      if (modelChanged) {
+        ds.sizerSpec = nextSizerSpec;
+        if (rerenderSizer) {
+          renderCurrentWindow({ force: true, enteringRowKeys: null, syncRailWidth: false });
+        }
+        unlockColumnWidths();
+      }
+      lastAppliedRailExtraPx = targetExtra;
+      const deferApply = Boolean(notifyLayout && onLayoutChange);
+      const railChanged = setRailExtraWidth(targetExtra, { deferApply });
+      if ((modelChanged || railChanged) && deferApply) {
+        onLayoutChange({ sync: true });
+      }
+      if (modelChanged) {
+        if (rerenderSizer && !findWidthMorphingPopover(stepsTablePane)) {
+          lockColumnWidthsIfNeeded();
+        }
+      } else if (railChanged && deferApply) {
+        applyRailExtraToLockedCols();
+      }
+    }
+
+    function scheduleScrollBranchRailWidthSync() {
+      const ds = activeDataset;
+      const visRange = getVisibleRowRange(ds);
+      const targetExtra = computeTargetBranchRailExtra(ds, visRange);
+      const nextSizerSpec = resolveVisibleSizerSpec(ds, visRange);
+      const modelChanged = Boolean(
+        ds?.isVirtualized && nextSizerSpec && ds.sizerSpec && nextSizerSpec.sig !== ds.sizerSpec.sig
+      );
+      const railChanged = Math.abs(targetExtra - lastAppliedRailExtraPx) >= 0.01;
+      if (!modelChanged && !railChanged) {
+        clearScheduledRailWidthSync();
+        return;
+      }
+      if (railWidthTimer) {
+        clearTimeout(railWidthTimer);
+        railWidthTimer = 0;
+      }
+      railWidthTimer = setTimeout(() => {
+        railWidthTimer = 0;
+        if (!activeDataset?.isVirtualized) return;
+        syncVisibleBranchRailWidth({ notifyLayout: true, rerenderSizer: true });
+      }, RAIL_WIDTH_IDLE_MS);
+    }
 
     function getEstRowHeights() {
       const single =
@@ -427,6 +555,7 @@ export const StepTableWidget = defineComponent({
       calibrateRafId = 0;
       if (!activeDataset?.isVirtualized) return;
       if (Number(stepsTablePane.clientHeight || 0) <= 0) return;
+      if (findWidthMorphingPopover(stepsTablePane)) return;
       lockColumnWidthsIfNeeded();
       const needSingle = calibratedSingleRowH <= 0;
       if (!needSingle) return;
@@ -480,7 +609,7 @@ export const StepTableWidget = defineComponent({
       }
     }
 
-    function renderCurrentWindow({ force = false, enteringRowKeys = null } = {}) {
+    function renderCurrentWindow({ force = false, enteringRowKeys = null, syncRailWidth = true, allowSyncCalibrate = true } = {}) {
       const ds = activeDataset;
       if (!ds) return;
       const {
@@ -492,6 +621,8 @@ export const StepTableWidget = defineComponent({
         locale,
         cellCtx,
         railActive,
+        branchRailLayout,
+        branchLaneCount,
         showAgentBadge,
         showStepTurnRail,
         useRootTurn,
@@ -510,6 +641,9 @@ export const StepTableWidget = defineComponent({
       let bottomSpacerH = 0;
 
       if (isVirtualized) {
+        const prevSizerSig = ds.sizerSpec?.sig || '';
+        if (syncRailWidth) syncVisibleBranchRailWidth();
+        const sizerChanged = (ds.sizerSpec?.sig || '') !== prevSizerSig;
         const scrollTop = Math.max(0, Number(stepsTablePane.scrollTop || 0));
         const rawClientH = Number(stepsTablePane.clientHeight || 0);
         const viewportH = rawClientH > 0 ? rawClientH : FALLBACK_VIEWPORT_H;
@@ -518,12 +652,13 @@ export const StepTableWidget = defineComponent({
         );
         const theadH = rawTheadH > 0 ? rawTheadH : getEstRowHeights().single;
         const nextWindow = calculateStepVirtualWindow({
-          rowTops, totalBodyH, scrollTop, viewportH, theadH, force,
+          rowTops, totalBodyH, scrollTop, viewportH, theadH, force: force || sizerChanged,
           previous: { sliceStart: renderedSliceStart, sliceEnd: renderedSliceEnd, topSpacerH: renderedTopSpacerH, bottomSpacerH: renderedBottomSpacerH },
         });
         if (!nextWindow) return;
         ({ startIdx, endIdx, topSpacerH, bottomSpacerH } = nextWindow);
       }
+      const activeSizerSpec = ds.sizerSpec;
 
       const getStepTurnIdx = (st) =>
         useRootTurn ? (st?.rootTurnIndex ?? st?.turnIndex) : st?.turnIndex;
@@ -549,10 +684,7 @@ export const StepTableWidget = defineComponent({
         return useRootTurn ? `${revPrefix}root:${tIdx}` : `${revPrefix}${st?.agentId || 'main'}:${tIdx}`;
       }
 
-      function formattedTurnPrompt(st) {
-        const raw = getStepPrompt(st);
-        const hasMedia = getStepHasMedia(st);
-        const mediaOnly = getStepMediaOnly(st);
+      function formattedPromptValue(raw, hasMedia, mediaOnly) {
         const cacheKey = `${mediaOnly ? 2 : hasMedia ? 1 : 0}:${raw}`;
         if (!formattedPrompts.has(cacheKey)) {
           formattedPrompts.set(cacheKey, formatTurnPromptText(raw, { hasMedia, mediaOnly }));
@@ -560,13 +692,22 @@ export const StepTableWidget = defineComponent({
         return formattedPrompts.get(cacheKey);
       }
 
+      function formattedTurnPrompt(st) {
+        return formattedPromptValue(getStepPrompt(st), getStepHasMedia(st), getStepMediaOnly(st));
+      }
+
+      function formattedOwnPrompt(st) {
+        const raw = (st?.turnPromptClean ?? st?.turnPrompt) || '';
+        return formattedPromptValue(raw, Boolean(st?.turnHasMedia), Boolean(st?.turnMediaOnly));
+      }
+
       const windowItems = [];
-      if (isVirtualized && sizerSpec) {
+      if (isVirtualized && activeSizerSpec) {
         windowItems.push({
           isSizer: true,
           isSpacer: false,
           rowKey: SIZER_ROW_KEY,
-          sizerSpec,
+          sizerSpec: activeSizerSpec,
         });
       }
       if (isVirtualized && topSpacerH > 0) {
@@ -585,6 +726,8 @@ export const StepTableWidget = defineComponent({
         const hasTurn = Boolean(tKey);
         const hasUp = hasTurn && getTurnKeyAt(idx - 1) === tKey;
         const hasDown = hasTurn && getTurnKeyAt(idx + 1) === tKey;
+        const branchMeta = branchRailLayout?.rows?.[idx] || null;
+        const turnIdx = getStepTurnIdx(st) || 0;
         windowItems.push({
           isSizer: false,
           isSpacer: false,
@@ -597,7 +740,12 @@ export const StepTableWidget = defineComponent({
           hasDown,
           isStart: Boolean(hasTurn && (getStepIsStart(st) || !hasDown)),
           isLatest: hasTurn && getStepIsLatest(st),
-          prompt: hasTurn ? formattedTurnPrompt(st) : '',
+          turnIdx,
+          prompt: hasTurn || branchMeta ? formattedTurnPrompt(st) : '',
+          ownPrompt: branchMeta ? formattedOwnPrompt(st) : '',
+          branchMeta,
+          branchLaneCount: branchMeta?.rowLaneSpan || branchLaneCount || 0,
+          branchRailWidthPx: branchMeta?.rowRailWidthPx || branchRailLayout?.railWidthPx || 0,
         });
       }
 
@@ -619,6 +767,34 @@ export const StepTableWidget = defineComponent({
       renderedBottomSpacerH = bottomSpacerH;
 
       if (isVirtualized) {
+        // 首次可见渲染时同步校准一次真实行高，确保弹窗首帧测宽就用到准确的可见行范围，避免下一帧校准后再二次改宽
+        if (
+          allowSyncCalibrate &&
+          syncRailWidth &&
+          calibratedSingleRowH <= 0 &&
+          Number(stepsTablePane.clientHeight || 0) > 0 &&
+          !findWidthMorphingPopover(stepsTablePane)
+        ) {
+          const { scaleY } = getVisualTransformScale(stepsTableEl);
+          const measuredSingle = measureStepRowHeight(stepsTbody.children || [], scaleY);
+          if (measuredSingle > 0) {
+            const prevEst = getEstRowHeights().single;
+            calibratedSingleRowH = measuredSingle;
+            if (Math.abs(measuredSingle - prevEst) >= 0.25) {
+              const rebuilt = buildRowTops(ds.tableSteps.length, calibratedSingleRowH);
+              ds.rowTops = rebuilt.rowTops;
+              ds.totalBodyH = rebuilt.totalBodyH;
+              renderCurrentWindow({
+                force: true,
+                enteringRowKeys: null,
+                syncRailWidth: true,
+                allowSyncCalibrate: false,
+              });
+              onVirtualHeightChange?.();
+              return;
+            }
+          }
+        }
         scheduleCalibrateRowHeights();
       }
     }
@@ -626,10 +802,19 @@ export const StepTableWidget = defineComponent({
     function refreshViewport() {
       if (!activeDataset?.isVirtualized) return;
       const scaleChanged = syncFontScaleIfChanged();
-      if (columnSizer.needsLock()) {
+      const paneW = columnSizer.getPaneContentWidth();
+      const needRelock = columnSizer.needsLock();
+      if (needRelock && paneW <= 0) {
         unlockColumnWidths();
       }
-      renderCurrentWindow({ force: scaleChanged, enteringRowKeys: null });
+      renderCurrentWindow({
+        force: scaleChanged,
+        enteringRowKeys: null,
+        syncRailWidth: !railWidthTimer && !findWidthMorphingPopover(stepsTablePane),
+      });
+      if (needRelock && paneW > 0) {
+        lockColumnWidthsIfNeeded();
+      }
       scheduleCalibrateRowHeights();
     }
 
@@ -637,14 +822,15 @@ export const StepTableWidget = defineComponent({
       hideTurnTip();
       hideAnomalyTip();
       if (!activeDataset?.isVirtualized) return;
+      scheduleScrollBranchRailWidthSync();
       if (typeof requestAnimationFrame === 'function') {
         if (scrollRafId) return;
         scrollRafId = requestAnimationFrame(() => {
           scrollRafId = 0;
-          renderCurrentWindow({ force: false, enteringRowKeys: null });
+          renderCurrentWindow({ force: false, enteringRowKeys: null, syncRailWidth: false });
         });
       } else {
-        renderCurrentWindow({ force: false, enteringRowKeys: null });
+        renderCurrentWindow({ force: false, enteringRowKeys: null, syncRailWidth: false });
       }
     }
 
@@ -839,11 +1025,21 @@ export const StepTableWidget = defineComponent({
       };
 
       const useRootTurn = Boolean(hasSubagents && isMergedMultiAgents);
-      let railActive = false;
-      if (effectiveTurnRail && activeDataset?.showStepTurnRail && activeDataset.useRootTurn === useRootTurn &&
-          activeDataset.tableSteps === tableSteps) {
-        railActive = activeDataset.railActive;
-      } else if (effectiveTurnRail) {
+      const reuseCachedRail = Boolean(
+        effectiveTurnRail &&
+        cachedRailState &&
+        cachedRailState.useRootTurn === useRootTurn &&
+        cachedRailState.locale === locale &&
+        isSameBranchRailInput(cachedRailState.tableSteps, tableSteps, useRootTurn)
+      );
+      const branchRailLayout = reuseCachedRail
+        ? cachedRailState.branchRailLayout || null
+        : effectiveTurnRail && useRootTurn
+          ? computeStepBranchRailLayout(tableSteps, { isBranchMode: true, useRootTurn })
+          : null;
+      const branchLaneCount = branchRailLayout ? branchRailLayout.laneCount : 0;
+      let railActive = reuseCachedRail ? Boolean(cachedRailState.railActive) : Boolean(branchRailLayout);
+      if (effectiveTurnRail && !reuseCachedRail && !railActive) {
         for (let i = 0; i < tableSteps.length; i++) {
           const st = tableSteps[i];
           const tIdx = useRootTurn ? (st?.rootTurnIndex ?? st?.turnIndex) : st?.turnIndex;
@@ -853,6 +1049,17 @@ export const StepTableWidget = defineComponent({
           }
         }
       }
+      if (effectiveTurnRail) {
+        cachedRailState = {
+          tableSteps,
+          useRootTurn,
+          locale,
+          branchRailLayout,
+          railActive,
+        };
+      } else {
+        cachedRailState = null;
+      }
       if (!railActive) {
         hideTurnTip();
       }
@@ -860,11 +1067,13 @@ export const StepTableWidget = defineComponent({
       const isVirtualized = !standalone && !disableVirtualization && tableSteps.length > VIRTUAL_ROW_THRESHOLD;
       patchClasses(stepsTableEl, {
         'has-turn-rail': railActive,
+        'has-branch-rail': Boolean(branchRailLayout),
         'is-virtualized': isVirtualized,
       });
 
       let rowTops = null;
       let totalBodyH = 0;
+      let baseSizerSpec = null;
       let sizerSpec = null;
       if (isVirtualized) {
         const single = getEstRowHeights().single;
@@ -872,7 +1081,16 @@ export const StepTableWidget = defineComponent({
           activeDataset.rowTops[1] === single ? activeDataset : buildRowTops(tableSteps.length, single);
         rowTops = built.rowTops;
         totalBodyH = built.totalBodyH;
-        sizerSpec = buildColumnSizerSpec(tableSteps, colKeys, wantedSet, cellCtx, lastRenderedRows, added);
+        baseSizerSpec = buildColumnSizerSpec(
+          tableSteps,
+          colKeys,
+          wantedSet,
+          cellCtx,
+          lastRenderedRows,
+          added,
+          { skipModelProbe: true }
+        );
+        sizerSpec = baseSizerSpec;
       }
 
       activeDataset = {
@@ -884,18 +1102,24 @@ export const StepTableWidget = defineComponent({
         locale,
         cellCtx,
         railActive,
+        branchRailLayout,
+        branchLaneCount,
         showAgentBadge,
         showStepTurnRail: effectiveTurnRail,
         useRootTurn,
         isVirtualized,
         rowTops,
         totalBodyH,
+        baseSizerSpec,
         sizerSpec,
         effectiveScopes,
         sortKey: normSortKey,
         sortDir: normSortDir,
         formattedPrompts: new Map(),
       };
+      if (isVirtualized) {
+        activeDataset.sizerSpec = resolveVisibleSizerSpec(activeDataset);
+      }
       if (!isVirtualized || columnSizer.needsLock()) {
         unlockColumnWidths();
       }
@@ -910,11 +1134,13 @@ export const StepTableWidget = defineComponent({
     }
 
     onCleanup(() => {
+      cachedRailState = null;
       teardownActiveColDrag({ revert: false, flushPending: false });
       colSettleAnimator.clear();
       clickSuppressor.clear();
       stepsTablePane.removeEventListener('scroll', onPaneScroll);
       stepsTbody.removeEventListener('mouseleave', onTbodyLeave);
+      clearScheduledRailWidthSync();
       if (scrollRafId && typeof cancelAnimationFrame === 'function') {
         cancelAnimationFrame(scrollRafId);
         scrollRafId = 0;

@@ -9,7 +9,11 @@ import {
   isCarbonModelIdentifier,
 } from '../pricing/model-pricing.mjs';
 import { extractActiveContextTelemetry, findTrajectoryCacheEntry } from './steps.mjs';
-import { activeStepPrefix, sameTelemetryModelMap } from './prefix.mjs';
+import {
+  activeStepPrefix,
+  resolveRunningSubagentFallbackActivity,
+  sameTelemetryModelMap,
+} from './prefix.mjs';
 import { extractLiveActivity } from '../metrics/activity.mjs';
 import { getNextMondayResetIso } from '../usage/calculation.mjs';
 import { isDeepStrictEqual } from 'node:util';
@@ -74,6 +78,25 @@ export function appendSafetyModelsToBreakdown(baseBreakdown, safetyRange, poolFi
   return [...base, ...safetyModels];
 }
 
+const safetyStepSpanCache = new WeakMap();
+
+function getCachedStepTimeSpan(list) {
+  let cached = safetyStepSpanCache.get(list);
+  if (cached) return cached;
+  let minMs = Infinity;
+  let maxMs = 0;
+  for (let i = 0; i < list.length; i += 1) {
+    const ts = Number(list[i]?.createdAtMs) || 0;
+    if (ts > 0) {
+      if (ts < minMs) minMs = ts;
+      if (ts > maxMs) maxMs = ts;
+    }
+  }
+  cached = { minMs, maxMs };
+  safetyStepSpanCache.set(list, cached);
+  return cached;
+}
+
 export function attachSafetyReviewsToActiveConversation(
   activeConversation,
   {
@@ -113,16 +136,24 @@ export function attachSafetyReviewsToActiveConversation(
   let minSpanMs = Infinity;
   let maxSpanMs = 0;
   for (let a = 0; a < agentStepLists.length; a += 1) {
-    const list = agentStepLists[a].steps;
-    for (let i = 0; i < list.length; i += 1) {
-      const ts = Number(list[i]?.createdAtMs) || 0;
-      if (ts > 0) {
-        if (ts < minSpanMs) minSpanMs = ts;
-        if (ts > maxSpanMs) maxSpanMs = ts;
-      }
+    const span = getCachedStepTimeSpan(agentStepLists[a].steps);
+    if (span.maxMs > 0) {
+      if (span.minMs < minSpanMs) minSpanMs = span.minMs;
+      if (span.maxMs > maxSpanMs) maxSpanMs = span.maxMs;
     }
   }
   if (!(maxSpanMs > 0) || !Number.isFinite(minSpanMs)) return activeConversation;
+
+  const minBound = minSpanMs - 500;
+  const maxBound = maxSpanMs + 180_000;
+  const overlappingReviews = [];
+  for (let i = 0; i < reviewEvents.length; i += 1) {
+    const ev = reviewEvents[i];
+    if (!ev) continue;
+    const anchor = Number(ev.startedAtMs) > 0 ? Number(ev.startedAtMs) : Number(ev.tsMs) || 0;
+    if (anchor >= minBound && anchor <= maxBound) overlappingReviews.push(ev);
+  }
+  if (overlappingReviews.length === 0) return activeConversation;
 
   const otherActiveIntervals = collectExternalActiveToolIntervals({
     activeFamilyCascadeIds,
@@ -131,7 +162,7 @@ export function attachSafetyReviewsToActiveConversation(
     minSpanMs,
     maxSpanMs,
   });
-  const matchedByStep = correlateSafetyReviewsToSteps(agentStepLists, reviewEvents, {
+  const matchedByStep = correlateSafetyReviewsToSteps(agentStepLists, overlappingReviews, {
     otherActiveIntervals,
     modelAliases: safetyMonitorSnapshot?.discoveredModelAliases || null,
   });
@@ -614,33 +645,13 @@ function computeEntryQuickContextUsedPct(entry) {
   if (cached && cached.lastStep === lastStep && cached.length === steps.length &&
       cached.rev === entry._accountingRev && cached.flags === entry._stepFlags &&
       cached.cold === entry._coldSteps && cached.context === entry.lastKnownStaticContext) return cached.value;
-  let quickLastStep = lastStep;
-  if (entry?._coldSteps && !lastStep.maxContextBudgetTokens) {
-    let coldLimit = 0;
-    const limitsList = Array.isArray(entry._stepFlags?.modelLimits)
-      ? entry._stepFlags.modelLimits
-      : [];
-    for (let i = 0; i < limitsList.length; i += 1) {
-      const item = limitsList[i];
-      if (item && item[0] === lastStep.modelKey && Number(item[1]) > 0) {
-        coldLimit = Number(item[1]);
-        break;
-      }
-    }
-    if (coldLimit > 0) {
-      quickLastStep = {
-        ...lastStep,
-        maxContextBudgetTokens: coldLimit,
-        reportedContextLimitTokens: coldLimit,
-      };
-    }
-  }
   const pct = extractActiveContextTelemetry(
     steps,
-    quickLastStep,
+    lastStep,
     0,
     0,
-    entry?.lastKnownStaticContext || null
+    entry?.lastKnownStaticContext || null,
+    entry?._coldSteps ? entry?._stepFlags?.modelLimits || null : null
   )?.context?.compactionUsedPct;
   const value = Number.isFinite(Number(pct)) ? Number(pct) : null;
   quickContextCache.set(steps, { lastStep, length: steps.length, rev: entry._accountingRev,
@@ -947,23 +958,14 @@ export function buildRunningConversationViews({
     }
 
     const runningSubList = subItems.filter((s) => s.isRunning);
-    const allRunningAreSwarm =
-      runningSubList.length > 0 && runningSubList.every((s) => s.agentKind === 'swarm_worker');
+    const {
+      activity: subFallbackActivity,
+      runningSwarmCount,
+      runningSideQuestionCount,
+    } = resolveRunningSubagentFallbackActivity(runningSubList, rootFallbackMs);
     const resolvedMainActivity =
       mainLiveAct ||
-      (runningSubList.length > 0
-        ? {
-            phase: 'waiting',
-            actionKey: allRunningAreSwarm ? 'waiting_swarm' : 'waiting_subagent',
-            waitingApproval: false,
-            detailKey: '',
-            label: allRunningAreSwarm ? '等待工蜂' : '等待子代理',
-            detail: runningSubList.map((s) => s.customRole || s.role).join(', '),
-            stepProgress: '',
-            startedAtMs: runningSubList[0]?.liveActivity?.startedAtMs || rootFallbackMs,
-            signature: `wait-subs:${runningSubList.length}:${runningSubList[0]?.cascadeId || ''}`,
-          }
-        : extractLiveActivity([], true, rootFallbackMs));
+      (runningSubList.length > 0 ? subFallbackActivity : extractLiveActivity([], true, rootFallbackMs));
 
     const qStats = getConversationQuickStats(rootConv);
     runningConversations.push({
@@ -985,7 +987,8 @@ export function buildRunningConversationViews({
       normalSubagentCount: runCounters.normal,
       sideQuestionCount: runCounters.side,
       runningSubagentCount: runningSubList.length,
-      runningSwarmCount: runningSubList.filter((s) => s.agentKind === 'swarm_worker').length,
+      runningSwarmCount,
+      runningSideQuestionCount,
       subagents: subItems,
       modelShort: qStats.modelShort,
       modelUpstream: qStats.modelUpstream,
@@ -1173,19 +1176,22 @@ export function buildSlimSparklineSteps(active, maxSteps = MAX_SLIM_SPARKLINE_ST
   while (out.length < maxSteps) {
     let bestListIdx = -1;
     let bestStep = null;
+    let bestProjected = null;
     for (let i = 0; i < lists.length; i += 1) {
-      const cursor = cursors[i];
-      if (cursor >= lists[i].length) continue;
-      const cand = lists[i][cursor];
+      while (cursors[i] < lists[i].length && !projectSparklineStep(lists[i][cursors[i]])) {
+        cursors[i] += 1;
+      }
+      if (cursors[i] >= lists[i].length) continue;
+      const cand = lists[i][cursors[i]];
       if (bestListIdx < 0 || isSparklineSourceStepNewer(cand, bestStep)) {
         bestListIdx = i;
         bestStep = cand;
+        bestProjected = projectSparklineStep(cand);
       }
     }
     if (bestListIdx < 0) break;
     cursors[bestListIdx] += 1;
-    const projected = projectSparklineStep(bestStep);
-    if (projected) out.push(projected);
+    if (bestProjected) out.push(bestProjected);
   }
   return out;
 }

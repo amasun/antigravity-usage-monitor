@@ -1,11 +1,15 @@
 /** @fileoverview 本地会话文件、摘要索引、标题与 Swarm 清单来源。 */
 
+import { AsyncLocalStorage } from 'node:async_hooks';
 import {
   ANNOTATION_DIRS,
   BRAIN_DIR,
   BRAIN_DIRS,
   CONVERSATIONS_DIR,
   CONVERSATION_DIRS,
+  clearDynamicDataRootsMemo,
+  getActiveBrainDirs,
+  getActiveProductDataRoots,
 } from '../core/environment.mjs';
 import {
   closeSync,
@@ -34,11 +38,17 @@ export const knownExistingTranscriptPaths = new Set();
 export const localConversationFileSnapshot = createLocalConversationFileSnapshot();
 const localSummaryIndexes = new WeakMap();
 const DIR_LISTING_SETTLE_MS = 2500;
+const MAX_DYNAMIC_WATCHED_CONV_DIRS = 16;
 
 export function clearLocalDirListingMemos() {
   brainDirListingMemo.clear();
   convDirListingMemo.clear();
   annDirListingMemo.clear();
+  knownExistingTranscriptPaths.clear();
+  stepTitleProbeMemo.clear();
+  swarmManifestMemo.clear();
+  titleProbeCache.clear();
+  clearDynamicDataRootsMemo();
 }
 
 function readSettledDirEntries(dir, memo, nowScanMs, parseEntry, buildExtra = null) {
@@ -69,18 +79,26 @@ function readSettledDirEntries(dir, memo, nowScanMs, parseEntry, buildExtra = nu
  * 联合扫描本地多端（Desktop / CLI / IDE）的 `conversations` 与 `brain/<id>/.system_generated/logs/transcript.jsonl`，
  * 按小写 `cascadeId` 归并关联磁盘文件路径，并汇报目录可读性与扫描完整性。
  *
- * @returns {{ map: Map<string, string[]>, complete: boolean, readableDirs: Set<string>, readableConversationDirs: Set<string>, brainCascadeIdsByDir: Map<string, Set<string> | null> }}
+ * @returns {{ map: Map<string, string[]>, complete: boolean, readableDirs: Set<string>, readableConversationDirs: Set<string>, brainCascadeIdsByDir: Map<string, Set<string> | null>, brainDirsByCascadeId: Map<string, string[]> | null }}
  */
 export function scanLocalConversationFiles() {
   const map = new Map();
   const readableDirs = new Set();
   const readableConversationDirs = new Set();
+  const staticConvDirSet = new Set(Array.isArray(CONVERSATION_DIRS) ? CONVERSATION_DIRS : [CONVERSATIONS_DIR]);
+  const watchableConversationDirs = new Set();
+  const dynamicReadableConvDirs = [];
   let complete = true;
   const nowScanMs = Date.now();
+  const activeRoots = getActiveProductDataRoots({ nowMs: nowScanMs });
+  const hasActiveRoots = Array.isArray(activeRoots) && activeRoots.length > 0;
+  const activeConvDirs = hasActiveRoots ? activeRoots.map((root) => join(root, 'conversations')) : null;
   const convDirs =
-    Array.isArray(CONVERSATION_DIRS) && CONVERSATION_DIRS.length > 0
-      ? CONVERSATION_DIRS
-      : [CONVERSATIONS_DIR];
+    Array.isArray(activeConvDirs) && activeConvDirs.length > 0
+      ? activeConvDirs
+      : Array.isArray(CONVERSATION_DIRS) && CONVERSATION_DIRS.length > 0
+        ? CONVERSATION_DIRS
+        : [CONVERSATIONS_DIR];
   for (const dir of convDirs) {
     if (!dir) continue;
     try {
@@ -92,6 +110,11 @@ export function scanLocalConversationFiles() {
       const { items } = cachedConv;
       readableDirs.add(dir);
       readableConversationDirs.add(dir);
+      if (staticConvDirSet.has(dir)) {
+        watchableConversationDirs.add(dir);
+      } else {
+        dynamicReadableConvDirs.push({ dir, mtimeMs: cachedConv.mtimeMs || 0 });
+      }
       for (let i = 0; i < items.length; i++) {
         const [cascadeId, fullPath] = items[i];
         let list = map.get(cascadeId);
@@ -107,10 +130,23 @@ export function scanLocalConversationFiles() {
       }
     }
   }
+  if (dynamicReadableConvDirs.length > 0) {
+    dynamicReadableConvDirs.sort((a, b) => b.mtimeMs - a.mtimeMs);
+    const limit = Math.min(MAX_DYNAMIC_WATCHED_CONV_DIRS, dynamicReadableConvDirs.length);
+    for (let i = 0; i < limit; i++) {
+      watchableConversationDirs.add(dynamicReadableConvDirs[i].dir);
+    }
+  }
 
+  const activeBrainDirs = hasActiveRoots ? activeRoots.map((root) => join(root, 'brain')) : null;
   const brainDirs =
-    Array.isArray(BRAIN_DIRS) && BRAIN_DIRS.length > 0 ? BRAIN_DIRS : [BRAIN_DIR];
+    Array.isArray(activeBrainDirs) && activeBrainDirs.length > 0
+      ? activeBrainDirs
+      : Array.isArray(BRAIN_DIRS) && BRAIN_DIRS.length > 0
+        ? BRAIN_DIRS
+        : [BRAIN_DIR];
   const brainCascadeIdsByDir = new Map();
+  const brainDirsByCascadeId = new Map();
   for (const dir of brainDirs) {
     if (!dir) continue;
     try {
@@ -132,6 +168,9 @@ export function scanLocalConversationFiles() {
       brainCascadeIdsByDir.set(dir, cachedListing.cascadeIds);
       readableDirs.add(dir);
       for (const { name, cascadeId } of cachedListing.items) {
+        const candidates = brainDirsByCascadeId.get(cascadeId);
+        if (candidates) candidates.push(dir);
+        else brainDirsByCascadeId.set(cascadeId, [dir]);
         const transcriptPath = join(dir, name, '.system_generated', 'logs', 'transcript.jsonl');
         if (!knownExistingTranscriptPaths.has(transcriptPath)) {
           if (!existsSync(transcriptPath)) continue;
@@ -149,7 +188,12 @@ export function scanLocalConversationFiles() {
     }
   }
 
-  const annotationDirs = Array.isArray(ANNOTATION_DIRS) ? ANNOTATION_DIRS : [];
+  const activeAnnDirs = hasActiveRoots ? activeRoots.map((root) => join(root, 'annotations')) : null;
+  const annotationDirs = Array.isArray(activeAnnDirs)
+    ? activeAnnDirs
+    : Array.isArray(ANNOTATION_DIRS)
+      ? ANNOTATION_DIRS
+      : [];
   if (annotationDirs.length > 0 && map.size > 0) {
     for (const annDir of annotationDirs) {
       if (!annDir) continue;
@@ -171,7 +215,15 @@ export function scanLocalConversationFiles() {
       }
     }
   }
-  return { map, complete, readableDirs, readableConversationDirs, brainCascadeIdsByDir };
+  return {
+    map,
+    complete,
+    readableDirs,
+    readableConversationDirs,
+    watchableConversationDirs,
+    brainCascadeIdsByDir,
+    brainDirsByCascadeId: complete ? brainDirsByCascadeId : null,
+  };
 }
 
 export function discoverLocalConversationFiles() {
@@ -200,10 +252,35 @@ export const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f
 export const stepTitleProbeMemo = new Map();
 export const MAX_STEP_TITLE_PROBE_MEMO = 2048;
 export const swarmManifestMemo = new Map();
+export const swarmBoardMemo = new Map();
 export let lastKnownLocalLiveCascadeIds = null;
 
-function findSwarmMembersPath(normId, brainCascadeIdsByDir) {
-  const dirs = Array.isArray(BRAIN_DIRS) && BRAIN_DIRS.length > 0 ? BRAIN_DIRS : [BRAIN_DIR];
+const MAX_SWARM_BOARD_READ_BYTES = 512 * 1024;
+const MAX_SWARM_BOARD_ENTRIES = 240;
+const SWARM_MENTION_RE = /(?:^|[\s([{"'`:：，。])@([a-z0-9][a-z0-9_-]{0,23})\b/gi;
+
+// 会话族收尾阶段跨异步让出点读取标题和活动尾部，索引只在当前扫描内共享。
+const brainScanContext = typeof AsyncLocalStorage === 'function' ? new AsyncLocalStorage() : null;
+
+export async function withBrainScanIndex(index, fn, options) {
+  if (!index?.size || !brainScanContext) return fn(options);
+  const scope = { index };
+  try {
+    return await brainScanContext.run(scope, fn, options);
+  } finally {
+    scope.index = null;
+  }
+}
+
+function candidateBrainDirs(normId, index = brainScanContext?.getStore()?.index) {
+  const candidates = index?.get(normId);
+  if (candidates) return candidates;
+  const activeBrainDirs = getActiveBrainDirs();
+  return activeBrainDirs?.length ? activeBrainDirs : BRAIN_DIRS?.length ? BRAIN_DIRS : [BRAIN_DIR];
+}
+
+function findSwarmFilePath(normId, fileName, brainCascadeIdsByDir, brainDirsByCascadeId) {
+  const dirs = candidateBrainDirs(normId, brainDirsByCascadeId);
   let bestPath = '';
   let bestMtime = -1;
   for (const dir of dirs) {
@@ -211,7 +288,7 @@ function findSwarmMembersPath(normId, brainCascadeIdsByDir) {
     // 根目录不可读时仍尝试直接读取，只有确认缺失时才跳过。
     const knownIds = brainCascadeIdsByDir?.get(dir);
     if (knownIds === null || (knownIds && !knownIds.has(normId))) continue;
-    const candidate = join(dir, normId, '.system_generated', 'swarm', 'members.json');
+    const candidate = join(dir, normId, '.system_generated', 'swarm', fileName);
     if (!existsSync(candidate)) continue;
     if (dirs.length === 1) return candidate;
     try {
@@ -227,11 +304,137 @@ function findSwarmMembersPath(normId, brainCascadeIdsByDir) {
   return bestPath;
 }
 
+function parseSwarmBoardTimeMs(rawTime) {
+  const clean = String(rawTime || '').trim();
+  if (!clean) return 0;
+  const isoLike = clean.includes('T') ? clean : clean.replace(' ', 'T');
+  const ms = Date.parse(isoLike);
+  return Number.isFinite(ms) ? ms : 0;
+}
+
+function extractSwarmBoardMentions(text, senderHandle) {
+  const raw = String(text || '');
+  if (!raw || !raw.includes('@')) return [];
+  const seen = new Set();
+  const out = [];
+  SWARM_MENTION_RE.lastIndex = 0;
+  let match;
+  while ((match = SWARM_MENTION_RE.exec(raw)) !== null) {
+    const handle = String(match[1] || '').trim().toLowerCase();
+    if (!handle || handle === senderHandle || handle === 'all' || seen.has(handle)) continue;
+    seen.add(handle);
+    out.push(handle);
+    if (out.length >= 4) break;
+  }
+  return out;
+}
+
+function formatSwarmBoardSnippet(rawText) {
+  const clean = String(rawText || '')
+    .replace(/^(?:\s*@[a-z0-9][a-z0-9_-]{0,23}\s*)+/i, '')
+    .replace(/[`#*_>]+/g, ' ')
+    .replace(/\s+/g, ' ')
+    .trim();
+  return clean.length > 180 ? `${clean.slice(0, 179)}…` : clean;
+}
+
+/**
+ * 按会话 ID 读取本地 `brain/<cascadeId>/.system_generated/swarm/board.jsonl` 蜂群留言板摘要
+ * （有界尾部读取 + `mtimeMs + size` 缓存），供调用明细分支导轨还原工蜂间的 `#seq` / `@mention` 关系。
+ *
+ * @param {string} cascadeId
+ * @param {Map<string, Set<string> | null>} [brainCascadeIdsByDir]
+ * @returns {{ sig: string, entries: Array<{ seq: number, agent: string, targets: string[], timeMs: number, kind: string, channel: string, snippet: string }> } | null}
+ */
+export function readSwarmBoardForCascade(cascadeId, brainCascadeIdsByDir) {
+  if (!cascadeId) return null;
+  const normId = String(cascadeId).trim().toLowerCase();
+  if (!UUID_RE.test(normId)) return null;
+  const boardPath = findSwarmFilePath(normId, 'board.jsonl', brainCascadeIdsByDir);
+  if (!boardPath) {
+    swarmBoardMemo.delete(normId);
+    return null;
+  }
+  try {
+    const st = statSync(boardPath);
+    const mtimeMs = Number(st?.mtimeMs || 0);
+    const size = Number(st?.size || 0);
+    if (size <= 0) {
+      swarmBoardMemo.delete(normId);
+      return null;
+    }
+    const cached = swarmBoardMemo.get(normId);
+    if (
+      cached &&
+      cached.path === boardPath &&
+      cached.mtimeMs === mtimeMs &&
+      cached.size === size
+    ) {
+      return cached.board;
+    }
+    let raw = '';
+    if (size <= MAX_SWARM_BOARD_READ_BYTES) {
+      raw = readFileSync(boardPath, 'utf8');
+    } else {
+      const fd = openSync(boardPath, 'r');
+      try {
+        const buf = Buffer.allocUnsafe(MAX_SWARM_BOARD_READ_BYTES);
+        const bytesRead = readSync(fd, buf, 0, MAX_SWARM_BOARD_READ_BYTES, size - MAX_SWARM_BOARD_READ_BYTES);
+        const slice = buf.subarray(0, bytesRead).toString('utf8');
+        const nl = slice.indexOf('\n');
+        raw = nl >= 0 ? slice.slice(nl + 1) : '';
+      } finally {
+        closeSync(fd);
+      }
+    }
+    const lines = raw.split(/\r?\n/).filter(Boolean);
+    const tailLines = lines.length > MAX_SWARM_BOARD_ENTRIES
+      ? lines.slice(lines.length - MAX_SWARM_BOARD_ENTRIES)
+      : lines;
+    const entries = [];
+    for (const line of tailLines) {
+      let item;
+      try {
+        item = JSON.parse(line);
+      } catch {
+        continue;
+      }
+      if (!item || typeof item !== 'object') continue;
+      const agent = String(item.agent || '').replace(/^@+/, '').trim().toLowerCase();
+      if (!agent) continue;
+      const seq = Number(item.seq || 0);
+      const text = String(item.text || '');
+      const kind = String(item.kind || '').trim().toLowerCase();
+      const rawTargets = extractSwarmBoardMentions(text, agent);
+      const targets = kind === 'brief' && rawTargets.length > 1 ? rawTargets.slice(0, 1) : rawTargets;
+      entries.push({
+        seq: Number.isFinite(seq) && seq > 0 ? Math.floor(seq) : 0,
+        agent,
+        targets,
+        timeMs: parseSwarmBoardTimeMs(item.time),
+        kind,
+        channel: String(item.channel || '').replace(/^#+/, '').trim().toLowerCase(),
+        snippet: formatSwarmBoardSnippet(text),
+      });
+    }
+    const board = entries.length > 0 ? { sig: `${mtimeMs}:${size}`, entries } : null;
+    if (swarmBoardMemo.size >= MAX_TRANSCRIPT_MEMO_ENTRIES && !swarmBoardMemo.has(normId)) {
+      const oldestKey = swarmBoardMemo.keys().next().value;
+      if (oldestKey !== undefined) swarmBoardMemo.delete(oldestKey);
+    }
+    swarmBoardMemo.set(normId, { path: boardPath, mtimeMs, size, board });
+    return board;
+  } catch {
+    return null;
+  }
+}
+
 /**
  * 按会话 ID 精确读取本地 `brain/<cascadeId>/.system_generated/swarm/members.json` 蜂群花名册（O(1) 定点读取 + `mtimeMs + size` 缓存）。
  *
  * @param {string} cascadeId
  * @param {Map<string, Set<string> | null>} [brainCascadeIdsByDir]
+ * @param {Map<string, string[]> | null} [brainDirsByCascadeId]
  * @returns {{
  *   title: string,
  *   coordinator: object|null,
@@ -240,11 +443,11 @@ function findSwarmMembersPath(normId, brainCascadeIdsByDir) {
  *   workerRefs: Array<object>
  * } | null}
  */
-export function readSwarmManifestForCascade(cascadeId, brainCascadeIdsByDir) {
+export function readSwarmManifestForCascade(cascadeId, brainCascadeIdsByDir, brainDirsByCascadeId) {
   if (!cascadeId) return null;
   const normId = String(cascadeId).trim().toLowerCase();
   if (!UUID_RE.test(normId)) return null;
-  const membersPath = findSwarmMembersPath(normId, brainCascadeIdsByDir);
+  const membersPath = findSwarmFilePath(normId, 'members.json', brainCascadeIdsByDir, brainDirsByCascadeId);
   if (!membersPath) {
     swarmManifestMemo.delete(normId);
     return null;
@@ -323,11 +526,11 @@ export function readSwarmManifestForCascade(cascadeId, brainCascadeIdsByDir) {
   }
 }
 
-export function findTranscriptPath(cascadeId) {
+export function findTranscriptPath(cascadeId, brainDirsByCascadeId) {
   if (!cascadeId) return '';
   const normId = String(cascadeId).trim().toLowerCase();
   if (!UUID_RE.test(normId)) return '';
-  const dirs = Array.isArray(BRAIN_DIRS) && BRAIN_DIRS.length > 0 ? BRAIN_DIRS : [BRAIN_DIR];
+  const dirs = candidateBrainDirs(normId, brainDirsByCascadeId);
   let bestPath = '';
   let bestMtime = -1;
   for (const dir of dirs) {
@@ -357,6 +560,7 @@ export function inferConversationAppSource(diskFiles = [], extMatch = null) {
   for (const filePath of Array.isArray(diskFiles) ? diskFiles : []) {
     const s = String(filePath || '');
     if (/[\\/]antigravity-cli(?:[\\/]|$)/i.test(s)) return 'cli';
+    if (/[\\/]agy-sessions(?:[\\/]|$)/i.test(s)) return 'cli';
     if (/[\\/]antigravity-ide(?:[\\/]|$)/i.test(s)) return 'ide';
   }
   return '';
@@ -642,7 +846,8 @@ export function resolveMissingLocalHubSummaryId(
   localSummaries,
   requestedConvId,
   forceRefresh = false,
-  nowMs = Date.now()
+  nowMs = Date.now(),
+  cloudSummariesObj = null
 ) {
   if (isRemote || !localSummaries?.available) return '';
   const id = String(requestedConvId || '').trim().toLowerCase();
@@ -650,6 +855,14 @@ export function resolveMissingLocalHubSummaryId(
   if (localSummaries.byId?.has(id)) {
     missingHubSummaryProbeMemo.delete(id);
     return '';
+  }
+  if (cloudSummariesObj && typeof cloudSummariesObj === 'object') {
+    for (const key of Object.keys(cloudSummariesObj)) {
+      if (String(key || '').trim().toLowerCase() === id) {
+        missingHubSummaryProbeMemo.delete(id);
+        return '';
+      }
+    }
   }
   if (!forceRefresh) {
     const rec = missingHubSummaryProbeMemo.get(id);
@@ -764,6 +977,58 @@ export function mergeLocalAndHubSummaries(localSummariesObj, hubSummariesObj, mi
       ...(localSum.source && !hubSum.source ? { source: localSum.source } : {}),
       ...(localSum.summary && !hubSum.summary ? { summary: localSum.summary } : {}),
     };
+  }
+  return merged;
+}
+
+/**
+ * 将本地 Language Server `JetboxSubscribeToSummaries({ backend: 2 })` 推送的云端摘要叠加至摘要映射上：
+ * - 当 `cloudSummariesObj` 为空时直接原样返回 `baseSummariesObj`，保持 `localSummaryIndexes` 零拷贝 WeakMap 命中；
+ * - 绝不覆盖已有非云端本地会话摘要，对同 ID 云端摘要优先保留更新的运行状态或修改时间。
+ *
+ * @param {Record<string, object>|null|undefined} baseSummariesObj
+ * @param {Record<string, object>|null|undefined} cloudSummariesObj
+ * @returns {Record<string, object>}
+ */
+export function mergeCloudSummaries(baseSummariesObj, cloudSummariesObj) {
+  const baseObj =
+    baseSummariesObj && typeof baseSummariesObj === 'object' ? baseSummariesObj : {};
+  const cloudEntries =
+    cloudSummariesObj && typeof cloudSummariesObj === 'object'
+      ? Object.entries(cloudSummariesObj)
+      : [];
+  if (cloudEntries.length === 0) {
+    return baseObj;
+  }
+  const merged = { ...baseObj };
+  const keyByLower = new Map();
+  for (const rawKey of Object.keys(merged)) {
+    const lower = String(rawKey || '').trim().toLowerCase();
+    if (lower) keyByLower.set(lower, rawKey);
+  }
+  for (const [cloudRawId, rawCloudSum] of cloudEntries) {
+    const lower = String(cloudRawId || '').trim().toLowerCase();
+    if (!lower || !rawCloudSum || typeof rawCloudSum !== 'object') continue;
+    const cloudSum = rawCloudSum.cloud === true ? rawCloudSum : { ...rawCloudSum, cloud: true };
+    const existingKey = keyByLower.get(lower);
+    const existing = existingKey ? merged[existingKey] : null;
+    if (!existing || typeof existing !== 'object') {
+      merged[cloudRawId] = cloudSum;
+      keyByLower.set(lower, cloudRawId);
+      continue;
+    }
+    if (existing.cloud !== true) continue;
+    const cloudModMs = parseIsoMs(cloudSum.lastModifiedTime || cloudSum.createdTime);
+    const existingModMs = parseIsoMs(existing.lastModifiedTime || existing.createdTime);
+    const cloudRunning = cloudSum.status === 'CASCADE_RUN_STATUS_RUNNING' && !cloudSum.killed;
+    const existingRunning = existing.status === 'CASCADE_RUN_STATUS_RUNNING' && !existing.killed;
+    if (cloudRunning !== existingRunning || cloudModMs >= existingModMs) {
+      merged[existingKey] = {
+        ...existing,
+        ...cloudSum,
+        cloud: true,
+      };
+    }
   }
   return merged;
 }
@@ -896,4 +1161,5 @@ export function prepareScannerSourceSnapshot({
 export function clearScannerLiveCascadeIds() {
   lastKnownLocalLiveCascadeIds = null;
   missingHubSummaryProbeMemo.clear();
+  swarmBoardMemo.clear();
 }

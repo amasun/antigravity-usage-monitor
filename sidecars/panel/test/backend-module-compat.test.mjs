@@ -36,13 +36,13 @@ function fixture(t) {
 
 test('backend Wave 13 exact graph, original VM injection and native-only boundaries pass', () => {
   const result = checkBackend();
-  assert.deepEqual(result, { wave: 13, modules: 165, vmModules: 122, nativeModules: 37, remainingLegacyFiles: 0, expectedLegacyImports: 0 }); // fork: +4 isolated fork modules
+  assert.deepEqual(result, { wave: 13, modules: 172, vmModules: 127, nativeModules: 39, remainingLegacyFiles: 0, expectedLegacyImports: 0 }); // fork: +4 isolated fork modules
   const harness = readFileSync(new URL('./backend-harness.mjs', import.meta.url), 'utf8');
   const files = readHarnessModuleFiles(harness);
   assert.ok(files.includes('backend/core/paths.mjs'));
   assert.ok(!files.includes('backend/runtime/standalone-server.mjs'));
   assert.ok(files.includes('backend/pricing/catalog.mjs'));
-  for (const file of ['upstream/discovery', 'upstream/rpc', 'upstream/endpoints', 'upstream/proxy-transport', 'remote/ide-ssh', 'remote/ssh-probe']) {
+  for (const file of ['upstream/discovery', 'upstream/rpc', 'upstream/cloud-summaries-stream', 'upstream/endpoints', 'upstream/proxy-transport', 'remote/ide-ssh', 'remote/ssh-probe']) {
     assert.ok(files.includes('backend/' + file + '.mjs'), file);
   }
   for (const file of ['cli/install', 'cli/terminal', 'cli/render', 'host/devtools-port-probe', 'host/theme-store']) {
@@ -60,7 +60,7 @@ test('backend Wave 13 exact graph, original VM injection and native-only boundar
     'quota/reservation-math', 'quota/reservation-estimates', 'quota/reservation-observe', 'quota/reservation-tracker']) {
     assert.ok(files.includes('backend/' + file + '.mjs'), file);
   }
-  for (const file of ['scanner/local-sources', 'scanner/transcript-recovery', 'scanner/trajectory-steps', 'scanner/incremental-activity',
+  for (const file of ['scanner/local-sources', 'scanner/transcript-recovery', 'scanner/trajectory-steps', 'scanner/cloud-trajectory', 'scanner/live-tail-probe', 'scanner/incremental-activity',
     'scanner/trajectory-refresh', 'scanner/conversation-family', 'scanner/background-drain', 'scanner/scan-conversations',
     'usage/calculation', 'usage/snapshots',
     'usage/full', 'usage/selected', 'api/display-lists', 'telemetry/prefix']) {
@@ -281,7 +281,8 @@ test('accounting revisions remain monotonic across cache instances and clears', 
 
 test('metrics VM bindings contain the original public API plus roundMetric and support partial overrides', async () => {
   const names = ['MEASUREMENT_VERSION', 'MODEL_IDENTITY_VERSION', 'MIN_SPEED_DURATION_SECONDS', 'MIN_MEAN_OUTPUT_TOKENS',
-    'parseIsoMs', 'extractContextBreakdown', 'classifyStepAnomalyError', 'estimateImageGenStepUsage', 'extractModelSteps',
+    'parseIsoMs', 'inspectLiveTailOwnRunState', 'extractContextBreakdown', 'classifyStepAnomalyError', 'estimateImageGenStepUsage', 'extractModelSteps',
+    'attachMultiAgentRailRelations',
     'inferCompactionStepModels', 'normalizeCachedStep', 'speedMetric', 'streamSpeedMetric', 'createSpeedAccumulator',
     'accumulateSpeed', 'finishSpeed', 'summarizeSpeed', 'summarizeTtft', 'extractLatestTaskSteps', 'summarizeToolCall',
     'getMaxMeaningfulStepIndex', 'isDaemonBackgroundTaskStep', 'extractActiveBackgroundTasks', 'extractLiveActivity',
@@ -440,11 +441,11 @@ test('non-cache imports stay lightweight while cache consumers initialize one sh
     'storage/cache/store', 'storage/cache/json-files', 'storage/ledger/search',
     'cli/install', 'cli/terminal', 'cli/render', 'cli/local-session', 'cli/statusline',
     'host/bundle-fingerprint', 'host/devtools-port-probe', 'host/theme-store', 'host/vscode-support', 'launcher/common', 'launcher/windows', 'launcher/posix', 'launcher/configure', 'launcher/ide-argv',
-    'host-i18n/http-fetch', 'host-i18n/rules', 'host-i18n/pack-manager', 'host-i18n/runtime-translator', 'host-i18n/service', 'api/local-files', 'updater/staged-apply', 'updater/plugin-updater', 'upstream/discovery', 'upstream/proxy-transport', 'remote/ide-ssh', 'remote/ssh-probe',
+    'host-i18n/http-fetch', 'host-i18n/rules', 'host-i18n/pack-manager', 'host-i18n/runtime-translator', 'host-i18n/service', 'api/local-files', 'updater/staged-apply', 'updater/plugin-updater', 'upstream/discovery', 'upstream/cloud-summaries-stream', 'upstream/proxy-transport', 'remote/ide-ssh', 'remote/ssh-probe',
     'bridge/cloudcode-rewrites', 'bridge/hot-update-diff', 'bridge/targets', 'bridge/page-scripts', 'bridge/transports', 'bridge/overlay-sync',
     'safety/log-format', 'safety/log-reader', 'safety/scanner',
     'quota/pools', 'quota/account-history', 'quota/reservation-math', 'quota/reservation-estimates', 'quota/reservation-observe', 'quota/reservation-tracker',
-    'scanner/local-sources', 'scanner/transcript-recovery', 'scanner/trajectory-steps', 'scanner/incremental-activity', 'scanner/background-drain', 'usage/calculation',
+    'scanner/local-sources', 'scanner/transcript-recovery', 'scanner/trajectory-steps', 'scanner/cloud-trajectory', 'scanner/live-tail-probe', 'scanner/incremental-activity', 'scanner/background-drain', 'usage/calculation',
     'accounts/credentials', 'accounts/keyring', 'accounts/vault-store', 'accounts/login', 'accounts/oauth/http', 'accounts/oauth/native-clients', 'accounts/oauth/requests', 'sessions/artifact-index', 'sessions/pages', 'sessions/storage/layout', 'sessions/storage/processes', 'sessions/storage/artifacts', 'sessions/cleanup/family', 'sessions/cleanup/artifacts', 'sessions/cleanup/transaction', 'sessions/migration/catalog', 'sessions/migration/artifacts', 'sessions/readers'];
   const consumers = ['accounts/actions', 'bridge/cloudcode-proxy', 'bridge/window-rpc', 'bridge/context-sync', 'bridge/window-sync', 'bridge/controller', 'bridge/hot-update-radar', 'upstream/endpoints', 'scanner/trajectory-refresh', 'scanner/conversation-family', 'scanner/scan-conversations', 'usage/snapshots', 'usage/full', 'usage/selected', 'telemetry/agents', 'telemetry/fast-scopes', 'telemetry/service', 'telemetry/steps', 'telemetry/views', 'sessions/online-delete', 'sessions/scan', 'sessions/preview', 'sessions/migration/migrate', 'api/session-commands', 'api/accounts', 'api/developer-radar', 'api/network-proxy', 'api/router', 'api/settings', 'api/sessions', 'api/telemetry'];
   for (const name of [...lightweight, ...consumers]) {

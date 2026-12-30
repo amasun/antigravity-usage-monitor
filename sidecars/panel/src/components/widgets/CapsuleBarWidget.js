@@ -272,48 +272,81 @@ function findFallbackRecentStepTtft(steps) {
  */
 export function buildCapsuleSlotContext(
   data,
-  { scopedConv = null, overviewConv = null, ctxAgent = null, aggregated = null } = {}
+  {
+    scopedConv = null,
+    overviewConv = null,
+    ctxAgent = null,
+    aggregated = null,
+    strictScope = false,
+  } = {}
 ) {
   if (!data) return { hasTelemetry: false };
-  const activeConv = data.activeConversation || {};
-  const overviewActive = overviewConv || scopedConv || aggregated || activeConv;
-  const capActive = scopedConv || aggregated || activeConv || {};
-  const ctx = ctxAgent?.context || overviewActive.context || activeConv.context || {};
+  const activeConv = strictScope ? {} : data.activeConversation || {};
+  const fallbackAgg = strictScope ? scopedConv : aggregated;
+  const overviewActive = strictScope
+    ? overviewConv || scopedConv || {}
+    : overviewConv || scopedConv || aggregated || activeConv;
+  const capActive = strictScope
+    ? scopedConv || {}
+    : scopedConv || aggregated || activeConv || {};
+  const ctx = strictScope
+    ? ctxAgent?.context || scopedConv?.context || overviewActive.context || {}
+    : ctxAgent?.context || overviewActive.context || activeConv.context || {};
   const limitTokens = Number(ctx.compactionLimitTokens || ctx.limitTokens || 256000);
   const totalTokens = Number(ctx.totalTokens || 0);
+  const hasExplicitCtxTokens =
+    ctx.totalTokens != null && Number.isFinite(Number(ctx.totalTokens)) && Number(ctx.totalTokens) > 0;
+  const fallbackStrictPct =
+    strictScope &&
+    !hasExplicitCtxTokens &&
+    scopedConv?.contextUsedPct != null &&
+    Number.isFinite(Number(scopedConv.contextUsedPct))
+      ? Math.max(0, Math.min(100, +Number(scopedConv.contextUsedPct).toFixed(1)))
+      : null;
   const usedPct =
-    limitTokens > 0 ? Math.min(100, +((totalTokens / limitTokens) * 100).toFixed(1)) : 0;
+    fallbackStrictPct != null
+      ? fallbackStrictPct
+      : limitTokens > 0
+        ? Math.min(100, +((totalTokens / limitTokens) * 100).toFixed(1))
+        : 0;
   const dashOffset = +(
     RING_CIRCUMFERENCE *
     (1 - Math.max(0, Math.min(100, usedPct)) / 100)
   ).toFixed(2);
 
-  const isRunning = Boolean(aggregated?.isRunning || activeConv.isRunning);
-  const convId = String(capActive.cascadeId || activeConv.cascadeId || '')
+  const isRunning = strictScope
+    ? Boolean(scopedConv?.isRunning)
+    : Boolean(aggregated?.isRunning || activeConv.isRunning);
+  const convId = String(
+    capActive.cascadeId || (strictScope ? capActive.agentId : activeConv.cascadeId) || ''
+  )
     .trim()
     .toLowerCase();
-  const scopeId = String(scopedConv?.agentId || aggregated?.agentId || 'main');
+  const scopeId = String(scopedConv?.agentId || fallbackAgg?.agentId || 'main');
   const conversationKey = convId ? `${convId}::${scopeId}` : '';
-  const stepCount = Math.max(0, Number(capActive.stepCount ?? activeConv.stepCount ?? 0));
+  const stepCount = Math.max(
+    0,
+    Number(strictScope ? capActive.stepCount ?? 0 : capActive.stepCount ?? activeConv.stepCount ?? 0)
+  );
 
   const rawTps =
-    scopedConv?.latestTokPerSec ?? aggregated?.latestTokPerSec ?? activeConv.latestTokPerSec ?? null;
+    scopedConv?.latestTokPerSec ?? fallbackAgg?.latestTokPerSec ?? activeConv.latestTokPerSec ?? null;
   const fallbackTps = isValidTokPerSec(rawTps)
     ? Number(rawTps)
     : scopedConv?.lastKnownTokPerSec ??
       findFallbackRecentStepTokPerSec(scopedConv?.recentSteps) ??
-      aggregated?.lastKnownTokPerSec ??
+      fallbackAgg?.lastKnownTokPerSec ??
       activeConv.lastKnownTokPerSec ??
       findFallbackRecentStepTokPerSec(activeConv.recentSteps);
   const resolvedTps = isValidTokPerSec(fallbackTps) ? Number(fallbackTps) : null;
 
   const rawTtft =
-    scopedConv?.latestTtftSec ?? aggregated?.latestTtftSec ?? activeConv.latestTtftSec ?? null;
+    scopedConv?.latestTtftSec ?? fallbackAgg?.latestTtftSec ?? activeConv.latestTtftSec ?? null;
   const fallbackTtft = isValidTtftSec(rawTtft)
     ? Number(rawTtft)
     : scopedConv?.lastKnownTtftSec ??
       findFallbackRecentStepTtft(scopedConv?.recentSteps) ??
-      aggregated?.lastKnownTtftSec ??
+      fallbackAgg?.lastKnownTtftSec ??
       activeConv.lastKnownTtftSec ??
       findFallbackRecentStepTtft(activeConv.recentSteps);
   const resolvedTtft = isValidTtftSec(fallbackTtft) ? Number(fallbackTtft) : null;
@@ -339,25 +372,28 @@ export function buildCapsuleSlotContext(
     tps: resolvedTps,
     streamTps:
       scopedConv?.latestStreamTokPerSec ??
-      aggregated?.latestStreamTokPerSec ??
+      fallbackAgg?.latestStreamTokPerSec ??
       activeConv.latestStreamTokPerSec ??
       null,
-    avgTps: scopedConv?.avgTokPerSec ?? aggregated?.avgTokPerSec ?? activeConv.avgTokPerSec ?? null,
+    avgTps: scopedConv?.avgTokPerSec ?? fallbackAgg?.avgTokPerSec ?? activeConv.avgTokPerSec ?? null,
     ttft: resolvedTtft,
     stepCost:
       scopedConv?.latestStepCostUsd ??
-      aggregated?.latestStepCostUsd ??
+      fallbackAgg?.latestStepCostUsd ??
       activeConv.latestStepCostUsd ??
       null,
     sessionCost:
-      scopedConv?.sessionCostUsd ?? aggregated?.sessionCostUsd ?? activeConv.sessionCostUsd ?? null,
+      scopedConv?.sessionCostUsd ?? fallbackAgg?.sessionCostUsd ?? activeConv.sessionCostUsd ?? null,
     cacheHitPct:
       Number(capActive.stepCount || 0) > 0
         ? capActive.latestCacheHitPct ?? capActive.sessionCacheHitPct ?? null
         : null,
     latestPromptTokens: capActive.latestPromptTokens ?? null,
     sessionTokens,
-    promptCache: activeConv.promptCache || null,
+    promptCache: strictScope ? scopedConv?.promptCache || null : activeConv.promptCache || null,
+    latestUpload: strictScope
+      ? scopedConv?.latestUpload || null
+      : scopedConv?.latestUpload || activeConv.latestUpload || aggregated?.latestUpload || null,
     quotas: data.quotas,
   };
 }
@@ -384,16 +420,39 @@ export function resolveMultiSessionCapsuleState(
     (acc, item) => acc + Number(item.runningSwarmCount || 0),
     0
   );
+  const runningSideQuestionCount = rawRunningList.reduce(
+    (acc, item) =>
+      acc +
+      Number(
+        item.runningSideQuestionCount ??
+          (item.subagents || []).filter(
+            (s) => s?.isRunning && (s?.agentKind === 'side_question' || s?.isSideQuestion)
+          ).length
+      ),
+    0
+  );
   const isPureSwarmSubs = runningSubCount > 0 && runningSwarmCount === runningSubCount;
-  const hasWaiting = rawRunningList.some((item) => item.mainActivity?.phase === 'waiting');
+  const isPureSideSubs = runningSubCount > 0 && runningSideQuestionCount === runningSubCount;
+  const hasWaiting = rawRunningList.some(
+    (item) =>
+      item.mainActivity?.phase === 'waiting' ||
+      (item.subagents || []).some((s) => s?.isRunning && s?.liveActivity?.phase === 'waiting')
+  );
   const multiStyle = normalizeMultiSessionCapsuleStyle(data?.settings?.multiSessionCapsuleStyle);
   const fullText =
     runningCount > 0
       ? runningSubCount > 0
-        ? t(isPureSwarmSubs ? 'capsule.multiRunningWithSwarm' : 'capsule.multiRunningWithSubs', {
-            count: runningCount,
-            subs: runningSubCount,
-          })
+        ? t(
+            isPureSwarmSubs
+              ? 'capsule.multiRunningWithSwarm'
+              : isPureSideSubs
+                ? 'capsule.multiRunningWithSide'
+                : 'capsule.multiRunningWithSubs',
+            {
+              count: runningCount,
+              subs: runningSubCount,
+            }
+          )
         : t('capsule.multiRunning', { count: runningCount })
       : t('capsule.multiZero');
   const multiBtnText =
@@ -407,6 +466,7 @@ export function resolveMultiSessionCapsuleState(
     runningCount,
     runningSubCount,
     runningSwarmCount,
+    runningSideQuestionCount,
     hasWaiting,
     multiStyle,
     multiBtnText,

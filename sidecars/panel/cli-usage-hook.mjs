@@ -171,7 +171,55 @@ export async function handleCliUsageHookPayload(
   }
 }
 
+/**
+ * 仅在显式诊断时加载安装检查与偏好设置，普通 PreInvocation 不读取这些配置。
+ *
+ * @param {{
+ *   env?: Record<string, string|undefined>,
+ *   settings?: { enableCliStatusLine?: boolean, enableCliUsageHook?: boolean },
+ * }} [options={}]
+ */
+export async function runCliIntegrationDoctor({ env = process.env, settings } = {}) {
+  const [
+    { detectNodeOnSystemPath, inspectCliStatusLineDiagnostics },
+    { inspectCliUsageHookDiagnostics },
+    { loadSettings },
+  ] = await Promise.all([
+    import('./backend/cli/install.mjs'),
+    import('./backend/cli/usage-hook-config.mjs'),
+    import('./backend/settings/store.mjs'),
+  ]);
+  const preferences = settings ?? loadSettings();
+  const statusLine = inspectCliStatusLineDiagnostics({
+    env,
+    preferenceEnabled: preferences.enableCliStatusLine,
+  });
+  const usageHook = inspectCliUsageHookDiagnostics({
+    env,
+    preferenceEnabled: preferences.enableCliUsageHook,
+  });
+  const cliInstalled = statusLine.state !== 'missing_cli_dir';
+  const nodeOnPath = detectNodeOnSystemPath(env);
+  const issues = [];
+  if (!cliInstalled) issues.push('cli_not_installed');
+  if (!nodeOnPath) issues.push('node_not_on_path');
+  for (const [detail, name, file] of [
+    [statusLine, 'statusline', 'settings'],
+    [usageHook, 'usage_hook', 'hooks'],
+  ]) {
+    if (detail.state === 'invalid_json') issues.push(`${file}_json_invalid`);
+    if (detail.state === 'unreadable') issues.push(`${file}_json_unreadable`);
+    if (detail.state === 'managed_missing_script') issues.push(`${name}_script_missing`);
+    if (detail.mismatch) issues.push(`${name}_preference_mismatch`);
+  }
+  return { ok: issues.length === 0, cliInstalled, nodeOnPath, statusLine, usageHook, issues };
+}
+
 export async function runCliUsageHookMain() {
+  if (process.argv[2] === '--doctor') {
+    process.stdout.write(`${JSON.stringify(await runCliIntegrationDoctor())}\n`);
+    return;
+  }
   const payload = await readHookStdinJson(process.stdin);
   const response = await handleCliUsageHookPayload(payload);
   process.stdout.write(`${JSON.stringify(response)}\n`);

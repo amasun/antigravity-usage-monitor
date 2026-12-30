@@ -25,6 +25,10 @@ import {
   ensureCliUsageHookConfigured,
   getCliUsageHookRuntimeStatus,
 } from '../backend/cli/usage-hook-config.mjs';
+import {
+  buildCliNodeScriptCommand,
+  buildCliStatusLineCommand,
+} from '../backend/cli/install.mjs';
 import { cliDisplayWidth } from '../backend/cli/terminal.mjs';
 import { buildMergedCliCapsuleContext } from '../backend/cli/statusline.mjs';
 import { normalizeCliUsageAppSourceKey } from '../backend/cli/usage-dataset.mjs';
@@ -41,7 +45,7 @@ import {
 } from '../backend/storage/sqlite/client.mjs';
 import { MEASUREMENT_VERSION } from '../backend/metrics/measurement.mjs';
 import { extractModelSteps } from '../backend/metrics/model-steps.mjs';
-import { parseCliUsageArgs } from '../cli-usage.mjs';
+import { formatCliUsageHelp, parseCliUsageArgs } from '../cli-usage.mjs';
 import { normalizeFullSettings } from '../backend/settings/schema.mjs';
 import {
   buildExportableSettingsJson,
@@ -282,6 +286,54 @@ test('cli-usage-hook-config: safe relative command, Windows quote-free fallback,
   }
 });
 
+test('cli node script fallback sets ELECTRON_RUN_AS_NODE=1 for non-node POSIX executables', () => {
+  const script = '/Users/alice/.gemini/config/plugins/usage-monitor/sidecars/panel/cli-statusline.mjs';
+  const helper =
+    '/Applications/Antigravity.app/Contents/Frameworks/Antigravity Helper.app/Contents/MacOS/Antigravity Helper';
+
+  assert.equal(
+    buildCliStatusLineCommand(script, {
+      platform: 'darwin',
+      execPath: helper,
+      nodeOnPath: false,
+    }),
+    `ELECTRON_RUN_AS_NODE=1 "${helper}" "${script}"`
+  );
+  assert.equal(
+    buildCliStatusLineCommand(script, {
+      platform: 'linux',
+      execPath: '/opt/Antigravity/antigravity',
+      nodeOnPath: false,
+      extraFlags: '--slots tps,cost',
+    }),
+    `ELECTRON_RUN_AS_NODE=1 "/opt/Antigravity/antigravity" "${script}" --slots tps,cost`
+  );
+  assert.equal(
+    buildCliStatusLineCommand(script, {
+      platform: 'darwin',
+      execPath: '/usr/local/bin/node',
+      nodeOnPath: false,
+    }),
+    `"/usr/local/bin/node" "${script}"`
+  );
+  assert.equal(
+    buildCliNodeScriptCommand(script, {
+      platform: 'linux',
+      execPath: 'node',
+      nodeOnPath: false,
+    }),
+    `"node" "${script}"`
+  );
+  assert.equal(
+    buildCliUsageHookCommand(script, {
+      platform: 'linux',
+      execPath: '/usr/lib/electron/electron',
+      nodeOnPath: false,
+    }),
+    `ELECTRON_RUN_AS_NODE=1 "/usr/lib/electron/electron" "${script}"`
+  );
+});
+
 test('CLI quota freshness follows the quota fetch, including stale data in a new snapshot', () => {
   const nowMs = Date.UTC(2026, 11, 7, 12);
   const hourMs = 3_600_000;
@@ -469,6 +521,28 @@ test('statusline buildMergedCliCapsuleContext uses quotas.meta.fetchedAtMs for q
   assert.equal(boolOnly.quotas, null);
 });
 
+test('calendar ranges include today and start at local midnight exactly N - 1 dates ago', () => {
+  const nowMs = new Date(2026, 2, 10, 12).getTime();
+  for (const days of [7, 14, 30]) {
+    const range = days + 'd';
+    const start = new Date(2026, 2, 10 - (days - 1)).getTime();
+    const steps = [start - 1, start, nowMs, nowMs + 1].map((createdAtMs, stepIndex) =>
+      makeStep({ createdAtMs, stepIndex, inputTokens: 10 ** stepIndex, cacheReadTokens: 0, outputTokens: 0, thinkingTokens: 0, responseTokens: 0 })
+    );
+    const report = buildCliUsageReport({
+      nowMs,
+      range,
+      entries: [{ cascadeId: '11111111-1111-4111-8111-111111111111', appSource: 'cli', steps }],
+    });
+    assert.equal(report.windows.selected.totalTokens, 110, range);
+    if (days === 14) {
+      assert.equal(report.daily14.reduce((sum, day) => sum + day.totalTokens, 0), 110);
+    } else {
+      assert.equal(report.windows[range].totalTokens, 110, range);
+    }
+  }
+});
+
 test('cli-usage-report & render: true all-model shares, archived accounting vs hidden history, subagent grouping, failed-attempt filtering, multi-currency and 9 locales', () => {
   const nowMs = Date.parse('2026-11-27T12:00:00');
   const rootCid = '11111111-1111-4111-8111-111111111111';
@@ -652,6 +726,206 @@ test('cli-usage-report & render: true all-model shares, archived accounting vs h
 
   const asciiOut = renderCliUsageReport(report, { language: 'en-US', color: false, ascii: true });
   assert.doesNotMatch(asciiOut, /[█░▁-▇·─↻≈↑↓→…]/);
+});
+
+test('CLI statement uses the model range and history --failed stays local to the CLI', () => {
+  const args = parseCliUsageArgs(['statement', '--currency', 'CNY', '--json']);
+  assert.equal(args.error, '');
+  assert.equal(args.view, 'statement');
+  assert.equal(args.range, parseCliUsageArgs(['models']).range);
+  assert.equal(args.currency, 'CNY');
+  const history = parseCliUsageArgs(['history', '--failed', '--source', 'cli', '-n', '3']);
+  assert.equal(history.error, '');
+  assert.equal(history.failed, true);
+  assert.equal(history.range, 'all');
+  assert.equal(history.limit, 3);
+  assert.ok(parseCliUsageArgs(['models', '--failed']).error);
+  assert.match(formatCliUsageHelp(), /statement .*default: 7d/);
+  assert.equal(parseCliUsageHookTrigger('#usage statement'), null);
+  assert.equal(parseCliUsageHookTrigger('#history --failed'), null);
+});
+
+test('CLI statement reconciles individual steps, canonical models, subagents, anonymous archives and unpriced calls', () => {
+  const nowMs = Date.parse('2026-11-27T12:00:00');
+  const midnight = Date.parse('2026-11-27T00:00:00');
+  const output = (createdAtMs, outputTokens) =>
+    makeStep({ createdAtMs, inputTokens: 0, cacheReadTokens: 0, outputTokens });
+  const neon = (modelDisplayName) => makeStep({
+    createdAtMs: nowMs, modelKey: 'MODEL_PLACEHOLDER_M532', modelDisplayName, responseModel: 'gemini-neon',
+  });
+  const entries = [
+    {
+      cascadeId: 'root', title: 'Billing', appSource: 'cli', workspaceUri: 'file:///F:/demo/My%20Project/',
+      steps: [
+        output(midnight - 1, 800_000), output(midnight, 200_000),
+        neon('Gemini 4 Neon (XHigh)'),
+        { ...output(nowMs, 900_000), isFailedAttemptStep: true },
+      ],
+    },
+    { cascadeId: 'child', parentConversationId: 'root', steps: [neon('Gemini Neon (High)')] },
+    {
+      cascadeId: 'archive', archived: true, appSource: 'cli', title: 'PRIVATE TITLE',
+      steps: [{ ...output(nowMs, 100_000), turnPromptClean: 'PRIVATE PROMPT' }],
+    },
+    {
+      cascadeId: 'unbound', appSource: 'cli',
+      steps: [makeStep({
+        createdAtMs: nowMs, modelKey: 'MODEL_UNKNOWN_EXPERIMENTAL_99',
+        responseModel: 'exp-99', modelDisplayName: 'Exp 99',
+      })],
+    },
+    { cascadeId: 'other', appSource: 'standalone', steps: [output(nowMs, 500_000)] },
+  ];
+  const options = { entries, nowMs, range: 'today', source: 'cli', view: 'statement' };
+  const report = buildCliUsageReport(options);
+  const { rows, summary } = report.statement;
+  assert.equal(rows.length, 4);
+  assert.deepEqual(summary, { ...report.windows.selected, rowCount: 4 });
+  assert.equal(summary.calls, 5);
+  assert.equal(summary.unpricedCalls, 1);
+  assert.equal(report.windows.all.costUsd, summary.costUsd + 8);
+  const pro = rows.find((r) => r.cascadeId === 'root' && r.model === 'Gemini 2.5 Pro');
+  assert.equal(pro.costUsd, 2);
+  assert.equal(pro.calls, 1);
+  assert.equal(pro.outputTokens, 200_000);
+  const merged = rows.find((r) => r.model === 'Gemini Neon');
+  assert.equal(merged.cascadeId, 'root');
+  assert.equal(merged.workspacePath, 'F:/demo/My Project');
+  assert.equal(merged.workspaceLabel, 'My Project');
+  assert.equal(merged.title, 'Billing');
+  assert.equal(merged.calls, 2);
+  assert.equal(merged.inputTokens, 2000);
+  assert.equal(merged.cacheReadTokens, 8000);
+  const unbound = rows.find((r) => r.cascadeId === 'unbound');
+  assert.equal(unbound.workspacePath, '');
+  assert.equal(unbound.unpricedCalls, 1);
+  assert.equal(rows.find((r) => r.cascadeId === 'archive').costUsd, 1);
+  const included = buildCliUsageReport({ ...options, includeDeleted: true });
+  assert.deepEqual(included.statement, report.statement);
+  assert.doesNotMatch(JSON.stringify(included), /PRIVATE/);
+  assert.equal(buildCliUsageReport({ ...options, view: 'models' }).statement, undefined);
+});
+
+test('CLI statement keeps all small charges across 23 workspaces and 115 rows, limiting only terminal output', () => {
+  const nowMs = Date.now();
+  const entries = Array.from({ length: 115 }, (_, i) => ({
+    cascadeId: `session-${i}`, title: `Project ${i}`, workspaceUri: `file:///work/ws-${i % 23}`,
+    steps: [makeStep({ createdAtMs: nowMs, inputTokens: 1, cacheReadTokens: 1, outputTokens: i + 1 })],
+  }));
+  const report = buildCliUsageReport({
+    view: 'statement', nowMs, entries, limit: 1,
+    fxStatus: { source: 'frankfurter', rates: { CNY: 7.2 } },
+  });
+  const { rows, summary } = report.statement;
+  assert.equal(rows.length, 115);
+  assert.equal(new Set(rows.map((row) => row.workspacePath)).size, 23);
+  assert.equal(summary.rowCount, 115);
+  assert.equal(summary.calls, 115);
+  assert.equal(rows[0].outputTokens, 115);
+  assert.equal(rows.at(-1).outputTokens, 1);
+  const sum = rows.reduce((acc, row) => acc + row.costUsd, 0);
+  assert.ok(Math.abs(sum - report.windows.selected.costUsd) <= 0.00005);
+  for (const key of ['calls', 'inputTokens', 'cacheReadTokens', 'outputTokens', 'unpricedCalls']) {
+    assert.equal(rows.reduce((acc, row) => acc + row[key], 0), report.windows.selected[key]);
+  }
+  const text = renderCliUsageReport(report, { language: 'zh-CN', ascii: false, currency: 'CNY' });
+  assert.match(text, /对账单 \(1\/115\)/);
+  assert.match(text, /Project 114/);
+  assert.doesNotMatch(text, /Project 113/);
+  assert.match(text, /合计.*调用 115.*≈ ¥/);
+});
+
+test('CLI statement separates workspaces under one root and breaks cost ties by calls then output', () => {
+  const nowMs = Date.now();
+  const unknown = (outputTokens) => makeStep({
+    createdAtMs: nowMs, modelKey: 'MODEL_UNKNOWN_EXPERIMENTAL_99',
+    responseModel: 'exp-99', modelDisplayName: 'Exp 99', outputTokens,
+  });
+  const entries = [
+    { cascadeId: 'root', steps: [] },
+    { cascadeId: 'a', parentConversationId: 'root', workspaceUri: 'file:///work/A', steps: [unknown(1)] },
+    { cascadeId: 'b', parentConversationId: 'a', workspaceUri: '/work/a/', steps: [unknown(2)] },
+    { cascadeId: 'c', parentConversationId: 'root', workspaceUri: '/work/C', steps: [unknown(4)] },
+    { cascadeId: 'd', parentConversationId: 'root', workspaceUri: '/work/D', steps: [unknown(5)] },
+  ];
+  const { rows } = buildCliUsageReport({ view: 'statement', entries, nowMs }).statement;
+  assert.deepEqual(rows.map((r) => [r.workspaceLabel, r.cascadeId, r.calls, r.outputTokens]), [
+    ['A', 'root', 2, 3], ['D', 'root', 1, 5], ['C', 'root', 1, 4],
+  ]);
+});
+
+test('CLI history --failed shows a first-call failure with zero usage and clears it after recovery', () => {
+  const nowMs = Date.now();
+  const failure = makeStep({
+    stepIndex: 0, createdAtMs: nowMs - 100, isComplete: false, isFailedAttemptStep: true,
+    anomaly: { count: 1, primaryKind: 'auth_or_model', events: [{ message: 'Unauthorized' }] },
+  });
+  const entry = { cascadeId: 'first', appSource: 'cli', title: 'Login', steps: [failure] };
+  const options = { view: 'history', failed: true, nowMs, entries: [entry] };
+  const report = buildCliUsageReport(options);
+  assert.equal(report.hasData, true);
+  assert.equal(report.windows.all.calls, 0);
+  assert.equal(report.windows.selected.totalTokens, 0);
+  assert.equal(report.windows.selected.costUsd, 0);
+  assert.deepEqual(report.failedSessions, [{
+    cascadeId: 'first', rootCascadeId: 'first', isSubagent: false, appSource: 'cli',
+    title: 'Login', model: 'pro-2.5', stepIndex: 0,
+    failedAtMs: nowMs - 100, failedAtIso: new Date(nowMs - 100).toISOString(),
+    anomalyCategory: 'auth_or_model', anomalyMessage: 'Unauthorized',
+  }]);
+  const text = renderCliUsageReport(report, { language: 'zh-CN' });
+  assert.match(text, /末次调用失败/);
+  assert.match(text, /auth_or_model/);
+  assert.match(text, /#0/);
+  entry.steps.unshift(makeStep({ createdAtMs: nowMs, stepIndex: 1 }));
+  const recovered = buildCliUsageReport(options);
+  assert.deepEqual(recovered.failedSessions, []);
+  assert.equal(recovered.windows.selected.calls, 1);
+});
+
+test('CLI history --failed tracks each agent chronologically, ignoring reverted steps without changing billing', () => {
+  const nowMs = Date.parse('2026-11-27T12:00:00');
+  const fail = (age, stepIndex = 8) => makeStep({
+    createdAtMs: nowMs - age, stepIndex, isFailedAttemptStep: true, isComplete: false,
+    anomaly: {
+      count: 2, primaryKind: 'rate_limit',
+      events: [{ kind: 'error', message: 'Retry' }, { kind: 'rate_limit', message: 'HTTP 429' }],
+    },
+  });
+  const success = makeStep({ createdAtMs: nowMs - 5 });
+  const entries = [
+    { cascadeId: 'root', appSource: 'cli', steps: [success] },
+    { cascadeId: 'child', parentConversationId: 'root', title: 'Worker',
+      steps: [fail(20), fail(100), { ...success, isReverted: true }] },
+    { cascadeId: 'older', appSource: 'cli', steps: [fail(50)] },
+    { cascadeId: 'reverted', appSource: 'cli', steps: [success, { ...fail(1), isReverted: true }] },
+    { cascadeId: 'old', appSource: 'cli', steps: [fail(86_400_000)] },
+    { cascadeId: 'newer', appSource: 'cli', steps: [fail(10), { ...success, createdAtMs: nowMs + 1 }] },
+    { cascadeId: 'hidden', appSource: 'cli', archived: true, title: 'PRIVATE', steps: [fail(2)] },
+    { cascadeId: 'arch-sub', parentConversationId: 'root', archived: true, steps: [fail(3)] },
+    { cascadeId: 'other', appSource: 'ide', steps: [fail(4)] },
+  ];
+  const options = { view: 'history', failed: true, range: 'today', source: 'cli', nowMs, entries };
+  const report = buildCliUsageReport(options);
+  const normal = buildCliUsageReport({ ...options, failed: false });
+  assert.equal(normal.failedSessions, undefined);
+  assert.deepEqual(report.windows, normal.windows);
+  assert.equal(report.windows.selected.calls, 3);
+  assert.deepEqual(report.failedSessions.map((r) => r.cascadeId), ['child', 'older']);
+  const child = report.failedSessions[0];
+  assert.equal(child.rootCascadeId, 'root');
+  assert.equal(child.isSubagent, true);
+  assert.equal(child.failedAtMs, nowMs - 20);
+  assert.equal(child.anomalyMessage, 'HTTP 429');
+  const limited = buildCliUsageReport({ ...options, limit: 1 });
+  assert.deepEqual(limited.failedSessions, [child]);
+  assert.equal(limited.failedSessionsTotalCount, 2);
+  const text = renderCliUsageReport(limited, { language: 'zh-CN', ascii: false });
+  assert.match(text, /\d\d:\d\d.*root.*子代理 child.*#8/);
+  assert.match(text, /rate_limit.*pro-2.5/);
+  const included = buildCliUsageReport({ ...options, includeDeleted: true });
+  assert.deepEqual(included.failedSessions.map((r) => r.cascadeId), ['hidden', 'arch-sub', 'child', 'older']);
+  assert.doesNotMatch(JSON.stringify(included), /PRIVATE/);
 });
 
 test(

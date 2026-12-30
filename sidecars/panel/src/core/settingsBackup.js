@@ -23,8 +23,11 @@ import {
   normalizeContextAgentMode,
   normalizeContextChannelColors,
   normalizeEnableRemoteSshTelemetry,
+  normalizeEnableSidePanelComposerCapsule,
   normalizeEnableVsCodeIntegration,
   normalizeExperimentalQuotaReservation,
+  normalizeExtraScanRoots,
+  sanitizeExtraScanRoots,
   normalizeFontScale,
   normalizeHoverInteractive,
   normalizeHoverMetricRows,
@@ -50,6 +53,7 @@ import {
   normalizeOverviewMetricTextMode,
   normalizeOverviewMetrics,
   normalizeOverviewModules,
+  normalizePluginUpdateChannel,
   normalizePluginUpdateMode,
   normalizePopoverWidth,
   normalizePopoverWidthMode,
@@ -175,6 +179,7 @@ const PORTABLE_SETTING_DESCRIPTORS = Object.freeze([
       }
     },
   },
+  normField('pluginUpdateChannel', normalizePluginUpdateChannel),
   {
     exportTo: (src, out) => {
       out.windowMountMode = normalizeWindowMountMode(src.windowMountMode, src.enableWindowOverlay);
@@ -198,6 +203,7 @@ const PORTABLE_SETTING_DESCRIPTORS = Object.freeze([
   normField('autoConfigureLaunch', normalizeAutoConfigureLaunch),
   normField('enableVsCodeIntegration', normalizeEnableVsCodeIntegration),
   normField('enableRemoteSshTelemetry', normalizeEnableRemoteSshTelemetry),
+  arrayField('extraScanRoots', sanitizeExtraScanRoots),
   boolField('detectExternalQuotaUsage', false),
   normField('promptCacheAlertEnabled', normalizePromptCacheAlertEnabled),
   normField('promptCacheMinContextPct', normalizePromptCacheMinContextPct),
@@ -254,6 +260,7 @@ const PORTABLE_SETTING_DESCRIPTORS = Object.freeze([
   arrayField('topbarCapsuleSlots', normalizeTopbarCapsuleSlots),
   normField('capsuleSlotConfigs', normalizeCapsuleSlotConfigs),
   normField('capsuleItemZones', normalizeCapsuleItemZones),
+  normField('enableSidePanelComposerCapsule', normalizeEnableSidePanelComposerCapsule),
   normField('capsuleHoverMode', normalizeCapsuleHoverMode),
   normField('hoverInteractive', normalizeHoverInteractive),
   normField('capsuleClickAction', normalizeCapsuleClickAction),

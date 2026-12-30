@@ -3,7 +3,7 @@
 import { loadJson } from '../storage/cache/json-files.mjs';
 import { CLI_STATUS_SNAPSHOT_FILE } from '../core/environment.mjs';
 import { join } from 'node:path';
-import { isThirdPartyPoolText } from '../../shared/telemetry-display-rules.mjs';
+import { formatCompactCapsuleCost, isThirdPartyPoolText } from '../../shared/telemetry-display-rules.mjs';
 import { buildCliJsonStatusOutput, formatCliStatusLineCapsule, normalizeCliStatusLineGaugeStyle } from './render.mjs';
 import {
   CLI_STATUSLINE_PRESETS,
@@ -17,7 +17,12 @@ import { loadSettings } from '../settings/store.mjs';
 import { homedir } from 'node:os';
 import { isArgonModelIdentifier, isCarbonModelIdentifier } from '../pricing/model-pricing.mjs';
 import { resolveCliLocalSessionMetrics } from './local-session.mjs';
-import { parsePositiveTimestampMs, resolveSnapshotQuotaTimestampMs } from './terminal.mjs';
+import {
+  CLI_SGR_PALETTE,
+  cliDisplayWidth,
+  parsePositiveTimestampMs,
+  resolveSnapshotQuotaTimestampMs,
+} from './terminal.mjs';
 
 const SNAPSHOT_LIVE_RUNNING_TTL_MS = 20 * 1000;
 
@@ -330,6 +335,11 @@ function selectCliActiveQuotaPool(quotas, modelHint = '') {
   return quotas;
 }
 
+function normalizeSessionBudgetUsd(value) {
+  const usd = typeof value === 'string' ? Number(value) : value;
+  return Number.isFinite(usd) && usd > 0 ? usd : null;
+}
+
 /**
  * 解析通过 `/statusline` 传入 `cli-statusline.mjs` 的命令行参数。
  *
@@ -348,6 +358,7 @@ export function parseCliStatusLineArgs(argv = []) {
     language: '',
     noColor: false,
     style: '',
+    sessionBudgetUsd: null,
     json: false,
   };
   for (let i = 0; i < argv.length; i += 1) {
@@ -370,6 +381,7 @@ export function parseCliStatusLineArgs(argv = []) {
     else if (flag === '--slots') out.slotsRaw = readVal();
     else if (flag === '--preset') out.preset = readVal().toLowerCase();
     else if (flag === '--style') out.style = normalizeCliStatusLineGaugeStyle(readVal());
+    else if (flag === '--session-budget-usd') out.sessionBudgetUsd = normalizeSessionBudgetUsd(readVal());
     else if (flag === '--json') out.json = true;
     else if (flag === '--multi' || flag === '--show-multi') out.showMultiSession = true;
     else if (flag === '--no-multi' || flag === '--hide-multi') out.showMultiSession = false;
@@ -393,6 +405,8 @@ export function buildPersistableStatusLineFlags(parsed) {
     parts.push(`--preset ${parsed.preset}`);
   }
   if (parsed.style) parts.push(`--style ${normalizeCliStatusLineGaugeStyle(parsed.style)}`);
+  const budget = normalizeSessionBudgetUsd(parsed.sessionBudgetUsd);
+  if (budget !== null) parts.push(`--session-budget-usd ${budget}`);
   if (parsed.showMultiSession === false) parts.push('--no-multi');
   else if (parsed.showMultiSession === true) parts.push('--multi');
   if (parsed.showAnomaly === false) parts.push('--no-anomaly');
@@ -409,6 +423,7 @@ function formatCliStatusLineHelp() {
     '  --preset compact|balanced|full',
     '                              Built-in slot presets (3 / 5 / 6 slots)',
     '  --style pill|bar|compact    Gauge style (24-bit pill / transparent bar / plain text)',
+    '  --session-budget-usd <usd>  Show session spend against a positive USD limit (display only)',
     '  --json                      Output single-line structured JSON snapshot for scripts/prompts',
     '  --multi / --no-multi        Show or hide running sessions indicator',
     '  --anomaly / --no-anomaly    Show or hide latest-step anomaly badge (! 503 / ! 429)',
@@ -592,6 +607,55 @@ export function buildMergedCliCapsuleContext({
   };
 }
 
+/**
+ * 按未舍入的会话费用判断是否触及预算。旧版缓存和外部汇总没有步骤计价统计，覆盖情况未知。
+ */
+export function evaluateCliSessionBudget(limitUsd, sessionCost, opts = {}) {
+  const limit = normalizeSessionBudgetUsd(limitUsd);
+  if (limit === null) return null;
+  const spentUsd = Number.isFinite(sessionCost) && sessionCost >= 0 ? sessionCost : null;
+  const exceeded = spentUsd !== null && spentUsd >= limit;
+  const deltaUsd = spentUsd === null ? null : +(limit - spentUsd).toPrecision(12);
+  const usedPct = spentUsd === null ? null : (spentUsd / limit) * 100;
+  let pricingCoverage = 'unknown';
+  if (spentUsd !== null && opts?.pricedStepCount > 0 && opts.unpricedStepCount != null) {
+    pricingCoverage = opts.unpricedStepCount > 0 ? 'partial' : 'complete';
+  }
+  return {
+    limitUsd: limit,
+    spentUsd,
+    remainingUsd: deltaUsd === null ? null : Math.max(0, deltaUsd),
+    ...(exceeded ? { overageUsd: Math.abs(deltaUsd) } : {}),
+    usedPct: Number.isFinite(usedPct) ? +usedPct.toFixed(2) : null,
+    exceeded,
+    pricingCoverage,
+  };
+}
+
+function formatCliStatusLineWithBudget(slotCtx, budget, options) {
+  if (!budget) return formatCliStatusLineCapsule(slotCtx, options);
+
+  const { limitUsd, spentUsd, exceeded, pricingCoverage } = budget;
+  const spent = formatCompactCapsuleCost(spentUsd);
+  const text = `${exceeded ? '! ' : ''}${spent}${pricingCoverage === 'partial' ? '+' : ''}/$${limitUsd}`;
+  const color = exceeded ? CLI_SGR_PALETTE.danger : CLI_SGR_PALETTE.warn;
+  const badge = options.color ? `${color}${text}${CLI_SGR_PALETTE.reset}` : text;
+
+  // 与胶囊渲染器一样保留末列。极窄时最小槽位仍可能超宽，优先保留完整预算。
+  const maxWidth = options.terminalWidth ? Math.floor(options.terminalWidth) - 1 : Infinity;
+  const indicator = cliDisplayWidth(badge) <= maxWidth ? badge : '';
+  const suffix = indicator ? ` | ${indicator}` : '';
+  const available = maxWidth - cliDisplayWidth(suffix);
+  const slots = indicator ? options.slots.filter((key) => key !== 'session_cost') : options.slots;
+  if (available <= 0 || !slots.length) return indicator;
+  const line = formatCliStatusLineCapsule(slotCtx, {
+    ...options,
+    slots,
+    terminalWidth: options.terminalWidth ? available + 1 : 0,
+  });
+  return line && cliDisplayWidth(line) <= available ? line + suffix : indicator;
+}
+
 export async function runCliStatusLineMain(argv = process.argv.slice(2)) {
   const cliArgs = parseCliStatusLineArgs(argv);
   if (cliArgs.help) {
@@ -637,6 +701,7 @@ export async function runCliStatusLineMain(argv = process.argv.slice(2)) {
     snapshot,
     nowMs,
   });
+  const sessionBudget = evaluateCliSessionBudget(cliArgs.sessionBudgetUsd, slotCtx.sessionCost, localMetrics);
 
   const terminalWidth = Number(stdinData?.terminal_width);
   let modelDisplayName = String(
@@ -677,6 +742,7 @@ export async function runCliStatusLineMain(argv = process.argv.slice(2)) {
       cycleMode: typeof stdinData?.cycle_mode === 'string' ? stdinData.cycle_mode : '',
       nowMs,
     });
+    if (sessionBudget) jsonPayload.sessionBudget = sessionBudget;
     process.stdout.write(`${JSON.stringify(jsonPayload)}\n`);
     return;
   }
@@ -690,7 +756,7 @@ export async function runCliStatusLineMain(argv = process.argv.slice(2)) {
           settings?.topbarMultiSessionMode,
           settings?.showTopbarMultiSession
         );
-  const line = formatCliStatusLineCapsule(slotCtx, {
+  const line = formatCliStatusLineWithBudget(slotCtx, sessionBudget, {
     slots: effectiveSlots,
     gaugeStyle: cliArgs.style || undefined,
     multiSessionMode,

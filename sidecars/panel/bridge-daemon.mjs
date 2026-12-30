@@ -10,6 +10,41 @@
  */
 
 import { isDirectEntryScript } from './backend/core/paths.mjs';
+import {
+  decodeWorkspaceFileUriToPath,
+  parseIdeRemoteAuthority,
+  parseIdeWslAuthority,
+} from './shared/workspace-uri.mjs';
+
+export async function inspectRemoteAuthorityPreflight(rawInput) {
+  const input = String(rawInput ?? '').trim();
+  if (!input) {
+    return { ok: false, errorCode: 'missing_authority', error: '--check-remote requires an authority or URI.' };
+  }
+
+  const uri = input.match(/^vscode-remote:\/\/[^/?#]*(\/[^?#]*)?/i);
+  if (!uri && input.includes('/')) {
+    return { ok: false, errorCode: 'unsupported_scheme', error: 'Only vscode-remote:// URIs are supported.' };
+  }
+  const target = uri?.[0] ?? input;
+  const ssh = parseIdeRemoteAuthority(target);
+  const remote = ssh.isSshRemote ? ssh : parseIdeWslAuthority(target);
+  if (!remote.isSshRemote && !remote.isWslRemote) {
+    return { ok: false, errorCode: 'invalid_authority', error: 'Invalid or unsafe SSH or WSL authority.' };
+  }
+
+  // 探针模块间接加载运行环境，延迟导入以保留 --standalone 的环境覆盖顺序。
+  const { buildSshProbeCommandArgs, buildWslProbeCommandArgs } = await import('./backend/remote/ssh-probe.mjs');
+  const args = remote.isSshRemote ? buildSshProbeCommandArgs(remote) : buildWslProbeCommandArgs(remote);
+  if (!args) {
+    return { ok: false, errorCode: 'invalid_probe_args', error: 'Invalid remote probe arguments.' };
+  }
+
+  const { host, user, port, distro, stableHostKey } = remote;
+  const details = remote.isSshRemote ? { kind: 'ssh', host, user, port } : { kind: 'wsl', distro };
+  const workspacePath = uri?.[1] && (decodeWorkspaceFileUriToPath(uri[1]) || '/');
+  return { ok: true, ...details, stableHostKey, probeArgsValid: true, ...(workspacePath ? { workspacePath } : {}) };
+}
 
 export async function startBridgeDaemon() {
   const [
@@ -178,7 +213,15 @@ export async function startBridgeDaemon() {
 
 if (isDirectEntryScript(import.meta.url)) {
   const cliArgs = process.argv.slice(2);
-  if (cliArgs.includes('--standalone') || cliArgs.includes('--help') || cliArgs.includes('-h')) {
+  const checkIndex = cliArgs.findIndex((arg) => arg === '--check-remote' || arg.startsWith('--check-remote='));
+  if (checkIndex >= 0) {
+    const flag = cliArgs[checkIndex];
+    const value = flag === '--check-remote' ? cliArgs[checkIndex + 1] : flag.slice('--check-remote='.length);
+    void inspectRemoteAuthorityPreflight(value).then((result) => {
+      process.stdout.write(JSON.stringify(result) + '\n');
+      if (!result.ok) process.exitCode = 1;
+    });
+  } else if (cliArgs.includes('--standalone') || cliArgs.includes('--help') || cliArgs.includes('-h')) {
     void import('./standalone.mjs').then(({ runStandaloneCli }) => runStandaloneCli(cliArgs));
   } else {
     void startBridgeDaemon();

@@ -10,7 +10,9 @@ import { showUiToast } from '../store/uiStore.js';
 import { isWindowOverlayMode } from './httpClient.js';
 import { requestLocalFileExport, requestExportReveal } from '../api/exportApi.js';
 import { triggerBlobDownload, copyPlainTextToClipboard } from './browserIO.js';
-import { uint8ArrayToBase64 } from './xlsxBuilder.js';
+import { compressZipStoreArchive, uint8ArrayToBase64 } from './xlsxBuilder.js';
+
+const HOST_MAX_EXPORT_FILE_BYTES = 8 * 1024 * 1024;
 
 function isHostEmbeddedWebview() {
   if (typeof window === 'undefined') return false;
@@ -71,12 +73,26 @@ async function runExportPipelineWithFeedback({
   safeName,
   mimeType,
   backendPayload,
+  buildBackendPayload,
+  rawByteLength = 0,
   writablePayload,
 }) {
   if (isHostEmbeddedWebview()) {
+    if (rawByteLength > HOST_MAX_EXPORT_FILE_BYTES) {
+      const limitMb = (HOST_MAX_EXPORT_FILE_BYTES / (1024 * 1024)).toFixed(0);
+      showUiToast({
+        message: t('export.failed'),
+        detail: `File exceeds host export limit (${limitMb} MiB)`,
+        tone: 'warn',
+        durationMs: 5200,
+      });
+      return { ok: false, mode: 'failed' };
+    }
+    const resolvedBackendPayload =
+      typeof buildBackendPayload === 'function' ? buildBackendPayload() : backendPayload;
     let localRes;
     try {
-      localRes = await requestLocalFileExport(backendPayload);
+      localRes = await requestLocalFileExport(resolvedBackendPayload);
     } catch (error) {
       if (!(error.httpStatus === 403 && error.data?.fallbackBrowser === true)) {
         console.error('Local file export failed', error);
@@ -199,16 +215,20 @@ export async function exportBinaryFileWithFeedback(
     showUiToast({ message: t('export.failed'), tone: 'warn', durationMs: 3600 });
     return { ok: false, mode: 'failed' };
   }
+  const isXlsx =
+    safeName.toLowerCase().endsWith('.xlsx') || String(mimeType || '').includes('spreadsheetml');
+  const finalBytes = isXlsx ? await compressZipStoreArchive(bytes) : bytes;
   return runExportPipelineWithFeedback({
     safeName,
     mimeType,
-    backendPayload: {
+    rawByteLength: finalBytes.length,
+    buildBackendPayload: () => ({
       filename: safeName,
-      content: uint8ArrayToBase64(bytes),
+      content: uint8ArrayToBase64(finalBytes),
       encoding: 'base64',
       mimeType,
-    },
-    writablePayload: bytes,
+    }),
+    writablePayload: finalBytes,
   });
 }
 

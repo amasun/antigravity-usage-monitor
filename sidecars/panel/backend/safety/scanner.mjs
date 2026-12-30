@@ -533,34 +533,74 @@ export function createSafetyMonitorScanner({
     return persistNow(nowMs);
   }
 
+  function summarizeReviewDurations(durations) {
+    const count = durations.length;
+    if (count === 0) return { count, p50Ms: null, p95Ms: null, maxMs: null };
+    durations.sort((a, b) => a - b);
+    // 最近秩法（nearest-rank）：取升序样本中第 ceil(p / 100 * count) 项，不做插值。
+    function nearestRank(p) {
+      const index = Math.min(count - 1, Math.max(0, Math.ceil((p / 100) * count) - 1));
+      return Math.round(durations[index]);
+    }
+    return { count, p50Ms: nearestRank(50), p95Ms: nearestRank(95), maxMs: nearestRank(100) };
+  }
+
+  function summarizeReviewWindow(sinceMs, untilMs, sortedMinuteKeys) {
+    const summary = summarizeSafetyMonitorWindow(
+      minuteBuckets,
+      recentHeavyEvents,
+      sinceMs,
+      untilMs,
+      discoveredModelAliases,
+      sortedMinuteKeys
+    );
+    const light = [];
+    const heavy = [];
+    let missingDurationCount = 0;
+    let failedCount = 0;
+    let oldestRetainedAtMs = null;
+    for (let i = recentReviewEvents.length - 1; i >= 0; i -= 1) {
+      const ev = recentReviewEvents[i];
+      if (ev.tsMs < sinceMs) break;
+      if (ev.tsMs > untilMs) continue;
+      oldestRetainedAtMs = ev.tsMs;
+      // 轻量预检触发仅表示升级，重型复审触发才表示拦截。
+      if (ev.failed || ev.has429 || (ev.tier === 'heavy' && ev.triggered)) failedCount += 1;
+      if (Number.isFinite(ev.durationMs) && ev.durationMs > 0) {
+        (ev.tier === 'heavy' ? heavy : light).push(ev.durationMs);
+      } else {
+        missingDurationCount += 1;
+      }
+    }
+    summary.reviewLatency = {
+      sampleCount: light.length + heavy.length,
+      missingDurationCount,
+      failedCount,
+      oldestRetainedAtMs,
+      retentionLimitReached:
+        recentReviewEvents.length >= SM_MAX_RECENT_REVIEW_EVENTS &&
+        recentReviewEvents[0].tsMs === oldestRetainedAtMs,
+      light: summarizeReviewDurations(light),
+      heavy: summarizeReviewDurations(heavy),
+    };
+    return summary;
+  }
+
   function buildSnapshot(nowMs, sourceCount) {
-    const w5h = summarizeSafetyMonitorWindow(
-      minuteBuckets,
-      recentHeavyEvents,
-      nowMs - SM_FIVE_HOURS_MS,
-      nowMs,
-      discoveredModelAliases
-    );
-    const w24h = summarizeSafetyMonitorWindow(
-      minuteBuckets,
-      recentHeavyEvents,
-      nowMs - SM_DAY_MS,
-      nowMs,
-      discoveredModelAliases
-    );
-    const w7d = summarizeSafetyMonitorWindow(
-      minuteBuckets,
-      recentHeavyEvents,
-      nowMs - SM_RETENTION_MS,
-      nowMs,
-      discoveredModelAliases
-    );
+    const sortedMinuteKeys = Object.keys(minuteBuckets)
+      .map(Number)
+      .filter(Number.isFinite)
+      .sort((a, b) => a - b);
+    const w5h = summarizeReviewWindow(nowMs - SM_FIVE_HOURS_MS, nowMs, sortedMinuteKeys);
+    const w24h = summarizeReviewWindow(nowMs - SM_DAY_MS, nowMs, sortedMinuteKeys);
+    const w7d = summarizeReviewWindow(nowMs - SM_RETENTION_MS, nowMs, sortedMinuteKeys);
     const w15m = summarizeSafetyMonitorWindow(
       minuteBuckets,
       recentHeavyEvents,
       nowMs - 15 * 60 * 1000,
       nowMs,
-      discoveredModelAliases
+      discoveredModelAliases,
+      sortedMinuteKeys
     );
 
     const has429Fallback =
@@ -590,6 +630,7 @@ export function createSafetyMonitorScanner({
       recentHeavyEvents,
       recentReviewEvents,
       minuteBuckets,
+      sortedMinuteKeys,
       discoveredModelAliases,
     };
   }

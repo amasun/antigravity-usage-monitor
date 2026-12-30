@@ -1006,6 +1006,9 @@ test('post-compaction context preserves static channels + checkpoint summary, ca
   assert.doesNotMatch(stylesCss, /\.data-table\s+tbody\s+tr\.is-compaction[^{]*\{[^}]*--metric-info/);
   assert.match(stylesCss, /\.long-pill-nav\s*\{[^}]*container-type:\s*inline-size;[^}]*minmax\(0,\s*1fr\)[^}]*overflow:\s*hidden;/s);
   assert.match(stylesCss, /\.pill-tab\s*\{[^}]*min-width:\s*0;/s);
+  assert.match(stylesCss, /\.pill-tab-label\s*\{[^}]*flex:\s*0\s+1\s+auto;/s);
+  assert.match(stylesCss, /\.pill-tab-badge\s*\{[^}]*flex:\s*0\s+9999\s+auto;[^}]*min-width:\s*0;[^}]*text-overflow:\s*ellipsis;/s);
+  assert.match(stylesCss, /\.pill-tab\.is-badge-compact\s+\.pill-tab-badge\s*\{\s*display:\s*none;/s);
   assert.match(stylesCss, /@container\s*\(max-width:\s*30em\)\s*\{[\s\S]*?\.pill-tab-badge\s*\{\s*display:\s*none\s*!important;/);
   assert.doesNotMatch(stylesCss, /\.structure-preview-canvas[^{]*\{[^}]*zoom:/, 'Structure preview must stay 1:1 without zoom distortion');
   assert.match(stylesCss, /\.preview-capsule-bar\s*\{[^}]*"Google Sans Flex"/s);
@@ -1397,7 +1400,12 @@ const { createSessionLineChart } = await import('../src/components/charts/Sessio
     });
     assert.equal(controlledLive.el.querySelector('.live-sub-list').hasAttribute('hidden'), false);
     assert.equal(controlledLive.el.querySelector('.wm-session-tag.is-here').hasAttribute('hidden'), false);
-    assert.equal(controlledLive.el.querySelector('.wm-task-metrics').textContent, '82.4 t/s · 44%');
+    assert.equal(controlledLive.el.querySelector('.live-task-meta-row'), null);
+    assert.equal(controlledLive.el.querySelector('.wm-task-metrics'), null);
+    const ctrlDot = controlledLive.el.querySelector('.live-activity-dot');
+    assert.equal(ctrlDot.classList.contains('tone-good'), false, 'Waiting-approval dot keeps waiting color priority over speed tone');
+    assert.equal(ctrlDot.getAttribute('title'), 'Output Speed 82.4 tok/s');
+    assert.ok(controlledLive.el.querySelector('.live-task-header-right .live-sub-toggle'));
     assert.equal(/[\u4e00-\u9fff]/.test(controlledLive.el.textContent), false);
     controlledLive.el.querySelector('.live-task-title').onclick({});
     assert.equal(selectedCid, 'conv-en-ctrl');
@@ -1812,6 +1820,258 @@ const { buildStepsCsv, buildStepsMarkdownReport, buildStepsXlsx } = await import
     assert.equal(pillNav.el.getAttribute('aria-label'), 'Main navigation views');
     assert.equal(formatQuotaPoolLabel('未知'), 'Unknown');
     pillNav.destroy();
+
+    // TopLongPillNav drops count badge before truncating label when squeezed, and restores once width or badge shrinks
+    let roCallback = null;
+    let roDisconnected = false;
+    const prevRO = globalThis.ResizeObserver;
+    globalThis.ResizeObserver = class MockResizeObserver {
+      constructor(cb) { roCallback = cb; }
+      observe() {}
+      disconnect() { roDisconnected = true; }
+    };
+    try {
+      setI18nLanguage('zh-CN');
+      const fitNav = TopLongPillNav({
+        modelValue: 'steps',
+        items: [
+          { value: 'overview', label: '实时监控' },
+          { value: 'steps', label: '调用明细', badge: 8376 },
+        ],
+      });
+      const stepsEntry = fitNav.refs.tabButtons.get('steps');
+      const { btn, labelEl, badgeEl } = stepsEntry;
+      btn.offsetHeight = 28;
+      // 1. Wide enough: badge fits cleanly
+      btn.clientWidth = 140;
+      btn.scrollWidth = 140;
+      labelEl.scrollWidth = 52;
+      labelEl.clientWidth = 52;
+      badgeEl.scrollWidth = 44;
+      badgeEl.clientWidth = 44;
+      roCallback?.();
+      assert.equal(btn.classList.contains('is-badge-compact'), false, 'Badge remains visible when full label + count fits');
+
+      // 2. Squeezed (width 108px, 16px deficit on badge): hides badge instead of truncating label
+      btn.clientWidth = 108;
+      btn.scrollWidth = 108;
+      badgeEl.clientWidth = 28;
+      roCallback?.();
+      assert.equal(btn.classList.contains('is-badge-compact'), true, 'Badge hides cleanly before label truncates');
+      assert.equal(btn.getAttribute('title'), '调用明细 (8376)', 'Tooltip preserves full label + count');
+
+      // 3. Intermediate width below hysteresis threshold (108 + 16 + 2 = 126): stays compact without flicker
+      btn.clientWidth = 120;
+      btn.scrollWidth = 120;
+      roCallback?.();
+      assert.equal(btn.classList.contains('is-badge-compact'), true, 'Hysteresis keeps badge compact until full width returns');
+
+      // 4. Widened past threshold: restores badge cleanly
+      btn.clientWidth = 130;
+      btn.scrollWidth = 130;
+      badgeEl.clientWidth = 44;
+      roCallback?.();
+      assert.equal(btn.classList.contains('is-badge-compact'), false, 'Badge restores once container widens enough');
+
+      // 5. Squeezed again with 4-digit count, then count shrinks to 1-digit (fits at 108px): restores badge
+      btn.clientWidth = 108;
+      btn.scrollWidth = 108;
+      badgeEl.clientWidth = 28;
+      roCallback?.();
+      assert.equal(btn.classList.contains('is-badge-compact'), true);
+      badgeEl.scrollWidth = 18;
+      badgeEl.clientWidth = 18;
+      fitNav.setProps({
+        items: [
+          { value: 'overview', label: '实时监控' },
+          { value: 'steps', label: '调用明细', badge: 9 },
+        ],
+      });
+      assert.equal(btn.classList.contains('is-badge-compact'), false, 'Short count reappears automatically at the same width');
+
+      fitNav.destroy();
+      assert.equal(roDisconnected, true, 'TopLongPillNav disconnects ResizeObserver on destroy');
+
+      // 6. Wide panel with 1px DPI / subpixel rounding on both label and badge must NOT falsely hide badge
+      const prevWin = globalThis.window;
+      const prevRaf = globalThis.requestAnimationFrame;
+      const prevCancelRaf = globalThis.cancelAnimationFrame;
+      let nextRafId = 1;
+      const pendingRafs = new Map();
+      const cancelledRafIds = [];
+      let mockBtnStyle = {
+        fontSize: '12px',
+        fontWeight: '500',
+        paddingLeft: '8px',
+        paddingRight: '8px',
+        columnGap: '5px',
+      };
+      let mockBadgeStyle = { display: 'block', marginLeft: '-2px', marginRight: '0px' };
+      let mockIconStyle = { display: 'block', width: '14px' };
+      let mockLabelStyle = { display: 'block' };
+
+      globalThis.requestAnimationFrame = (cb) => {
+        const id = nextRafId++;
+        pendingRafs.set(id, cb);
+        return id;
+      };
+      globalThis.cancelAnimationFrame = (id) => {
+        cancelledRafIds.push(id);
+        pendingRafs.delete(id);
+      };
+      const flushRafs = () => {
+        const entries = Array.from(pendingRafs.entries());
+        pendingRafs.clear();
+        for (const [, cb] of entries) cb();
+      };
+
+      try {
+        roCallback = null;
+        roDisconnected = false;
+        const guardNav = TopLongPillNav({
+          modelValue: 'overview',
+          items: [
+            { value: 'overview', label: '实时监控', icon: 'activity' },
+            { value: 'steps', label: '调用明细', icon: 'list', badge: 8376 },
+          ],
+        });
+        const guardEntry = guardNav.refs.tabButtons.get('steps');
+        const { btn: gBtn, iconEl: gIcon, labelEl: gLabel, badgeEl: gBadge } = guardEntry;
+        globalThis.window = {
+          getComputedStyle(el) {
+            if (el === gBtn) return mockBtnStyle;
+            if (el === gBadge) return mockBadgeStyle;
+            if (el === gIcon) return mockIconStyle;
+            if (el === gLabel) return mockLabelStyle;
+            return {};
+          },
+        };
+
+        gBtn.offsetHeight = 28;
+        if (gIcon) gIcon.offsetWidth = 14;
+
+        // 6a. Wide button (240px) with 1px subpixel rounding on both label & badge (and even 2px overhang on label):
+        // naturalTotalW = 16 + 14 + 54 + 45 + 10 - 2 = 137 <= 240 -> must stay visible!
+        gBtn.clientWidth = 240;
+        gBtn.scrollWidth = 240;
+        gLabel.clientWidth = 52;
+        gLabel.scrollWidth = 54;
+        gBadge.clientWidth = 44;
+        gBadge.scrollWidth = 45;
+        roCallback?.();
+        assert.equal(pendingRafs.size, 1, 'ResizeObserver defers measurement into requestAnimationFrame');
+        roCallback?.();
+        assert.equal(pendingRafs.size, 1, 'Burst ResizeObserver notifications coalesce into one rAF');
+        flushRafs();
+        assert.equal(
+          gBtn.classList.contains('is-badge-compact'),
+          false,
+          'Wide button with subpixel rounding must never falsely hide badge'
+        );
+
+        // 6b. Truly squeezed button (112px < natural 134px): hides badge cleanly
+        gBtn.clientWidth = 112;
+        gBtn.scrollWidth = 112;
+        gLabel.clientWidth = 52;
+        gLabel.scrollWidth = 52;
+        gBadge.clientWidth = 22;
+        gBadge.scrollWidth = 44;
+        roCallback?.();
+        flushRafs();
+        assert.equal(gBtn.classList.contains('is-badge-compact'), true, 'Genuinely squeezed button enters compact mode');
+
+        // 6c. 2s step count tick (8376 -> 8377 -> 10000) while compact and btnW < minBadgeBtnWidth:
+        // must NOT remove is-badge-compact or force reflow reading badgeEl.scrollWidth!
+        let unhideCount = 0;
+        let badgeMeasureReads = 0;
+        const origRemove = gBtn.classList.remove.bind(gBtn.classList);
+        const origToggle = gBtn.classList.toggle.bind(gBtn.classList);
+        gBtn.classList.remove = (...tokens) => {
+          if (tokens.includes('is-badge-compact')) unhideCount += 1;
+          return origRemove(...tokens);
+        };
+        gBtn.classList.toggle = (token, force) => {
+          if (token === 'is-badge-compact' && force === false && gBtn.classList.contains('is-badge-compact')) {
+            unhideCount += 1;
+          }
+          return origToggle(token, force);
+        };
+        let badgeScrollBacking = 44;
+        Object.defineProperty(gBadge, 'scrollWidth', {
+          configurable: true,
+          get() {
+            badgeMeasureReads += 1;
+            return badgeScrollBacking;
+          },
+          set(v) {
+            badgeScrollBacking = v;
+          },
+        });
+        guardNav.setProps({
+          modelValue: 'overview',
+          items: [
+            { value: 'overview', label: '实时监控', icon: 'activity' },
+            { value: 'steps', label: '调用明细', icon: 'list', badge: 8377 },
+          ],
+        });
+        guardNav.setProps({
+          modelValue: 'overview',
+          items: [
+            { value: 'overview', label: '实时监控', icon: 'activity' },
+            { value: 'steps', label: '调用明细', icon: 'list', badge: 10000 },
+          ],
+        });
+        assert.equal(unhideCount, 0, '2s badge tick while compact must not un-hide and thrash');
+        assert.equal(badgeMeasureReads, 0, '2s badge tick while compact must not force badge layout reflow');
+        assert.equal(gBtn.classList.contains('is-badge-compact'), true);
+
+        // 6d. Switching active tab (isActive false -> true, font-weight 500 -> 600) invalidates fitSig cleanly
+        mockBtnStyle = { ...mockBtnStyle, fontWeight: '600' };
+        gBtn.clientWidth = 132;
+        gBtn.scrollWidth = 132;
+        gBadge.clientWidth = 44;
+        badgeScrollBacking = 44;
+        guardNav.setProps({
+          modelValue: 'steps',
+          items: [
+            { value: 'overview', label: '实时监控', icon: 'activity' },
+            { value: 'steps', label: '调用明细', icon: 'list', badge: 10000 },
+          ],
+        });
+        assert.ok(unhideCount >= 1, 'Active tab change invalidates cached compact state and re-measures');
+
+        // 6e. Changing effective fontSize / @container padding invalidates stale minBadgeBtnWidth
+        gBtn.clientWidth = 112;
+        gBtn.scrollWidth = 112;
+        gBadge.clientWidth = 22;
+        badgeScrollBacking = 44;
+        roCallback?.();
+        flushRafs();
+        assert.equal(gBtn.classList.contains('is-badge-compact'), true);
+        const prevUnhide = unhideCount;
+        mockBtnStyle = { ...mockBtnStyle, fontSize: '11px', paddingLeft: '4px', paddingRight: '4px', columnGap: '3.5px' };
+        mockBadgeStyle = { display: 'none', marginLeft: '-2px', marginRight: '0px' };
+        roCallback?.();
+        flushRafs();
+        assert.ok(unhideCount > prevUnhide, '@container font-size/padding change clears stale JS compact state');
+        assert.equal(gBtn.classList.contains('is-badge-compact'), false, 'CSS @container owns badge hiding without stale JS class');
+
+        // 6f. destroy() cancels pending rAF cleanly
+        roCallback?.();
+        assert.equal(pendingRafs.size, 1);
+        const pendingId = pendingRafs.keys().next().value;
+        guardNav.destroy();
+        assert.equal(roDisconnected, true);
+        assert.ok(cancelledRafIds.includes(pendingId), 'destroy() cancels pending ResizeObserver rAF');
+      } finally {
+        globalThis.window = prevWin;
+        globalThis.requestAnimationFrame = prevRaf;
+        globalThis.cancelAnimationFrame = prevCancelRaf;
+      }
+    } finally {
+      globalThis.ResizeObserver = prevRO;
+      setI18nLanguage('en-US');
+    }
 
     const enPreview = buildStructurePreviewTelemetry();
     assert.doesNotMatch(JSON.stringify(enPreview), /[\u4e00-\u9fff]/);
@@ -2598,16 +2858,34 @@ test('Running sessions 3-way mode, update_steps forwarding/UI, bracketless progr
     assert.match(subSummaryText, /读取文件 2\/3 · overlay\.css/);
     assert.equal(subSummaryText.includes('['), false);
 
-    // Compact header keeps metrics + subagent toggle in secondary .live-task-meta-row
-    assert.equal(card.querySelector('.live-task-header-right').querySelector('.wm-task-metrics'), null);
-    assert.equal(card.querySelector('.live-task-header-right').querySelector('.live-sub-toggle'), null);
-    assert.equal(card.querySelector('.live-task-meta-row .wm-task-metrics').textContent, '88.4 t/s · 41%');
-    assert.ok(card.querySelector('.live-task-meta-row .live-sub-toggle'));
+    // Unified 2-row card removes .live-task-meta-row, keeps subagent toggle in header right,
+    // and maps TPS stage color + exact tooltip onto the leading pulse dot.
+    assert.equal(card.querySelector('.live-task-meta-row'), null);
+    assert.equal(card.querySelector('.wm-task-metrics'), null);
+    assert.ok(card.querySelector('.live-task-header-right .live-sub-toggle'));
+    const speedDot = card.querySelector('.live-activity-dot');
+    assert.equal(speedDot.classList.contains('tone-good'), true);
+    assert.equal(speedDot.getAttribute('title'), '输出速度 88.4 tok/s');
 
-    // Expandable .live-steps-box
+    // Expandable .live-steps-box (bottom hairline progress bar + compact fraction footer)
     const stepsBox = card.querySelector('.live-steps-box');
     assert.equal(stepsBox.hasAttribute('hidden'), false);
-    assert.equal(stepsBox.querySelector('.live-steps-count').textContent, '步骤 1/3');
+    const stepsTrack = stepsBox.querySelector('.live-steps-track');
+    assert.ok(stepsTrack);
+    assert.equal(stepsTrack.classList.contains('has-active'), true);
+    assert.equal(
+      stepsBox.querySelector('.live-steps-progress-fill').style.getPropertyValue('--steps-done-pct'),
+      '33.33%'
+    );
+    assert.equal(
+      stepsBox.querySelector('.live-steps-progress-active').style.getPropertyValue('--steps-active-pct'),
+      '66.67%'
+    );
+    assert.equal(
+      stepsBox.querySelector('.live-steps-progress-pulse').style.getPropertyValue('--steps-pulse-pct'),
+      '33.34%'
+    );
+    assert.equal(stepsBox.querySelector('.live-steps-count').textContent, '1/3');
     assert.equal(stepsBox.querySelector('.live-steps-current').textContent, 'Fix progress pill alignment');
     assert.equal(stepsBox.querySelector('.live-steps-list').hasAttribute('hidden'), true, 'Steps list collapsed by default');
 
@@ -2616,8 +2894,12 @@ test('Running sessions 3-way mode, update_steps forwarding/UI, bracketless progr
     const stepRows = stepsBox.querySelectorAll('.live-step-item');
     assert.equal(stepRows.length, 3);
     assert.equal(stepRows[0].classList.contains('is-done'), true);
+    assert.ok(stepRows[0].querySelector('.live-step-dot'));
+    assert.equal(stepRows[0].querySelector('svg'), null, 'Completed step stays clean without checkmark SVG');
     assert.equal(stepRows[1].classList.contains('is-in-progress'), true);
+    assert.ok(stepRows[1].querySelector('.live-step-dot'));
     assert.equal(stepRows[2].classList.contains('is-pending'), true);
+    assert.ok(stepRows[2].querySelector('.live-step-dot'));
 
     widget.destroy();
   } finally {
@@ -3613,7 +3895,7 @@ test('SessionLineChart & ModelFitChart project directly to target popover morph 
     fitChart.update({ steps, metric: 'tps', _skipMorph: true });
 
     // Frame 0 projects directly to target width: 732 + (540 - 780) = 492
-    assert.equal(lineSvg.getAttribute('viewBox'), '0 0 492 106');
+    assert.equal(lineSvg.getAttribute('viewBox'), '0 0 492 136');
     assert.equal(fitSvg.getAttribute('viewBox'), '0 0 492 136');
     assert.equal(lineSvg.getAttribute('preserveAspectRatio'), 'none');
     assert.equal(fitSvg.getAttribute('preserveAspectRatio'), 'none');
@@ -3627,7 +3909,7 @@ test('SessionLineChart & ModelFitChart project directly to target popover morph 
       lineStage.clientWidth = midW;
       fitStage.clientWidth = midW;
       for (const cb of [...resizeCallbacks]) cb();
-      assert.equal(lineSvg.getAttribute('viewBox'), '0 0 492 106');
+      assert.equal(lineSvg.getAttribute('viewBox'), '0 0 492 136');
       assert.equal(fitSvg.getAttribute('viewBox'), '0 0 492 136');
     }
 
@@ -3641,7 +3923,7 @@ test('SessionLineChart & ModelFitChart project directly to target popover morph 
 
     assert.equal(lineSvg.hasAttribute('preserveAspectRatio'), false);
     assert.equal(fitSvg.hasAttribute('preserveAspectRatio'), false);
-    assert.equal(lineSvg.getAttribute('viewBox'), '0 0 492 106');
+    assert.equal(lineSvg.getAttribute('viewBox'), '0 0 492 136');
     assert.equal(fitSvg.getAttribute('viewBox'), '0 0 492 136');
     assert.strictEqual(scatterGroup.children[0], initialDots[0], 'Settling at predicted width reuses existing dots without rebuild');
 
@@ -3649,7 +3931,7 @@ test('SessionLineChart & ModelFitChart project directly to target popover morph 
     lineStage.clientWidth = 620;
     fitStage.clientWidth = 620;
     for (const cb of [...resizeCallbacks]) cb();
-    assert.equal(lineSvg.getAttribute('viewBox'), '0 0 620 106');
+    assert.equal(lineSvg.getAttribute('viewBox'), '0 0 620 136');
     assert.equal(fitSvg.getAttribute('viewBox'), '0 0 620 136');
     const resizedDots = Array.from(scatterGroup.children);
     const sharedCount = Math.min(initialDots.length, resizedDots.length);
@@ -3669,4 +3951,288 @@ test('SessionLineChart & ModelFitChart project directly to target popover morph 
     globalThis.window = prevWin;
     globalThis.ResizeObserver = prevRO;
   }
+});
+
+test('StepsSummaryPanel skips hidden chart during isWidthMorphing, refreshes model table on tokenUnitMode toggle, and guards short-viewport/narrow-sidebar CSS', async (t) => {
+  const { createMockDom } = await import('./mock-dom.mjs');
+  const { uiStore } = await import('../src/store/uiStore.js');
+  const { telemetryStore } = await import('../src/store/telemetryState.js');
+  const { getTokenUnitMode, setTokenUnitMode } = await import('../src/core/formatters.js');
+
+  const prevDoc = globalThis.document;
+  const prevWin = globalThis.window;
+  const prevRO = globalThis.ResizeObserver;
+  const prevLocale = i18nStore.getState().locale;
+  const prevUi = { ...uiStore.getState() };
+  const prevTel = { ...telemetryStore.getState() };
+  const prevTokenUnit = getTokenUnitMode();
+
+  const { document, makeElement } = createMockDom();
+  globalThis.document = document;
+  globalThis.window = {
+    innerWidth: 1280,
+    innerHeight: 800,
+    matchMedia: () => ({ matches: true }),
+    requestAnimationFrame: () => 0,
+    cancelAnimationFrame: () => {},
+    addEventListener() {},
+    removeEventListener() {},
+    getComputedStyle: () => ({ getPropertyValue: () => '' }),
+  };
+  globalThis.ResizeObserver = class {
+    observe() {}
+    unobserve() {}
+    disconnect() {}
+  };
+
+  let view = null;
+  t.after(() => {
+    view?.destroy();
+    setTokenUnitMode(prevTokenUnit);
+    setI18nLanguage(prevLocale);
+    uiStore.setState(prevUi, { sync: true });
+    telemetryStore.setState(prevTel, { sync: true });
+    globalThis.document = prevDoc;
+    globalThis.window = prevWin;
+    globalThis.ResizeObserver = prevRO;
+  });
+
+  const { POPOVER_WIDTH_SETTLED_EVENT } = await import('../src/core/geometry.js');
+  const { StepsDetailView } = await import('../src/views/StepsDetailView.js');
+
+  setI18nLanguage('zh-CN');
+  setTokenUnitMode('compact');
+  uiStore.setState(
+    { monitorVisible: true, activeView: 'steps', stepsSubTab: 'steps', selectedAgentScope: 'all' },
+    { sync: true }
+  );
+
+  const makeStep = (idx) => ({
+    stepIndex: idx,
+    modelKey: 'gemini-4-neon',
+    modelShort: '4-neon',
+    modelLabel: 'Gemini 4 Neon',
+    inputTokens: 100_000,
+    cacheReadTokens: 600_000,
+    outputTokens: 100_000,
+    contextTokens: 700_000,
+    tokPerSec: 60 + (idx % 10),
+    ttftSec: 1.1,
+    cacheHitPct: 85.7,
+    costUsd: 0.4,
+  });
+
+  const sharedBreakdown = [
+    {
+      label: 'Gemini 4 Neon',
+      shortName: '4-neon',
+      upstreamName: 'gemini-4-neon',
+      calls: 4,
+      inputTokens: 100_000,
+      cacheReadTokens: 600_000,
+      thinkingTokens: 50_000,
+      responseTokens: 50_000,
+      outputTokens: 100_000,
+      totalTokens: 800_000,
+      costUsd: 2.4,
+      avgTokPerSec: 64.0,
+      avgTtftSec: 1.1,
+      cacheHitPct: 85.7,
+    },
+  ];
+
+  const popEl = makeElement('div');
+  popEl.classList.add('wm-popover-panel');
+  popEl.offsetWidth = 680;
+  document.body.appendChild(popEl);
+
+  const initialSteps = [makeStep(1), makeStep(2), makeStep(3), makeStep(4)];
+  telemetryStore.setState(
+    {
+      telemetry: {
+        settings: { language: 'zh-CN', tokenUnitMode: 'compact', modelDisplayMode: 'short' },
+        activeConversation: {
+          cascadeId: 'cid-summary-audit-fixes',
+          stepCount: initialSteps.length,
+          recentSteps: initialSteps,
+          modelBreakdown: sharedBreakdown,
+        },
+      },
+    },
+    { sync: true }
+  );
+
+  let morphOnNextSyncLayout = true;
+  view = StepsDetailView({
+    onLayoutChange: (opts) => {
+      if (morphOnNextSyncLayout && opts?.sync) {
+        morphOnNextSyncLayout = false;
+        popEl.classList.add('is-width-morphing');
+        popEl.setAttribute('data-target-popover-w', '540');
+      }
+    },
+  });
+  popEl.appendChild(view.el);
+
+  // Switch from Steps -> Summary while popover activates .is-width-morphing
+  uiStore.setState({ stepsSubTab: 'models' }, { sync: true });
+
+  // 1) P1 #1: In line mode during width morph, ONLY the visible line chart updates & binds aspect stretch; hidden fit chart is skipped
+  const lineCard = view.el.querySelector('.sstep-line-card');
+  const fitCard = view.el.querySelector('.sstep-fit-card');
+  const lineSvg = lineCard.querySelector('.sstep-svg');
+  const fitSvg = fitCard.querySelector('.sstep-svg');
+  const lineBadge = view.el.querySelector('.sstep-line-badge');
+  const fitBadge = view.el.querySelector('.sstep-fit-badge');
+  const fitScatterGroup = fitSvg.querySelector('.sstep-scatter-group');
+
+  assert.equal(lineCard.hasAttribute('hidden'), false);
+  assert.equal(fitCard.hasAttribute('hidden'), true);
+  assert.equal(lineSvg.getAttribute('preserveAspectRatio'), 'none');
+  assert.match(lineBadge.textContent, /3\.2M/);
+  assert.equal(
+    fitSvg.hasAttribute('preserveAspectRatio'),
+    false,
+    'Hidden fit chart must not receive preserveAspectRatio="none" during width morph'
+  );
+  assert.equal(
+    fitScatterGroup.children.length,
+    0,
+    'Hidden fit chart must not compute scatter points while hidden during width morph'
+  );
+  assert.equal(
+    fitBadge.textContent,
+    '0步',
+    'Hidden fit chart badge stays untouched until switched to'
+  );
+
+  // Settle morph -> switch to fit mode -> fit chart lazily computes its data now
+  popEl.classList.remove('is-width-morphing');
+  popEl.removeAttribute('data-target-popover-w');
+  popEl.offsetWidth = 540;
+  popEl.dispatchEvent({ type: POPOVER_WIDTH_SETTLED_EVENT });
+  assert.equal(lineSvg.hasAttribute('preserveAspectRatio'), false);
+
+  const chartModeBtns = view.refs.chartModeSwitch.el.querySelectorAll('.seg-btn');
+  chartModeBtns[1].dispatchEvent({ type: 'click', stopPropagation() {} });
+  assert.equal(fitCard.hasAttribute('hidden'), false);
+  assert.equal(lineCard.hasAttribute('hidden'), true);
+  assert.equal(fitScatterGroup.children.length, 4, 'Fit chart computes lazily upon becoming visible');
+  assert.match(fitBadge.textContent, /4步/);
+
+  // Start another width morph while in fit mode & push a 5th step -> ONLY fit chart updates, hidden line chart stays at 4步
+  popEl.classList.add('is-width-morphing');
+  popEl.setAttribute('data-target-popover-w', '610');
+  const fiveSteps = [...initialSteps, makeStep(5)];
+  telemetryStore.setState(
+    {
+      telemetry: {
+        ...telemetryStore.getState().telemetry,
+        activeConversation: {
+          ...telemetryStore.getState().telemetry.activeConversation,
+          stepCount: fiveSteps.length,
+          recentSteps: fiveSteps,
+        },
+      },
+    },
+    { sync: true }
+  );
+  assert.equal(fitSvg.getAttribute('preserveAspectRatio'), 'none');
+  assert.match(fitBadge.textContent, /5步/);
+  assert.equal(
+    lineSvg.hasAttribute('preserveAspectRatio'),
+    false,
+    'Hidden line chart must not bind morph stretch while in fit mode'
+  );
+  assert.match(
+    lineBadge.textContent,
+    /3\.2M/,
+    'Hidden line chart must skip recomputation while hidden during width morph'
+  );
+
+  // Settle and switch back to line mode -> line chart lazily catches up to 5 steps (4.0M)
+  popEl.classList.remove('is-width-morphing');
+  popEl.removeAttribute('data-target-popover-w');
+  popEl.dispatchEvent({ type: POPOVER_WIDTH_SETTLED_EVENT });
+  chartModeBtns[0].dispatchEvent({ type: 'click', stopPropagation() {} });
+  assert.match(lineBadge.textContent, /4\.0M/, 'Line chart lazily catches up to 5 steps on switch');
+
+  // 2) P2 #4: Toggling tokenUnitMode ('compact' <-> 'cjk') immediately refreshes .smodel-table cells & breakdown tooltips
+  const rowEl = view.refs.modelsListEl.querySelector('.smodel-card');
+  const tokCellEl = rowEl.querySelector('.smodel-tok');
+  const metaEl = view.el.querySelector('.smodel-section-head .panel-meta');
+  assert.equal(tokCellEl.textContent, '800.0k');
+  assert.match(tokCellEl.getAttribute('title') || '', /输入 100\.0k.*缓存 600\.0k/);
+  assert.match(metaEl.textContent, /800\.0k/);
+
+  setTokenUnitMode('cjk');
+  telemetryStore.setState(
+    {
+      telemetry: {
+        ...telemetryStore.getState().telemetry,
+        settings: {
+          ...telemetryStore.getState().telemetry.settings,
+          tokenUnitMode: 'cjk',
+        },
+      },
+    },
+    { sync: true }
+  );
+  assert.equal(tokCellEl.textContent, '80万', 'Model table token cell switches immediately to 万/亿');
+  assert.match(
+    tokCellEl.getAttribute('title') || '',
+    /输入 10万.*缓存 60万/,
+    'Model table breakdown tooltip switches immediately to 万/亿'
+  );
+  assert.match(metaEl.textContent, /80万/);
+
+  setTokenUnitMode('compact');
+  telemetryStore.setState(
+    {
+      telemetry: {
+        ...telemetryStore.getState().telemetry,
+        settings: {
+          ...telemetryStore.getState().telemetry.settings,
+          tokenUnitMode: 'compact',
+        },
+      },
+    },
+    { sync: true }
+  );
+  assert.equal(tokCellEl.textContent, '800.0k', 'Model table token cell switches back to K/M');
+
+  // 3) P1 #2 & #3: Short-viewport .is-summary-mode class + scrollTop reset + responsive narrow-sidebar CSS rules
+  assert.equal(view.el.classList.contains('is-summary-mode'), true);
+  view.el.scrollTop = 120;
+  uiStore.setState({ stepsSubTab: 'steps' }, { sync: true });
+  assert.equal(view.el.classList.contains('is-summary-mode'), false);
+  assert.equal(
+    view.el.scrollTop,
+    0,
+    'Leaving summary mode resets root scrollTop so steps/turns tabs never inherit scrolled offset behind overflow:hidden'
+  );
+  uiStore.setState({ stepsSubTab: 'models' }, { sync: true });
+  assert.equal(view.el.classList.contains('is-summary-mode'), true);
+
+  const builtStyles = fs.readFileSync(new URL('../styles.css', import.meta.url), 'utf8');
+  assert.match(
+    builtStyles,
+    /\.steps-view-root\.is-summary-mode\s*\{[^}]*overflow-y:\s*auto;[^}]*overflow-x:\s*hidden;/s,
+    'Summary mode enables outer vertical scroll on short viewports so chart and model table remain reachable'
+  );
+  assert.match(
+    builtStyles,
+    /\.steps-view-root\.is-summary-mode\s*>\s*\.table-scroll-host\s*\{[^}]*min-height:\s*min\(calc\(132px \* var\(--ui-font-scale,\s*1\)\),\s*100%\);/s,
+    'Model summary scroll host keeps a usable min-height in short viewports instead of collapsing to 0px'
+  );
+  assert.match(
+    builtStyles,
+    /\.steps-panel-header\s*\{[^}]*container-type:\s*inline-size;[^}]*container-name:\s*steps-header;/s,
+    'Steps header establishes an inline-size container for responsive narrow-sidebar wrapping'
+  );
+  assert.match(
+    builtStyles,
+    /@container\s+steps-header\s*\(max-width:\s*459px\)\s*\{[\s\S]*?\.steps-header-controls\s*\{[^}]*flex-wrap:\s*wrap;/s,
+    'Narrow sidebars (<=459px header width) wrap steps header controls safely without clipping behind overflow:hidden'
+  );
 });

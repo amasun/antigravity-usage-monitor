@@ -623,6 +623,134 @@ export function isAuxiliaryMetaStep(step) {
   return t.includes('MEMENTO') || t.includes('EPHEMERAL');
 }
 
+const TAIL_NON_SUCCESS_STATUS_RE =
+  /(?:ERROR|INVALID|CLEARED|CANCELED|CANCELLED|INTERRUPTED|FAILED)/i;
+
+function isSuccessfulCompleteRawStep(step) {
+  if (!isRawStepComplete(step)) return false;
+  const st = typeof step?.status === 'string' ? step.status.trim().toUpperCase() : '';
+  return !st || !TAIL_NON_SUCCESS_STATUS_RE.test(st);
+}
+
+function isDaemonRawToolStep(step) {
+  if (!step || typeof step !== 'object') return false;
+  if (step.runCommand?.isDaemon === true || step.schedule?.isDaemon === true) return true;
+  const rawArgs = String(step?.metadata?.toolCall?.argumentsJson || '').trim();
+  if (!rawArgs || !/isdaemon/i.test(rawArgs)) return false;
+  try {
+    const parsed = JSON.parse(rawArgs);
+    return parsed?.IsDaemon === true || parsed?.isDaemon === true;
+  } catch {
+    return /["']?isDaemon["']?\s*:\s*true\b/i.test(rawArgs);
+  }
+}
+
+/**
+ * 仅根据会话自有尾部步骤判断当前是否仍处于活跃执行态（供缺失摘要行的旁路/支线提问对账用）。
+ *
+ * @param {Array<object>} [rawSteps=[]]
+ * @param {{ nowMs?: number, pendingGraceMs?: number }} [options={}]
+ * @returns {{ state: 'active' | 'pending_user_input' | 'pending_tool' | 'idle' | 'unknown', lastIdx: number, confirmedTerminal: boolean }}
+ */
+export function inspectLiveTailOwnRunState(
+  rawSteps = [],
+  { nowMs = Date.now(), pendingGraceMs = 15_000 } = {}
+) {
+  if (!Array.isArray(rawSteps) || rawSteps.length === 0) {
+    return { state: 'unknown', lastIdx: -1, confirmedTerminal: false };
+  }
+  let idx = rawSteps.length - 1;
+  while (idx >= 0 && isAuxiliaryMetaStep(rawSteps[idx]) && isRawStepComplete(rawSteps[idx])) {
+    idx -= 1;
+  }
+  if (idx < 0) return { state: 'unknown', lastIdx: -1, confirmedTerminal: false };
+
+  const lastStep = rawSteps[idx];
+  const rawStable = Number(getStepStableId(lastStep, idx));
+  const lastIdx = Number.isFinite(rawStable) ? rawStable : idx;
+
+  if (!isRawStepComplete(lastStep)) {
+    if (isDaemonRawToolStep(lastStep)) {
+      return { state: 'idle', lastIdx, confirmedTerminal: true };
+    }
+    return { state: 'active', lastIdx, confirmedTerminal: false };
+  }
+
+  if (!isSuccessfulCompleteRawStep(lastStep)) {
+    return { state: 'idle', lastIdx, confirmedTerminal: true };
+  }
+
+  const isWithinGrace = (tsMs) => {
+    if (!(tsMs > 0)) return false;
+    const ageMs = nowMs - tsMs;
+    return ageMs >= -5000 && ageMs <= pendingGraceMs;
+  };
+
+  const t = String(lastStep?.type || '').trim().toUpperCase();
+  if (t.includes('USER_INPUT')) {
+    const startMs = getRawStepStartMs(lastStep);
+    if (isWithinGrace(startMs)) {
+      return { state: 'pending_user_input', lastIdx, confirmedTerminal: false };
+    }
+    const expiredPending = startMs > 0 && nowMs - startMs > pendingGraceMs;
+    return {
+      state: 'idle',
+      lastIdx,
+      confirmedTerminal: false,
+      ...(expiredPending ? { expiredPending: true } : {}),
+    };
+  }
+
+  // 检查当前回合内最近一次成功 PLANNER_RESPONSE 是否尚有未落盘的工具调用批次
+  let lastPlannerIdx = -1;
+  for (let i = idx; i >= 0; i -= 1) {
+    const st = rawSteps[i];
+    if (isCheckpointStep(st)) break;
+    const stType = String(st?.type || '').trim().toUpperCase();
+    if (stType.includes('USER_INPUT')) break;
+    if (isPlannerStep(st)) {
+      lastPlannerIdx = i;
+      break;
+    }
+  }
+  if (lastPlannerIdx >= 0) {
+    const plannerStep = rawSteps[lastPlannerIdx];
+    const pTools = isSuccessfulCompleteRawStep(plannerStep)
+      ? getStepPlannerToolCalls(plannerStep)
+      : [];
+    if (pTools.length > 0) {
+      let completedAfterPlanner = 0;
+      for (let k = lastPlannerIdx + 1; k <= idx; k += 1) {
+        const kt = String(rawSteps[k]?.type || '').trim().toUpperCase();
+        if (!kt.includes('CHECKPOINT') && !kt.includes('MEMENTO') && !kt.includes('EPHEMERAL')) {
+          completedAfterPlanner += 1;
+        }
+      }
+      if (completedAfterPlanner < pTools.length) {
+        const refMs =
+          getRawStepFinishMs(lastStep) ||
+          getRawStepStartMs(lastStep) ||
+          getRawStepFinishMs(plannerStep) ||
+          getRawStepStartMs(plannerStep);
+        if (isWithinGrace(refMs)) {
+          return { state: 'pending_tool', lastIdx, confirmedTerminal: false, refMs };
+        }
+        const expiredPending = refMs > 0 && nowMs - refMs > pendingGraceMs;
+        return {
+          state: 'idle',
+          lastIdx,
+          confirmedTerminal: false,
+          ...(expiredPending ? { expiredPending: true } : {}),
+        };
+      }
+    }
+  }
+
+  const isConfirmedTurnEndStep =
+    isPlannerStep(lastStep) || t.includes('ERROR_MESSAGE') || t.includes('SYSTEM_MESSAGE');
+  return { state: 'idle', lastIdx, confirmedTerminal: isConfirmedTurnEndStep };
+}
+
 /**
  * 将浮点指标保留 1 位小数；非有限数值返回 `null`。
  *

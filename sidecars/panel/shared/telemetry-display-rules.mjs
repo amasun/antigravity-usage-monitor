@@ -977,6 +977,12 @@ export function formatPromptCacheContextSummary(contextPct, contextTokens = 0) {
   return pctStr || tokStr || '0%';
 }
 
+export function buildPromptCacheCycleKey(cascadeId, lastTouchMs) {
+  return cascadeId && lastTouchMs > 0
+    ? `${String(cascadeId).toLowerCase()}:${Math.floor(lastTouchMs)}`
+    : '';
+}
+
 /**
  * 统一评估主会话 Prompt Cache 参考状态与临期触发条件（跨后端通知调度、胶囊槽位、上下文徽章与浮层提醒共用）。
  *
@@ -1038,10 +1044,7 @@ export function evaluatePromptCacheStatus(promptCache, settings = null, nowMs = 
     warnBeforeSec: effectiveWarnSec,
     lastTouchMs: lastTouchMs > 0 ? Math.floor(lastTouchMs) : 0,
     modelFamily: resolvedTtl.family,
-    cycleKey:
-      promptCache.cascadeId && lastTouchMs > 0
-        ? `${String(promptCache.cascadeId).toLowerCase()}:${Math.floor(lastTouchMs)}`
-        : '',
+    cycleKey: buildPromptCacheCycleKey(promptCache.cascadeId, lastTouchMs),
   };
 
   if (ttlSec <= 0) {
@@ -1169,10 +1172,7 @@ export function evaluatePromptCacheAutoCompactStatus(promptCache, settings = nul
     beforeSec: effectiveBeforeSec,
     lastTouchMs: lastTouchMs > 0 ? Math.floor(lastTouchMs) : 0,
     modelFamily: resolvedTtl.family,
-    cycleKey:
-      promptCache.cascadeId && lastTouchMs > 0
-        ? `${String(promptCache.cascadeId).toLowerCase()}:${Math.floor(lastTouchMs)}`
-        : '',
+    cycleKey: buildPromptCacheCycleKey(promptCache.cascadeId, lastTouchMs),
   };
 
   if (ttlSec <= 0) return { ...common, state: 'model_disabled' };

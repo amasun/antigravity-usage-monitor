@@ -2348,3 +2348,152 @@ test('POST /api/plugin-update accepts slow updates asynchronously (HTTP 202) and
   assert.equal(h.getCloudStatus().currentPluginVersion, '1.6.5');
   assert.equal(h.getCloudStatus().isUpdating, false);
 });
+
+test('pluginUpdateChannel prerelease resolves GitHub Pre-release for ZIP only, blocks main fallback, never auto-downgrades, and graduates to stable', async () => {
+  const preUrl = 'https://github.com/yuhuan-dev/antigravity-usage-monitor/releases/tag/v1.6.8-beta.1';
+  const preZipUrl = 'https://github.com/yuhuan-dev/antigravity-usage-monitor/releases/download/v1.6.8-beta.1/usage-monitor.zip';
+
+  // 1. sanitizeCatalogPayload validates prerelease SemVer tag + trusted GitHub URLs
+  const hSan = backendHarness();
+  assert.equal(hSan.isPrereleaseSemver('1.6.8-beta.1'), true);
+  assert.equal(hSan.isPrereleaseSemver('v1.6.8-rc.2+build.5'), true);
+  assert.equal(hSan.isPrereleaseSemver('1.6.8'), false);
+  assert.equal(hSan.normalizePluginUpdateChannel('prerelease'), 'prerelease');
+  assert.equal(hSan.normalizePluginUpdateChannel('beta'), 'stable');
+  const sanOk = hSan.sanitizeCatalogPayload({
+    latestPluginVersion: '1.6.7',
+    latestPrereleaseVersion: 'v1.6.8-beta.1',
+    prereleaseUrl: preUrl,
+    prereleaseDownloadUrl: preZipUrl,
+  });
+  assert.equal(sanOk.latestPrereleaseVersion, '1.6.8-beta.1');
+  assert.equal(sanOk.prereleaseUrl, preUrl);
+  assert.equal(sanOk.prereleaseDownloadUrl, preZipUrl);
+  const sanBad = hSan.sanitizeCatalogPayload({
+    latestPluginVersion: '1.6.7',
+    latestPrereleaseVersion: '1.6.8', // missing prerelease suffix
+    prereleaseUrl: 'https://evil.example.com/tag/v1.6.8-beta.1',
+    prereleaseDownloadUrl: 'https://evil.example.com/usage-monitor.zip',
+  });
+  assert.equal(sanBad.latestPrereleaseVersion, null);
+  assert.equal(sanBad.prereleaseUrl, '');
+  assert.equal(sanBad.prereleaseDownloadUrl, '');
+
+  const catalogWithPre = {
+    schemaVersion: 1,
+    catalogVersion: '2026.12.30.1',
+    updatedAt: '2026-12-30T12:00:00Z',
+    latestPluginVersion: '1.6.7',
+    latestPrereleaseVersion: '1.6.8-beta.1',
+    prereleaseUrl: preUrl,
+    prereleaseDownloadUrl: preZipUrl,
+    pricing: { 'gemini-4-argon': { input: 2, cache: 0.1, output: 10, short: 'argon-4', family: 'Gemini' } },
+  };
+
+  // 2. ZIP install: stable ignores prerelease; switching setting to prerelease immediately exposes preview target with empty archiveFallbackUrl
+  const fetchedUrls = [];
+  const hZip = backendHarness({
+    hasGitDir: false,
+    pluginManifest: { name: 'usage-monitor', version: '1.6.7' },
+    remoteCatalog: catalogWithPre,
+    remoteFetch: async (url) => {
+      fetchedUrls.push(String(url));
+      return { ok: false, status: 503, arrayBuffer: async () => new ArrayBuffer(0) };
+    },
+  });
+  const stableStatus = hZip.getCloudStatus({ updateChannel: 'stable' });
+  assert.equal(stableStatus.updateChannel, 'stable');
+  assert.equal(stableStatus.latestReleaseChannel, 'stable');
+  assert.equal(stableStatus.updateAvailable, false);
+  assert.equal(stableStatus.latestPluginVersion, '1.6.7');
+
+  const setRes = hZip.executeSettingsAction({ pluginUpdateChannel: 'prerelease' });
+  assert.equal(setRes.ok, true);
+  assert.equal(setRes.updated.pluginUpdateChannel, 'prerelease');
+  const updateStatusRes = await hZip.executeTelemetryAction({ scope: 'update-status' });
+  const preStatus = JSON.parse(updateStatusRes.body).cloudStatus;
+  assert.equal(preStatus.updateChannel, 'prerelease');
+  assert.equal(preStatus.latestReleaseChannel, 'prerelease');
+  assert.equal(preStatus.updateAvailable, true);
+  assert.equal(preStatus.latestPluginVersion, '1.6.8-beta.1');
+  assert.equal(preStatus.downloadUrl, preZipUrl);
+  assert.equal(preStatus.releaseUrl, preUrl);
+
+  const preTarget = hZip.resolveEffectiveReleaseTarget('prerelease', '1.6.7');
+  assert.equal(preTarget.archiveFallbackUrl, '', 'Prerelease must never fall back to main branch archive');
+
+  // performPluginUpdate in prerelease ZIP mode attempts ONLY prereleaseDownloadUrl and never codeload main zip
+  const failUpd = await hZip.performPluginUpdate({ isAuto: false });
+  assert.equal(failUpd.ok, false);
+  assert.deepEqual(fetchedUrls, [preZipUrl], 'Only prereleaseDownloadUrl is attempted (no main fallback)');
+
+  // 3. Git install ignores prerelease channel completely (ZIP-only)
+  const hGit = backendHarness({
+    hasGitDir: true,
+    pluginManifest: { name: 'usage-monitor', version: '1.6.7' },
+    remoteCatalog: catalogWithPre,
+  });
+  const gitPreStatus = hGit.getCloudStatus({ updateChannel: 'prerelease' });
+  assert.equal(gitPreStatus.installMode, 'git');
+  assert.equal(gitPreStatus.latestReleaseChannel, 'stable');
+  assert.equal(gitPreStatus.updateAvailable, false);
+
+  // 4. Running prerelease 1.6.8-beta.1 on stable channel: no auto-downgrade + friendly waiting message
+  const hRunningPre = backendHarness({
+    hasGitDir: false,
+    pluginManifest: { name: 'usage-monitor', version: '1.6.8-beta.1' },
+    remoteCatalog: catalogWithPre,
+    settings: { pluginUpdateChannel: 'stable' },
+  });
+  const waitStableStatus = hRunningPre.getCloudStatus({ updateChannel: 'stable' });
+  assert.equal(waitStableStatus.isPrereleaseInstalled, true);
+  assert.equal(waitStableStatus.updateAvailable, false);
+  assert.equal(waitStableStatus.latestPluginVersion, '1.6.8-beta.1');
+  const noDowngradeRes = await hRunningPre.performPluginUpdate({ isAuto: false });
+  assert.equal(noDowngradeRes.ok, false);
+  assert.equal(noDowngradeRes.skipped, true);
+  assert.equal(noDowngradeRes.reason, 'already_up_to_date');
+  assert.match(noDowngradeRes.message, /预览版.*正式版/);
+
+  // 5. Official stable 1.6.8 > 1.6.8-beta.2 seamlessly graduates prerelease users back to stable channel
+  const hGraduate = backendHarness({
+    hasGitDir: false,
+    pluginManifest: { name: 'usage-monitor', version: '1.6.8-beta.1' },
+    remoteCatalog: {
+      ...catalogWithPre,
+      updatedAt: '2026-12-31T12:00:00Z',
+      latestPluginVersion: '1.6.8',
+      latestPrereleaseVersion: '1.6.8-beta.2',
+    },
+    settings: { pluginUpdateChannel: 'prerelease' },
+  });
+  const gradStatus = hGraduate.getCloudStatus({ updateChannel: 'prerelease' });
+  assert.equal(gradStatus.updateAvailable, true);
+  assert.equal(gradStatus.latestPluginVersion, '1.6.8');
+  assert.equal(gradStatus.latestReleaseChannel, 'stable');
+  assert.match(gradStatus.downloadUrl, /releases\/latest\/download\/usage-monitor\.zip$/);
+
+  // 6. Clearing prerelease fields in a newer cloud catalog withdraws preview push immediately
+  const hWithdraw = backendHarness({
+    hasGitDir: false,
+    pluginManifest: { name: 'usage-monitor', version: '1.6.7' },
+    remoteCatalog: catalogWithPre,
+    remoteFetch: async () => ({
+      ok: true,
+      status: 200,
+      json: async () => ({
+        schemaVersion: 1,
+        catalogVersion: '2026.12.30.2',
+        updatedAt: '2026-12-30T15:00:00Z',
+        latestPluginVersion: '1.6.7',
+        pricing: { 'gemini-4-argon': { input: 2, cache: 0.1, output: 10, short: 'argon-4', family: 'Gemini' } },
+      }),
+    }),
+    settings: { pluginUpdateChannel: 'prerelease' },
+  });
+  assert.equal(hWithdraw.getCloudStatus({ updateChannel: 'prerelease' }).updateAvailable, true);
+  const withdrawnStatus = await hWithdraw.syncCloudCatalog({ force: true });
+  assert.equal(withdrawnStatus.updateAvailable, false);
+  assert.equal(withdrawnStatus.latestPrereleaseVersion, null);
+  assert.equal(withdrawnStatus.latestReleaseChannel, 'stable');
+});

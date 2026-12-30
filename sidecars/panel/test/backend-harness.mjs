@@ -20,6 +20,7 @@ import {
   MIN_SPEED_DURATION_SECONDS,
   MIN_MEAN_OUTPUT_TOKENS,
   parseIsoMs,
+  inspectLiveTailOwnRunState,
   normalizeCachedStep,
   speedMetric,
   streamSpeedMetric,
@@ -53,6 +54,7 @@ import {
   inferCompactionStepModels,
 } from '../backend/metrics/model-evidence.mjs';
 import { extractModelSteps } from '../backend/metrics/model-steps.mjs';
+import { attachMultiAgentRailRelations } from '../backend/metrics/rail-relations.mjs';
 import {
   extractLatestTaskSteps,
   summarizeToolCall,
@@ -73,6 +75,7 @@ export const DEFAULT_METRICS_BINDINGS = {
   MIN_SPEED_DURATION_SECONDS,
   MIN_MEAN_OUTPUT_TOKENS,
   parseIsoMs,
+  inspectLiveTailOwnRunState,
   CACHE_MISS_REASON_KEYS,
   CACHE_MISS_MIN_PROMPT_TOKENS,
   CACHE_MISS_MIN_UNCACHED_INPUT_TOKENS,
@@ -91,6 +94,7 @@ export const DEFAULT_METRICS_BINDINGS = {
   classifyStepAnomalyError,
   estimateImageGenStepUsage,
   extractModelSteps,
+  attachMultiAgentRailRelations,
   inferCompactionStepModels,
   normalizeCachedStep,
   speedMetric,
@@ -123,6 +127,7 @@ const DEFAULT_BUNDLED_CATALOG = {
 };
 
 export const BACKEND_MODULE_FILES = [
+  '../shared/scan-root-patterns.mjs',
   '../shared/settings-normalization.mjs',
   '../shared/currency-catalog.mjs',
   '../shared/telemetry-display-rules.mjs',
@@ -160,6 +165,7 @@ export const BACKEND_MODULE_FILES = [
   '../backend/host/bundle-fingerprint.mjs',
   '../backend/quota/pools.mjs',
   '../backend/upstream/discovery.mjs',
+  '../backend/upstream/cloud-summaries-stream.mjs',
   '../backend/upstream/endpoints.mjs',
   '../backend/upstream/rpc.mjs',
   '../backend/quota/account-history.mjs',
@@ -184,6 +190,7 @@ export const BACKEND_MODULE_FILES = [
   '../backend/launcher/ide-argv.mjs',
   '../backend/cli/install.mjs',
   '../backend/cli/usage-hook-config.mjs',
+  '../backend/bridge/cloudcode-upload-tracker.mjs',
   '../backend/bridge/cloudcode-rewrites.mjs',
   '../backend/bridge/cloudcode-proxy.mjs',
   '../backend/bridge/page-scripts.mjs',
@@ -206,7 +213,9 @@ export const BACKEND_MODULE_FILES = [
   '../backend/quota/reservation-tracker.mjs',
   '../backend/scanner/local-sources.mjs',
   '../backend/scanner/trajectory-steps.mjs',
+  '../backend/scanner/cloud-trajectory.mjs',
   '../backend/scanner/transcript-recovery.mjs',
+  '../backend/scanner/live-tail-probe.mjs',
   '../backend/scanner/incremental-activity.mjs',
   '../backend/scanner/background-drain.mjs',
   '../backend/scanner/trajectory-refresh.mjs',
@@ -265,6 +274,8 @@ export function backendHarness({
   diskDirs={},
   settings={},
   trajectories={},
+  trajectorySteps={},
+  trajectoryGenMeta={},
   summaries={},
   userStatus={},
   availableModels={},
@@ -287,7 +298,7 @@ export function backendHarness({
   const mainUrl = pluginRootPath ? `file://${pluginRootPath}/sidecars/panel/main.mjs` : 'file:///test/sidecars/panel/main.mjs';
   const mainPath = pluginRootPath ? `${pluginRootPath}/sidecars/panel/main.mjs` : '/test/sidecars/panel/main.mjs';
   const source = stripEsmSyntax(sourceText ?? loadCombinedBackendSource(), mainUrl);
-  const state={calls:[],errors:[],saves:[],settings,trajectories,summaries,transcripts,transcriptMtimeMs:1,swarmMembers,swarmMembersMtimeMs:1,userStatus,geminiApiKeyStatus,quotaSummary,localCatalog,remoteCatalog,pluginManifest,hasGitDir,gitConfigText,deepStats,deepStatsMtimeMs:1,virtualFiles:virtualFiles instanceof Map ? virtualFiles : (virtualFiles ? new Map(Object.entries(virtualFiles)) : null)};
+  const state={calls:[],errors:[],saves:[],settings,trajectories,trajectorySteps,trajectoryGenMeta,summaries,transcripts,transcriptMtimeMs:1,swarmMembers,swarmMembersMtimeMs:1,userStatus,geminiApiKeyStatus,quotaSummary,localCatalog,remoteCatalog,pluginManifest,hasGitDir,gitConfigText,deepStats,deepStatsMtimeMs:1,virtualFiles:virtualFiles instanceof Map ? virtualFiles : (virtualFiles ? new Map(Object.entries(virtualFiles)) : null)};
   const vfsKey = (p) => String(p || '').replace(/\\/g, '/').replace(/\/+$/, '');
   const pendingTmpWrites = new Map();
   const commitSave = (p, s) => {
@@ -513,7 +524,36 @@ export function backendHarness({
       if(method==='GetCascadeTrajectory') {
         const data=state.trajectories[body.cascadeId];
         if(data instanceof Error) throw data;
+        if (data && typeof data === 'object' && Number.isInteger(data._httpStatus)) {
+          return {ok:false,status:data._httpStatus,text:async()=>String(data._errorText || '')};
+        }
         return {ok:true,json:async()=>data||{}};
+      }
+      if(method==='GetCascadeTrajectorySteps') {
+        const src = state.trajectorySteps?.[body.cascadeId];
+        const data = typeof src === 'function' ? await src(body) : src;
+        if (data instanceof Error) throw data;
+        if (data && typeof data === 'object' && Number.isInteger(data._httpStatus)) {
+          return {ok:false,status:data._httpStatus,text:async()=>String(data._errorText || '')};
+        }
+        if (Array.isArray(data)) {
+          const offset = Math.max(0, Number(body.stepOffset || 0));
+          return { ok: true, json: async () => ({ steps: data.slice(offset) }) };
+        }
+        return { ok: true, json: async () => data || {} };
+      }
+      if(method==='GetCascadeTrajectoryGeneratorMetadata') {
+        const src = state.trajectoryGenMeta?.[body.cascadeId];
+        const data = typeof src === 'function' ? await src(body) : src;
+        if (data instanceof Error) throw data;
+        if (data && typeof data === 'object' && Number.isInteger(data._httpStatus)) {
+          return {ok:false,status:data._httpStatus,text:async()=>String(data._errorText || '')};
+        }
+        if (Array.isArray(data)) {
+          const offset = Math.max(0, Number(body.generatorMetadataOffset || 0));
+          return { ok: true, json: async () => ({ generatorMetadata: data.slice(offset) }) };
+        }
+        return { ok: true, json: async () => data || { generatorMetadata: [] } };
       }
       if(method==='RetrieveUserQuotaSummary') {
         const qs=await state.quotaSummary;
@@ -527,6 +567,11 @@ export function backendHarness({
       return {ok:true,json:async()=>data};
     },
   };
-  vm.runInNewContext(source+'\n globalThis.api={serializeDisplayTelemetry,aggregateMultiWindowUsage,buildTelemetryPayloadInternal,executeTelemetryAction,dispatchBridgeApiRequest,executeAccountCredentialAction,executeNetworkProxyGetAction,executeNetworkProxyPostAction,executeDeveloperRadarGetAction,executeDeveloperRadarPostAction,inspectHostBundleFingerprint,diffDeveloperRadarSnapshots,callLsRpc,getDefaultCloudCodeProxyStatus,computeStepCost,resolveModelInfo,resolvePricingAt,inferFamilyFromProviderOrKey,isNeonModelIdentifier,isArgonModelIdentifier,isCarbonModelIdentifier,getBaseModelLabel,getCanonicalModelGroupKey,isLegacyGemini4ElementLabel,preferCanonicalModelGroupLabel,formatUpstreamModelId,PLACEHOLDER_MAP,normalizeQuotaFraction,classifyOfficialBucketWindow,classifyQuotaPoolIdentity,buildOfficialQuotaPools,resolveTimeWindow,sanitizeCatalogPayload,rebuildActiveCatalog,getPricingPhaseEpoch,detectCustomGitForkRepo,persistTrajectoryCacheIfNeeded,flushTrajectoryCacheNow,getCachedTrajectory,listCachedTrajectoryEntries,hasPendingTrajectoryCacheSave,syncCloudCatalog,getCloudStatus,isValidSemver,compareSemver,performPluginUpdate,resolveMigratedGitRemoteUrl,loadSettings,executeSettingsAction,executeModelContextWindowAction,executeResetSettingsAction,executeRebuildCacheAction,clearRuntimeCaches,normalizeTopbarCapsuleSlots,normalizeTopbarMultiSessionMode,isTopbarMultiSessionVisible,normalizeContextAgentMode,normalizeCliStatusLineSlots,resolveEffectiveCliStatusLineSlots,normalizeHoverModules,normalizeOverviewModules,normalizeOverviewMetrics,normalizeStepTableColumns,normalizeStepTokenComboFormat,parseStepTokenComboSegments,normalizeModelDisplayMode,normalizePopoverWidthMode,normalizePopoverWidth,normalizeStandalonePort,normalizeAutoConfigureLaunch,normalizeEnableVsCodeIntegration,normalizeEnableRemoteSshTelemetry,normalizeEnableCliUsageHook,parseIdeRemoteAuthority,setStandalonePortListener,parseAnnotationPbtxtTitle,readLocalSummarySnapshot,readLocalSqliteTrajectory,computeSqliteWalSig,getLocalCacheRebuildStatus,stopLocalBackgroundCacheRebuild,buildCliStatusSnapshot,buildCliStatusLineCommand,isManagedCliStatusLineCommand,extractManagedCliStatusLineFlags,getCliStatusLineRuntimeStatus,applyCliStatusLineToSettingsObject,buildCliUsageHookCommand,applyCliUsageHookToHooksObject,getCliUsageHookRuntimeStatus,cliDisplayWidth,parseCliModelAndEffort,formatCliStatusLineCapsule,registerRemoteEndpoint,getRegisteredRemoteEndpoint,resolveEndpointContext,clearRemoteEndpointCaches,clearRemoteEndpointRegistry,setRemoteWindowRpcInvoker,setLoopbackHttpsRequester,getEndpointCacheStore,pruneStaleRemoteEndpoints,trackEndpointRequestStart,trackEndpointRequestEnd,shouldRemoteEndpointPreferTier2,markRemoteEndpointPreferTier2};',ctx);
-  return {...ctx.api,state, projectDisplayTelemetry: vm.runInContext('projectDisplayTelemetry', ctx)};
+  vm.runInNewContext(source+'\n globalThis.api={serializeDisplayTelemetry,aggregateMultiWindowUsage,buildTelemetryPayloadInternal,executeTelemetryAction,dispatchBridgeApiRequest,executeAccountCredentialAction,executeNetworkProxyGetAction,executeNetworkProxyPostAction,executeDeveloperRadarGetAction,executeDeveloperRadarPostAction,inspectHostBundleFingerprint,diffDeveloperRadarSnapshots,callLsRpc,getDefaultCloudCodeProxyStatus,computeStepCost,resolveModelInfo,resolvePricingAt,inferFamilyFromProviderOrKey,isNeonModelIdentifier,isArgonModelIdentifier,isCarbonModelIdentifier,getBaseModelLabel,getCanonicalModelGroupKey,isLegacyGemini4ElementLabel,preferCanonicalModelGroupLabel,formatUpstreamModelId,PLACEHOLDER_MAP,normalizeQuotaFraction,classifyOfficialBucketWindow,classifyQuotaPoolIdentity,buildOfficialQuotaPools,resolveTimeWindow,sanitizeCatalogPayload,rebuildActiveCatalog,getPricingPhaseEpoch,detectCustomGitForkRepo,persistTrajectoryCacheIfNeeded,flushTrajectoryCacheNow,getCachedTrajectory,listCachedTrajectoryEntries,hasPendingTrajectoryCacheSave,syncCloudCatalog,getCloudStatus,resolveEffectiveReleaseTarget,isValidSemver,isPrereleaseSemver,compareSemver,performPluginUpdate,resolveMigratedGitRemoteUrl,loadSettings,executeSettingsAction,executeModelContextWindowAction,executeResetSettingsAction,executeRebuildCacheAction,clearRuntimeCaches,normalizePluginUpdateChannel,normalizeTopbarCapsuleSlots,normalizeTopbarMultiSessionMode,isTopbarMultiSessionVisible,normalizeContextAgentMode,normalizeCliStatusLineSlots,resolveEffectiveCliStatusLineSlots,normalizeHoverModules,normalizeOverviewModules,normalizeOverviewMetrics,normalizeStepTableColumns,normalizeStepTokenComboFormat,parseStepTokenComboSegments,normalizeModelDisplayMode,normalizePopoverWidthMode,normalizePopoverWidth,normalizeStandalonePort,normalizeAutoConfigureLaunch,normalizeEnableVsCodeIntegration,normalizeEnableRemoteSshTelemetry,normalizeEnableCliUsageHook,parseIdeRemoteAuthority,setStandalonePortListener,parseAnnotationPbtxtTitle,readLocalSummarySnapshot,readLocalSqliteTrajectory,computeSqliteWalSig,getLocalCacheRebuildStatus,stopLocalBackgroundCacheRebuild,buildCliStatusSnapshot,buildCliStatusLineCommand,isManagedCliStatusLineCommand,extractManagedCliStatusLineFlags,getCliStatusLineRuntimeStatus,applyCliStatusLineToSettingsObject,buildCliUsageHookCommand,applyCliUsageHookToHooksObject,getCliUsageHookRuntimeStatus,cliDisplayWidth,parseCliModelAndEffort,formatCliStatusLineCapsule,registerRemoteEndpoint,getRegisteredRemoteEndpoint,resolveEndpointContext,clearRemoteEndpointCaches,clearRemoteEndpointRegistry,setRemoteWindowRpcInvoker,setLoopbackHttpsRequester,getEndpointCacheStore,pruneStaleRemoteEndpoints,trackEndpointRequestStart,trackEndpointRequestEnd,shouldRemoteEndpointPreferTier2,markRemoteEndpointPreferTier2,setCloudSummariesStreamOpener,resetLocalCloudSummariesState,stopLocalCloudSummariesStream,encodeConnectStreamFrame,drainConnectStreamFrames,applyCloudSummariesFrame,getLocalCloudSummariesSnapshot,peekLocalCloudSummariesSnapshot,hasLocalCloudSummariesAuthority,getCloudSummariesDebugState};',ctx);
+  return {
+    ...ctx.api,
+    state,
+    projectDisplayTelemetry: vm.runInContext('projectDisplayTelemetry', ctx),
+    tryBuildFastConversationPayload: vm.runInContext('tryBuildFastConversationPayload', ctx),
+  };
 }

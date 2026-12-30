@@ -637,6 +637,7 @@ export const cssOrder = [
 ];
 
 export const jsOrder = [
+  'shared/scan-root-patterns.mjs',
   'shared/settings-normalization.mjs',
   'shared/currency-catalog.mjs',
   'shared/telemetry-display-rules.mjs',
@@ -732,6 +733,7 @@ export const jsOrder = [
   'src/features/steps/stepColumnSizing.js',
   'src/features/steps/stepVirtualWindow.js',
   'src/features/steps/stepTableInteractions.js',
+  'src/features/steps/stepBranchRail.js',
   'src/features/steps/stepRowRenderer.js',
   'src/components/widgets/StepTableWidget.js',
   'src/registries/consumptionRegistry.js',
@@ -755,6 +757,7 @@ export const jsOrder = [
   'src/components/settings/NetworkProxyCard.js',
   'src/components/settings/PromptCacheAutoCompactCard.js',
   'src/components/settings/PromptCacheAlertConfig.js',
+  'src/components/settings/ScanRootsConfig.js',
   'src/features/sessions/sessionManagerController.js',
   'src/components/settings/SessionManagerCard.js',
   'src/components/settings/SessionMigrationCard.js',
@@ -796,6 +799,7 @@ export const jsOrder = [
   'src/App.js',
   'src/components/layout/overlayHostAnchors.js',
   'src/components/layout/overlay/overlayZoneManager.js',
+  'src/components/layout/overlay/overlaySideComposerManager.js',
   'src/components/layout/overlay/overlayPlacement.js',
   'src/components/layout/overlay/overlayHoverMotion.js',
   'src/components/layout/overlay/overlayPanels.js',
@@ -829,10 +833,15 @@ function packLocale(source, orders) {
   if (!orders.has(order)) {
     orders.set(order, `bundleLocaleKeys${orders.size}`);
   }
-  return `const values = [${values.join(',')}];
+  return `let cached;
+const ${name} = () => {
+if (cached) return cached;
+const values = [${values.join(',')}];
 const messages = {};
 for (let i = 0; i < values.length; i++) messages[${orders.get(order)}[i]] = values[i];
-const ${name} = Object.freeze(messages);`;
+cached = Object.freeze(messages);
+return cached;
+};`;
 }
 
 export function generateBundle(panelDir = PANEL_DIR, { version = Date.now() } = {}) {

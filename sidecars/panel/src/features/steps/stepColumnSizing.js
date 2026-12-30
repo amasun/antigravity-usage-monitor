@@ -3,7 +3,11 @@
  */
 
 import { FONT_SCALE_FACTORS, normalizeClientFontScale } from '../../core/appearance.js';
-import { getElementContentWidth, getVisualTransformScale } from '../../core/geometry.js';
+import {
+  findWidthMorphingPopover,
+  getElementContentWidth,
+  getVisualTransformScale,
+} from '../../core/geometry.js';
 import { patchClasses } from '../../core/domPatch.js';
 import { findStepInsertion } from '../../domain/telemetrySelectors.js';
 import { hasStepSafetyReview } from '../../domain/stepDiagnostics.js';
@@ -11,7 +15,12 @@ import { formatMetric, formatTokens, formatUsd, getEffectiveTokenUnitSig } from 
 import { getEffectiveLocale } from '../../i18n/index.js';
 import { resolveModelDisplayInfo } from '../../domain/modelPresentation.js';
 import { STEP_COLUMN_REGISTRY, isCompactionStepItem } from '../../registries/stepColumnRegistry.js';
-import { formatAgentBadgeText, getAgentBadgeClass } from '../../domain/agentPresentation.js';
+import {
+  formatAgentBadgeText,
+  formatLiveUploadSpeed,
+  formatStepUploadCellText,
+  getAgentBadgeClass,
+} from '../../domain/agentPresentation.js';
 import { buildModelDisplaySettingsSig, parseStepTokenComboSegments } from '../../../shared/settings-normalization.mjs';
 
 function estProportionalTextWidth(text) {
@@ -93,11 +102,21 @@ function resolveBadgeTextForStep(st) {
 
 const probesBySteps = new WeakMap();
 
-export function buildColumnSizerSpec(tableSteps, colKeys, wantedSet, cellCtx, previous = null, insertion = undefined) {
+export function buildColumnSizerSpec(
+  tableSteps,
+  colKeys,
+  wantedSet,
+  cellCtx,
+  previous = null,
+  insertion = undefined,
+  options = undefined
+) {
+  const skipModelProbe = Boolean(options?.skipModelProbe);
   const locale = getEffectiveLocale();
   const key = JSON.stringify([locale, getEffectiveTokenUnitSig(locale), [...wantedSet],
     Boolean(cellCtx?.showAgentBadge), cellCtx?.showStepSafetyReview === true, cellCtx?.stepTokenComboFormat,
-    buildModelDisplaySettingsSig(cellCtx?.displaySettings)]);
+    skipModelProbe ? '' : buildModelDisplaySettingsSig(cellCtx?.displaySettings),
+    skipModelProbe ? 1 : 0]);
   let probe = probesBySteps.get(tableSteps);
   if (!probe || probe.key !== key || probe.length !== tableSteps.length) {
     let source = tableSteps;
@@ -109,7 +128,7 @@ export function buildColumnSizerSpec(tableSteps, colKeys, wantedSet, cellCtx, pr
         source = added.offset ? old.candidates.concat(extra) : extra.concat(old.candidates);
       }
     }
-    probe = selectColumnProbes(source, wantedSet, cellCtx);
+    probe = selectColumnProbes(source, wantedSet, cellCtx, { skipModelProbe });
     probe.key = key;
     probe.length = tableSteps.length;
     probesBySteps.set(tableSteps, probe);
@@ -124,16 +143,69 @@ export function buildColumnSizerSpec(tableSteps, colKeys, wantedSet, cellCtx, pr
     sig: `sizer:${badgeText}:${hasBoldFirstCol ? 1 : 0}:${sigParts.join('|')}` };
 }
 
-function selectColumnProbes(tableSteps, wantedSet, cellCtx) {
+export function selectVisibleModelProbe(tableSteps, firstVis, lastVis, cellCtx) {
+  const n = Array.isArray(tableSteps) ? tableSteps.length : 0;
+  if (n === 0) return null;
+  const lo = Math.max(0, Math.min(n - 1, Math.floor(Number(firstVis) || 0)));
+  const hi = Math.max(lo, Math.min(n - 1, Math.floor(Number(lastVis) || 0)));
+  const seenKeys = new Set();
+  let bestWidth = -1;
+  let bestObj = tableSteps[lo] || tableSteps[0] || null;
+  for (let i = lo; i <= hi; i += 1) {
+    const st = tableSteps[i];
+    if (!st || typeof st !== 'object') continue;
+    const mKey = `${st.modelKey || ''}|${st.baseModelShort || st.modelShort || ''}|${st.baseModelLabel || st.modelLabel || ''}|${st.modelUpstream || ''}|${st.rawModel || ''}|${st.isCompactionStep ? 1 : 0}`;
+    if (seenKeys.has(mKey)) continue;
+    seenKeys.add(mKey);
+    const disp = resolveModelDisplayInfo(st, cellCtx?.displaySettings, { fallback: '—' });
+    const w = estProportionalTextWidth(disp.baseText || '');
+    if (w > bestWidth) {
+      bestWidth = w;
+      bestObj = st;
+    }
+  }
+  return bestObj;
+}
+
+export function withModelSizerOverride(baseSpec, modelStep, colKeys, cellCtx) {
+  if (!baseSpec || !modelStep || !Array.isArray(colKeys) || !colKeys.includes('model')) {
+    return baseSpec;
+  }
+  const prevModelStep = baseSpec.colSteps?.model;
+  const prevBaseText = prevModelStep
+    ? resolveModelDisplayInfo(prevModelStep, cellCtx?.displaySettings, { fallback: '—' }).baseText
+    : null;
+  const nextBaseText = resolveModelDisplayInfo(modelStep, cellCtx?.displaySettings, { fallback: '—' }).baseText;
+  if (prevModelStep && prevBaseText === nextBaseText) {
+    return baseSpec;
+  }
+  const colSteps = { ...baseSpec.colSteps, model: modelStep };
+  const sigParts = colKeys.map((colKey) => {
+    const st = colSteps[colKey] || modelStep || {};
+    if (colKey === 'model') {
+      return `model=${nextBaseText}`;
+    }
+    return `${colKey}=${STEP_COLUMN_REGISTRY[colKey].sigPart(st, cellCtx)}`;
+  });
+  return {
+    ...baseSpec,
+    colSteps,
+    sig: `sizer:${baseSpec.badgeText}:${baseSpec.hasBoldFirstCol ? 1 : 0}:${sigParts.join('|')}`,
+  };
+}
+
+function selectColumnProbes(tableSteps, wantedSet, cellCtx, { skipModelProbe = false } = {}) {
   const firstStep = tableSteps[0] || {};
   const colSteps = {};
   const needStep = wantedSet.has('step');
   const needTime = wantedSet.has('time');
-  const needModel = wantedSet.has('model');
+  const needModel = wantedSet.has('model') && !skipModelProbe;
   const needTps = wantedSet.has('tps');
   const needStreamTps = wantedSet.has('stream_tps');
   const needTtft = wantedSet.has('ttft');
   const needDuration = wantedSet.has('duration');
+  const needUploadBytes = wantedSet.has('upload_bytes');
+  const needUploadSpeed = wantedSet.has('upload_speed');
   const needTokensCombo = wantedSet.has('tokens_combo');
   const needTokensIoCache = wantedSet.has('tokens_io_cache');
   const needTokensCustom = wantedSet.has('tokens_custom');
@@ -158,6 +230,10 @@ function selectColumnProbes(tableSteps, wantedSet, cellCtx) {
   let bestTtftObj = firstStep;
   let maxDurVal = -1;
   let bestDurObj = firstStep;
+  let maxUploadScore = -1;
+  let bestUploadObj = firstStep;
+  let maxUploadSpeedScore = -1;
+  let bestUploadSpeedObj = firstStep;
   let bestComboScore = -1;
   let bestComboObj = firstStep;
   let bestIoCacheScore = -1;
@@ -276,6 +352,30 @@ function selectColumnProbes(tableSteps, wantedSet, cellCtx) {
         if (score > maxDurVal) {
           maxDurVal = score;
           bestDurObj = st;
+        }
+      }
+    }
+
+    if (needUploadBytes) {
+      const bytes = Number(st.uploadBytes || 0);
+      if (Number.isFinite(bytes) && bytes > 0) {
+        const text = formatStepUploadCellText(bytes);
+        const score = estProportionalTextWidth(text) * 1e6 + bytes;
+        if (score > maxUploadScore) {
+          maxUploadScore = score;
+          bestUploadObj = st;
+        }
+      }
+    }
+
+    if (needUploadSpeed) {
+      const speed = Number(st.uploadSpeedBps || 0);
+      if (Number.isFinite(speed) && speed > 0) {
+        const text = formatLiveUploadSpeed(speed);
+        const score = estProportionalTextWidth(text) * 1e6 + speed;
+        if (score > maxUploadSpeedScore) {
+          maxUploadSpeedScore = score;
+          bestUploadSpeedObj = st;
         }
       }
     }
@@ -401,6 +501,8 @@ function selectColumnProbes(tableSteps, wantedSet, cellCtx) {
   }
   if (needTtft) colSteps.ttft = bestTtftObj;
   if (needDuration) colSteps.duration = bestDurObj;
+  if (needUploadBytes) colSteps.upload_bytes = bestUploadObj;
+  if (needUploadSpeed) colSteps.upload_speed = bestUploadSpeedObj;
   if (needTokensCombo) colSteps.tokens_combo = bestComboObj;
   if (needTokensIoCache) colSteps.tokens_io_cache = bestIoCacheObj;
   if (needTokensCustom) colSteps.tokens_custom = bestCustomObj;
@@ -423,13 +525,100 @@ export function createStepColumnSizer({ tableEl, theadRow, paneEl, getDataset, g
   let lockedColKey = '';
   let lockedPaneWidth = 0;
   let lockedWhileScaled = false;
+  let baseWidths = [];
+  let natWidths = [];
+  let baseTableWidth = 0;
+  let natTableWidth = 0;
+  let appliedRailExtraPx = 0;
+
   function getPaneContentWidth() {
     return getElementContentWidth(paneEl);
   }
 
   function computeColLockKey(ds) {
     if (!ds?.isVirtualized) return '';
-    return `${ds.locale}:${ds.colOrderSig}:${getFontScale()}:${ds.showAgentBadge ? 1 : 0}:${ds.railActive ? 1 : 0}:${ds.sortKey || ''}:${ds.sortDir || ''}:${ds.sizerSpec?.sig || ''}`;
+    return `${ds.locale}:${ds.colOrderSig}:${getFontScale()}:${ds.showAgentBadge ? 1 : 0}:${ds.railActive ? 1 : 0}:${ds.branchRailLayout ? 1 : 0}:${ds.sortKey || ''}:${ds.sortDir || ''}:${ds.sizerSpec?.sig || ''}`;
+  }
+
+  function applyRailExtraToLockedCols() {
+    if (!lockedColKey || baseWidths.length === 0) return;
+    const ths = theadRow.children || [];
+    const colCount = Math.min(ths.length, baseWidths.length);
+    if (colCount === 0) return;
+
+    // 弹窗正处于 150ms 自动拓宽/回缩形变时，保持右侧列精确锁定、仅放开首列 auto 随弹窗左缘逐帧平滑伸缩，消除跳动
+    if (findWidthMorphingPopover(paneEl)) {
+      if (ths[0]?.style) ths[0].style.width = '';
+      for (let i = 1; i < colCount; i++) {
+        if (ths[i]?.style) ths[i].style.width = `${baseWidths[i].toFixed(2)}px`;
+      }
+      if (tableEl.style) tableEl.style.minWidth = '';
+      return;
+    }
+
+    const rawExtra = Math.max(0, appliedRailExtraPx);
+    const outWidths = baseWidths.slice(0, colCount);
+    let effTableW = baseTableWidth;
+
+    if (rawExtra > 0) {
+      const targetTableW = baseTableWidth + rawExtra;
+      if (targetTableW <= lockedPaneWidth + 0.5) {
+        outWidths[0] = baseWidths[0] + rawExtra;
+        effTableW = targetTableW;
+      } else {
+        const overflow = targetTableW - lockedPaneWidth;
+        const col0Surplus =
+          natWidths.length === colCount ? Math.max(0, baseWidths[0] - natWidths[0]) : 0;
+        const absorb0 = Math.min(col0Surplus, overflow);
+        const col0Add = rawExtra - absorb0;
+        outWidths[0] = baseWidths[0] + col0Add;
+        const remOverflow = overflow - absorb0;
+        const fitsPaneWithExtra =
+          natTableWidth > 0 && natTableWidth + rawExtra <= lockedPaneWidth + 0.5;
+        if (remOverflow > 0.01 && fitsPaneWithExtra && natWidths.length === colCount) {
+          let sibSurplus = 0;
+          for (let i = 1; i < colCount; i++) {
+            sibSurplus += Math.max(0, baseWidths[i] - natWidths[i]);
+          }
+          if (sibSurplus > 0.01) {
+            const absorbSib = Math.min(sibSurplus, remOverflow);
+            for (let i = 1; i < colCount; i++) {
+              const s = Math.max(0, baseWidths[i] - natWidths[i]);
+              if (s > 0) {
+                outWidths[i] = baseWidths[i] - (absorbSib * s) / sibSurplus;
+              }
+            }
+            effTableW = baseTableWidth + col0Add - absorbSib;
+          } else {
+            effTableW = baseTableWidth + col0Add;
+          }
+        } else {
+          effTableW = baseTableWidth + col0Add;
+        }
+      }
+    }
+
+    for (let i = 0; i < colCount; i++) {
+      if (ths[i]?.style) {
+        ths[i].style.width = `${outWidths[i].toFixed(2)}px`;
+      }
+    }
+    if (tableEl.style) {
+      tableEl.style.minWidth = effTableW > lockedPaneWidth + 0.5 ? `${Math.ceil(effTableW)}px` : '';
+    }
+  }
+
+  function setRailExtraWidth(extraPx = 0, { deferApply = false } = {}) {
+    const nextExtra = Math.max(0, Number(extraPx || 0));
+    if (tableEl.dataset) {
+      tableEl.dataset.railExtraPx = nextExtra > 0 ? String(nextExtra) : '0';
+    }
+    if (Math.abs(nextExtra - appliedRailExtraPx) < 0.01) return false;
+    appliedRailExtraPx = nextExtra;
+    if (!deferApply) {
+      applyRailExtraToLockedCols();
+    }
+    return true;
   }
 
   function unlockColumnWidths() {
@@ -437,8 +626,12 @@ export function createStepColumnSizer({ tableEl, theadRow, paneEl, getDataset, g
     lockedColKey = '';
     lockedPaneWidth = 0;
     lockedWhileScaled = false;
+    baseWidths = [];
+    natWidths = [];
+    baseTableWidth = 0;
+    natTableWidth = 0;
     if (!wasLocked) return;
-    patchClasses(tableEl, { 'is-cols-locked': false });
+    patchClasses(tableEl, { 'is-cols-locked': false, 'is-measuring-cols': false });
     if (tableEl.style) {
       tableEl.style.minWidth = '';
     }
@@ -448,31 +641,15 @@ export function createStepColumnSizer({ tableEl, theadRow, paneEl, getDataset, g
     }
   }
 
-  function lockColumnWidthsIfNeeded() {
-    if (!getDataset()?.isVirtualized) return;
-    const paneW = getPaneContentWidth();
-    if (paneW <= 0) return;
-    const nextKey = computeColLockKey(getDataset());
-    const { scaleX: preScaleX } = getVisualTransformScale(tableEl);
-    const scaleSettled = lockedWhileScaled && Math.abs(preScaleX - 1) <= 0.001;
-    if (lockedColKey === nextKey && Math.abs(paneW - lockedPaneWidth) < 1 && !scaleSettled) return;
-
-    const ths = theadRow.children || [];
-    const colCount = getDataset().colKeys.length;
-    if (ths.length !== colCount) return;
-
-    // Release fixed layout momentarily if stale so browser resolves natural widths from sizer + header
-    if (tableEl.classList?.contains('is-cols-locked')) {
-      unlockColumnWidths();
-    }
-
-    const { scaleX } = getVisualTransformScale(tableEl);
+  function readMeasuredWidths(ths, colCount, scaleX) {
     const widths = [];
     let sumWidths = 0;
     for (let i = 0; i < colCount; i++) {
       const rawW = Number(ths[i]?.getBoundingClientRect?.()?.width || 0);
       const w = rawW > 0 ? rawW / scaleX : Number(ths[i]?.offsetWidth || 0);
-      if (!Number.isFinite(w) || w <= 0) return;
+      if (!Number.isFinite(w) || w <= 0) {
+        return null;
+      }
       widths.push(w);
       sumWidths += w;
     }
@@ -483,20 +660,79 @@ export function createStepColumnSizer({ tableEl, theadRow, paneEl, getDataset, g
       Number(tableEl.offsetWidth || 0)
     );
     const tableW = Math.max(unscaledTableRectW, layoutTableW, sumWidths);
-    if (!Number.isFinite(tableW) || tableW <= 0) return;
+    if (!Number.isFinite(tableW) || tableW <= 0) return null;
+    return { widths, tableW };
+  }
 
-    for (let i = 0; i < colCount; i++) {
-      if (ths[i]?.style) {
-        ths[i].style.width = `${widths[i].toFixed(2)}px`;
+  function lockColumnWidthsIfNeeded() {
+    const ds = getDataset();
+    if (!ds?.isVirtualized) return;
+    const paneW = getPaneContentWidth();
+    if (paneW <= 0) return;
+    const nextKey = computeColLockKey(ds);
+    const { scaleX: preScaleX } = getVisualTransformScale(tableEl);
+    const scaleSettled = lockedWhileScaled && Math.abs(preScaleX - 1) <= 0.001;
+    const isMorphing = Boolean(findWidthMorphingPopover(paneEl));
+    if (
+      lockedColKey === nextKey &&
+      !scaleSettled &&
+      (Math.abs(paneW - lockedPaneWidth) < 1 || isMorphing)
+    ) {
+      applyRailExtraToLockedCols();
+      return;
+    }
+
+    const ths = theadRow.children || [];
+    const colCount = ds.colKeys.length;
+    if (ths.length !== colCount) return;
+
+    // Release fixed layout momentarily and normalize branch padding to 1-lane baseline so sibling columns never drift
+    if (tableEl.classList?.contains('is-cols-locked')) {
+      unlockColumnWidths();
+    }
+    const useBranchBaseline = Boolean(ds.branchRailLayout);
+    if (!useBranchBaseline) {
+      appliedRailExtraPx = 0;
+      if (tableEl.dataset) tableEl.dataset.railExtraPx = '0';
+    }
+    const reservedExtra = useBranchBaseline ? Math.max(0, appliedRailExtraPx) : 0;
+    const prevTableWidthStyle = tableEl.style?.width || '';
+    const useMeasureIsolation = Boolean(ds.isVirtualized);
+    if (useMeasureIsolation) {
+      patchClasses(tableEl, { 'is-measuring-cols': true });
+    }
+
+    const { scaleX } = getVisualTransformScale(tableEl);
+    let measuredNat = null;
+    let measuredBase = null;
+    try {
+      if (useBranchBaseline && tableEl.style) {
+        // 先读取单轨自然列宽，再扣除已为多轨预留的轨宽增量测算基线列宽，避免非首列被拉宽
+        tableEl.style.width = 'max-content';
+        measuredNat = readMeasuredWidths(ths, colCount, scaleX);
+        const availBaseW = Math.max(1, paneW - reservedExtra);
+        tableEl.style.width = reservedExtra > 0 ? `${availBaseW.toFixed(2)}px` : prevTableWidthStyle;
+      }
+      measuredBase = readMeasuredWidths(ths, colCount, scaleX);
+    } finally {
+      if (useBranchBaseline && tableEl.style) {
+        tableEl.style.width = prevTableWidthStyle;
+      }
+      if (useMeasureIsolation) {
+        patchClasses(tableEl, { 'is-measuring-cols': false });
       }
     }
-    if (tableEl.style) {
-      tableEl.style.minWidth = tableW > paneW + 0.5 ? `${Math.ceil(tableW)}px` : '';
-    }
-    patchClasses(tableEl, { 'is-cols-locked': true });
+    if (!measuredBase) return;
+
+    baseWidths = measuredBase.widths;
+    natWidths = measuredNat ? measuredNat.widths : [];
+    baseTableWidth = measuredBase.tableW;
+    natTableWidth = measuredNat ? measuredNat.tableW : 0;
     lockedColKey = nextKey;
     lockedPaneWidth = paneW;
     lockedWhileScaled = Math.abs(scaleX - 1) > 0.001;
+    applyRailExtraToLockedCols();
+    patchClasses(tableEl, { 'is-cols-locked': true });
   }
 
   function readUiFontScale(fallbackScaleKey = '') {
@@ -512,9 +748,18 @@ export function createStepColumnSizer({ tableEl, theadRow, paneEl, getDataset, g
     if (!lockedColKey || lockedColKey !== computeColLockKey(ds)) return true;
     const scaleSettled = lockedWhileScaled && Math.abs(getVisualTransformScale(tableEl).scaleX - 1) <= 0.001;
     if (scaleSettled) return true;
+    if (findWidthMorphingPopover(paneEl)) return false;
     const paneW = getPaneContentWidth();
     return paneW > 0 && Math.abs(paneW - lockedPaneWidth) >= 1;
   }
 
-  return { getPaneContentWidth, lockColumnWidthsIfNeeded, unlockColumnWidths, readUiFontScale, needsLock };
+  return {
+    getPaneContentWidth,
+    lockColumnWidthsIfNeeded,
+    unlockColumnWidths,
+    setRailExtraWidth,
+    applyRailExtraToLockedCols,
+    readUiFontScale,
+    needsLock,
+  };
 }

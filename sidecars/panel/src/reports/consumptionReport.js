@@ -8,6 +8,99 @@ import { mergeModelsByDisplayName } from '../domain/modelPresentation.js';
 import { buildXlsxWorkbookBytes } from '../core/xlsxBuilder.js';
 import { resolveExportLocale, formatExportDateTime, formatExportDate, resolveLocalizedRangeLabel, resolveRangeSpanNote, computeCacheHitRatio, csvRow, escapeMdCell } from './exportCommon.js';
 
+const UNPRICED_AUDIT_LABELS = Object.freeze({
+  'zh-CN': Object.freeze({
+    sheet: '定价审计',
+    modelKeys: '模型标识',
+    unpricedCalls: '未定价调用',
+    coverage: '定价覆盖率',
+    knownCostUsd: '已知费用 (USD)',
+  }),
+  'zh-TW': Object.freeze({
+    sheet: '定價審計',
+    modelKeys: '模型識別碼',
+    unpricedCalls: '未定價呼叫',
+    coverage: '定價覆蓋率',
+    knownCostUsd: '已知費用 (USD)',
+  }),
+  default: Object.freeze({
+    sheet: 'Pricing Audit',
+    modelKeys: 'Model Keys',
+    unpricedCalls: 'Unpriced Calls',
+    coverage: 'Pricing Coverage',
+    knownCostUsd: 'Known Cost (USD)',
+  }),
+});
+
+function resolveUnpricedAuditLabels(locale) {
+  return UNPRICED_AUDIT_LABELS[locale] || UNPRICED_AUDIT_LABELS.default;
+}
+
+/**
+ * 提取原始 `modelBreakdown` 中显式存在未定价调用（`unpricedCalls > 0`）的模型审计行。
+ * 保留原始分组和模型标识集合，避免按显示名合并掩盖缺价模型；排除安全复核估算行，
+ * 也不将真实零费用调用误判为未定价。
+ *
+ * @param {Array<object>} modelBreakdown
+ * @returns {Array<{
+ *   model: string,
+ *   modelKeys: string,
+ *   calls: number,
+ *   unpricedCalls: number,
+ *   pricedCalls: number,
+ *   pricingCoverage: number,
+ *   knownCostUsd: number | null,
+ * }>}
+ */
+export function buildConsumptionUnpricedAuditRows(modelBreakdown = []) {
+  const rows = [];
+  for (const m of Array.isArray(modelBreakdown) ? modelBreakdown : []) {
+    if (!m || m.isSafetyMonitor || m.isEstimated) continue;
+    const rawUnpriced = Math.floor(Number(m.unpricedCalls || 0));
+    if (!Number.isFinite(rawUnpriced) || rawUnpriced <= 0) continue;
+    const rawCalls = Math.floor(Number(m.calls || 0));
+    const calls = Math.max(rawUnpriced, Number.isFinite(rawCalls) && rawCalls > 0 ? rawCalls : 0);
+    const pricedCalls = Math.max(0, calls - rawUnpriced);
+    const keySet = new Set();
+    if (Array.isArray(m.modelKeys)) {
+      for (const k of m.modelKeys) {
+        const s = String(k || '').trim();
+        if (s) keySet.add(s);
+      }
+    }
+    if (keySet.size === 0) {
+      for (const fallback of [m.modelKey, m.upstreamName, m.shortName]) {
+        const s = String(fallback || '').trim();
+        if (s) {
+          keySet.add(s);
+          break;
+        }
+      }
+    }
+    const modelLabel = String(m.label || m.shortName || m.upstreamName || m.modelKey || '—').trim() || '—';
+    const costNum = Number(m.costUsd);
+    const knownCostUsd =
+      pricedCalls > 0 && Number.isFinite(costNum) && costNum >= 0 ? costNum : null;
+    rows.push({
+      model: modelLabel,
+      modelKeys: keySet.size > 0 ? Array.from(keySet).join(', ') : '—',
+      calls,
+      unpricedCalls: rawUnpriced,
+      pricedCalls,
+      pricingCoverage: calls > 0 ? pricedCalls / calls : 0,
+      knownCostUsd,
+    });
+  }
+  rows.sort(
+    (a, b) =>
+      b.unpricedCalls - a.unpricedCalls ||
+      b.calls - a.calls ||
+      a.modelKeys.localeCompare(b.modelKeys) ||
+      a.model.localeCompare(b.model)
+  );
+  return rows;
+}
+
 function formatTrendWindowLabel(slot, isHourly) {
   if (Number(slot?.startMs) > 0) {
     return isHourly
@@ -624,6 +717,53 @@ export function buildConsumptionXlsx(
         { header: tr('report.colEstCostUsd'), type: 'usd2', minWidth: 16 },
       ],
       rows: srcRows,
+    });
+  }
+
+  // Sheet 7 (conditional): Pricing Audit for models with explicit unpricedCalls > 0
+  const unpricedAuditRows = buildConsumptionUnpricedAuditRows(modelBreakdown);
+  if (unpricedAuditRows.length > 0) {
+    const auditLabels = resolveUnpricedAuditLabels(exportLocale);
+    let auditCalls = 0;
+    let auditUnpriced = 0;
+    let auditPriced = 0;
+    let auditKnownCost = 0;
+    const sheetRows = unpricedAuditRows.map((entry) => {
+      auditCalls += entry.calls;
+      auditUnpriced += entry.unpricedCalls;
+      auditPriced += entry.pricedCalls;
+      if (entry.knownCostUsd !== null) auditKnownCost += entry.knownCostUsd;
+      return [
+        entry.model,
+        entry.modelKeys,
+        entry.calls,
+        entry.unpricedCalls,
+        entry.pricingCoverage,
+        entry.knownCostUsd,
+      ];
+    });
+    sheetRows.push({
+      tone: 'summary',
+      values: [
+        tr('report.total'),
+        '',
+        auditCalls,
+        auditUnpriced,
+        auditCalls > 0 ? auditPriced / auditCalls : 0,
+        auditPriced > 0 ? auditKnownCost : null,
+      ],
+    });
+    sheets.push({
+      name: auditLabels.sheet,
+      columns: [
+        { header: tr('report.colModel'), type: 'text', minWidth: 22 },
+        { header: auditLabels.modelKeys, type: 'text', minWidth: 24 },
+        { header: tr('report.colCalls'), type: 'int', minWidth: 11 },
+        { header: auditLabels.unpricedCalls, type: 'int', minWidth: 14 },
+        { header: auditLabels.coverage, type: 'pct', minWidth: 15 },
+        { header: auditLabels.knownCostUsd, type: 'usd2', minWidth: 16 },
+      ],
+      rows: sheetRows,
     });
   }
 

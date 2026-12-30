@@ -5,7 +5,18 @@
 
 import { filterStepsBySearchAndChip } from '../../core/stepInspector.js';
 import { resolveModelDisplayInfo } from '../../domain/modelPresentation.js';
-import { t } from '../../i18n/index.js';
+import { buildModelDisplaySettingsSig } from '../../../shared/settings-normalization.mjs';
+import { getEffectiveLocale, t } from '../../i18n/index.js';
+
+const finalizedTurnCacheByAnchor = new WeakMap();
+
+function sameStepRefList(a, b) {
+  if (!Array.isArray(a) || !Array.isArray(b) || a.length !== b.length) return false;
+  for (let i = 0; i < a.length; i += 1) {
+    if (a[i] !== b[i]) return false;
+  }
+  return true;
+}
 
 function isCompactionStep(st) {
   if (!st || typeof st !== 'object') return false;
@@ -209,7 +220,15 @@ function partitionChronologicalGroups(filteredSteps, useRootTurn) {
 function finalizeTurnGroup(
   rawGroup,
   groupOrdinal,
-  { effectiveUseRootTurn, displaySettings, reverseOrder, prevEndCtxByAgent, usedTurnIds }
+  {
+    effectiveUseRootTurn,
+    displaySettings,
+    displaySettingsSig,
+    localeSig,
+    reverseOrder,
+    prevEndCtxByAgent,
+    usedTurnIds,
+  }
 ) {
   const chronoSteps = rawGroup.steps;
   const firstStep = rawGroup.anchorStep || chronoSteps[0] || {};
@@ -226,6 +245,50 @@ function finalizeTurnGroup(
     turnId = `${baseTurnId}:${groupOrdinal}`;
   }
   usedTurnIds.add(turnId);
+
+  const canCacheByAnchor = Boolean(firstStep && typeof firstStep === 'object' && chronoSteps.length > 0);
+  const cacheContextKey = canCacheByAnchor
+    ? `${effectiveUseRootTurn ? 1 : 0}|${reverseOrder ? 1 : 0}|${displaySettingsSig || ''}|${localeSig || ''}`
+    : '';
+  if (canCacheByAnchor) {
+    const cached = finalizedTurnCacheByAnchor.get(firstStep);
+    if (
+      cached &&
+      cached.contextKey === cacheContextKey &&
+      cached.turnId === turnId &&
+      cached.turnNumber === rawGroup.turnNumber &&
+      cached.isOrphan === rawGroup.isOrphan &&
+      cached.isReverted === rawGroup.isReverted &&
+      cached.isLatest === rawGroup.isLatest &&
+      cached.hasMedia === rawGroup.hasMedia &&
+      cached.mediaOnly === rawGroup.mediaOnly &&
+      cached.promptClean === rawGroup.promptClean &&
+      cached.promptRaw === rawGroup.promptRaw &&
+      sameStepRefList(cached.chronoSteps, chronoSteps)
+    ) {
+      let expectedStartCtx = cached.hasValidCtx ? cached.firstStepCtx : 0;
+      if (cached.hasValidCtx && !rawGroup.isReverted) {
+        const prevRec = prevEndCtxByAgent.get(cached.ctxStreamAgent);
+        const isContiguousFromPrev =
+          prevRec &&
+          prevRec.endContextTokens > 0 &&
+          (prevRec.isOrphan || prevRec.turnNumber + 1 === rawGroup.turnNumber);
+        if (isContiguousFromPrev) {
+          expectedStartCtx = prevRec.endContextTokens;
+        }
+      }
+      if (expectedStartCtx === cached.turn.startContextTokens) {
+        if (cached.hasValidCtx && !rawGroup.isReverted) {
+          prevEndCtxByAgent.set(cached.ctxStreamAgent, {
+            endContextTokens: cached.turn.endContextTokens,
+            turnNumber: rawGroup.turnNumber,
+            isOrphan: rawGroup.isOrphan,
+          });
+        }
+        return cached.turn;
+      }
+    }
+  }
 
   let startTimeMs = 0;
   let endTimeMs = 0;
@@ -412,7 +475,7 @@ function finalizeTurnGroup(
 
   const childSteps = reverseOrder ? [...chronoSteps].reverse() : [...chronoSteps];
 
-  return {
+  const turn = {
     turnId,
     turnNumber: rawGroup.turnNumber,
     isOrphan: rawGroup.isOrphan,
@@ -450,6 +513,28 @@ function finalizeTurnGroup(
     agentIds,
     steps: childSteps,
   };
+
+  if (canCacheByAnchor) {
+    finalizedTurnCacheByAnchor.set(firstStep, {
+      contextKey: cacheContextKey,
+      turnId,
+      turnNumber: rawGroup.turnNumber,
+      isOrphan: rawGroup.isOrphan,
+      isReverted: rawGroup.isReverted,
+      isLatest: rawGroup.isLatest,
+      hasMedia: rawGroup.hasMedia,
+      mediaOnly: rawGroup.mediaOnly,
+      promptClean: rawGroup.promptClean,
+      promptRaw: rawGroup.promptRaw,
+      chronoSteps: chronoSteps.slice(),
+      hasValidCtx,
+      firstStepCtx,
+      ctxStreamAgent,
+      turn,
+    });
+  }
+
+  return turn;
 }
 
 /**
@@ -485,11 +570,15 @@ export function groupStepsByTurn(
 
   const prevEndCtxByAgent = new Map();
   const usedTurnIds = new Set();
+  const displaySettingsSig = buildModelDisplaySettingsSig(displaySettings);
+  const localeSig = getEffectiveLocale();
   const turns = new Array(rawGroups.length);
   for (let i = 0; i < rawGroups.length; i += 1) {
     turns[i] = finalizeTurnGroup(rawGroups[i], i, {
       effectiveUseRootTurn,
       displaySettings,
+      displaySettingsSig,
+      localeSig,
       reverseOrder,
       prevEndCtxByAgent,
       usedTurnIds,
@@ -549,6 +638,8 @@ export function filterAndGroupStepsByTurn(
   const { rawGroups, effectiveUseRootTurn } = partitionChronologicalGroups(steps, useRootTurn);
   const prevEndCtxByAgent = new Map();
   const usedTurnIds = new Set();
+  const displaySettingsSig = buildModelDisplaySettingsSig(displaySettings);
+  const localeSig = getEffectiveLocale();
   const keptTurns = [];
   const matchedSteps = [];
 
@@ -608,6 +699,8 @@ export function filterAndGroupStepsByTurn(
       {
         effectiveUseRootTurn,
         displaySettings,
+        displaySettingsSig,
+        localeSig,
         reverseOrder,
         prevEndCtxByAgent,
         usedTurnIds,

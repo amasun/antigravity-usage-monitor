@@ -497,11 +497,11 @@ export function createWindowOverlayPass({
 
     let keptAnyRouteWatcher = false;
     let hasActiveVsCodeAttachment = false;
-    for (const target of targets) {
+    const syncOneWindowTarget = async (target) => {
       try {
         if (target.skipOverlayInjection || (!enabled && !target.isVsCodeHost)) {
           await disposeSingleTarget(target.webSocketDebuggerUrl);
-          continue;
+          return;
         }
 
         const targetMountMode = resolveTargetMountMode(target);
@@ -525,15 +525,9 @@ export function createWindowOverlayPass({
             }
           }
           if (chatComposerActive) {
-            if (target.isVsCodeHost) {
-              hasActiveVsCodeAttachment = true;
-            }
-            // 聊天输入框已挂载胶囊时，卸载顶栏避免重复
+            if (target.isVsCodeHost) hasActiveVsCodeAttachment = true;
             await disposeSingleTarget(target.webSocketDebuggerUrl);
           } else if (target.isVsCodeHost) {
-            // VS Code 处于输入框模式且扩展聊天未打开时：
-            // 若当前本地工作区存在本机 `agy` CLI 会话，自动以顶栏模式挂载并锁定该 CLI 会话；
-            // 未命中时保持顶栏卸载，不污染普通 VS Code 窗口。
             const cliFallbackCid = resolveLocalCliWorkspaceRouteForTarget(target);
             if (cliFallbackCid) {
               const syncedState = await syncSingleTarget(
@@ -544,9 +538,7 @@ export function createWindowOverlayPass({
                   effectiveMountMode: 'dual',
                 }
               );
-              if (syncedState?.alive) {
-                hasActiveVsCodeAttachment = true;
-              }
+              if (syncedState?.alive) hasActiveVsCodeAttachment = true;
             } else {
               await disposeSingleTarget(target.webSocketDebuggerUrl);
             }
@@ -559,7 +551,7 @@ export function createWindowOverlayPass({
               effectiveMountMode: targetMountMode,
             });
           }
-          continue;
+          return;
         }
 
         if (
@@ -606,13 +598,38 @@ export function createWindowOverlayPass({
           ideRouteResolved: routeState.resolved,
           effectiveMountMode: targetMountMode,
         });
-        if (target.isVsCodeHost && syncedState?.alive) {
-          hasActiveVsCodeAttachment = true;
-        }
+        if (target.isVsCodeHost && syncedState?.alive) hasActiveVsCodeAttachment = true;
       } catch {
         // 单个窗口注入异常不阻断其他窗口
       }
+    };
+
+    // 同一远端端点或同一 WebSocket 串行保序，独立窗口间最多 4 路并发以避免 450ms 内联等待线性叠加
+    const groupedTargets = new Map();
+    for (let i = 0; i < targets.length; i += 1) {
+      const t = targets[i];
+      const groupKey = t?.isRemoteEndpoint
+        ? `remote:${t.endpointId || t.webSocketDebuggerUrl || i}`
+        : `local:${t?.webSocketDebuggerUrl || i}`;
+      let list = groupedTargets.get(groupKey);
+      if (!list) {
+        list = [];
+        groupedTargets.set(groupKey, list);
+      }
+      list.push(t);
     }
+    const groups = Array.from(groupedTargets.values());
+    const concurrency = Math.min(4, groups.length);
+    let nextGroupIdx = 0;
+    const workers = Array.from({ length: concurrency }, async () => {
+      while (nextGroupIdx < groups.length) {
+        const list = groups[nextGroupIdx++];
+        for (let j = 0; j < list.length; j += 1) {
+          await syncOneWindowTarget(list[j]);
+        }
+      }
+    });
+    await Promise.all(workers);
     if (!keptAnyRouteWatcher) {
       attachmentState.hadRouteWatchers = false;
     }

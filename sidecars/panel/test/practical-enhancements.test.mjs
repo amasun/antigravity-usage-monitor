@@ -1051,17 +1051,12 @@ test('Feature 8: StepsDetailView model summary cards align with Model Ranking (p
   view = StepsDetailView();
   document.body.appendChild(view.el);
 
-  const cards = view.el.querySelectorAll('.smodel-card');
-  assert.equal(cards.length, 2);
-  const sumBarPct = (card) =>
-    card
-      .querySelectorAll('.progress-seg')
-      .reduce((acc, el) => acc + (Number.parseFloat(el.style.getPropertyValue('--seg-w')) || 0), 0);
-
-  assert.ok(Math.abs(sumBarPct(cards[0]) - 80) < 0.2, `Expected 80% bar width for 4-neon, got ${sumBarPct(cards[0])}`);
-  assert.ok(Math.abs(sumBarPct(cards[1]) - 20) < 0.2, `Expected 20% bar width for 4-carbon, got ${sumBarPct(cards[1])}`);
-  assert.ok(cards[0].querySelector('.smodel-perf-foot > .smodel-perf'), 'Perf metrics live in dedicated left-aligned sub-row');
-  assert.match(cards[0].querySelector('.smodel-unit-cost')?.textContent || '', /均价 \$3\.00\/1M/);
+  const rows = view.el.querySelectorAll('.smodel-card');
+  assert.equal(rows.length, 2);
+  assert.match(rows[0].querySelector('.smodel-tok')?.getAttribute('title') || '', /^80\.0%.*输入 100\.0k.*缓存 600\.0k/);
+  assert.match(rows[1].querySelector('.smodel-tok')?.getAttribute('title') || '', /^20\.0%.*输入 40\.0k.*缓存 140\.0k/);
+  assert.match(rows[0].querySelector('.smodel-perf')?.textContent || '', /45\.2 tok\/s/);
+  assert.match(rows[0].querySelector('.smodel-cost')?.getAttribute('title') || '', /均价 \$3\.00\/1M/);
 });
 
 test('Feature 9: workspace/project cost aggregation (full + fast paths) and Projects ranking tab in ConsumptionView', async (t) => {
@@ -2142,8 +2137,13 @@ test('Feature 14: compact vertical ActionMenu replaces export bars, backend expo
   xlsxItem.dispatchEvent({ type: 'click', stopPropagation: () => {} });
   assert.equal(menu.refs.isOpen(), false);
 
-  await new Promise((r) => setTimeout(r, 15));
-  const exportCall = apiCalls.find((c) => String(c.url).includes('/api/export-file'));
+  const waitDeadline = Date.now() + 500;
+  let exportCall = null;
+  while (Date.now() < waitDeadline) {
+    exportCall = apiCalls.find((c) => String(c.url).includes('/api/export-file'));
+    if (exportCall) break;
+    await new Promise((r) => setTimeout(r, 15));
+  }
   assert.ok(exportCall, 'XLSX menu item posts to /api/export-file');
   assert.equal(exportCall.body.encoding, 'base64');
   assert.match(exportCall.body.filename, /^用量统计-近7天-\d{8}-\d{4}\.xlsx$/);
@@ -3003,8 +3003,11 @@ test('P2 regressions: bundler regex-after-paren lexer, shared URI/prompt/atomic 
     accountQuotaRefreshMinutes: 180,
   });
   const parsedExport = JSON.parse(exported);
-  assert.equal(Object.keys(parsedExport.settings).length, 81);
+  assert.equal(Object.keys(parsedExport.settings).length, 84);
+  assert.equal(parsedExport.settings.pluginUpdateChannel, 'stable');
   assert.equal(parsedExport.settings.enableVsCodeIntegration, true);
+  assert.deepEqual(parsedExport.settings.extraScanRoots, []);
+  assert.equal(parsedExport.settings.enableSidePanelComposerCapsule, true);
   assert.equal(parsedExport.settings.tokenUnitMode, 'compact');
   assert.equal(parsedExport.settings.modelHideVendorPrefix, true);
   assert.equal(parsedExport.settings.modelPlaceholderCodeMode, 'off');
@@ -3037,6 +3040,7 @@ test('P2 regressions: bundler regex-after-paren lexer, shared URI/prompt/atomic 
       ...parsedExport,
       settings: {
         ...parsedExport.settings,
+        pluginUpdateChannel: 'prerelease',
         orchestratorIdMode: 'full',
         modernUi: false,
         experimentalModernUi: false,
@@ -3044,10 +3048,12 @@ test('P2 regressions: bundler regex-after-paren lexer, shared URI/prompt/atomic 
     })
   );
   assert.equal(reimported.ok, true);
+  assert.equal(reimported.patch.pluginUpdateChannel, 'prerelease');
   assert.equal('orchestratorIdMode' in reimported.patch, false);
   assert.equal('modernUi' in reimported.patch, false);
   assert.equal('experimentalModernUi' in reimported.patch, false);
   assert.equal(reimported.patch.vsCodeMountMode, 'dual');
+  assert.equal(reimported.patch.enableSidePanelComposerCapsule, true);
   assert.equal(reimported.patch.topbarMultiSessionMode, 'running_only');
   assert.equal(reimported.patch.showTopbarMultiSession, true);
   const legacyMultiImport = parseImportedSettingsJson(

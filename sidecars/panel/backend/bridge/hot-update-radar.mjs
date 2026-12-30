@@ -49,6 +49,7 @@ export {
 export const HUR_AUTO_SCAN_INTERVAL_MS = 10 * 60 * 1000;
 const HUR_STATE_SCHEMA_VERSION = 3;
 const HUR_MAX_REPORTS = 20;
+const HUR_MAX_SHADOWED_RULES = 120;
 
 let hurCachedState = null;
 let hurCachedStatePath = '';
@@ -375,6 +376,41 @@ export async function collectDeveloperRadarSnapshot({
   };
 }
 
+function hurBuildRuleCoverage(snapModels, savedOverrides, modelEntries) {
+  const coverage = {
+    catalogAvailable: Object.keys(snapModels).length > 0,
+    savedRules: countDeveloperExperimentOverrides(savedOverrides),
+    unmatchedTargets: [],
+    shadowedRules: [],
+  };
+  if (!coverage.catalogAvailable || !coverage.savedRules) return coverage;
+
+  // 视图还包含仅由已存规则或实验记录补出的行，只按快照中的模型键和枚举匹配目标。
+  const unmatched = new Set(Object.keys(savedOverrides));
+  unmatched.delete('*');
+  const rowsByModel = new Map();
+  for (const { modelKey, modelEnum, overrideCount, experiments } of modelEntries) {
+    if (!Object.hasOwn(snapModels, modelKey)) continue;
+    unmatched.delete(modelKey);
+    unmatched.delete(modelEnum);
+    if (overrideCount > 0) rowsByModel.set(modelKey, experiments);
+  }
+  coverage.unmatchedTargets = [...unmatched].sort();
+
+  for (const modelKey of [...rowsByModel.keys()].sort()) {
+    for (const { key, overrideScope: winner } of rowsByModel.get(modelKey)) {
+      if (!winner || winner === '*') continue;
+      for (const scope of ['*', modelKey]) {
+        const rules = savedOverrides[scope]?.experiments;
+        if (scope === winner || !rules || !Object.hasOwn(rules, key)) continue;
+        coverage.shadowedRules.push({ scope, key, modelKey, winner });
+        if (coverage.shadowedRules.length >= HUR_MAX_SHADOWED_RULES) return coverage;
+      }
+    }
+  }
+  return coverage;
+}
+
 /**
  * 构建供前端「云端实验台」渲染与搜索的结构化实验目录视图。
  */
@@ -515,11 +551,13 @@ export function buildDeveloperExperimentExplorerView(snapshot, settings = null) 
     });
   }
 
+  const ruleCoverage = hurBuildRuleCoverage(snapModels, savedOverrides, modelEntries);
   return {
     cloudCodeProxy: proxyStatus,
     savedOverrides,
     activeOverrides,
-    overrideCount: countDeveloperExperimentOverrides(savedOverrides),
+    overrideCount: ruleCoverage.savedRules,
+    ruleCoverage,
     globalRuleCount:
       globalSaved.unignore.length + Object.keys(globalSaved.experiments).length,
     totals: {

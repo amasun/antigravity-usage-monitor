@@ -21,6 +21,95 @@ import { SegmentedControl } from '../ui/SegmentedControl.js';
 
 const SMIG_OUTSIDE_PROJECT_ID = 'outside-of-project';
 const SMIG_BATCH_CHUNK_SIZE = 50;
+const SMIG_RECEIPT_COPY_KEY = '__receipt__';
+const SMIG_SAFE_CODE_RE = /^[a-z][a-z0-9_]{1,63}$/;
+
+function sanitizeMigrationReceiptCode(raw, fallback = 'migrate_failed') {
+  const normalized = String(raw || '').trim().toLowerCase();
+  return SMIG_SAFE_CODE_RE.test(normalized) ? normalized : fallback;
+}
+
+/**
+ * 构建跨批次迁移完整脱敏 JSON 回执（不含标题、提示词、文件路径或原始异常正文）。
+ *
+ * @param {object | null | undefined} result
+ * @returns {object | null}
+ */
+export function buildSessionMigrationReceipt(result) {
+  if (!result || typeof result !== 'object') return null;
+  const rawResults = Array.isArray(result.results) ? result.results : [];
+  const requestedIds = Array.isArray(result.requestedCascadeIds) ? result.requestedCascadeIds : [];
+  if (rawResults.length === 0 && requestedIds.length === 0) return null;
+
+  const fallbackErrCode = sanitizeMigrationReceiptCode(
+    result.errorCode || result.error,
+    'batch_interrupted'
+  );
+  const items = [];
+  const seenSourceIds = new Set();
+
+  for (const item of rawResults) {
+    if (!item || typeof item !== 'object') continue;
+    const sourceCascadeId = String(item.sourceCascadeId || '').trim();
+    if (!sourceCascadeId || seenSourceIds.has(sourceCascadeId)) continue;
+    seenSourceIds.add(sourceCascadeId);
+    if (item.ok) {
+      items.push({
+        sourceCascadeId,
+        newCascadeId: String(item.newCascadeId || '').trim(),
+        stepCount: Math.max(0, Number(item.stepCount || 0)),
+        status: 'migrated',
+      });
+    } else {
+      items.push({
+        sourceCascadeId,
+        status: 'failed',
+        errorCode: sanitizeMigrationReceiptCode(item.errorCode || item.error, 'migrate_failed'),
+      });
+    }
+  }
+
+  for (const rawId of requestedIds) {
+    const sourceCascadeId = String(rawId || '').trim();
+    if (!sourceCascadeId || seenSourceIds.has(sourceCascadeId)) continue;
+    seenSourceIds.add(sourceCascadeId);
+    items.push({
+      sourceCascadeId,
+      status: 'unresolved',
+      errorCode: fallbackErrCode,
+    });
+  }
+
+  if (items.length === 0) return null;
+
+  const warningCodes = [];
+  if (Array.isArray(result.warningCodes)) {
+    for (const rawCode of result.warningCodes) {
+      const code = sanitizeMigrationReceiptCode(rawCode, '');
+      if (code) warningCodes.push(code);
+    }
+  }
+
+  let migratedCount = 0;
+  let failedCount = 0;
+  let unresolvedCount = 0;
+  for (const it of items) {
+    if (it.status === 'migrated') migratedCount += 1;
+    else if (it.status === 'failed') failedCount += 1;
+    else unresolvedCount += 1;
+  }
+
+  return {
+    mode: result.mode === 'clone' ? 'clone' : 'move',
+    sourceClient: String(result.sourceClient || '').trim(),
+    targetClient: String(result.targetClient || '').trim(),
+    migratedCount,
+    failedCount,
+    unresolvedCount,
+    ...(warningCodes.length > 0 ? { warningCodes } : {}),
+    results: items,
+  };
+}
 
 function smigGetClientLabel(clientId) {
   if (clientId === 'cli') return t('settings.oth.migClientCli');
@@ -55,6 +144,8 @@ export const SessionMigrationCard = defineComponent({
       typeof props?.loadCatalog === 'function' ? props.loadCatalog : fetchSessionMigrationCatalog;
     const runMigrateFn =
       typeof props?.runMigrate === 'function' ? props.runMigrate : executeSessionMigration;
+    const copyTextFn =
+      typeof props?.copyText === 'function' ? props.copyText : copyPlainTextToClipboard;
 
     let catalog = null;
     let hasLoadedOnce = false;
@@ -461,16 +552,9 @@ export const SessionMigrationCard = defineComponent({
       props?.onLayoutChange?.();
     }
 
-    function renderSessionList() {
-      const all = getCurrentSourceSessions();
-      const filtered = getFilteredSessions();
+    const rowSelectionRefs = new WeakMap();
 
-      // 清理已不在当前来源中的选中 ID
-      const validSet = new Set(all.filter((s) => !s.isRunning).map((s) => s.cascadeId));
-      for (const id of [...selectedIds]) {
-        if (!validSet.has(id)) selectedIds.delete(id);
-      }
-
+    function syncMigrationSelectionUi(filtered) {
       const selectableFiltered = filtered.filter((s) => !s.isRunning);
       const allSelected =
         selectableFiltered.length > 0 &&
@@ -487,20 +571,47 @@ export const SessionMigrationCard = defineComponent({
           total: filtered.length,
         })
       );
-
-      virtualList.setRows(filtered, () =>
-        h('div', {
-          className: 'smig-empty',
-          text: t(all.length ? 'settings.oth.migNoMatch' : 'settings.oth.migEmpty'),
-        })
-      );
-
       patchAttr(migrateBtn, 'disabled', isMigrating || selectedIds.size === 0 || !targetClient);
       patchText(
         migrateBtnText,
         isMigrating
           ? t('settings.oth.migRunningBtn')
           : t('settings.oth.migActionBtn', { count: selectedIds.size })
+      );
+    }
+
+    function syncMigrationSelectionInPlace(filtered) {
+      syncMigrationSelectionUi(filtered);
+      virtualList.forEachMountedRow((item, rowEl) => {
+        const refs = rowSelectionRefs.get(rowEl);
+        if (!refs || !item) return;
+        const checked = selectedIds.has(item.cascadeId);
+        if (refs.checked === checked) return;
+        refs.checked = checked;
+        patchClasses(rowEl, { 'is-selected': checked });
+        patchAttr(rowEl, 'aria-checked', checked ? 'true' : 'false');
+        patchClasses(refs.checkboxEl, { 'is-checked': checked });
+        patchAttr(refs.checkIcon, 'hidden', !checked);
+      });
+    }
+
+    function renderSessionList() {
+      const all = getCurrentSourceSessions();
+      const filtered = getFilteredSessions();
+
+      // 清理已不在当前来源中的选中 ID
+      const validSet = new Set(all.filter((s) => !s.isRunning).map((s) => s.cascadeId));
+      for (const id of [...selectedIds]) {
+        if (!validSet.has(id)) selectedIds.delete(id);
+      }
+
+      syncMigrationSelectionUi(filtered);
+
+      virtualList.setRows(filtered, () =>
+        h('div', {
+          className: 'smig-empty',
+          text: t(all.length ? 'settings.oth.migNoMatch' : 'settings.oth.migEmpty'),
+        })
       );
     }
 
@@ -534,7 +645,7 @@ export const SessionMigrationCard = defineComponent({
               if (willSelect) selectedIds.add(candidate.cascadeId);
               else selectedIds.delete(candidate.cascadeId);
             }
-            renderSessionList();
+            syncMigrationSelectionInPlace(filtered);
             return;
           }
         }
@@ -544,7 +655,7 @@ export const SessionMigrationCard = defineComponent({
           selectedIds.delete(item.cascadeId);
         }
         lastAnchorId = item.cascadeId;
-        renderSessionList();
+        syncMigrationSelectionInPlace(filtered);
       };
 
       const metaParts = [t('settings.oth.migStepsUnit', { count: item.stepCount })];
@@ -602,10 +713,14 @@ export const SessionMigrationCard = defineComponent({
           ]),
         ]
       );
+      rowSelectionRefs.set(rowEl, { checkboxEl, checkIcon, checked });
       return rowEl;
     }
 
     function renderResultBox() {
+      while (resultBoxEl.firstChild) {
+        resultBoxEl.removeChild(resultBoxEl.firstChild);
+      }
       if (!lastResult) {
         patchAttr(resultBoxEl, 'hidden', true);
         return;
@@ -616,9 +731,32 @@ export const SessionMigrationCard = defineComponent({
         'is-err': !lastResult.ok,
       });
 
-      while (resultBoxEl.firstChild) {
-        resultBoxEl.removeChild(resultBoxEl.firstChild);
-      }
+      const receipt = buildSessionMigrationReceipt(lastResult);
+      const createCopyReceiptBtn = () => {
+        if (!receipt) return null;
+        const isCopied = copiedFeedback.isCopied(SMIG_RECEIPT_COPY_KEY);
+        return h(
+          'button',
+          {
+            type: 'button',
+            className: 'btn-secondary smig-result-btn smig-copy-receipt-btn',
+            onClick: async () => {
+              try {
+                const copied = await copyTextFn(JSON.stringify(receipt, null, 2));
+                if (!destroyed && copied) copiedFeedback.trigger(SMIG_RECEIPT_COPY_KEY);
+              } catch (error) {
+                console.error('Session migration receipt copy failed', error);
+              }
+            },
+          },
+          [
+            createSvgIcon('copy', { size: 11 }),
+            h('span', {
+              text: isCopied ? t('settings.oth.migCopied') : t('settings.hostI18n.copyJsonBtn'),
+            }),
+          ]
+        );
+      };
 
       if (!lastResult.ok) {
         const firstItemError = (lastResult.results || []).find((r) => r && !r.ok && r.error)?.error;
@@ -635,6 +773,10 @@ export const SessionMigrationCard = defineComponent({
               text: t('settings.oth.migWarningsNote', { count: lastResult.warnings.length }),
             })
           );
+        }
+        const copyReceiptBtn = createCopyReceiptBtn();
+        if (copyReceiptBtn) {
+          resultBoxEl.appendChild(h('div', { className: 'smig-result-actions' }, [copyReceiptBtn]));
         }
         return;
       }
@@ -663,24 +805,30 @@ export const SessionMigrationCard = defineComponent({
         );
       }
 
+      const actionButtons = [];
       if (lastResult.targetClient === 'desktop' && isWindowOverlayMode()) {
-        resultBoxEl.appendChild(
-          h('div', { className: 'smig-result-actions' }, [
-            h(
-              'button',
-              {
-                type: 'button',
-                className: 'btn-secondary smig-result-btn',
-                onClick: () => {
-                  if (typeof window !== 'undefined' && typeof window.location?.reload === 'function') {
-                    window.location.reload();
-                  }
-                },
+        actionButtons.push(
+          h(
+            'button',
+            {
+              type: 'button',
+              className: 'btn-secondary smig-result-btn',
+              onClick: () => {
+                if (typeof window !== 'undefined' && typeof window.location?.reload === 'function') {
+                  window.location.reload();
+                }
               },
-              [createSvgIcon('refresh', { size: 11 }), h('span', { text: t('settings.oth.migReloadBtn') })]
-            ),
-          ])
+            },
+            [createSvgIcon('refresh', { size: 11 }), h('span', { text: t('settings.oth.migReloadBtn') })]
+          )
         );
+      }
+      const copyReceiptBtn = createCopyReceiptBtn();
+      if (copyReceiptBtn) {
+        actionButtons.push(copyReceiptBtn);
+      }
+      if (actionButtons.length > 0) {
+        resultBoxEl.appendChild(h('div', { className: 'smig-result-actions' }, actionButtons));
       }
 
       if (lastResult.targetClient === 'cli') {
@@ -697,7 +845,7 @@ export const SessionMigrationCard = defineComponent({
                 text: isCopied ? t('settings.oth.migCopied') : t('settings.oth.migCopyCmd'),
                 onClick: async () => {
                   try {
-                    const copied = await copyPlainTextToClipboard(item.resumeCommand);
+                    const copied = await copyTextFn(item.resumeCommand);
                     if (!destroyed && copied) copiedFeedback.trigger(item.newCascadeId);
                   } catch (error) {
                     console.error('Session resume command copy failed', error);
@@ -815,6 +963,7 @@ export const SessionMigrationCard = defineComponent({
       catalog = null;
       selectedIds.clear();
       lastResult = null;
+      copiedFeedback.clear();
       syncControlsAndList();
       if (bodyMounted) {
         renderResultBox();
@@ -828,15 +977,18 @@ export const SessionMigrationCard = defineComponent({
       const context = captureEndpointContext(() => !destroyed && epoch === migrationEpoch);
       isMigrating = true;
       lastResult = null;
+      copiedFeedback.clear();
       syncControlsAndList();
       const allIds = operation.cascadeIds;
       let aggMigrated = 0;
       let aggFailed = 0;
       const aggResults = [];
       const aggWarnings = [];
+      const aggWarningCodes = [];
       let lastRes = null;
       let needsWindowReload = false;
       let firstError = '';
+      let firstErrorCode = '';
       let processedCount = 0;
       try {
         for (let offset = 0; offset < allIds.length; offset += SMIG_BATCH_CHUNK_SIZE) {
@@ -851,7 +1003,7 @@ export const SessionMigrationCard = defineComponent({
           };
           const res = await runMigrateFn(payload, context);
           if (!context.isValid()) return;
-          lastRes = res || { ok: false, error: 'empty_response' };
+          lastRes = res || { ok: false, error: 'empty_response', errorCode: 'empty_response' };
           processedCount += chunk.length;
           const chunkMigrated = Number(lastRes.migratedCount || 0);
           const chunkFailed = Number(
@@ -861,9 +1013,11 @@ export const SessionMigrationCard = defineComponent({
           aggFailed += chunkFailed;
           if (Array.isArray(lastRes.results)) aggResults.push(...lastRes.results);
           if (Array.isArray(lastRes.warnings)) aggWarnings.push(...lastRes.warnings);
+          if (Array.isArray(lastRes.warningCodes)) aggWarningCodes.push(...lastRes.warningCodes);
           if (lastRes.needsWindowReload) needsWindowReload = true;
           if (!lastRes.ok) {
             if (!firstError) firstError = lastRes.error || 'migrate_failed';
+            if (!firstErrorCode) firstErrorCode = lastRes.errorCode || lastRes.error || 'migrate_failed';
             const isBlockingEnvError =
               lastRes.error === 'source_locked' ||
               lastRes.error === 'store_locked' ||
@@ -877,11 +1031,19 @@ export const SessionMigrationCard = defineComponent({
         }
         lastResult =
           allIds.length <= SMIG_BATCH_CHUNK_SIZE
-            ? lastRes || { ok: false, error: 'empty_response' }
+            ? {
+                ...(lastRes || { ok: false, error: 'empty_response', errorCode: 'empty_response' }),
+                mode: lastRes?.mode || operation.mode,
+                sourceClient: lastRes?.sourceClient || operation.sourceClient,
+                targetClient: lastRes?.targetClient || operation.targetClient,
+                requestedCascadeIds: [...allIds],
+              }
             : {
                 ...(lastRes || {}),
                 ok: aggMigrated > 0,
                 ...(aggMigrated === 0 && firstError ? { error: firstError } : {}),
+                ...(firstErrorCode ? { errorCode: firstErrorCode } : {}),
+                mode: operation.mode,
                 sourceClient: operation.sourceClient,
                 targetClient: operation.targetClient,
                 targetProjectId: lastRes?.targetProjectId || operation.targetProjectId,
@@ -889,7 +1051,9 @@ export const SessionMigrationCard = defineComponent({
                 failedCount: aggFailed,
                 needsWindowReload,
                 results: aggResults,
+                requestedCascadeIds: [...allIds],
                 ...(aggWarnings.length > 0 ? { warnings: aggWarnings } : {}),
+                ...(aggWarningCodes.length > 0 ? { warningCodes: aggWarningCodes } : {}),
               };
         if (lastResult.ok) {
           selectedIds.clear();
@@ -903,6 +1067,8 @@ export const SessionMigrationCard = defineComponent({
             lastResult = {
               ...(lastRes || {}),
               ok: true,
+              errorCode: 'request_failed',
+              mode: operation.mode,
               sourceClient: operation.sourceClient,
               targetClient: operation.targetClient,
               targetProjectId: lastRes?.targetProjectId || operation.targetProjectId,
@@ -910,11 +1076,22 @@ export const SessionMigrationCard = defineComponent({
               failedCount: aggFailed + remaining,
               needsWindowReload,
               results: aggResults,
+              requestedCascadeIds: [...allIds],
               warnings: [...aggWarnings, errMsg],
+              ...(aggWarningCodes.length > 0 ? { warningCodes: aggWarningCodes } : {}),
             };
             selectedIds.clear();
           } else {
-            lastResult = { ok: false, error: err?.message || 'request_failed' };
+            lastResult = {
+              ok: false,
+              error: err?.message || 'request_failed',
+              errorCode: 'request_failed',
+              mode: operation.mode,
+              sourceClient: operation.sourceClient,
+              targetClient: operation.targetClient,
+              requestedCascadeIds: [...allIds],
+              results: aggResults,
+            };
           }
         }
       } finally {

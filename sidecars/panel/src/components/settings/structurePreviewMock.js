@@ -28,6 +28,30 @@ export function buildStructurePreviewTelemetry(
     ...(baseSettings && typeof baseSettings === 'object' ? baseSettings : {}),
     ...draftOverrides,
   };
+  const hasUploadKey = (list) =>
+    Array.isArray(list) && (list.includes('upload_bytes') || list.includes('upload_speed'));
+  const showMockUploadTelemetry = Boolean(
+    (mergedSettings.developerModeEnabled &&
+      mergedSettings.riskyFeaturesEnabled &&
+      mergedSettings.trackUploadProgress) ||
+      hasUploadKey(mergedSettings.topbarCapsuleSlots) ||
+      hasUploadKey(mergedSettings.overviewMetrics) ||
+      hasUploadKey(mergedSettings.hoverMetrics) ||
+      hasUploadKey(mergedSettings.stepTableColumns)
+  );
+  const mockLatestUpload = showMockUploadTelemetry
+    ? {
+        id: 'mock_up_1',
+        phase: 'done',
+        uploadedBytes: 2_540_000,
+        totalBytes: 2_540_000,
+        percent: 100,
+        speedBytesPerSec: 1_950_000,
+        durationMs: 1300,
+        startedAtMs: anchorMinMs - 16_000,
+        completedAtMs: anchorMinMs - 14_700,
+      }
+    : null;
 
   const sessionTitle = t('settings.mock.sessionTitle');
   const subRole = t('settings.mock.subRole');
@@ -156,6 +180,9 @@ export function buildStructurePreviewTelemetry(
       inCostUsd: 0.0156,
       cacheCostUsd: 0.0134,
       outCostUsd: 0.0142,
+      ...(showMockUploadTelemetry
+        ? { uploadBytes: 2_540_000, uploadDurationMs: 1300, uploadSpeedBps: 1_950_000 }
+        : {}),
       createdAtMs: anchorMinMs - 14_000,
       turnIndex: 2,
       rootTurnIndex: 2,
@@ -228,6 +255,9 @@ export function buildStructurePreviewTelemetry(
       inCostUsd: 0.0065,
       cacheCostUsd: 0.0005,
       outCostUsd: 0.0026,
+      ...(showMockUploadTelemetry
+        ? { uploadBytes: 640_000, uploadDurationMs: 420, uploadSpeedBps: 1_520_000 }
+        : {}),
       createdAtMs: anchorMinMs - 42_000,
       turnIndex: 1,
       rootTurnIndex: 2,
@@ -1928,6 +1958,7 @@ export function buildStructurePreviewTelemetry(
         runningSubagentCount: 0,
         latestTokPerSec: 68.4,
         contextUsedPct: 55.8,
+        ...(mockLatestUpload ? { latestUpload: mockLatestUpload } : {}),
         mainActivity: {
           phase: 'generating',
           label: t('live.generating'),
@@ -1979,6 +2010,7 @@ export function buildStructurePreviewTelemetry(
       cascadeId: 'mock-preview-conv',
       title: sessionTitle,
       hasSubagents: true,
+      ...(mockLatestUpload ? { latestUpload: mockLatestUpload } : {}),
       promptCache: {
         cascadeId: 'mock-preview-conv',
         title: sessionTitle,

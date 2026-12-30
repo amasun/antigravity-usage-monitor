@@ -255,6 +255,14 @@ function extractDynamicOrchVariant(fields = []) {
  * @param {{ preferLabelInShort?: boolean, fallback?: string }} [options]
  * @returns {{ text: string, baseText: string, compactionSuffix: string, isCompaction: boolean, title: string, isOrchestratorSeries: boolean }}
  */
+const modelDisplayInfoWeakCache = new WeakMap();
+
+function buildModelDisplayTargetFieldSig(target) {
+  const mks = Array.isArray(target.modelKeys) ? target.modelKeys.join(',') : '';
+  const ups = Array.isArray(target.upstreamModels) ? target.upstreamModels.join(',') : '';
+  return `${target.activeBaseModelShort ?? ''}|${target.baseModelShort ?? ''}|${target.activeModelShort ?? ''}|${target.modelShort ?? ''}|${target.shortName ?? ''}|${target.activeBaseModelLabel ?? ''}|${target.baseModelLabel ?? ''}|${target.activeModelLabel ?? ''}|${target.modelLabel ?? ''}|${target.label ?? ''}|${target.baseModelUpstream ?? ''}|${target.activeModelUpstream ?? ''}|${target.modelUpstream ?? ''}|${target.upstreamModel ?? ''}|${target.upstreamName ?? ''}|${target.responseModel ?? ''}|${target.modelKey ?? ''}|${target.activeModelKey ?? ''}|${target.latestModelKey ?? ''}|${target.rawModel ?? ''}|${target.latestRawModel ?? ''}|${target.isCompactionStep ? 1 : 0}|${mks}|${ups}|${target.baseItem?.modelKey ?? ''}|${target.baseItem?.rawModel ?? ''}`;
+}
+
 export function resolveModelDisplayInfo(target, settings = {}, options = {}) {
   const effDisplay = resolveEffectiveModelDisplaySettings(settings);
   const {
@@ -286,6 +294,17 @@ export function resolveModelDisplayInfo(target, settings = {}, options = {}) {
       isOrchestratorSeries: false,
     };
   }
+
+  const cacheOptKey = `${baseMode}|${showUpstream ? 1 : 0}|${hideVendorPrefix ? 1 : 0}|${placeholderCodeMode}|${hideEffortSuffix ? 1 : 0}|${resolvedLocale}|${fallback}`;
+  const targetFieldSig = buildModelDisplayTargetFieldSig(target);
+  const cachedHit = modelDisplayInfoWeakCache.get(target);
+  if (cachedHit && cachedHit.optKey === cacheOptKey && cachedHit.fieldSig === targetFieldSig) {
+    return cachedHit.result;
+  }
+  const cacheAndReturn = (result) => {
+    modelDisplayInfoWeakCache.set(target, { optKey: cacheOptKey, fieldSig: targetFieldSig, result });
+    return result;
+  };
 
   const codeInfo = extractModelPlaceholderCodeInfo(target);
 
@@ -441,7 +460,7 @@ export function resolveModelDisplayInfo(target, settings = {}, options = {}) {
           : '';
       const rawTitle = multiUpstream || `${fullId}${compactionSuffix}`;
       const title = enrichTitleWithPlaceholderCodes(rawTitle, codeInfo, placeholderCodeMode);
-      return {
+      return cacheAndReturn({
         text,
         baseText,
         coreText,
@@ -452,7 +471,7 @@ export function resolveModelDisplayInfo(target, settings = {}, options = {}) {
         isCompaction,
         title,
         isOrchestratorSeries: true,
-      };
+      });
     }
   }
 
@@ -483,7 +502,7 @@ export function resolveModelDisplayInfo(target, settings = {}, options = {}) {
     codeInfo,
     placeholderCodeMode
   );
-  return {
+  return cacheAndReturn({
     text,
     baseText,
     coreText,
@@ -494,7 +513,7 @@ export function resolveModelDisplayInfo(target, settings = {}, options = {}) {
     isCompaction,
     title: standardTitle,
     isOrchestratorSeries: false,
-  };
+  });
 }
 
 /**

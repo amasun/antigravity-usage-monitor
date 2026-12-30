@@ -185,6 +185,106 @@ export function formatLiveActivityLabel(act, fallbackKey = 'live.thinking') {
   return baseLabel;
 }
 
+export function formatLiveUploadBytes(rawBytes, { compact = false } = {}) {
+  const bytes = Math.max(0, Number(rawBytes || 0));
+  if (!Number.isFinite(bytes) || bytes < 1024) {
+    return compact ? `${Math.round(bytes)}B` : `${Math.round(bytes)} B`;
+  }
+  if (bytes < 1024 * 1024) {
+    const kb = bytes / 1024;
+    const num = kb >= 100 ? Math.round(kb) : kb.toFixed(1);
+    return compact ? `${num}K` : `${num} KB`;
+  }
+  if (bytes < 1024 * 1024 * 1024) {
+    const mb = bytes / (1024 * 1024);
+    const num = mb >= 100 ? Math.round(mb) : mb.toFixed(mb >= 10 ? 1 : 2);
+    return compact ? `${num}M` : `${num} MB`;
+  }
+  const gb = (bytes / (1024 * 1024 * 1024)).toFixed(2);
+  return compact ? `${gb}G` : `${gb} GB`;
+}
+
+export function formatLiveUploadDurationSec(durationMs) {
+  const ms = Math.max(0, Number(durationMs || 0));
+  if (!Number.isFinite(ms) || ms <= 0) return '';
+  if (ms < 1000) return `${Math.round(ms)}ms`;
+  const sec = ms / 1000;
+  return sec >= 10 ? `${sec.toFixed(1)}s` : `${sec.toFixed(2).replace(/0$/, '')}s`;
+}
+
+export function formatLiveUploadBadge(upload, { compact = false, includeSpeed = false } = {}) {
+  if (!upload || typeof upload !== 'object') return '';
+  const phase = String(upload.phase || 'done');
+  const uploaded = Math.max(0, Number(upload.uploadedBytes || 0));
+  const total = Math.max(0, Number(upload.totalBytes || 0));
+  const speed = Math.max(0, Number(upload.speedBytesPerSec || 0));
+  const speedSuffix =
+    includeSpeed && speed > 0 ? ` · ${formatLiveUploadBytes(speed, { compact })}/s` : '';
+  if (phase === 'uploading') {
+    if (total > 0) {
+      const upStr = formatLiveUploadBytes(uploaded, { compact: true });
+      const totStr = formatLiveUploadBytes(total, { compact: true });
+      const base = compact ? `↑${upStr}/${totStr}` : `↑ ${upStr}/${totStr}`;
+      return `${base}${speedSuffix}`;
+    }
+    if (uploaded > 0) {
+      const upStr = formatLiveUploadBytes(uploaded, { compact });
+      const base = compact ? `↑${upStr}` : `↑ ${upStr}`;
+      return `${base}${speedSuffix}`;
+    }
+    return '';
+  }
+  const doneBytes = total || uploaded;
+  if (!(doneBytes > 0)) return '';
+  const sizeStr = formatLiveUploadBytes(doneBytes, { compact });
+  const base = compact ? `↑${sizeStr}` : `↑ ${sizeStr}`;
+  return `${base}${speedSuffix}`;
+}
+
+export function formatLiveUploadSpeed(rawSpeedBps, { compact = false } = {}) {
+  const speed = Number(rawSpeedBps || 0);
+  if (!Number.isFinite(speed) || !(speed > 0)) return '';
+  return `${formatLiveUploadBytes(speed, { compact })}/s`;
+}
+
+export function formatStepUploadCellText(rawBytes) {
+  const bytes = Number(rawBytes || 0);
+  if (!Number.isFinite(bytes) || !(bytes > 0)) return '';
+  return formatLiveUploadBytes(bytes);
+}
+
+export function formatLiveUploadTooltip(upload) {
+  if (!upload || typeof upload !== 'object') return '';
+  const phase = String(upload.phase || 'done');
+  const uploaded = Math.max(0, Number(upload.uploadedBytes || 0));
+  const total = Math.max(0, Number(upload.totalBytes || 0));
+  const speed = Math.max(0, Number(upload.speedBytesPerSec || 0));
+  const durationMs = Math.max(0, Number(upload.durationMs || 0));
+  if (phase === 'uploading') {
+    const sizePart =
+      total > 0
+        ? `${formatLiveUploadBytes(uploaded)} / ${formatLiveUploadBytes(total)}`
+        : formatLiveUploadBytes(uploaded);
+    const speedPart = speed > 0 ? ` · ${formatLiveUploadBytes(speed)}/s` : '';
+    return `${t('live.act.uploading')} ${sizePart}${speedPart}`;
+  }
+  const doneBytes = total || uploaded;
+  if (!(doneBytes > 0)) return '';
+  const parts = [t('live.uploadTipSize', { size: formatLiveUploadBytes(doneBytes) })];
+  const durStr = formatLiveUploadDurationSec(durationMs);
+  if (durStr) parts.push(t('live.uploadTipDuration', { duration: durStr }));
+  if (speed > 0) parts.push(t('live.uploadTipSpeed', { speed: `${formatLiveUploadBytes(speed)}/s` }));
+  return parts.join(' · ');
+}
+
+export function getLatestUploadSignature(upload) {
+  if (!upload || typeof upload !== 'object') return '';
+  const uploaded = Math.floor(Number(upload.uploadedBytes || 0));
+  const total = Math.floor(Number(upload.totalBytes || 0));
+  if (!(uploaded > 0) && !(total > 0)) return '';
+  return `${upload.id || ''}:${upload.phase || ''}:${uploaded}:${total}:${Math.round(Number(upload.speedBytesPerSec || 0))}:${Math.floor(Number(upload.durationMs || 0))}`;
+}
+
 /**
  * 基于后端结构化 `detailKey` 渲染实时动作补充说明（兼容自由文本 `detail`）。
  *
@@ -195,6 +295,23 @@ export function formatLiveActivityDetail(act) {
   if (!act || typeof act !== 'object') return '';
   if (act.detailKey === 'compaction_resuming') {
     return t('live.act.compactionResuming');
+  }
+  if (act.detailKey === 'upload_completed') {
+    const up = act.uploadProgress;
+    const doneBytes = Number(up?.totalBytes || up?.uploadedBytes || 0);
+    if (doneBytes > 0) {
+      return t('live.uploadCompleted', { size: formatLiveUploadBytes(doneBytes) });
+    }
+  }
+  if (act.actionKey === 'uploading' && act.uploadProgress && typeof act.uploadProgress === 'object') {
+    const uploaded = Number(act.uploadProgress.uploadedBytes || 0);
+    const total = Number(act.uploadProgress.totalBytes || 0);
+    const speed = Number(act.uploadProgress.speedBytesPerSec || 0);
+    const sizePart =
+      total > 0
+        ? `${formatLiveUploadBytes(uploaded)} / ${formatLiveUploadBytes(total)}`
+        : formatLiveUploadBytes(uploaded);
+    return speed > 0 ? `${sizePart} · ${formatLiveUploadBytes(speed)}/s` : sizePart;
   }
   return String(act.detail || '');
 }

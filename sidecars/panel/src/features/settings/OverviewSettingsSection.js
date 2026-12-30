@@ -66,6 +66,7 @@ export function OverviewSettingsSection({
   let draftOverviewMetricSizes = { ...DEFAULT_CLIENT_OVERVIEW_METRIC_SIZES };
   let draftOverviewMetricTextMode = DEFAULT_CLIENT_OVERVIEW_METRIC_TEXT_MODE;
   let draftOverviewMetrics = [...DEFAULT_CLIENT_OVERVIEW_METRICS];
+  let latestSettings = null;
   let draftOverviewModuleConfigs = {};
   let draftQuotaDisplayMode = DEFAULT_CLIENT_QUOTA_DISPLAY_MODE;
   let draftQuotaResetTimeFormat = DEFAULT_CLIENT_QUOTA_RESET_TIME_FORMAT;
@@ -245,7 +246,10 @@ export function OverviewSettingsSection({
       title: t('settings.str.canvasSwitchMetricTitle'),
       currentValue: metricKey,
       items: draftOverviewMetrics,
-      options: getOverviewMetricOptions(),
+      options: getOverviewMetricOptions({
+        settings: latestSettings,
+        selectedMetrics: draftOverviewMetrics,
+      }),
       afterContent,
       canRemove: draftOverviewMetrics.length > 1,
       minRemoveHint: t('settings.slot.minReached', { min: 1 }),
@@ -271,7 +275,10 @@ export function OverviewSettingsSection({
       align: 'center',
       title: t('settings.str.canvasAddMetricTitle'),
       items: draftOverviewMetrics,
-      options: getOverviewMetricOptions(),
+      options: getOverviewMetricOptions({
+        settings: latestSettings,
+        selectedMetrics: draftOverviewMetrics,
+      }),
       onSelect: (nextVal) => {
         if (
           draftOverviewMetrics.length >= MAX_CLIENT_OVERVIEW_METRICS ||
@@ -580,7 +587,10 @@ export function OverviewSettingsSection({
     overviewMetricOverflowStrip.update({
       visible: metricsModuleActive,
       overflowKeys: layout.overflowKeys,
-      options: getOverviewMetricOptions(),
+      options: getOverviewMetricOptions({
+        settings: latestSettings,
+        selectedMetrics: draftOverviewMetrics,
+      }),
     });
   }
 
@@ -676,6 +686,7 @@ export function OverviewSettingsSection({
   }
 
   function renderSettings(settings) {
+    latestSettings = settings || null;
     draftOverviewModules = normalizeClientOverviewModules(settings.overviewModules);
     const hasOverviewBento =
       settings.overviewMetricRows !== undefined || settings.overviewMetricSizes !== undefined;

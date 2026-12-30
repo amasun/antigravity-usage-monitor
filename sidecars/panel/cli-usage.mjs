@@ -4,7 +4,7 @@
  *
  * 直接只读复用本插件永久 SQLite 账本（`trajectory_store.sqlite`）、跨端本地会话 `.db` 与
  * `cli-status-snapshot.json`，提供零守护依赖、零配额消耗的终端查询体验：
- *   node sidecars/panel/cli-usage.mjs [overview|history|models|steps|quota] [flags]
+ *   node sidecars/panel/cli-usage.mjs [overview|history|models|statement|steps|quota|search] [flags]
  */
 
 import { existsSync } from 'node:fs';
@@ -50,6 +50,7 @@ const VIEW_ALIASES = Object.freeze({
   hist: 'history',
   models: 'models',
   model: 'models',
+  statement: 'statement',
   steps: 'steps',
   step: 'steps',
   session: 'steps',
@@ -72,6 +73,8 @@ export function parseCliUsageArgs(argv = []) {
     session: '',
     search: '',
     limit: null,
+    failed: false,
+    aroundStepIndex: null,
     includeDeleted: false,
     watch: false,
     watchSec: 2,
@@ -131,6 +134,7 @@ export function parseCliUsageArgs(argv = []) {
     else if (flag === '--ascii') out.ascii = true;
     else if (flag === '--unicode') out.unicode = true;
     else if (flag === '--include-deleted') out.includeDeleted = true;
+    else if (flag === '--failed') out.failed = true;
     else if (flag === '--install-hook') out.installHook = true;
     else if (flag === '--uninstall-hook') out.uninstallHook = true;
     else if (flag === '--hook-status') out.hookStatus = true;
@@ -172,6 +176,13 @@ export function parseCliUsageArgs(argv = []) {
         return out;
       }
       out.session = val;
+    } else if (flag === '--around') {
+      const val = readVal();
+      if (!/^\d+$/.test(val) || !Number.isSafeInteger(Number(val))) {
+        out.error = `Invalid --around "${val}" (expected a non-negative step index)`;
+        return out;
+      }
+      out.aroundStepIndex = Number(val);
     } else if (flag === '--search' || flag === '-q') {
       const val = readVal(true);
       if (!val) {
@@ -229,6 +240,10 @@ export function parseCliUsageArgs(argv = []) {
     out.error = 'Missing search query (usage: cli-usage.mjs search "<query>")';
     return out;
   }
+  if (out.failed && out.view !== 'history') out.error = '--failed requires history';
+  if (out.aroundStepIndex !== null && (out.view !== 'steps' || !out.session)) {
+    out.error = '--around requires steps --session <id|prefix>';
+  }
   if (!out.range) {
     out.range = out.view === 'history' ? 'all' : '7d';
   }
@@ -243,11 +258,12 @@ export function formatCliUsageHelp() {
     'Usage:',
     '  node sidecars/panel/cli-usage.mjs [view] [options]',
     '',
-    `Views: ${[...CLI_USAGE_VIEWS, 'search'].join(' | ')} (default: overview)`,
+    `Views: ${[...CLI_USAGE_VIEWS, 'statement', 'search'].join(' | ')} (default: overview)`,
     '  overview                  Current/latest session, Today/7d/30d/All totals, 14d sparkline, models & quotas',
     '  history                   Recent historical sessions across CLI / App / IDE',
     '  search <query>            Full-text FTS5 search across titles, user prompts, artifacts & workspaces',
     '  models                    Per-model calls, tokens, cache hit, TPS, TTFT, cost & true share %',
+    '  statement                 Costs by workspace, root session and model (default: 7d, includes anonymous archives)',
     '  steps | session           Detailed metrics and recent model steps for one conversation',
     '  quota                     Cached multi-pool 5h & weekly quota status',
     '',
@@ -255,8 +271,10 @@ export function formatCliUsageHelp() {
     `  --range, -r <window>      ${CLI_USAGE_RANGES.join('|')} (default: 7d, history: all)`,
     `  --source <client>         ${CLI_USAGE_SOURCES.join('|')} (default: all)`,
     '  --session, -s <id|prefix> Inspect a specific conversation by UUID or short prefix',
+    '  --around <stepIndex>      Center steps --session on a search hit (index >= 0)',
+    '  --failed                  History where the last recorded non-reverted call failed, per agent',
     '  --search, -q <text>       Filter history by title, workspace, model, or ID',
-    '  --limit, -n <1..100>      Max rows for history / steps (default: 12)',
+    '  --limit, -n <1..100>      Max rows for history / steps / statement (default: 12, statement JSON is complete)',
     '  --include-deleted         Include archived/deleted ledger sessions in history view',
     '  --watch, -w [seconds]     Auto-refresh every N seconds (default: 2, Ctrl+C to stop)',
     '  --json                    Print structured JSON output',
@@ -289,6 +307,9 @@ function buildPublicJsonOutput(report) {
     workspaces: report.workspaces,
     history: report.history,
     historyTotalCount: report.historyTotalCount,
+    statement: report.statement,
+    failedSessions: report.failedSessions,
+    failedSessionsTotalCount: report.failedSessionsTotalCount,
     quotas: report.quotas,
     diagnostics: report.diagnostics,
   };
@@ -546,6 +567,9 @@ export function renderCliSearchOutput(
       maxCols: snippetMaxCols,
     });
     lines.push(`  ${paint(matchBadge, badgeColor)} ${snippetStr}`);
+    if (item.matchedStepIndex != null && /^[\w-]+$/.test(item.cascadeId)) {
+      lines.push(dim(`  node cli-usage.mjs steps --session ${item.cascadeId} --around ${item.matchedStepIndex}`));
+    }
   }
 
   const out = lines.join('\n');
@@ -654,6 +678,8 @@ export async function runCliUsageMain(argv = process.argv.slice(2)) {
       sessionLabelMode: args.session ? 'selected' : 'recent',
       search: args.search,
       limit: args.limit,
+      failed: args.failed,
+      aroundStepIndex: args.aroundStepIndex,
       includeDeleted: args.includeDeleted,
     });
     if (args.json) {

@@ -7,6 +7,11 @@
 
 import { applyStageColorVars, h, patchAttr, patchClasses, patchText } from '../core/domPatch.js';
 import { formatCachePct, formatMetric, formatSpeedMetric, formatTokens, formatUsd, resolveMetricStageStyle } from '../core/formatters.js';
+import {
+  formatLiveUploadSpeed,
+  formatLiveUploadTooltip,
+  formatStepUploadCellText,
+} from '../domain/agentPresentation.js';
 import { resolveModelDisplayInfo } from '../domain/modelPresentation.js';
 import { formatStreamSpeedHoverTip, hasStepCacheDiagnosis, speedReasonText } from '../domain/stepDiagnostics.js';
 import { t } from '../i18n/index.js';
@@ -158,7 +163,7 @@ export const STEP_COLUMN_REGISTRY = Object.freeze({
     sortValue: (st) => finiteSortNum(st?.createdAtMs, { allowZero: false }),
     createCell: () => {
       const valEl = h('span');
-      const td = h('td', { className: 'text-muted' }, [valEl]);
+      const td = h('td', {}, [valEl]);
       return { td, refs: { td, valEl } };
     },
     updateCell: (refs, st, ctx) => {
@@ -167,6 +172,7 @@ export const STEP_COLUMN_REGISTRY = Object.freeze({
         compact: colCfg?.density === 'compact',
       });
       patchText(refs.valEl, text);
+      patchAttr(refs.valEl, 'class', text === '—' ? 'tone-muted' : null);
       patchAttr(refs.td, 'title', title || null);
     },
   },
@@ -205,7 +211,7 @@ export const STEP_COLUMN_REGISTRY = Object.freeze({
       `${st.tokPerSec}:${st.selectedSpeedReason || ''}:${st.anomaly?.count ? 1 : 0}:${isCompactionStepItem(st) ? 1 : 0}:${ctx?.showStepSpeedColor === true ? 1 : 0}:${buildStepColStageSig(ctx, 'tps', 'speed')}`,
     sortValue: (st) => finiteSortNum(st?.tokPerSec, { allowZero: false }),
     createCell: () => {
-      const speedMain = h('strong', {
+      const speedMain = h('span', {
         className: 'cell-value step-cell-metric tone-muted',
       });
       const td = h('td', {}, [speedMain]);
@@ -245,7 +251,7 @@ export const STEP_COLUMN_REGISTRY = Object.freeze({
       `${st.streamTokPerSec}:${st.streamSpeedReason || ''}:${st.nativeStreamSec ?? ''}:${st.outputTokens ?? ''}:${st.thinkingTokens ?? ''}:${st.streamBufferedHint ? 1 : 0}:${ctx?.showStepSpeedColor === true ? 1 : 0}:${buildStepColStageSig(ctx, 'stream_tps', 'speed')}`,
     sortValue: (st) => finiteSortNum(st?.streamTokPerSec, { allowZero: false }),
     createCell: () => {
-      const speedMain = h('strong', {
+      const speedMain = h('span', {
         className: 'cell-value step-cell-metric tone-muted',
       });
       const td = h('td', {}, [speedMain]);
@@ -296,7 +302,7 @@ export const STEP_COLUMN_REGISTRY = Object.freeze({
       `${st.ttftSec ?? ''}:${st.totalDurationSec ?? ''}:${st.nativeStreamSec ?? ''}:${st.thinkingDurationSec ?? ''}:${st.hasToolCalls ? 1 : 0}:${buildStepColStageSig(ctx, 'ttft', 'ttft')}`,
     sortValue: (st) => finiteSortNum(st?.ttftSec),
     createCell: () => {
-      const valEl = h('span');
+      const valEl = h('span', { className: 'step-cell-metric' });
       const td = h('td', {}, [valEl]);
       return { td, refs: { td, valEl } };
     },
@@ -304,6 +310,11 @@ export const STEP_COLUMN_REGISTRY = Object.freeze({
       const colCfg = ctx?.displaySettings?.stepColumnConfigs?.ttft;
       const rawText = formatMetric(st.ttftSec, 's');
       patchText(refs.valEl, colCfg?.density === 'compact' ? stripMetricUnitText(rawText) : rawText);
+      if (rawText === '—') {
+        patchAttr(refs.valEl, 'class', 'step-cell-metric tone-muted');
+        applyStageColorVars(refs.valEl, '');
+        return;
+      }
       const colorEnabled = colCfg?.color !== false;
       const stage = colorEnabled
         ? resolveMetricStageStyle('ttft', st.ttftSec, ctx?.displaySettings)
@@ -312,7 +323,7 @@ export const STEP_COLUMN_REGISTRY = Object.freeze({
         colorEnabled && stage && stage.stageIndex >= 0 && stage.tier !== 'muted'
           ? stage.toneClass
           : '';
-      patchAttr(refs.valEl, 'class', tone ? `step-cell-metric ${tone}` : null);
+      patchAttr(refs.valEl, 'class', tone ? `step-cell-metric ${tone}` : 'step-cell-metric');
       applyStageColorVars(refs.valEl, colorEnabled ? stage?.customHex || '' : '');
     },
   },
@@ -334,6 +345,7 @@ export const STEP_COLUMN_REGISTRY = Object.freeze({
       const dur = st.totalDurationSec ?? st.streamDurationSec ?? null;
       const rawText = formatMetric(dur, 's');
       patchText(refs.valEl, colCfg?.density === 'compact' ? stripMetricUnitText(rawText) : rawText);
+      patchAttr(refs.valEl, 'class', rawText === '—' ? 'tone-muted' : null);
     },
   },
 
@@ -577,6 +589,74 @@ export const STEP_COLUMN_REGISTRY = Object.freeze({
     },
   },
 
+  upload_bytes: {
+    key: 'upload_bytes',
+    thLabel: () => t('stepCol.upload_bytes.th'),
+    optLabel: () => t('stepCol.upload_bytes.opt'),
+    sigPart: (st) =>
+      `${st.uploadBytes || 0}:${st.uploadDurationMs || 0}:${st.uploadSpeedBps || 0}`,
+    sortValue: (st) => finiteSortNum(st?.uploadBytes, { allowZero: false }),
+    createCell: () => {
+      const valEl = h('span', { className: 'step-cell-metric tone-muted' });
+      const td = h('td', {}, [valEl]);
+      return { td, refs: { td, valEl } };
+    },
+    updateCell: (refs, st) => {
+      const bytes = Number(st?.uploadBytes || 0);
+      const speed = Number(st?.uploadSpeedBps || 0);
+      if (Number.isFinite(bytes) && bytes > 0) {
+        patchText(refs.valEl, formatStepUploadCellText(bytes));
+        patchAttr(refs.valEl, 'class', 'step-cell-metric');
+        const tip = formatLiveUploadTooltip({
+          phase: 'done',
+          totalBytes: bytes,
+          uploadedBytes: bytes,
+          durationMs: Number(st?.uploadDurationMs || 0),
+          speedBytesPerSec: speed,
+        });
+        patchAttr(refs.td, 'title', tip || null);
+      } else {
+        patchText(refs.valEl, '—');
+        patchAttr(refs.valEl, 'class', 'step-cell-metric tone-muted');
+        patchAttr(refs.td, 'title', null);
+      }
+    },
+  },
+
+  upload_speed: {
+    key: 'upload_speed',
+    thLabel: () => t('stepCol.upload_speed.th'),
+    optLabel: () => t('stepCol.upload_speed.opt'),
+    sigPart: (st) =>
+      `${st.uploadSpeedBps || 0}:${st.uploadBytes || 0}:${st.uploadDurationMs || 0}`,
+    sortValue: (st) => finiteSortNum(st?.uploadSpeedBps, { allowZero: false }),
+    createCell: () => {
+      const valEl = h('span', { className: 'step-cell-metric tone-muted' });
+      const td = h('td', {}, [valEl]);
+      return { td, refs: { td, valEl } };
+    },
+    updateCell: (refs, st) => {
+      const speed = Number(st?.uploadSpeedBps || 0);
+      const bytes = Number(st?.uploadBytes || 0);
+      if (Number.isFinite(speed) && speed > 0) {
+        patchText(refs.valEl, formatLiveUploadSpeed(speed));
+        patchAttr(refs.valEl, 'class', 'step-cell-metric');
+        const tip = formatLiveUploadTooltip({
+          phase: 'done',
+          totalBytes: bytes,
+          uploadedBytes: bytes,
+          durationMs: Number(st?.uploadDurationMs || 0),
+          speedBytesPerSec: speed,
+        });
+        patchAttr(refs.td, 'title', tip || null);
+      } else {
+        patchText(refs.valEl, '—');
+        patchAttr(refs.valEl, 'class', 'step-cell-metric tone-muted');
+        patchAttr(refs.td, 'title', null);
+      }
+    },
+  },
+
   cost: {
     key: 'cost',
     thLabel: () => t('stepCol.cost.th'),
@@ -590,15 +670,15 @@ export const STEP_COLUMN_REGISTRY = Object.freeze({
       return { td, refs: { td, valEl } };
     },
     updateCell: (refs, st, ctx) => {
-      if (st?.isFailedAttemptStep) {
+      const costVal = st?.isFailedAttemptStep ? null : st?.costUsd;
+      const rawText = costVal == null ? '—' : formatUsd(costVal, { precise: true });
+      if (rawText === '—') {
         patchText(refs.valEl, '—');
         patchAttr(refs.valEl, 'class', 'step-cost-value tone-muted');
         applyStageColorVars(refs.valEl, '');
         return;
       }
       const colCfg = ctx?.displaySettings?.stepColumnConfigs?.cost;
-      const costVal = st.costUsd;
-      const rawText = formatUsd(costVal, { precise: true });
       patchText(refs.valEl, colCfg?.density === 'compact' ? stripMetricUnitText(rawText) : rawText);
       const colorEnabled = colCfg?.color !== false;
       const stage = colorEnabled
@@ -612,10 +692,24 @@ export const STEP_COLUMN_REGISTRY = Object.freeze({
 });
 
 export function getStepColumnOptions(
-  stepTokenComboFormat = DEFAULT_CLIENT_STEP_TOKEN_COMBO_FORMAT
+  stepTokenComboFormat = DEFAULT_CLIENT_STEP_TOKEN_COMBO_FORMAT,
+  { settings = null, selectedColumns = [] } = {}
 ) {
   const ctx = { stepTokenComboFormat };
-  return STEP_COLUMN_KEYS.map((key) => ({
+  const selectedSet = new Set(Array.isArray(selectedColumns) ? selectedColumns : []);
+  const trackUploadActive =
+    !settings ||
+    Boolean(
+      settings.developerModeEnabled &&
+        settings.riskyFeaturesEnabled &&
+        settings.trackUploadProgress
+    );
+  return STEP_COLUMN_KEYS.filter(
+    (key) =>
+      (key !== 'upload_bytes' && key !== 'upload_speed') ||
+      trackUploadActive ||
+      selectedSet.has(key)
+  ).map((key) => ({
     value: key,
     label: STEP_COLUMN_REGISTRY[key].optLabel(ctx),
   }));

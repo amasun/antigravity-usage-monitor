@@ -62,6 +62,7 @@ export const USAGE_SOURCE_LABELS = {
   ide: 'Antigravity IDE',
   cli: 'Antigravity CLI',
   ssh: 'Antigravity SSH',
+  cloud: 'Antigravity Cloud',
 };
 
 export function clearUsageAggregatorMemo(endpointId = null) {
@@ -444,7 +445,6 @@ export function sortedUsageTimestamps(entries) {
   let count = 0;
   for (const { steps } of entries) {
     for (const step of steps) {
-      if (step?.isFailedAttemptStep) continue;
       const date = Number(step?.createdAtMs);
       if (date > 0) dates[count++] = date;
     }
@@ -468,8 +468,9 @@ export function sortedQuotaBillingTimestamps(entries, nowMs) {
   let count = 0;
   for (const { steps } of entries) {
     for (let i = 0; i < steps.length; i++) {
-      if (steps[i]?.isFailedAttemptStep) continue;
-      const qMs = resolveStepQuotaBillingMs(steps[i], steps[i + 1] || null, nowMs);
+      const qMs = steps[i]?.isFailedAttemptStep
+        ? Number(steps[i].createdAtMs)
+        : resolveStepQuotaBillingMs(steps[i], steps[i + 1] || null, nowMs);
       if (qMs > 0) dates[count++] = qMs;
     }
   }
@@ -1087,6 +1088,7 @@ export function finalizeModelCongestion(acc) {
 
 export function accumulateFailedAttemptIntoCongestionIfInWindow({
   congestionAcc,
+  windowBounds,
   st,
   entryOwner,
   selectedWindow,
@@ -1106,6 +1108,8 @@ export function accumulateFailedAttemptIntoCongestionIfInWindow({
   if (!st?.anomaly || !(Number(st.anomaly.count) > 0)) return;
   const fMs = Number(st.createdAtMs) > 0 ? Number(st.createdAtMs) : 0;
   if (!(fMs > 0)) return;
+  // 失败请求只影响拥堵统计，即使在配额窗口内也按发起时间判断是否过期。
+  recordStepWindowBoundaries(windowBounds, fMs, fMs, 0, false);
   let inSelFailed = false;
   let fInfo = null;
   if (selectedWindow.key === 'all') {

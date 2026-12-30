@@ -1,7 +1,8 @@
 /** @fileoverview 双通道会话删除、跨端残留清理和账本隐私脱敏编排。 */
 
-import { DEFAULT_REDACTED_SESSION_TITLE } from '../storage/ledger/codec.mjs';
+import { DEFAULT_REDACTED_SESSION_TITLE, redactLedgerMetaObject } from '../storage/ledger/codec.mjs';
 import { LOCAL_ENDPOINT_ID } from '../../shared/window-bridge-protocol.mjs';
+import { PRODUCT_DATA_ROOTS } from '../core/environment.mjs';
 import {
   SESSION_CLIENT_DEFS,
   getSessionClientDef,
@@ -32,7 +33,7 @@ import {
   resolveClientOnlineDeleteEndpoint,
 } from '../sessions/online-delete.mjs';
 import { detectRunningClients, detectRunningClientsAsync } from '../sessions/storage/processes.mjs';
-import { existsSync } from 'node:fs';
+import { existsSync, readdirSync } from 'node:fs';
 import { expandStoreCascadeTargets } from '../sessions/cleanup/family.mjs';
 import { getLocalTrajectoryCacheStore } from '../storage/cache/local-store.mjs';
 import {
@@ -40,7 +41,12 @@ import {
   parseNormalizedTargetsByClient,
   previewSessionCleanup,
 } from '../sessions/preview.mjs';
+import { isPlainObject } from '../core/http-helpers.mjs';
 import { join } from 'node:path';
+import { lastKnownLocalLiveCascadeIds } from '../scanner/local-sources.mjs';
+import { loadJson } from '../storage/cache/json-files.mjs';
+import { tslWithSqliteConnection } from '../storage/ledger/read.mjs';
+import { withReadOnlySqliteDb } from '../storage/sqlite/client.mjs';
 
 function finalizeDeletedSessionsPostCleanup({
   params,
@@ -669,6 +675,190 @@ export function cleanupCrossClientIndexOnlyResiduals({
 // 原生账本在线隐私脱敏
 // ---------------------------------------------------------------------------
 
+function collectLedgerPrivacyLiveIds({ geminiDir, backupDir, sweepAllDeleted, onlineDeletedByClient, extraLiveIds }) {
+  if (sweepAllDeleted && !hasAnyClientStoreDir({ geminiDir })) return null;
+  const allLiveIds = collectAllStoresLiveIds({
+    geminiDir,
+    backupDir,
+    excludeIdsByClient: !sweepAllDeleted ? onlineDeletedByClient : null,
+  });
+  for (const raw of extraLiveIds || []) {
+    const norm = normalizeSessionUuid(raw);
+    if (norm) allLiveIds.add(norm);
+  }
+  return allLiveIds;
+}
+
+function expandLedgerPrivacyLiveIds(liveIds, cachedEntries, authoritative = false) {
+  if (!liveIds.size) return;
+  // 补扫仅跟随子代理和旁路提问；扫描器的权威存活集还沿父级和根级关系扩展。
+  let expanded = true;
+  while (expanded) {
+    expanded = false;
+    for (const [rawId, entry] of cachedEntries) {
+      const norm = normalizeSessionUuid(rawId);
+      if (!norm) continue;
+      if (liveIds.has(norm)) {
+        for (const ref of entry?.subagentRefs || []) {
+          const refId = normalizeSessionUuid(ref?.cascadeId);
+          if (refId && !liveIds.has(refId)) {
+            liveIds.add(refId);
+            expanded = true;
+          }
+        }
+      } else {
+        const parentId = normalizeSessionUuid(entry?.parentConversationId || entry?.parentCascadeId);
+        const isChildSubagent = entry?.isSubagent || entry?.isSideQuestion || entry?.subagentSpec;
+        if (
+          ((authoritative || isChildSubagent) && liveIds.has(parentId)) ||
+          (authoritative && liveIds.has(normalizeSessionUuid(entry?.rootConversationId)))
+        ) {
+          liveIds.add(norm);
+          expanded = true;
+        }
+      }
+    }
+  }
+}
+
+function analyzeLedgerPrivacyEligibility(cachedEntries, allLiveIds) {
+  expandLedgerPrivacyLiveIds(allLiveIds, cachedEntries);
+  const eligible = new Set();
+  let protectedLive = 0;
+  let excludedRemote = 0;
+  for (const [rawId, entry] of cachedEntries) {
+    const norm = normalizeSessionUuid(rawId);
+    if (!norm) continue;
+    if (String(entry?.appSource || '').toLowerCase() === 'ssh') {
+      excludedRemote += 1;
+    } else if (allLiveIds.has(norm)) {
+      protectedLive += 1;
+    } else {
+      eligible.add(norm);
+    }
+  }
+  return { eligible, protectedLive, excludedRemote };
+}
+
+// collectAuthoritativeLiveCascadeIds 会清空扫描缓存并加载账本。预览只读同一批目录和摘要 ID。
+function readLedgerPreviewAuthoritativeIds(cachedEntries) {
+  const ids = new Set();
+  let available = false;
+  for (const root of PRODUCT_DATA_ROOTS) {
+    const dir = join(root, 'conversations');
+    if (existsSync(dir)) {
+      available = true;
+      for (const name of readdirSync(dir)) {
+        const match = name.match(/^(.+)\.(?:db|pb|db-wal)$/i);
+        const id = normalizeSessionUuid(match?.[1]);
+        if (id) ids.add(id);
+      }
+    }
+    const brain = join(root, 'brain');
+    if (existsSync(brain)) {
+      for (const name of readdirSync(brain)) {
+        const id = normalizeSessionUuid(name);
+        if (id && existsSync(join(brain, name, '.system_generated', 'logs', 'transcript.jsonl'))) {
+          ids.add(id);
+        }
+      }
+    }
+    const summaryPath = join(root, 'conversation_summaries.db');
+    if (!existsSync(summaryPath)) continue;
+    const rows = withReadOnlySqliteDb(summaryPath, (db) =>
+      db.prepare('SELECT conversation_id FROM conversation_summaries').all()
+    );
+    if (rows) available = true;
+    for (const row of rows || []) {
+      const id = normalizeSessionUuid(row.conversation_id);
+      if (id) ids.add(id);
+    }
+  }
+  if (!available && !ids.size) return lastKnownLocalLiveCascadeIds || [];
+  expandLedgerPrivacyLiveIds(ids, cachedEntries, true);
+  return ids;
+}
+
+function readLedgerPrivacyEntries(store) {
+  // 冷缓存的 listCachedTrajectoryEntries 会建库、迁移旧 JSON 并初始化全文索引。
+  const overlay = store.getSessionScanOverlay();
+  const entries = new Map();
+  if (!overlay?.replace) {
+    const dbPath = store.getSqliteFilePath?.() || store.sqliteFilePath;
+    if (dbPath && existsSync(dbPath)) {
+      tslWithSqliteConnection(dbPath, { readOnly: true }, (db) => {
+        const rows = db.prepare('SELECT cascade_id, is_archived, meta_json FROM conversations');
+        for (const row of rows.iterate()) {
+          const id = normalizeSessionUuid(row.cascade_id);
+          if (!id) continue;
+          let meta;
+          try {
+            meta = JSON.parse(row.meta_json);
+          } catch {
+            meta = {};
+          }
+          entries.set(id, { ...meta, archived: Boolean(row.is_archived) });
+        }
+      });
+    } else if (store.cacheFilePath) {
+      const legacy = loadJson(store.cacheFilePath, {});
+      for (const [rawId, entry] of Object.entries(legacy || {})) {
+        const id = normalizeSessionUuid(rawId);
+        if (id && isPlainObject(entry)) entries.set(id, entry);
+      }
+    }
+  }
+  for (const [rawId, entry] of overlay?.entries || []) {
+    const id = normalizeSessionUuid(rawId);
+    if (!id) continue;
+    if (entry) entries.set(id, entry);
+    else entries.delete(id);
+  }
+  return entries;
+}
+
+/**
+ * 只读预览本机历史会话的账本脱敏范围，仅返回汇总数量。
+ *
+ * @param {object} [options={}]
+ */
+export function previewLedgerPrivacyCleanup(options = {}) {
+  const result = {
+    ok: true,
+    scope: 'ledger-privacy',
+    eligibleConversations: 0,
+    metadataChanges: 0,
+    protectedLive: 0,
+    excludedRemote: 0,
+  };
+  const store = resolveScopedTrajectoryCacheStore(options, getLocalTrajectoryCacheStore);
+  if (!store && String(options.geminiDir || '').trim() && options.cacheStore === undefined) return result;
+  if (typeof store?.getSessionScanOverlay !== 'function') {
+    return { ok: false, error: 'ledger_store_unavailable' };
+  }
+  try {
+    const { geminiDir, backupDir, extraLiveIds, placeholderTitle } = options;
+    const liveIds = collectLedgerPrivacyLiveIds({ geminiDir, backupDir, extraLiveIds, sweepAllDeleted: true });
+    if (!liveIds) return result;
+    const entries = readLedgerPrivacyEntries(store);
+    if (!entries.size) return result;
+    if (!geminiDir && !extraLiveIds) {
+      for (const raw of readLedgerPreviewAuthoritativeIds(entries)) {
+        const id = normalizeSessionUuid(raw);
+        if (id) liveIds.add(id);
+      }
+    }
+    const { eligible, protectedLive, excludedRemote } = analyzeLedgerPrivacyEligibility(entries, liveIds);
+    let metadataChanges = 0;
+    for (const id of eligible) {
+      if (redactLedgerMetaObject(entries.get(id), { placeholderTitle }).changed) metadataChanges += 1;
+    }
+    return { ...result, eligibleConversations: eligible.size, metadataChanges, protectedLive, excludedRemote };
+  } catch {
+    return { ok: false, error: 'ledger_preview_failed' };
+  }
+}
+
 /**
  * 针对已从全部本机客户端彻底消失的本地会话，在插件进程内实时脱敏 SQLite 账本与内存缓存。
  * 绝不触碰仍在任意客户端存活的会话，也绝不触碰远端 SSH 会话，且 100% 保留 Token/费用统计。
@@ -727,7 +917,10 @@ export function redactDeletedLedgerSessions({
     };
   }
 
-  if (sweepAllDeleted && !hasAnyClientStoreDir({ geminiDir })) {
+  const allLiveIds = collectLedgerPrivacyLiveIds({
+    geminiDir, backupDir, sweepAllDeleted, onlineDeletedByClient, extraLiveIds,
+  });
+  if (!allLiveIds) {
     return {
       ok: true,
       redactedConversations: 0,
@@ -738,66 +931,17 @@ export function redactDeletedLedgerSessions({
     };
   }
 
-  const allLiveIds = collectAllStoresLiveIds({
-    geminiDir,
-    backupDir,
-    excludeIdsByClient: !sweepAllDeleted ? onlineDeletedByClient : null,
-  });
-  if (extraLiveIds) {
-    for (const raw of extraLiveIds) {
-      const norm = normalizeSessionUuid(raw);
-      if (norm) allLiveIds.add(norm);
-    }
-  }
   if (sweepAllDeleted) {
     sweepOrphanedMigrationArchiveDbs({ backupDir, geminiDir, allLiveIds });
   }
 
   const cachedEntries = store.listCachedTrajectoryEntries();
-  if (sweepAllDeleted && allLiveIds.size > 0) {
-    // 沿存活父会话的 subagentRefs 及子代理/旁路提问归属边做不动点闭包（排除独立已删 /fork）
-    let expanded = true;
-    while (expanded) {
-      expanded = false;
-      for (const [rawId, entry] of cachedEntries) {
-        const norm = normalizeSessionUuid(rawId);
-        if (!norm) continue;
-        if (allLiveIds.has(norm)) {
-          for (const ref of entry?.subagentRefs || []) {
-            const refId = normalizeSessionUuid(ref?.cascadeId);
-            if (refId && !allLiveIds.has(refId)) {
-              allLiveIds.add(refId);
-              expanded = true;
-            }
-          }
-        } else {
-          const parentId = normalizeSessionUuid(entry?.parentConversationId || entry?.parentCascadeId);
-          const isChildSubagent = Boolean(
-            entry?.isSubagent ||
-              entry?.isSideQuestion ||
-              entry?.subagentSpec
-          );
-          if (isChildSubagent && parentId && allLiveIds.has(parentId)) {
-            allLiveIds.add(norm);
-            expanded = true;
-          }
-        }
-      }
-    }
-  }
-
-  const eligible = new Set();
+  const eligible = sweepAllDeleted
+    ? analyzeLedgerPrivacyEligibility(cachedEntries, allLiveIds).eligible
+    : new Set();
   let skippedLiveCount = 0;
 
-  if (sweepAllDeleted) {
-    for (const [rawId, entry] of cachedEntries) {
-      const norm = normalizeSessionUuid(rawId);
-      if (!norm) continue;
-      if (String(entry?.appSource || '').toLowerCase() === 'ssh') continue;
-      if (allLiveIds.has(norm)) continue;
-      eligible.add(norm);
-    }
-  } else {
+  if (!sweepAllDeleted) {
     for (const raw of targetIds || []) {
       const norm = normalizeSessionUuid(raw);
       if (!norm) continue;

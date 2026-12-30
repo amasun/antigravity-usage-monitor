@@ -12,7 +12,14 @@
 import { existsSync, readFileSync, readdirSync, statSync } from 'node:fs';
 import { homedir, tmpdir } from 'node:os';
 import { join, posix as posixPath, win32 as winPath } from 'node:path';
-import { CSRF_TOKEN, DAEMON_DIRS, LS_ADDR, lsRuntimeEndpoint, setLsRuntimeEndpoint } from '../core/environment.mjs';
+import {
+  CSRF_TOKEN,
+  DAEMON_DIRS,
+  LS_ADDR,
+  getActiveDaemonDirs,
+  lsRuntimeEndpoint,
+  setLsRuntimeEndpoint,
+} from '../core/environment.mjs';
 import { resolveSharedGeminiBaseDir } from '../core/paths.mjs';
 
 const LS_DISC_COOLDOWN_MS = 4000;
@@ -459,7 +466,7 @@ export async function discoverAntigravityLsEndpoint(options = {}) {
     ancestorPids = [],
     preferredEndpoints = [],
     platform = process?.platform || 'win32',
-    daemonDirs = options.execCmdFn ? [] : DAEMON_DIRS,
+    daemonDirs = options.execCmdFn ? [] : getActiveDaemonDirs(),
     isPidAliveFn = defaultIsLsPidAlive,
     procFs = null,
     execCmdFn = execLsDiscoveryCmd,
@@ -651,11 +658,12 @@ const localHubPortsCache = {
  * @returns {{ allPorts: Set<number>, httpPorts: Set<number>, httpsPorts: Set<number>, csrfTokens: Set<string> }}
  */
 export function getLocalHubPorts({
-  daemonDirs = DAEMON_DIRS,
+  daemonDirs = null,
   isPidAliveFn = defaultIsLsPidAlive,
   force = false,
 } = {}) {
-  const dirs = Array.isArray(daemonDirs) ? daemonDirs : [];
+  const resolvedDirs = Array.isArray(daemonDirs) ? daemonDirs : getActiveDaemonDirs();
+  const dirs = Array.isArray(resolvedDirs) && resolvedDirs.length > 0 ? resolvedDirs : DAEMON_DIRS;
   const cacheKey = `${dirs.join('|')}::${lsRuntimeEndpoint.baseUrl || ''}::${lsRuntimeEndpoint.csrfToken || ''}`;
   const now = Date.now();
   if (

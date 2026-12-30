@@ -17,8 +17,9 @@ import { I18N_MESSAGES_FR_FR } from './fr-FR.js';
 import { I18N_MESSAGES_VI_VN } from './vi-VN.js';
 import { I18N_MESSAGES_RU_RU } from './ru-RU.js';
 import { I18N_MESSAGES_IT_IT } from './it-IT.js';
+import { I18N_MESSAGES_PT_BR } from './pt-BR.js';
 
-export const I18N_DICTIONARIES = Object.freeze({
+const I18N_RAW_LOADERS = {
   'zh-CN': I18N_MESSAGES_ZH_CN,
   'zh-TW': I18N_MESSAGES_ZH_TW,
   'en-US': I18N_MESSAGES_EN_US,
@@ -29,7 +30,20 @@ export const I18N_DICTIONARIES = Object.freeze({
   'fr-FR': I18N_MESSAGES_FR_FR,
   'ru-RU': I18N_MESSAGES_RU_RU,
   'it-IT': I18N_MESSAGES_IT_IT,
-});
+  'pt-BR': I18N_MESSAGES_PT_BR,
+};
+
+const _i18nDictionaries = {};
+for (const localeKey of Object.keys(I18N_RAW_LOADERS)) {
+  const raw = I18N_RAW_LOADERS[localeKey];
+  Object.defineProperty(_i18nDictionaries, localeKey, {
+    enumerable: true,
+    configurable: false,
+    get: typeof raw === 'function' ? raw : () => raw,
+  });
+}
+
+export const I18N_DICTIONARIES = Object.freeze(_i18nDictionaries);
 
 export function normalizeI18nLanguage(raw) {
   return normalizeLanguageSetting(raw);
@@ -105,8 +119,17 @@ export function tForLocale(rawLocale, key, vars = undefined) {
 }
 
 function translateMessage(locale, key, vars) {
-  const dict = I18N_DICTIONARIES[locale] || I18N_MESSAGES_EN_US;
-  const template = dict[key] ?? I18N_MESSAGES_EN_US[key] ?? I18N_MESSAGES_ZH_CN[key] ?? key;
+  const dict = I18N_DICTIONARIES[locale] || I18N_DICTIONARIES['en-US'];
+  let template = dict[key];
+  if (template === undefined && locale !== 'en-US') {
+    template = I18N_DICTIONARIES['en-US'][key];
+  }
+  if (template === undefined && locale !== 'zh-CN') {
+    template = I18N_DICTIONARIES['zh-CN'][key];
+  }
+  if (template === undefined) {
+    template = key;
+  }
   if (!vars || typeof template !== 'string') return template;
   return template.replace(/\{(\w+)\}/g, (_, k) =>
     vars[k] !== undefined && vars[k] !== null ? String(vars[k]) : ''

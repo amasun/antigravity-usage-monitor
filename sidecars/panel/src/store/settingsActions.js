@@ -23,8 +23,10 @@ import {
   normalizeDeveloperExperimentOverrides,
   normalizeDeveloperModeEnabled,
   normalizeEnableRemoteSshTelemetry,
+  normalizeEnableSidePanelComposerCapsule,
   normalizeEnableVsCodeIntegration,
   normalizeExperimentalQuotaReservation,
+  normalizeExtraScanRoots,
   normalizeHoverMetricRows,
   normalizeHoverMetricSizes,
   normalizeHoverMetricStyle,
@@ -45,6 +47,7 @@ import {
   normalizeOverviewMetricTextMode,
   normalizeOverviewMetrics,
   normalizeOverviewModules,
+  normalizePluginUpdateChannel,
   normalizePopoverWidth,
   normalizePopoverWidthMode,
   normalizePromptCacheAutoCompactBeforeSec,
@@ -101,13 +104,16 @@ const TELEMETRY_RECOMPUTE_SETTING_KEYS = new Set([
   'weeklyLimitMode',
   'weeklyTokenBudget',
   'weeklyCostBudget',
+  'pluginUpdateChannel',
   'windowMountMode',
   'vsCodeMountMode',
   'enableWindowOverlay',
   'autoConfigureLaunch',
   'enableVsCodeIntegration',
   'enableRemoteSshTelemetry',
+  'extraScanRoots',
   'detectExternalQuotaUsage',
+  'trackUploadProgress',
   'showStepSafetyReview',
   'networkProxyMode',
   'networkProxyUrl',
@@ -140,6 +146,7 @@ const IMMEDIATE_BARRIER_SETTING_KEYS = new Set([
   'developerExperimentRiskAccepted',
   'promptCacheAutoCompactRiskAccepted',
   'promptCacheAutoCompactEnabled',
+  'trackUploadProgress',
 ]);
 
 function clearPendingBatchTimer() {
@@ -251,7 +258,8 @@ function finalizeCommittedBatch(batch, res) {
   if (
     Object.prototype.hasOwnProperty.call(batch.patch, 'weeklyLimitMode') ||
     Object.prototype.hasOwnProperty.call(batch.patch, 'weeklyTokenBudget') ||
-    Object.prototype.hasOwnProperty.call(batch.patch, 'weeklyCostBudget')
+    Object.prototype.hasOwnProperty.call(batch.patch, 'weeklyCostBudget') ||
+    Object.prototype.hasOwnProperty.call(batch.patch, 'extraScanRoots')
   ) {
     clearConsumptionRangeCache();
     clearConversationViewCache();
@@ -360,6 +368,9 @@ export async function saveSettingsPatch(patch, { debounceMs = 0, immediate = fal
   if (Object.prototype.hasOwnProperty.call(safePatch, 'weeklyLimitMode')) {
     safePatch.weeklyLimitMode = normalizeWeeklyLimitMode(safePatch.weeklyLimitMode);
   }
+  if (Object.prototype.hasOwnProperty.call(safePatch, 'pluginUpdateChannel')) {
+    safePatch.pluginUpdateChannel = normalizePluginUpdateChannel(safePatch.pluginUpdateChannel);
+  }
   if (Object.prototype.hasOwnProperty.call(safePatch, 'enableCliStatusLine')) {
     safePatch.enableCliStatusLine = Boolean(safePatch.enableCliStatusLine);
   }
@@ -434,6 +445,7 @@ export async function saveSettingsPatch(patch, { debounceMs = 0, immediate = fal
       safePatch.developerExperimentRiskAccepted = false;
       safePatch.promptCacheAutoCompactRiskAccepted = false;
       safePatch.promptCacheAutoCompactEnabled = false;
+      safePatch.trackUploadProgress = false;
     }
   }
   if (Object.prototype.hasOwnProperty.call(safePatch, 'networkProxyMode')) {
@@ -464,6 +476,7 @@ export async function saveSettingsPatch(patch, { debounceMs = 0, immediate = fal
       safePatch.developerExperimentRiskAccepted = false;
       safePatch.promptCacheAutoCompactRiskAccepted = false;
       safePatch.promptCacheAutoCompactEnabled = false;
+      safePatch.trackUploadProgress = false;
     }
   }
   const effectiveRiskyGate = Object.prototype.hasOwnProperty.call(safePatch, 'riskyFeaturesEnabled')
@@ -761,8 +774,14 @@ export async function saveSettingsPatch(patch, { debounceMs = 0, immediate = fal
       safePatch.enableRemoteSshTelemetry
     );
   }
+  if (Object.prototype.hasOwnProperty.call(safePatch, 'extraScanRoots')) {
+    safePatch.extraScanRoots = normalizeExtraScanRoots(safePatch.extraScanRoots);
+  }
   if (Object.prototype.hasOwnProperty.call(safePatch, 'detectExternalQuotaUsage')) {
     safePatch.detectExternalQuotaUsage = Boolean(safePatch.detectExternalQuotaUsage);
+  }
+  if (Object.prototype.hasOwnProperty.call(safePatch, 'trackUploadProgress')) {
+    safePatch.trackUploadProgress = Boolean(effectiveRiskyGate && safePatch.trackUploadProgress);
   }
   if (Object.prototype.hasOwnProperty.call(safePatch, 'windowMountMode')) {
     const normMount = normalizeWindowMountMode(
@@ -777,6 +796,11 @@ export async function saveSettingsPatch(patch, { debounceMs = 0, immediate = fal
   }
   if (Object.prototype.hasOwnProperty.call(safePatch, 'vsCodeMountMode')) {
     safePatch.vsCodeMountMode = normalizeVsCodeMountMode(safePatch.vsCodeMountMode);
+  }
+  if (Object.prototype.hasOwnProperty.call(safePatch, 'enableSidePanelComposerCapsule')) {
+    safePatch.enableSidePanelComposerCapsule = normalizeEnableSidePanelComposerCapsule(
+      safePatch.enableSidePanelComposerCapsule
+    );
   }
   if (Object.prototype.hasOwnProperty.call(safePatch, 'developerExperimentOverrides')) {
     safePatch.developerExperimentOverrides = normalizeDeveloperExperimentOverrides(
@@ -938,6 +962,61 @@ export async function skipPromptCacheAutoCompactCycle(cycleKey, cascadeId = '') 
         },
       },
     });
+  }
+  return res;
+}
+
+export async function triggerManualPromptCacheCompact(cascadeId, lastTouchMs = 0) {
+  const context = captureEndpointContext();
+  const payload = {
+    action: 'compact_now',
+    cascadeId: String(cascadeId || ''),
+    ...(Number.isFinite(Number(lastTouchMs)) && Number(lastTouchMs) > 0
+      ? { lastTouchMs: Math.floor(Number(lastTouchMs)) }
+      : {}),
+  };
+  let res;
+  try {
+    res = await postPromptCacheAutoCompactAction(payload, context, { cdpTimeoutMs: 30000 });
+  } catch (err) {
+    if (err?.name === 'AbortError') throw err;
+    if (err?.data && typeof err.data === 'object') {
+      res = err.data;
+    } else {
+      return { ok: false, status: 'failed', reason: String(err?.message || 'request_failed') };
+    }
+  }
+  assertRequestContext(context);
+  if (res?.ok || res?.status === 'triggered') {
+    const prevTelemetry = telemetryStore.getState().telemetry;
+    const activeConv = prevTelemetry?.activeConversation;
+    if (activeConv?.promptCache) {
+      const prevAc = activeConv.promptCache.autoCompact || {};
+      telemetryStore.setState({
+        telemetry: {
+          ...prevTelemetry,
+          activeConversation: {
+            ...activeConv,
+            promptCache: {
+              ...activeConv.promptCache,
+              autoCompact: {
+                ...prevAc,
+                state: 'triggered',
+                skipped: false,
+                lastResult: {
+                  status: 'triggered',
+                  reason: res.reason || '',
+                  cycleKey: res.cycleKey || prevAc.cycleKey || '',
+                  atMs: Date.now(),
+                },
+              },
+            },
+          },
+        },
+      });
+    }
+    invalidateTelemetryPoll();
+    void fetchTelemetry({ force: false });
   }
   return res;
 }

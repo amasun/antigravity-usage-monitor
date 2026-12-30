@@ -2,7 +2,21 @@
 
 import { LOCAL_ENDPOINT_ID } from '../../shared/window-bridge-protocol.mjs';
 import { derivePromptCacheModelGroupId } from '../../shared/settings-normalization.mjs';
-import { activeStepPrefix, assignFamilyTurns, reduceActiveModels, sameTelemetryModelMap } from './prefix.mjs';
+import {
+  activeStepPrefix,
+  assignFamilyTurns,
+  buildFamilyTelemetry,
+  createAssemblyModelMatcher,
+  isNewerOrderedStep,
+  pruneSessionStepCache,
+  reduceActiveModels,
+  refreshAssemblyActivity,
+  resolveAgentActivity,
+  selectSwarmSubagentHydrationSet,
+  sliceRecentSparklineSteps,
+  summarizeAgentOrderedSteps,
+  summarizeStepAnomalies,
+} from './prefix.mjs';
 import {
   enrichActiveConversationSteps,
   extractActiveContextTelemetry,
@@ -11,8 +25,12 @@ import {
   findTrajectoryCacheEntry,
   readTrajectoryModelFacts,
 } from './steps.mjs';
-import { extractLiveActivity, parseSwarmWorkerRole } from '../metrics/activity.mjs';
+import { attachMultiAgentRailRelations } from '../metrics/rail-relations.mjs';
+import { readSwarmBoardForCascade } from '../scanner/local-sources.mjs';
+import { parseSwarmWorkerRole } from '../metrics/activity.mjs';
 import { mergeCacheMissSummaries } from '../metrics/cache-attribution.mjs';
+import { finalizeModelBreakdownMap } from '../usage/calculation.mjs';
+import { mergeModelStatsMaps } from '../usage/snapshots.mjs';
 import { isDeepStrictEqual } from 'node:util';
 import {
   roundMetric,
@@ -24,6 +42,7 @@ const MAX_CONVERSATION_ASSEMBLY_CACHE = 4;
 const MAX_CONVERSATION_ASSEMBLY_TOTAL_STEPS = 12000;
 const EMPTY_AGENT_STEPS = Object.freeze([]);
 const conversationAssemblyCache = new Map();
+let assemblyWriteSeq = 0;
 export function roundSessionCost(val) {
   if (!Number.isFinite(val) || val <= 0) return 0;
   return val < 0.01 ? +val.toFixed(4) : +val.toFixed(2);
@@ -126,7 +145,8 @@ function prepareAgentSteps(
   agentFields,
   reuseInputs,
   fallbackStaticContext = null,
-  accountingRev = 0
+  accountingRev = 0,
+  coldModelLimits = null
 ) {
   const facts = readTrajectoryModelFacts(rawSteps, accountingRev);
   for (const [key, model] of facts.upstream) upstream.set(key, model);
@@ -134,6 +154,7 @@ function prepareAgentSteps(
   const canCache = Boolean(agentStepPrepCache && Array.isArray(rawSteps));
   let reusable = null;
   let common = 0;
+  const isColdSteps = Boolean(rawSteps?._isColdSlimSteps);
   if (canCache) {
     const oldSteps = reuseInputs.previousByAgent?.get(agentFields.agentCascadeId)?.deref();
     const previous = agentStepPrepCache.get(rawSteps) || reuseInputs.previousPreparedAgentSteps?.get(oldSteps);
@@ -144,8 +165,10 @@ function prepareAgentSteps(
       previous.catalogRevision === reuseInputs.catalogRevision &&
       previous.phaseEpoch === reuseInputs.phaseEpoch &&
       (previous.promptCacheTtlSig || '') === (reuseInputs.promptCacheTtlSig || '') &&
-      sameTelemetryModelMap(previous.dynamicModelMap, reuseInputs.dynamicModelMap) &&
+      reuseInputs.matchesModelMap(previous.dynamicModelMap) &&
       isDeepStrictEqual(previous.fallbackStaticContext || null, fallbackStaticContext || null) &&
+      previous.coldModelLimits === coldModelLimits &&
+      Boolean(previous.isColdSteps) === isColdSteps &&
       sameFallbackUpstreams(previous.fallbackUpstreams, facts.fallbackModelKeys, upstream)
     ) {
       if (oldSteps === rawSteps && previous.count === rawSteps.length && previous.accountingRev === accountingRev) {
@@ -172,15 +195,19 @@ function prepareAgentSteps(
   const latestLiveEnriched =
     liveTaggedSteps.length > 0 ? liveTaggedSteps[liveTaggedSteps.length - 1] : null;
   const models = reduceActiveModels(taggedSteps, resolveStepModel, reusable?.models);
+  const orderedMetrics = summarizeAgentOrderedSteps(taggedSteps);
   const prepared = {
     enrichedRes,
+    models,
+    orderedMetrics,
     recentSteps: taggedSteps.slice().reverse(),
     ctxRes: extractActiveContextTelemetry(
       liveTaggedSteps,
       latestLiveEnriched,
       enrichedRes.sessionInputTokens,
       enrichedRes.sessionCacheReadTokens,
-      fallbackStaticContext
+      fallbackStaticContext,
+      coldModelLimits
     ),
     modelBreakdown: models.rows,
   };
@@ -194,6 +221,8 @@ function prepareAgentSteps(
       promptCacheTtlSig: reuseInputs.promptCacheTtlSig || '',
       dynamicModelMap: reuseInputs.dynamicModelMap,
       fallbackStaticContext: fallbackStaticContext || null,
+      coldModelLimits,
+      isColdSteps,
       fallbackUpstreams: snapshotFallbackUpstreams(facts.fallbackModelKeys, upstream),
       prepared,
     });
@@ -231,8 +260,9 @@ export function buildAgentUnitTelemetry({
   knownUpstreamByModelKey,
   includeRecentSteps = true,
   reuseInputs = null,
+  coldModelLimits = null,
 }) {
-  const { enrichedRes, ctxRes, modelBreakdown, recentSteps } = prepareAgentSteps(
+  const { enrichedRes, models, orderedMetrics, ctxRes, modelBreakdown, recentSteps } = prepareAgentSteps(
     rawSteps,
     resolveStepModel,
     knownUpstreamByModelKey,
@@ -251,7 +281,8 @@ export function buildAgentUnitTelemetry({
     },
     reuseInputs,
     fallbackStaticContext,
-    accountingRev
+    accountingRev,
+    coldModelLimits
   );
   const taggedSteps = enrichedRes.enrichedActiveSteps;
   const latestMetric = enrichedRes.latestMetricStep;
@@ -261,13 +292,12 @@ export function buildAgentUnitTelemetry({
   const lastModifiedMs =
     enrichedRes.latestEnriched?.createdAtMs || fallbackLastModMs || 0;
   const isRunning = status === 'CASCADE_RUN_STATUS_RUNNING';
-  const resolvedLiveActivity = isRunning
-    ? liveActivity ||
-      extractLiveActivity([], true, lastModifiedMs || fallbackLastModMs || 0)
-    : null;
+  const resolvedLiveActivity = resolveAgentActivity(isRunning, liveActivity, lastModifiedMs);
 
   return {
     enrichedRes,
+    models,
+    orderedMetrics,
     taggedSteps,
     recentSteps,
     ctxRes,
@@ -449,19 +479,41 @@ export function buildActiveConversationAssembly({
   accountScope,
   endpointId = LOCAL_ENDPOINT_ID,
   cacheStore = null,
+  omitSteps = false,
 }) {
   const activeSteps = activeEntry?.steps || EMPTY_AGENT_STEPS;
   const subagentSummaries = activeConvSummary?.subagents || [];
+  const slimAssembly = Boolean(omitSteps && subagentSummaries.length > 0);
   const epKey = String(endpointId || LOCAL_ENDPOINT_ID);
-  const cacheKey = `${epKey}::${String(activeCascadeId || '__empty__').toLowerCase()}`;
+  const fullCacheKey = `${epKey}::${String(activeCascadeId || '__empty__').toLowerCase()}`;
+  const slimCacheKey = `${fullCacheKey}::slim`;
+  const cacheKey = slimAssembly ? slimCacheKey : fullCacheKey;
 
-  const requiredHotSessions = subagentSummaries.length + 1;
-  if (requiredHotSessions > 64 && typeof cacheStore?.ensureHotSessionCapacity === 'function') {
-    cacheStore.ensureHotSessionCapacity(requiredHotSessions + 16);
+  const hydrateSubCidSet = selectSwarmSubagentHydrationSet(subagentSummaries, cacheStore, {
+    omitSteps: slimAssembly,
+    lookupEntry: (cid) => findTrajectoryCacheEntry(cid, cacheStore, { hydrate: false }),
+  });
+  const touchActiveHotEntry = () => {
+    if (!activeCascadeId || !activeEntry || activeEntry._coldSteps) return;
+    if (typeof cacheStore?.touchHotEntry === 'function') {
+      cacheStore.touchHotEntry(activeCascadeId);
+    } else if (typeof cacheStore?.getHydratedTrajectoryEntryByLower === 'function') {
+      cacheStore.getHydratedTrajectoryEntryByLower(activeCascadeId);
+    } else if (typeof cacheStore?.getHydratedTrajectory === 'function') {
+      cacheStore.getHydratedTrajectory(activeCascadeId);
+    }
+  };
+  if (subagentSummaries.length > 0) {
+    touchActiveHotEntry();
   }
-  const subEntries = subagentSummaries.map((subSum) =>
-    findTrajectoryCacheEntry(subSum.cascadeId, cacheStore, { hydrate: true })
-  );
+  const subEntries = subagentSummaries.map((subSum) => {
+    const cidLower = String(subSum?.cascadeId || '').toLowerCase();
+    const shouldHydrate = !hydrateSubCidSet || hydrateSubCidSet.has(cidLower);
+    return findTrajectoryCacheEntry(subSum.cascadeId, cacheStore, { hydrate: shouldHydrate });
+  });
+  if (subagentSummaries.length > 0) {
+    touchActiveHotEntry();
+  }
   const subRawStepsList = subEntries.map((entry) => entry?.steps || EMPTY_AGENT_STEPS);
   const facts = [readTrajectoryModelFacts(activeSteps, activeEntry?._accountingRev),
     ...subRawStepsList.map((steps, i) => readTrajectoryModelFacts(steps, subEntries[i]?._accountingRev))];
@@ -470,18 +522,30 @@ export function buildActiveConversationAssembly({
     for (const key of agent.fallbackModelKeys) combinedFallbackKeys.add(key);
   }
 
+  const hasSwarmSubs = subagentSummaries.some((s) => Boolean(s?.isSwarmWorker));
+  const swarmBoard =
+    hasSwarmSubs && epKey === LOCAL_ENDPOINT_ID && activeCascadeId
+      ? readSwarmBoardForCascade(activeCascadeId)
+      : null;
+  const activity = [[
+    activeSteps.at(-1)?.createdAtMs || activeConvSummary?.lastModifiedMs || activeEntry?.lastModifiedMs || 0,
+    activeConvSummary?.liveActivity || null,
+  ]];
   const assemblyMetaSig = JSON.stringify([
     activeCascadeId || '',
+    swarmBoard?.sig || '',
     activeConvSummary?.title || '',
     activeConvSummary?.swarmTitle || '',
     activeConvSummary?.status || 'IDLE',
-    activeConvSummary?.lastModifiedMs || activeEntry?.lastModifiedMs || 0,
-    activeConvSummary?.liveActivity || null,
     activeSteps.length, activeEntry?._accountingRev || 0,
+    Boolean(activeEntry?._coldSteps), Boolean(activeSteps._isColdSlimSteps),
+    activeEntry?._coldSteps ? activeEntry._stepFlags?.modelLimits : null,
     activeEntry?.lastKnownStaticContext || null,
     subagentSummaries.map((subSum, idx) => {
       const subEntry = subEntries[idx];
       const subSpec = subSum.subagentSpec || subEntry?.subagentSpec || null;
+      const steps = subRawStepsList[idx];
+      activity.push([steps.at(-1)?.createdAtMs || subSum.lastModifiedMs || subEntry?.lastModifiedMs || 0, subSum.liveActivity || null]);
       return [
         subSum.cascadeId || '',
         subSum.status || 'IDLE',
@@ -492,9 +556,10 @@ export function buildActiveConversationAssembly({
         Boolean(subSum.isSideQuestion || subEntry?.isSideQuestion),
         subSum.swarmMemberName || '',
         subSum.agentScriptName || subEntry?.agentScriptName || '',
-        subSum.lastModifiedMs || subEntry?.lastModifiedMs || 0,
-        subSum.liveActivity || null,
-        subRawStepsList[idx].length, subEntry?._accountingRev || 0,
+        subSum.parentConversationId || '', subSum.createdTimeMs || 0,
+        steps.length, subEntry?._accountingRev || 0,
+        Boolean(subEntry?._coldSteps), Boolean(steps._isColdSlimSteps),
+        subEntry?._coldSteps ? subEntry._stepFlags?.modelLimits : null,
         subEntry?.lastKnownStaticContext || null,
         subSpec?.role || '',
         subSpec?.typeName || '',
@@ -502,46 +567,73 @@ export function buildActiveConversationAssembly({
     }),
   ]);
 
-  const record = conversationAssemblyCache.get(cacheKey);
-  const previousMain = record?.main.deref();
-  const cachedAssembly = record?.data.get(previousMain);
-  const sameScope = cachedAssembly && cachedAssembly.accountScope === accountScope &&
-    cachedAssembly.endpointSig === modelInputs.endpointSig &&
-    cachedAssembly.catalogRevision === modelInputs.catalogRevision &&
-    cachedAssembly.phaseEpoch === modelInputs.phaseEpoch &&
-    (cachedAssembly.promptCacheTtlSig || '') === (modelInputs.promptCacheTtlSig || '') &&
-    sameTelemetryModelMap(cachedAssembly.dynamicModelMap, modelInputs.dynamicModelMap);
-  if (
-    sameScope && previousMain === activeSteps &&
-    cachedAssembly.assemblyMetaSig === assemblyMetaSig &&
-    cachedAssembly.subRawStepsList.length === subRawStepsList.length &&
-    cachedAssembly.subRawStepsList.every((ref, idx) => ref.deref() === subRawStepsList[idx]) &&
-    sameFallbackUpstreams(
-      cachedAssembly.fallbackUpstreams,
-      combinedFallbackKeys,
-      knownUpstreamByModelKey
-    )
-  ) {
-    conversationAssemblyCache.delete(cacheKey);
-    conversationAssemblyCache.set(cacheKey, record);
+  const activitySig = JSON.stringify(activity);
+  const matchesModelMap = createAssemblyModelMatcher(modelInputs.dynamicModelMap);
+  const checkAssemblyHit = (key) => {
+    const rec = conversationAssemblyCache.get(key);
+    const prevMain = rec?.main.deref();
+    const cached = rec?.data.get(prevMain);
+    const isSameScope =
+      cached &&
+      cached.accountScope === accountScope &&
+      cached.endpointSig === modelInputs.endpointSig &&
+      cached.catalogRevision === modelInputs.catalogRevision &&
+      cached.phaseEpoch === modelInputs.phaseEpoch &&
+      (cached.promptCacheTtlSig || '') === (modelInputs.promptCacheTtlSig || '') &&
+      matchesModelMap(cached.dynamicModelMap);
+    const hit =
+      Boolean(isSameScope) &&
+      prevMain === activeSteps &&
+      cached.assemblyMetaSig === assemblyMetaSig &&
+      cached.subRawStepsList.length === subRawStepsList.length &&
+      cached.subRawStepsList.every((ref, idx) => ref.deref() === subRawStepsList[idx]) &&
+      sameFallbackUpstreams(
+        cached.fallbackUpstreams,
+        combinedFallbackKeys,
+        knownUpstreamByModelKey
+      );
+    return { record: rec, cachedAssembly: cached, sameScope: Boolean(isSameScope), hit };
+  };
+
+  // Slim 请求优先复用已命中的完整缓存，避免折叠胶囊与完整面板交替轮询时互相驱逐
+  const fullCheck = slimAssembly ? checkAssemblyHit(fullCacheKey) : null;
+  const hitKey = fullCheck?.hit ? fullCacheKey : cacheKey;
+  const { record, cachedAssembly, sameScope, hit } = fullCheck?.hit ? fullCheck : checkAssemblyHit(cacheKey);
+  if (hit) {
+    conversationAssemblyCache.delete(hitKey);
+    conversationAssemblyCache.set(hitKey, record);
     // 命中时同样按主、子代理顺序合并上游身份，供后续 quick stats 使用。
     for (const agent of facts) {
       for (const [key, model] of agent.upstream) knownUpstreamByModelKey.set(key, model);
     }
-    return cachedAssembly.result;
+    return refreshAssemblyActivity(cachedAssembly, activity, activitySig);
   }
+
+  // Full/Slim 未完全命中但同会话另一视图缓存同 scope 时，优先借用更新的逐代理预处理检查点
+  const altCheck = slimAssembly ? fullCheck : checkAssemblyHit(slimCacheKey);
+  const agentReuseSource =
+    sameScope && altCheck?.sameScope
+      ? (altCheck.cachedAssembly.writtenSeq || 0) > (cachedAssembly.writtenSeq || 0)
+        ? altCheck.cachedAssembly
+        : cachedAssembly
+      : sameScope
+        ? cachedAssembly
+        : altCheck?.sameScope
+          ? altCheck.cachedAssembly
+          : null;
 
   const fallbackUpstreams = snapshotFallbackUpstreams(combinedFallbackKeys, knownUpstreamByModelKey);
   const preparedAgentSteps = new WeakMap();
   const agentReuseInputs = {
     ...modelInputs,
+    matchesModelMap,
     endpointId: epKey,
     activeCascadeId,
     accountScope,
     preparedAgentSteps,
     byAgent: new Map(),
-    previousByAgent: sameScope ? cachedAssembly.byAgent : null,
-    previousPreparedAgentSteps: sameScope ? cachedAssembly.preparedAgentSteps : null,
+    previousByAgent: agentReuseSource?.byAgent || null,
+    previousPreparedAgentSteps: agentReuseSource?.preparedAgentSteps || null,
   };
   const mainUnit = buildAgentUnitTelemetry({
     agentId: 'main',
@@ -563,6 +655,7 @@ export function buildActiveConversationAssembly({
     knownUpstreamByModelKey,
     includeRecentSteps: false,
     reuseInputs: agentReuseInputs,
+    coldModelLimits: activeEntry?._coldSteps ? activeEntry?._stepFlags?.modelLimits || null : null,
   });
 
   const enrichedActiveSteps = mainUnit.taggedSteps;
@@ -586,7 +679,13 @@ export function buildActiveConversationAssembly({
   const hasSubagentSummaries = subagentSummaries.length > 0;
   const mainStepsForFamily = enrichedActiveSteps;
   const allCombinedRawSteps = hasSubagentSummaries ? activeSteps.slice() : [];
-  const allCombinedEnrichedSteps = hasSubagentSummaries ? mainStepsForFamily.slice() : [];
+  const allCombinedEnrichedSteps = hasSubagentSummaries && !slimAssembly ? mainStepsForFamily.slice() : [];
+  const familyAgentModelMaps =
+    hasSubagentSummaries && mainUnit.models?.end?.stats ? [mainUnit.models.end.stats] : [];
+  let slimLatestFamilyStep = slimAssembly ? mainUnit.orderedMetrics?.maxOrderedStep || null : null;
+  let slimLatestTtftStep = slimAssembly ? mainUnit.orderedMetrics?.latestTtftStep || null : null;
+  let slimLatestTpsStep = slimAssembly ? mainUnit.orderedMetrics?.latestTpsStep || null : null;
+  const hydratedCacheMissSummaries = [mainAgentTelemetry.cacheMissSummary];
   let totalRawSessionCostUsd = sessionCostUsd;
   let totalFamilyInputTokens = sessionInputTokens;
   let totalFamilyCacheReadTokens = sessionCacheReadTokens;
@@ -644,16 +743,40 @@ export function buildActiveConversationAssembly({
       knownUpstreamByModelKey,
       includeRecentSteps: false,
       reuseInputs: agentReuseInputs,
+      coldModelLimits: subEntry?._coldSteps ? subEntry?._stepFlags?.modelLimits || null : null,
     });
 
-    for (const step of subUnit.taggedSteps) allCombinedEnrichedSteps.push(step);
+    const isColdSub = Boolean(subEntry?._coldSteps);
+    if (subUnit.models?.end?.stats) {
+      familyAgentModelMaps.push(subUnit.models.end.stats);
+    }
+    if (slimAssembly) {
+      const subMaxStep = subUnit.orderedMetrics?.maxOrderedStep || null;
+      if (subMaxStep && isNewerOrderedStep(subMaxStep, slimLatestFamilyStep)) {
+        slimLatestFamilyStep = subMaxStep;
+      }
+      const subTtftStep = subUnit.orderedMetrics?.latestTtftStep || null;
+      if (subTtftStep && (!slimLatestTtftStep || isNewerOrderedStep(subTtftStep, slimLatestTtftStep))) {
+        slimLatestTtftStep = subTtftStep;
+      }
+      const subTpsStep = subUnit.orderedMetrics?.latestTpsStep || null;
+      if (subTpsStep && (!slimLatestTpsStep || isNewerOrderedStep(subTpsStep, slimLatestTpsStep))) {
+        slimLatestTpsStep = subTpsStep;
+      }
+    } else {
+      for (const step of subUnit.taggedSteps) allCombinedEnrichedSteps.push(step);
+    }
+    if (!isColdSub) {
+      hydratedCacheMissSummaries.push(subUnit.telemetryUnit.cacheMissSummary);
+    }
     totalRawSessionCostUsd += subUnit.enrichedRes.sessionCostUsd;
     totalFamilyInputTokens += subUnit.enrichedRes.sessionInputTokens;
     totalFamilyCacheReadTokens += subUnit.enrichedRes.sessionCacheReadTokens;
     totalFamilyOutputTokens += subUnit.enrichedRes.sessionOutputTokens;
     subAgentTelemetries.push({
       ...subUnit.telemetryUnit,
-      recentSteps: subUnit.recentSteps,
+      ...(isColdSub ? { cacheMissSummary: null } : {}),
+      recentSteps: slimAssembly ? sliceRecentSparklineSteps(subUnit.taggedSteps, 64) : subUnit.recentSteps,
     });
   }
 
@@ -661,66 +784,47 @@ export function buildActiveConversationAssembly({
   let aggregatedTelemetry = mainAgentTelemetry;
   let mainRecentSteps = mainUnit.recentSteps;
   let familyTurns = null;
-  let familyModels = null;
+  let familyRails = null;
+  let familyStats = null;
 
   if (subAgentTelemetries.length > 0) {
-    allCombinedRawSteps.sort(
-      (a, b) => (a.createdAtMs || 0) - (b.createdAtMs || 0) || (a.stepIndex || 0) - (b.stepIndex || 0)
-    );
-    allCombinedEnrichedSteps.sort(
-      (a, b) =>
-        (a.createdAtMs || 0) - (b.createdAtMs || 0) ||
-        (a.agentIndex || 0) - (b.agentIndex || 0) ||
-        (a.stepIndex || 0) - (b.stepIndex || 0)
-    );
+    if (slimAssembly) {
+      mainRecentSteps = sliceRecentSparklineSteps(mainStepsForFamily, 64);
+    } else {
+      allCombinedEnrichedSteps.sort(
+        (a, b) =>
+          (a.createdAtMs || 0) - (b.createdAtMs || 0) ||
+          (a.agentIndex || 0) - (b.agentIndex || 0) ||
+          (a.stepIndex || 0) - (b.stepIndex || 0)
+      );
 
-    familyTurns = assignFamilyTurns(mainStepsForFamily, allCombinedEnrichedSteps,
-      sameScope ? cachedAssembly.familyTurns : null);
-    const mapped = step => familyTurns.get(step) || step;
-    mainRecentSteps = mainRecentSteps.map(mapped);
-    for (const agent of subAgentTelemetries) agent.recentSteps = agent.recentSteps.map(mapped);
+      familyTurns = assignFamilyTurns(mainStepsForFamily, allCombinedEnrichedSteps,
+        sameScope ? cachedAssembly.familyTurns : null);
+      familyRails = attachMultiAgentRailRelations({
+        activeCascadeId,
+        mainStepsForFamily: mainStepsForFamily.map((step) => familyTurns.get(step) || step),
+        subagentSummaries,
+        subAgentTelemetries,
+        allCombinedEnrichedSteps,
+        swarmBoard,
+        immutable: true,
+        previous: sameScope ? cachedAssembly.familyRails : null,
+      });
+      const mapped = (step) => {
+        const turned = familyTurns.get(step) || step;
+        return familyRails?.get(turned) || turned;
+      };
+      mainRecentSteps = mainRecentSteps.map(mapped);
+      for (const agent of subAgentTelemetries) agent.recentSteps = agent.recentSteps.map(mapped);
+    }
     const combinedSpeed = summarizeSpeed(allCombinedRawSteps);
     const combinedTtft = summarizeTtft(allCombinedRawSteps);
     const combinedAvgTokPerSec = roundMetric(combinedSpeed.avgTokPerSec);
-    familyModels = reduceActiveModels(allCombinedEnrichedSteps, resolveStepModel,
-      sameScope ? cachedAssembly.familyModels : null);
-    const combinedModelBreakdown = familyModels.rows;
-
-    const runningAgent = allAgents.find((a) => a.isRunning);
-    const latestActiveAgent =
-      runningAgent ||
-      allAgents
-        .slice()
-        .sort((a, b) => (b.lastModifiedMs || 0) - (a.lastModifiedMs || 0))[0] ||
-      mainAgentTelemetry;
-
-    const agentsWithSteps = allAgents.filter((a) => a.stepCount > 0);
-    const latestMetricAgent =
-      latestActiveAgent.stepCount > 0
-        ? latestActiveAgent
-        : agentsWithSteps.find((a) => a.isRunning) ||
-          agentsWithSteps
-            .slice()
-            .sort((a, b) => (b.lastModifiedMs || 0) - (a.lastModifiedMs || 0))[0] ||
-          latestActiveAgent;
-
-    // 汇总视图与自动跟随上下文始终锁定主线（主代理与常规子代理），防止旁路提问抽屉篡改主会话 10 通道上下文水位
-    const mainlineAgents = allAgents.filter((a) => !a.isSideQuestion);
-    const activeMainlineAgent = !latestActiveAgent.isSideQuestion
-      ? latestActiveAgent
-      : mainlineAgents.find((a) => a.isRunning) ||
-        mainlineAgents
-          .slice()
-          .sort((a, b) => (b.lastModifiedMs || 0) - (a.lastModifiedMs || 0))[0] ||
-        mainAgentTelemetry;
-    const mainlineWithSteps = mainlineAgents.filter((a) => a.stepCount > 0);
-    const contextMetricAgent = !latestMetricAgent.isSideQuestion
-      ? latestMetricAgent
-      : mainlineWithSteps.find((a) => a.isRunning) ||
-        mainlineWithSteps
-          .slice()
-          .sort((a, b) => (b.lastModifiedMs || 0) - (a.lastModifiedMs || 0))[0] ||
-        mainAgentTelemetry;
+    let mergedStats = new Map();
+    for (let i = 0; i < familyAgentModelMaps.length; i += 1) {
+      mergedStats = mergeModelStatsMaps(mergedStats, familyAgentModelMaps[i]);
+    }
+    const combinedModelBreakdown = finalizeModelBreakdownMap(mergedStats);
 
     const roleSummaryParts = [];
     if (subCounters.swarm > 0) roleSummaryParts.push(`${subCounters.swarm} 蜂群`);
@@ -746,101 +850,26 @@ export function buildActiveConversationAssembly({
         ? +((totalFamilyCacheReadTokens / totalFamilyPromptTokens) * 100).toFixed(1)
         : 0;
 
-    const runningSubs = subAgentTelemetries.filter((a) => a.isRunning);
-    const primaryRunningSub = runningSubs
-      .slice()
-      .sort((a, b) => (b.lastModifiedMs || 0) - (a.lastModifiedMs || 0))[0];
-    const activeActivityAgent =
-      primaryRunningSub || (mainAgentTelemetry.isRunning ? mainAgentTelemetry : null);
-    const aggregatedLiveActivity = activeActivityAgent?.liveActivity
-      ? {
-          ...activeActivityAgent.liveActivity,
-          agentId: activeActivityAgent.agentId,
-          agentKind: activeActivityAgent.agentKind || (activeActivityAgent.isMain ? 'main' : activeActivityAgent.isSideQuestion ? 'side_question' : 'subagent'),
-          agentOrdinal: activeActivityAgent.agentOrdinal || 0,
-          agentBadge: activeActivityAgent.badgeText,
-          agentShortLabel: activeActivityAgent.shortLabel,
-          agentRole: activeActivityAgent.role,
-          agentIndex: activeActivityAgent.index,
-          isMain: Boolean(activeActivityAgent.isMain),
-          ...(activeActivityAgent.isSideQuestion
-            ? { isSideQuestion: true, sideIndex: activeActivityAgent.sideIndex || 0 }
-            : {}),
-          parallelCount: runningSubs.length > 1 ? runningSubs.length : 1,
-        }
-      : null;
-
-    const combinedLastKnownTtftSec =
-      findLastValidStepTtft(allCombinedEnrichedSteps) ??
-      latestMetricAgent.lastKnownTtftSec ??
-      null;
-    const combinedLastKnownTokPerSec =
-      findLastValidStepTokPerSec(allCombinedEnrichedSteps) ??
-      latestMetricAgent.lastKnownTokPerSec ??
-      null;
-
-    aggregatedTelemetry = {
-      agentId: 'all',
-      cascadeId: activeCascadeId,
-      isMain: false,
-      agentKind: 'all',
-      agentOrdinal: 0,
-      index: -1,
-      shortLabel: '全部汇总',
-      badgeText: '全部',
-      role: aggregatedRoleLabel,
-      typeName: 'all',
-      activeAgentId: activeMainlineAgent.agentId,
-      activeAgentKind: activeMainlineAgent.agentKind || (activeMainlineAgent.isMain ? 'main' : activeMainlineAgent.isSideQuestion ? 'side_question' : 'subagent'),
-      activeAgentOrdinal: activeMainlineAgent.agentOrdinal || 0,
-      activeAgentShortLabel: activeMainlineAgent.shortLabel,
-      activeAgentBadge: activeMainlineAgent.badgeText,
-      activeAgentRole: activeMainlineAgent.role,
-      isRunning: allAgents.some((a) => a.isRunning),
-      status: allAgents.some((a) => a.isRunning) ? 'CASCADE_RUN_STATUS_RUNNING' : 'IDLE',
-      liveActivity: aggregatedLiveActivity,
-      stepCount: allAgents.reduce((sum, a) => sum + Number(a.stepCount || 0), 0),
-      latestTokPerSec: latestMetricAgent.latestTokPerSec,
-      lastKnownTokPerSec: combinedLastKnownTokPerSec,
-      latestStreamTokPerSec: latestMetricAgent.latestStreamTokPerSec ?? null,
-      latestStreamSec: latestMetricAgent.latestStreamSec ?? null,
-      latestStreamSpeedReason: latestMetricAgent.latestStreamSpeedReason ?? null,
-      latestStreamBufferedHint: Boolean(latestMetricAgent.latestStreamBufferedHint),
-      latestOutputTokens: latestMetricAgent.latestOutputTokens ?? null,
-      latestThinkingTokens: latestMetricAgent.latestThinkingTokens ?? null,
-      latestTtftSec: latestMetricAgent.latestTtftSec,
-      lastKnownTtftSec: combinedLastKnownTtftSec,
-      latestSpeedReason: latestMetricAgent.latestSpeedReason,
-      avgTokPerSec: combinedAvgTokPerSec,
-      speedSummary: combinedSpeed,
-      ttftSummary: combinedTtft,
-      latestStepCostUsd: latestMetricAgent.latestStepCostUsd,
-      sessionCostUsd: totalCostUsd,
-      sessionUnpricedCalls: totalUnpricedCalls,
-      inputTokens: totalFamilyInputTokens,
-      cacheReadTokens: totalFamilyCacheReadTokens,
-      outputTokens: totalFamilyOutputTokens,
-      totalTokens: totalFamilyInputTokens + totalFamilyCacheReadTokens + totalFamilyOutputTokens,
-      latestPromptTokens: latestMetricAgent.latestPromptTokens ?? 0,
-      latestCacheHitPct: latestMetricAgent.latestCacheHitPct,
-      sessionCacheHitPct: combinedSessionCacheHitPct,
-      cacheMissSummary: mergeCacheMissSummaries(allAgents.map((a) => a.cacheMissSummary)),
-      hasKnownModel: Boolean(latestMetricAgent.hasKnownModel),
-      activeModelKey: latestMetricAgent.activeModelKey || '',
-      latestModelKey: latestMetricAgent.latestModelKey || latestMetricAgent.activeModelKey || '',
-      activeBaseModelShort: latestMetricAgent.activeBaseModelShort || '',
-      activeBaseModelLabel: latestMetricAgent.activeBaseModelLabel || '',
-      activeModelShort: latestMetricAgent.activeModelShort,
-      activeModelLabel: latestMetricAgent.activeModelLabel,
-      activeModelUpstream: latestMetricAgent.activeModelUpstream,
-      context: contextMetricAgent.context,
-      modelBreakdown: combinedModelBreakdown,
-      lastModifiedMs: latestActiveAgent.lastModifiedMs,
+    familyStats = {
+      activeCascadeId, aggregatedRoleLabel,
+      turnCount: familyTurns?.mainTurnCount || mainAgentTelemetry.turnCount || 0,
+      combinedLastKnownTtftSec: slimAssembly
+        ? (slimLatestTtftStep ? Number(slimLatestTtftStep.ttftSec) : null)
+        : findLastValidStepTtft(allCombinedEnrichedSteps),
+      combinedLastKnownTokPerSec: slimAssembly
+        ? (slimLatestTpsStep ? Number(slimLatestTpsStep.tokPerSec) : null)
+        : findLastValidStepTokPerSec(allCombinedEnrichedSteps),
+      combinedAvgTokPerSec, combinedSpeed, combinedTtft, totalCostUsd, totalUnpricedCalls,
+      totalFamilyInputTokens, totalFamilyCacheReadTokens, totalFamilyOutputTokens, combinedSessionCacheHitPct,
+      cacheMissSummary: mergeCacheMissSummaries(hydratedCacheMissSummaries),
+      combinedModelBreakdown,
     };
+    aggregatedTelemetry = buildFamilyTelemetry(allAgents, familyStats);
   }
 
-  const latestFamilyStep =
-    allCombinedEnrichedSteps.length > 0
+  const latestFamilyStep = slimAssembly
+    ? slimLatestFamilyStep || latestEnriched
+    : allCombinedEnrichedSteps.length > 0
       ? allCombinedEnrichedSteps[allCombinedEnrichedSteps.length - 1]
       : latestEnriched;
 
@@ -853,6 +882,9 @@ export function buildActiveConversationAssembly({
     subAgentTelemetries,
   });
 
+  const { sessionAnomalyCount, latestAnomaly: latestMainStepAnomaly } =
+    summarizeStepAnomalies(enrichedActiveSteps);
+
   const activeConversation = {
     cascadeId: activeCascadeId,
     title: activeConvSummary?.title || '当前会话',
@@ -861,6 +893,8 @@ export function buildActiveConversationAssembly({
     status: activeConvSummary?.status || 'IDLE',
     liveActivity: mainAgentTelemetry.liveActivity || null,
     promptCache: mainPromptCache,
+    sessionAnomalyCount,
+    latestAnomaly: latestMainStepAnomaly,
     stepCount: mainAgentTelemetry.stepCount,
     hasSubagents: subAgentTelemetries.length > 0,
     subagentCount: subAgentTelemetries.length,
@@ -923,14 +957,20 @@ export function buildActiveConversationAssembly({
     if (Array.isArray(subSteps)) assemblyStepBudget += subSteps.length;
   }
   conversationAssemblyCache.delete(cacheKey);
+  if (!slimAssembly) {
+    // 完整组装刷新后，同会话的旧 ::slim 条目已过时（后续 Slim 会直接命中 fullCacheKey），立即清理腾出槽位
+    conversationAssemblyCache.delete(slimCacheKey);
+  }
   // 热轨迹被淘汰后，组装结果和尾部检查点随原数组一起释放。
+  assemblyWriteSeq += 1;
   const data = new WeakMap();
   data.set(activeSteps, {
-    familyTurns, familyModels, accountScope, endpointSig: modelInputs.endpointSig,
+    writtenSeq: assemblyWriteSeq,
+    familyTurns, familyRails, accountScope, endpointSig: modelInputs.endpointSig,
     byAgent: agentReuseInputs.byAgent,
     subRawStepsList: subRawStepsList.map(steps => new WeakRef(steps)),
     preparedAgentSteps,
-    assemblyMetaSig,
+    assemblyMetaSig, activitySig, familyStats,
     catalogRevision: modelInputs.catalogRevision,
     phaseEpoch: modelInputs.phaseEpoch,
     promptCacheTtlSig: modelInputs.promptCacheTtlSig || '',
@@ -938,39 +978,10 @@ export function buildActiveConversationAssembly({
     fallbackUpstreams,
     result,
   });
-  conversationAssemblyCache.set(cacheKey, { main: new WeakRef(activeSteps), data, stepBudget: assemblyStepBudget });
-  const endpointPrefixOf = (k) => {
-    const str = String(k || '');
-    const sep = str.indexOf('::');
-    return sep >= 0 ? str.slice(0, sep) : str;
-  };
-  let totalAssemblySteps = 0;
-  const endpointEntryCounts = new Map();
-  for (const [k, rec] of conversationAssemblyCache.entries()) {
-    totalAssemblySteps += Number(rec?.stepBudget || 0);
-    const ep = endpointPrefixOf(k);
-    endpointEntryCounts.set(ep, (endpointEntryCounts.get(ep) || 0) + 1);
-  }
-  while (conversationAssemblyCache.size > MAX_CONVERSATION_ASSEMBLY_CACHE) {
-    const oldestKey = conversationAssemblyCache.keys().next().value;
-    if (oldestKey === undefined) break;
-    const evicted = conversationAssemblyCache.get(oldestKey);
-    conversationAssemblyCache.delete(oldestKey);
-    totalAssemblySteps -= Number(evicted?.stepBudget || 0);
-    const ep = endpointPrefixOf(oldestKey);
-    endpointEntryCounts.set(ep, Math.max(0, (endpointEntryCounts.get(ep) || 1) - 1));
-  }
-  if (totalAssemblySteps > MAX_CONVERSATION_ASSEMBLY_TOTAL_STEPS) {
-    for (const key of Array.from(conversationAssemblyCache.keys())) {
-      if (totalAssemblySteps <= MAX_CONVERSATION_ASSEMBLY_TOTAL_STEPS) break;
-      const ep = endpointPrefixOf(key);
-      if ((endpointEntryCounts.get(ep) || 0) <= 1) continue;
-      const evicted = conversationAssemblyCache.get(key);
-      conversationAssemblyCache.delete(key);
-      totalAssemblySteps -= Number(evicted?.stepBudget || 0);
-      endpointEntryCounts.set(ep, Math.max(0, (endpointEntryCounts.get(ep) || 1) - 1));
-    }
-  }
+  conversationAssemblyCache.set(cacheKey, {
+    main: new WeakRef(activeSteps), data, stepCount: assemblyStepBudget, endpointId: epKey, rootKey: fullCacheKey,
+  });
+  pruneSessionStepCache(conversationAssemblyCache, MAX_CONVERSATION_ASSEMBLY_CACHE, MAX_CONVERSATION_ASSEMBLY_TOTAL_STEPS);
 
   return result;
 }

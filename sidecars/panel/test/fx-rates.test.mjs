@@ -17,6 +17,8 @@ import {
 } from '../shared/currency-catalog.mjs';
 import { SUPPORTED_LOCALES } from '../shared/settings-normalization.mjs';
 import {
+  FRANKFURTER_USD_URL,
+  FX_SYNC_TTL_MS,
   createFxRatesManager,
   parseErApiResponse,
   parseFrankfurterResponse,
@@ -272,13 +274,158 @@ test('FX rates manager merges Frankfurter + ExchangeRate-API supplement, falls b
   const fallbackRes = await mgr.sync({ force: true });
   assert.equal(fallbackRes.source, 'er-api');
   assert.equal(fallbackRes.rates.CNY, 7.29);
+  assert.deepEqual(fallbackRes.byCode.CNY, { source: 'er-api', date: '2026-11-26' });
   assert.equal(fallbackRes.lastError, null);
 
   // 6. Complete offline failure preserves previous live rates and records lastError without throwing
   mode = 'offline';
   const offlineRes = await mgr.sync({ force: true });
   assert.equal(offlineRes.rates.CNY, 7.29);
+  assert.deepEqual(offlineRes.byCode, fallbackRes.byCode);
   assert.ok(offlineRes.lastError);
+});
+
+test('complete Frankfurter rates retain live provenance even at builtin values and refresh exactly at 24h', async () => {
+  let nowMs = Date.UTC(2026, 11, 24);
+  const requests = [];
+  const mgr = createFxRatesManager({
+    loadJsonFn: () => null,
+    saveJsonFn: () => {},
+    nowFn: () => nowMs,
+    isTestEnvFn: () => false,
+    fetchImpl: async (url) => {
+      requests.push(url);
+      return {
+        ok: true,
+        json: async () => ({ date: '2026-12-24', rates: { ...BUILTIN_FX_RATES, USD: 2 } }),
+      };
+    },
+  });
+
+  const status = await mgr.sync();
+  assert.deepEqual(requests, [FRANKFURTER_USD_URL]);
+  assert.equal(status.source, 'frankfurter');
+  assert.equal(status.freshUntilMs, nowMs + 24 * 60 * 60 * 1000);
+  for (const code of SUPPORTED_CURRENCY_CODES) {
+    if (code === 'USD') continue;
+    assert.deepEqual(status.byCode[code], { source: 'frankfurter', date: '2026-12-24' });
+    assert.equal(resolveCurrencyRateInfo(code, status).isLive, true);
+  }
+  assert.equal(status.rates.USD, 1);
+  assert.deepEqual(status.byCode.USD, { source: 'builtin', date: null });
+  assert.equal(resolveCurrencyRateInfo('USD', status).isLive, false);
+
+  nowMs = status.freshUntilMs - 1;
+  assert.equal((await mgr.sync()).freshUntilMs, status.freshUntilMs);
+  assert.equal(requests.length, 1);
+  nowMs = status.freshUntilMs;
+  assert.equal((await mgr.sync()).freshUntilMs, nowMs + FX_SYNC_TTL_MS);
+  assert.deepEqual(requests, [FRANKFURTER_USD_URL, FRANKFURTER_USD_URL]);
+});
+
+test('mixed FX keeps each winning provider and date in captions, on disk and after an offline restart', async (t) => {
+  const cacheFile = join(createTempDir(t), 'fx_rates_cache.json');
+  const mgr = createFxRatesManager({
+    cacheFile,
+    fetchImpl: async (url) => ({
+      ok: true,
+      json: async () =>
+        url === FRANKFURTER_USD_URL
+          ? { date: '2026-12-24', rates: { CNY: 7.25 } }
+          : { time_last_update_utc: '2026-12-25', rates: { CNY: 7.3, TWD: BUILTIN_FX_RATES.TWD } },
+    }),
+  });
+  const status = await mgr.sync({ force: true });
+  assert.equal(status.source, 'mixed');
+  assert.equal(status.date, '2026-12-24');
+  assert.equal(status.rates.CNY, 7.25);
+  assert.deepEqual(status.byCode.CNY, { source: 'frankfurter', date: '2026-12-24' });
+  assert.deepEqual(status.byCode.TWD, { source: 'er-api', date: '2026-12-25' });
+  assert.deepEqual(status.byCode.VND, { source: 'builtin', date: null });
+  const caption = (displayCurrency) =>
+    formatFxRateCaption({ displayCurrency, locale: 'en-US', fxStatus: status });
+  assert.match(caption('CNY'), /Frankfurter · 2026-12-24/);
+  assert.match(caption('TWD'), /ExchangeRate-API · 2026-12-25/);
+  assert.match(caption('VND'), /Built-in fallback rate\)/);
+
+  const cached = JSON.parse(readFileSync(cacheFile, 'utf8'));
+  assert.deepEqual(cached.rates, { CNY: 7.25, TWD: BUILTIN_FX_RATES.TWD });
+  assert.deepEqual(cached.byCode, status.byCode);
+  assert.equal(cached.freshUntilMs, status.fetchedAtMs + FX_SYNC_TTL_MS);
+  const offline = await createFxRatesManager({
+    cacheFile,
+    nowFn: () => cached.freshUntilMs + 1,
+    fetchImpl: async () => {
+      throw new Error('offline');
+    },
+  }).sync({ force: true });
+  assert.equal(offline.lastError, 'offline');
+  assert.deepEqual(offline.byCode, status.byCode);
+  assert.deepEqual(offline.rates, status.rates);
+  assert.equal(offline.freshUntilMs, status.freshUntilMs);
+});
+
+test('offline cold start and failed supplement leave missing currencies builtin and undated', async () => {
+  let online = false;
+  const mgr = createFxRatesManager({
+    loadJsonFn: () => null,
+    saveJsonFn: () => {},
+    fetchImpl: async (url) => {
+      if (!online || url !== FRANKFURTER_USD_URL) throw new Error('offline');
+      return { ok: true, json: async () => ({ date: '2026-12-24', rates: { CNY: 7.1 } }) };
+    },
+  });
+  const offline = await mgr.sync({ force: true });
+  assert.equal(offline.source, 'builtin');
+  assert.equal(offline.freshUntilMs, null);
+  for (const code of SUPPORTED_CURRENCY_CODES) {
+    assert.deepEqual(offline.byCode[code], { source: 'builtin', date: null });
+  }
+
+  online = true;
+  const partial = await mgr.sync({ force: true });
+  assert.equal(partial.source, 'frankfurter');
+  assert.deepEqual(partial.byCode.CNY, { source: 'frankfurter', date: '2026-12-24' });
+  assert.deepEqual(partial.byCode.TWD, { source: 'builtin', date: null });
+  const twd = resolveCurrencyRateInfo('TWD', partial);
+  assert.equal(twd.isLive, false);
+  assert.equal(twd.rate, BUILTIN_FX_RATES.TWD);
+  assert.equal(twd.date, null);
+});
+
+test('legacy mixed cache uses its global metadata only for rates actually cached', () => {
+  const legacy = {
+    source: 'mixed',
+    date: '2026-12-24',
+    updatedAtMs: Date.UTC(2026, 11, 25),
+    rates: { CNY: BUILTIN_FX_RATES.CNY, TWD: 32.4 },
+  };
+  const status = createFxRatesManager({ loadJsonFn: () => legacy }).getStatus();
+  assert.equal(status.source, 'mixed');
+  assert.equal(status.freshUntilMs, legacy.updatedAtMs + FX_SYNC_TTL_MS);
+  for (const code of ['CNY', 'TWD']) {
+    assert.deepEqual(status.byCode[code], { source: 'mixed', date: legacy.date });
+    const info = resolveCurrencyRateInfo(code, legacy);
+    assert.equal(info.source, 'mixed');
+    assert.equal(info.date, legacy.date);
+    assert.deepEqual(resolveCurrencyRateInfo(code, status), info);
+  }
+  assert.deepEqual(status.byCode.VND, { source: 'builtin', date: null });
+});
+
+test('per-currency null date stays undated and a manual rate still overrides live metadata', () => {
+  const status = {
+    source: 'mixed',
+    date: '2026-12-24',
+    rates: { CNY: 7.25 },
+    byCode: { CNY: { source: 'frankfurter', date: null } },
+  };
+  assert.equal(resolveCurrencyRateInfo('CNY', status).date, null);
+  const manual = resolveCurrencyRateInfo('CNY', status, 7.5);
+  assert.equal(manual.rate, 7.5);
+  assert.equal(manual.source, 'override');
+  assert.equal(manual.date, null);
+  assert.equal(manual.isLive, false);
 });
 
 test('displayCurrency integrates cleanly with settings schema, portable settings backup, and /api/fx-sync dispatch', async () => {

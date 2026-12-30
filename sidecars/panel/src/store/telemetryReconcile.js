@@ -2,7 +2,7 @@
  * @fileoverview Telemetry comparison and reference-preserving projections.
  */
 
-import { getTaskStepsSignature } from '../domain/agentPresentation.js';
+import { getLatestUploadSignature, getTaskStepsSignature } from '../domain/agentPresentation.js';
 import { normalizeDisplayCurrency } from '../../shared/currency-catalog.mjs';
 import {
   DEFAULT_STEP_TOKEN_COMBO_FORMAT,
@@ -14,6 +14,7 @@ import {
   normalizeConsumptionDefaultRange,
   normalizeContextAgentMode,
   normalizeEnableRemoteSshTelemetry,
+  normalizeEnableSidePanelComposerCapsule,
   normalizeEnableVsCodeIntegration,
   normalizeExperimentalQuotaReservation,
   normalizeHoverInteractive,
@@ -28,6 +29,7 @@ import {
   normalizeOverviewMetricRows,
   normalizeOverviewMetricStyle,
   normalizeOverviewMetricTextMode,
+  normalizePluginUpdateChannel,
   normalizePopoverWidth,
   normalizePopoverWidthMode,
   normalizeQuotaDisplayMode,
@@ -264,6 +266,12 @@ export function isEquivalentTelemetry(prev, next) {
   if (pSet?.weeklyTokenBudget !== nSet?.weeklyTokenBudget) return false;
   if (pSet?.weeklyCostBudget !== nSet?.weeklyCostBudget) return false;
   if ((pSet?.pluginUpdateMode ?? '') !== (nSet?.pluginUpdateMode ?? '')) return false;
+  if (
+    normalizePluginUpdateChannel(pSet?.pluginUpdateChannel) !==
+    normalizePluginUpdateChannel(nSet?.pluginUpdateChannel)
+  ) {
+    return false;
+  }
   if (pSet?.autoUpdatePlugin !== nSet?.autoUpdatePlugin) return false;
   if (
     normalizeWindowMountMode(pSet?.windowMountMode, pSet?.enableWindowOverlay) !==
@@ -381,6 +389,19 @@ export function isEquivalentTelemetry(prev, next) {
   ) {
     return false;
   }
+  if (!sameArr(pSet?.extraScanRoots, nSet?.extraScanRoots)) return false;
+  if (
+    Number(prev.extraScanRootsStatus?.builtInCount || 0) !==
+      Number(next.extraScanRootsStatus?.builtInCount || 0) ||
+    Number(prev.extraScanRootsStatus?.customCount || 0) !==
+      Number(next.extraScanRootsStatus?.customCount || 0) ||
+    !sameArr(
+      prev.extraScanRootsStatus?.ruleMatchCounts || [],
+      next.extraScanRootsStatus?.ruleMatchCounts || []
+    )
+  ) {
+    return false;
+  }
   if (Boolean(pSet?.detectExternalQuotaUsage) !== Boolean(nSet?.detectExternalQuotaUsage)) {
     return false;
   }
@@ -388,6 +409,9 @@ export function isEquivalentTelemetry(prev, next) {
     String(prev.consumption?.accountFilter ?? 'all').trim().toLowerCase() !==
     String(next.consumption?.accountFilter ?? 'all').trim().toLowerCase()
   ) {
+    return false;
+  }
+  if (Boolean(pSet?.trackUploadProgress) !== Boolean(nSet?.trackUploadProgress)) {
     return false;
   }
   if (!sameArr(pSet?.topbarCapsuleSlots, nSet?.topbarCapsuleSlots)) return false;
@@ -469,6 +493,12 @@ export function isEquivalentTelemetry(prev, next) {
   if (
     normalizeHoverInteractive(pSet?.hoverInteractive) !==
     normalizeHoverInteractive(nSet?.hoverInteractive)
+  ) {
+    return false;
+  }
+  if (
+    normalizeEnableSidePanelComposerCapsule(pSet?.enableSidePanelComposerCapsule) !==
+    normalizeEnableSidePanelComposerCapsule(nSet?.enableSidePanelComposerCapsule)
   ) {
     return false;
   }
@@ -602,6 +632,10 @@ export function isEquivalentTelemetry(prev, next) {
     pCloud?.currentPluginVersion !== nCloud?.currentPluginVersion ||
     pCloud?.latestPluginVersion !== nCloud?.latestPluginVersion ||
     pCloud?.updateAvailable !== nCloud?.updateAvailable ||
+    pCloud?.updateChannel !== nCloud?.updateChannel ||
+    pCloud?.latestReleaseChannel !== nCloud?.latestReleaseChannel ||
+    Boolean(pCloud?.isPrereleaseInstalled) !== Boolean(nCloud?.isPrereleaseInstalled) ||
+    (pCloud?.latestPrereleaseVersion || null) !== (nCloud?.latestPrereleaseVersion || null) ||
     pCloud?.installMode !== nCloud?.installMode ||
     pCloud?.catalogVersion !== nCloud?.catalogVersion ||
     pCloud?.source !== nCloud?.source ||
@@ -671,7 +705,8 @@ export function isEquivalentTelemetry(prev, next) {
     pAct?.liveActivity?.signature !== nAct?.liveActivity?.signature ||
     pAct?.liveActivity?.startedAtMs !== nAct?.liveActivity?.startedAtMs ||
     getTaskStepsSignature(pAct?.liveActivity?.taskSteps) !==
-      getTaskStepsSignature(nAct?.liveActivity?.taskSteps)
+      getTaskStepsSignature(nAct?.liveActivity?.taskSteps) ||
+    getLatestUploadSignature(pAct?.latestUpload) !== getLatestUploadSignature(nAct?.latestUpload)
   ) {
     return false;
   }
@@ -688,7 +723,9 @@ export function isEquivalentTelemetry(prev, next) {
     pAct?.aggregated?.liveActivity?.signature !== nAct?.aggregated?.liveActivity?.signature ||
     pAct?.aggregated?.liveActivity?.startedAtMs !== nAct?.aggregated?.liveActivity?.startedAtMs ||
     getTaskStepsSignature(pAct?.aggregated?.liveActivity?.taskSteps) !==
-      getTaskStepsSignature(nAct?.aggregated?.liveActivity?.taskSteps)
+      getTaskStepsSignature(nAct?.aggregated?.liveActivity?.taskSteps) ||
+    getLatestUploadSignature(pAct?.aggregated?.latestUpload) !==
+      getLatestUploadSignature(nAct?.aggregated?.latestUpload)
   ) {
     return false;
   }
@@ -803,7 +840,8 @@ export function isEquivalentTelemetry(prev, next) {
       pa?.context?.systemPromptTokens !== na?.context?.systemPromptTokens ||
       pa?.context?.userRulesTokens !== na?.context?.userRulesTokens ||
       !sameChannelDetails(pa?.context?.channelDetails, na?.context?.channelDetails) ||
-      !sameCacheMissSummary(pa?.cacheMissSummary, na?.cacheMissSummary)
+      !sameCacheMissSummary(pa?.cacheMissSummary, na?.cacheMissSummary) ||
+      getLatestUploadSignature(pa?.latestUpload) !== getLatestUploadSignature(na?.latestUpload)
     ) {
       return false;
     }
@@ -845,6 +883,9 @@ export function isEquivalentTelemetry(prev, next) {
         bs?.anomalySig !== as?.anomalySig ||
         bs?.safetyReviewSig !== as?.safetyReviewSig ||
         bs?.cacheDiagnosisSig !== as?.cacheDiagnosisSig ||
+        bs?.uploadBytes !== as?.uploadBytes ||
+        bs?.uploadDurationMs !== as?.uploadDurationMs ||
+        bs?.uploadSpeedBps !== as?.uploadSpeedBps ||
         bs?.turnIndex !== as?.turnIndex ||
         bs?.rootTurnIndex !== as?.rootTurnIndex ||
         bs?.isTurnStart !== as?.isTurnStart ||
@@ -852,7 +893,8 @@ export function isEquivalentTelemetry(prev, next) {
         bs?.isLatestTurn !== as?.isLatestTurn ||
         bs?.isRootLatestTurn !== as?.isRootLatestTurn ||
         bs?.turnPrompt !== as?.turnPrompt ||
-        bs?.rootTurnPrompt !== as?.rootTurnPrompt
+        bs?.rootTurnPrompt !== as?.rootTurnPrompt ||
+        bs?.railSig !== as?.railSig
       ) {
         return false;
       }
@@ -911,6 +953,9 @@ export function isEquivalentTelemetry(prev, next) {
       before.anomalySig !== after.anomalySig ||
       before.safetyReviewSig !== after.safetyReviewSig ||
       before.cacheDiagnosisSig !== after.cacheDiagnosisSig ||
+      before.uploadBytes !== after.uploadBytes ||
+      before.uploadDurationMs !== after.uploadDurationMs ||
+      before.uploadSpeedBps !== after.uploadSpeedBps ||
       before.turnIndex !== after.turnIndex ||
       before.rootTurnIndex !== after.rootTurnIndex ||
       before.isTurnStart !== after.isTurnStart ||
@@ -918,7 +963,8 @@ export function isEquivalentTelemetry(prev, next) {
       before.isLatestTurn !== after.isLatestTurn ||
       before.isRootLatestTurn !== after.isRootLatestTurn ||
       before.turnPrompt !== after.turnPrompt ||
-      before.rootTurnPrompt !== after.rootTurnPrompt
+      before.rootTurnPrompt !== after.rootTurnPrompt ||
+      before.railSig !== after.railSig
     ) {
       return false;
     }
@@ -1276,14 +1322,17 @@ export function isEquivalentTelemetry(prev, next) {
       pr?.isMainRunning !== nr?.isMainRunning ||
       pr?.subagentCount !== nr?.subagentCount ||
       (pr?.swarmCount || 0) !== (nr?.swarmCount || 0) ||
+      (pr?.sideQuestionCount || 0) !== (nr?.sideQuestionCount || 0) ||
       pr?.runningSubagentCount !== nr?.runningSubagentCount ||
       (pr?.runningSwarmCount || 0) !== (nr?.runningSwarmCount || 0) ||
+      (pr?.runningSideQuestionCount || 0) !== (nr?.runningSideQuestionCount || 0) ||
       pr?.latestTokPerSec !== nr?.latestTokPerSec ||
       pr?.contextUsedPct !== nr?.contextUsedPct ||
       pr?.mainActivity?.signature !== nr?.mainActivity?.signature ||
       pr?.mainActivity?.startedAtMs !== nr?.mainActivity?.startedAtMs ||
       getTaskStepsSignature(pr?.mainActivity?.taskSteps) !==
-        getTaskStepsSignature(nr?.mainActivity?.taskSteps)
+        getTaskStepsSignature(nr?.mainActivity?.taskSteps) ||
+      getLatestUploadSignature(pr?.latestUpload) !== getLatestUploadSignature(nr?.latestUpload)
     ) {
       return false;
     }
@@ -1302,7 +1351,9 @@ export function isEquivalentTelemetry(prev, next) {
         pSubs[j]?.liveActivity?.signature !== nSubs[j]?.liveActivity?.signature ||
         pSubs[j]?.liveActivity?.startedAtMs !== nSubs[j]?.liveActivity?.startedAtMs ||
         getTaskStepsSignature(pSubs[j]?.liveActivity?.taskSteps) !==
-          getTaskStepsSignature(nSubs[j]?.liveActivity?.taskSteps)
+          getTaskStepsSignature(nSubs[j]?.liveActivity?.taskSteps) ||
+        getLatestUploadSignature(pSubs[j]?.latestUpload) !==
+          getLatestUploadSignature(nSubs[j]?.latestUpload)
       ) {
         return false;
       }
@@ -1414,7 +1465,7 @@ export function readDisplaySteps(payload) {
     agentIds: agents.map((agent) => String(agent?.agentId || '')),
     agentCascadeIds: agents.map((agent) => String(agent?.cascadeId || '')),
     agentSteps: agents.map((agent) =>
-      agent.recentSteps === active.recentSteps ? undefined : agent.recentSteps
+      agent?.recentSteps === active.recentSteps ? undefined : agent?.recentSteps
     ),
   };
 }

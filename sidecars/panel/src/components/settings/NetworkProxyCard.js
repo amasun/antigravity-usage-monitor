@@ -107,6 +107,12 @@ const PROXY_PROTOCOL_OPTIONS = Object.freeze([
   { value: 'https:', label: 'HTTPS' },
 ]);
 
+const PROXY_PROBE_SERVICE_OPTIONS = Object.freeze([
+  { value: 'cloudcode', label: 'CloudCode' },
+  { value: 'oauth', label: 'OAuth' },
+  { value: 'userinfo', label: 'UserInfo' },
+]);
+
 export const NetworkProxyCard = defineComponent({
   name: 'NetworkProxyCard',
   setup({ getProps, onCleanup }) {
@@ -119,12 +125,14 @@ export const NetworkProxyCard = defineComponent({
     let draftAuth = '';
     let draftAuthHost = '';
     let draftBypass = DEFAULT_NETWORK_PROXY_BYPASS;
+    let draftService = 'cloudcode';
     let hasEditedMode = false;
     let hasEditedManual = false;
     let hasEditedBypass = false;
     let loadedInitialStatus = false;
     let isSaving = false;
     let isTesting = false;
+    let testRequestSeq = 0;
     let isRefreshingSys = false;
     let isForceRefreshingSys = false;
     let lastExplicitStatusAtMs = 0;
@@ -136,6 +144,8 @@ export const NetworkProxyCard = defineComponent({
     let lastModeRenderedLabelsKey = '';
     let lastProtoRenderedValue = null;
     let lastProtoRenderedAria = '';
+    let lastServiceRenderedValue = null;
+    let lastServiceRenderedAria = '';
     let lastLayoutSig = '';
 
     const titleEl = h('span', { text: t('settings.oth.proxyTitle') });
@@ -260,6 +270,8 @@ export const NetworkProxyCard = defineComponent({
         const nextMode = normalizeNetworkProxyMode(nextVal);
         draftMode = nextMode;
         hasEditedMode = nextMode === 'manual';
+        testRequestSeq += 1;
+        isTesting = false;
         showHeaderStatus('');
         syncView();
         if (nextMode === 'system') {
@@ -415,6 +427,20 @@ export const NetworkProxyCard = defineComponent({
     ]);
 
     // --- Actions Row ---
+    const serviceSelect = CustomSelect({
+      ariaLabel: t('settings.oth.proxyProbeTargetAria'),
+      className: 'proxy-service-select',
+      modelValue: 'cloudcode',
+      options: [...PROXY_PROBE_SERVICE_OPTIONS],
+      onUpdateModelValue: (val) => {
+        draftService = val || 'cloudcode';
+        testRequestSeq += 1;
+        isTesting = false;
+        showHeaderStatus('');
+        syncView();
+      },
+    });
+
     const testBtnText = h('span', { text: t('settings.oth.proxyTestBtn') });
     const testBtn = h(
       'button',
@@ -444,6 +470,7 @@ export const NetworkProxyCard = defineComponent({
     );
 
     const actionsRowEl = h('div', { className: 'proxy-actions-row' }, [
+      serviceSelect.el,
       testBtn,
       saveBtn,
     ]);
@@ -514,7 +541,8 @@ export const NetworkProxyCard = defineComponent({
 
     async function handleTest() {
       if (isTesting || destroyed) return;
-      const reqPayload = { mode: draftMode };
+      const selectedService = draftService || 'cloudcode';
+      const reqPayload = { mode: draftMode, service: selectedService };
       if (draftMode === 'manual') {
         applySmartSplitIfComplete(hostInput.value);
         const built = composeManualUrl();
@@ -524,45 +552,48 @@ export const NetworkProxyCard = defineComponent({
         }
         reqPayload.proxyUrl = built.url;
       }
+      const seq = ++testRequestSeq;
       isTesting = true;
       showHeaderStatus('');
       syncView();
       try {
         const res = await testNetworkProxyConnectivity(reqPayload);
-        if (destroyed) return;
+        if (destroyed || seq !== testRequestSeq) return;
+        const serviceMeta = PROXY_PROBE_SERVICE_OPTIONS.find((o) => o.value === selectedService);
+        const servicePrefix = serviceMeta ? `${serviceMeta.label} · ` : '';
         if (res?.ok) {
           showHeaderStatus(
-            t('settings.oth.proxyTestOk', {
+            `${servicePrefix}${t('settings.oth.proxyTestOk', {
               tcpMs: Number(res.tcpLatencyMs ?? 0),
               tunnelMs: Number(res.tunnelLatencyMs ?? 0),
-            }),
+            })}`,
             0,
             'ok'
           );
         } else if (res?.errorCode === 'system_proxy_unavailable') {
           showHeaderStatus(t('settings.oth.proxySystemMissing'), 0, 'warn');
         } else if (res?.errorCode === 'auth_required_407') {
-          showHeaderStatus(t('settings.oth.proxyTestAuth407'), 0, 'error');
+          showHeaderStatus(`${servicePrefix}${t('settings.oth.proxyTestAuth407')}`, 0, 'error');
         } else if (res?.tcpOk && !res?.tunnelOk) {
           showHeaderStatus(
-            t('settings.oth.proxyTestTunnelFail', {
+            `${servicePrefix}${t('settings.oth.proxyTestTunnelFail', {
               tcpMs: Number(res.tcpLatencyMs ?? 0),
               detail: res.error || res.errorCode || 'tunnel failed',
-            }),
+            })}`,
             0,
             'error'
           );
         } else {
           showHeaderStatus(
-            t('settings.oth.proxyTestPortFail', {
+            `${servicePrefix}${t('settings.oth.proxyTestPortFail', {
               detail: res?.error || res?.errorCode || 'unreachable',
-            }),
+            })}`,
             0,
             'error'
           );
         }
       } catch (err) {
-        if (!destroyed) {
+        if (!destroyed && seq === testRequestSeq) {
           showHeaderStatus(
             t('settings.oth.proxyTestPortFail', { detail: err?.message || 'error' }),
             0,
@@ -570,8 +601,10 @@ export const NetworkProxyCard = defineComponent({
           );
         }
       } finally {
-        isTesting = false;
-        if (!destroyed) syncView();
+        if (seq === testRequestSeq) {
+          isTesting = false;
+          if (!destroyed) syncView();
+        }
       }
     }
 
@@ -605,6 +638,16 @@ export const NetworkProxyCard = defineComponent({
           options: [...PROXY_PROTOCOL_OPTIONS],
         });
       }
+      const serviceAria = t('settings.oth.proxyProbeTargetAria');
+      if (lastServiceRenderedValue !== draftService || lastServiceRenderedAria !== serviceAria) {
+        lastServiceRenderedValue = draftService;
+        lastServiceRenderedAria = serviceAria;
+        serviceSelect.setProps({
+          ariaLabel: serviceAria,
+          modelValue: draftService,
+          options: [...PROXY_PROBE_SERVICE_OPTIONS],
+        });
+      }
       if (hostInput.value !== draftHost) hostInput.value = draftHost;
       if (portInput.value !== draftPort) portInput.value = draftPort;
       if (bypassInput.value !== draftBypass) bypassInput.value = draftBypass;
@@ -621,6 +664,7 @@ export const NetworkProxyCard = defineComponent({
       patchAttr(manualGroupEl, 'hidden', !showManual);
       patchAttr(bypassGroupEl, 'hidden', !showSharedConfig);
       patchAttr(actionsRowEl, 'hidden', !showSharedConfig);
+      patchAttr(serviceSelect.el, 'hidden', !showSharedConfig);
       patchAttr(testBtn, 'hidden', !showSharedConfig);
       patchAttr(saveBtn, 'hidden', !showSharedConfig || !dirty);
 
@@ -719,9 +763,11 @@ export const NetworkProxyCard = defineComponent({
 
     onCleanup(() => {
       destroyed = true;
+      testRequestSeq += 1;
       clearHeaderStatusTimer();
       modeSwitch.destroy();
       protocolSelect.destroy();
+      serviceSelect.destroy();
     });
 
     return {
@@ -729,6 +775,7 @@ export const NetworkProxyCard = defineComponent({
       refs: {
         modeSwitch,
         protocolSelect,
+        serviceSelect,
         hostInput,
         portInput,
         bypassInput,

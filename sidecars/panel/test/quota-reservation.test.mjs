@@ -6560,3 +6560,682 @@ test('quota-reservation: blocks dual-window post-refund replica bounce, shields 
   stepPoll({ du5: 0.15, duw: 0.0375, dc: 0.3, model: 'Gemini 4 Carbon', dtMs: 15_000, sess10m: 1, running: true });
   assert.equal(tracker._buckets.get(k5).activeLeases.length, 0, 'solo ghost tentative lease evicts cleanly past 45s and >=30% lease share');
 });
+
+test('quota-reservation: tightly calibrated weekly external usage survives high local spend, recovers while running, and resists post-refund replica bounce double-deduction', () => {
+  const T_BASE = Date.parse('2026-12-23T12:00:00.000Z');
+  const R5 = T_BASE + 5 * 3600_000;
+  const RW = T_BASE + 4 * 24 * 3600_000;
+  const ACCT = 'tight-weekly@example.com';
+  const keyWk = `local::${ACCT}::Gemini::weekly`;
+
+  const mkWkPools = (uw) =>
+    new Map([
+      [
+        'Gemini',
+        {
+          poolKey: 'Gemini',
+          poolLabel: 'Gemini',
+          family: 'Gemini',
+          has5h: false,
+          hasWeekly: true,
+          weeklyRemainingFraction: +(1 - uw / 100).toFixed(6),
+          weeklyUsedPct: +uw.toFixed(1),
+          weeklyResetTime: new Date(RW).toISOString(),
+        },
+      ],
+    ]);
+  const mkWkStats = (cw, actMs, sess10m = 1) =>
+    new Map([
+      [
+        'Gemini',
+        {
+          cycleWeekly: { costUsd: +cw.toFixed(4), calls: 1500, unpricedCalls: 0, tokens: 400_000_000 },
+          exactCostWeeklyUsd: +cw.toFixed(6),
+          modelCostsWeekly: { 'Gemini Neon': +cw.toFixed(6) },
+          recent10m: { lastActivityMs: actMs, activeSessionCount: sess10m, costUsd: sess10m > 0 ? 1.0 : 0 },
+        },
+      ],
+    ]);
+
+  // 1. Tightly calibrated weekly bucket (0.16667 %/$, 20-sample spread <0.1%, 100% model coverage)
+  //    with confirmed 2.14% external usage (quiet >15m) must NOT wipe to 0 when localExpectedPct reaches 19.5% or 70%!
+  const persistedSurvive = {
+    version: 2,
+    savedAt: new Date(T_BASE).toISOString(),
+    buckets: {
+      [keyWk]: {
+        planTier: 'ultra-5x',
+        resetTimeMs: RW,
+        lastQuotaTs: T_BASE,
+        lastOfficialUsedPct: 21.595,
+        lastCycleCostUsd: 116.737,
+        lastCycleCalls: 1400,
+        lastModelCostsUsd: { 'Gemini Neon': 116.737 },
+        lastUnpricedCalls: 0,
+        ratePctPerUsd: 0.166667,
+        rateSamples: 130,
+        rateWindow: Array.from({ length: 20 }, (_, i) => +(0.16662 + (i % 5) * 0.00002).toFixed(6)),
+        modelRates: {
+          'Gemini Neon': {
+            ratePctPerUsd: 0.166667,
+            rateSamples: 130,
+            rateWindow: Array.from({ length: 20 }, (_, i) => +(0.16662 + (i % 5) * 0.00002).toFixed(6)),
+            lastSeenMs: T_BASE,
+          },
+        },
+        activeLeases: [],
+        pendingDrop: null,
+        hasExternalUsage: true,
+        lastExternalUsageAtMs: T_BASE - 2 * 3600_000,
+        externalUsedPct: 2.139,
+        externalEvents: 2,
+      },
+    },
+    events: [],
+  };
+  const surviveTracker = createQuotaReservationTracker({ loadState: () => structuredClone(persistedSurvive) });
+  const pMid = mkWkPools(21.595);
+  surviveTracker.updatePools({
+    endpointId: 'local',
+    accountScope: ACCT,
+    planTier: 'ultra-5x',
+    quotaPoolsMap: pMid,
+    poolCycleStats: mkWkStats(116.737, T_BASE, 1),
+    runningPoolKeys: new Set(['Gemini']),
+    quotaFetchedAtMs: T_BASE,
+    nowMs: T_BASE + 15_000,
+  });
+  assert.equal(pMid.get('Gemini').weeklyExternalUsedPct, 2.1, 'tightly calibrated 2.14% external survives at 19.5% local spend');
+  assert.equal(surviveTracker._buckets.get(keyWk).hasExternalUsage, true);
+
+  // Even when local spend grows to 70% ($420), the 2.14% external usage still survives (cap 1.5% < 2.14%)
+  const pHigh = mkWkPools(72.14);
+  surviveTracker.updatePools({
+    endpointId: 'local',
+    accountScope: ACCT,
+    planTier: 'ultra-5x',
+    quotaPoolsMap: pHigh,
+    poolCycleStats: mkWkStats(420.0, T_BASE + 60_000, 1),
+    runningPoolKeys: new Set(['Gemini']),
+    quotaFetchedAtMs: T_BASE + 60_000,
+    nowMs: T_BASE + 60_000,
+  });
+  assert.equal(pHigh.get('Gemini').weeklyExternalUsedPct, 2.1, 'tightly calibrated 2.14% external still survives at 70% local spend');
+
+  // 2. Previously wiped calibrated weekly bucket with 2.57% unexplained residual recovers even while local session is running,
+  //    while a clean solo bucket with small 0.57% drift at 27.3% local spend stays at 0%
+  const wipedState = structuredClone(persistedSurvive);
+  wipedState.buckets[keyWk].lastOfficialUsedPct = 24.751;
+  wipedState.buckets[keyWk].lastCycleCostUsd = 133.096;
+  wipedState.buckets[keyWk].lastModelCostsUsd = { 'Gemini Neon': 133.096 };
+  wipedState.buckets[keyWk].hasExternalUsage = false;
+  wipedState.buckets[keyWk].externalUsedPct = 0;
+  wipedState.buckets[keyWk].externalEvents = 0;
+  wipedState.buckets[keyWk].lastExternalUsageAtMs = 0;
+  const recoverTracker = createQuotaReservationTracker({ loadState: () => wipedState });
+  const pRec = mkWkPools(24.751);
+  recoverTracker.updatePools({
+    endpointId: 'local',
+    accountScope: ACCT,
+    planTier: 'ultra-5x',
+    quotaPoolsMap: pRec,
+    poolCycleStats: mkWkStats(133.096, T_BASE, 1),
+    runningPoolKeys: new Set(['Gemini']),
+    quotaFetchedAtMs: T_BASE,
+    nowMs: T_BASE + 15_000,
+  });
+  assert.equal(pRec.get('Gemini').weeklyExternalUsedPct, 2.6, '2.57% unexplained residual on tightly calibrated weekly pool recovers while running');
+  assert.equal(pRec.get('Gemini').rateEstimate?.externalUsage?.detected, true);
+
+  const soloDriftKey = 'local::solo-drift@example.com::Gemini::weekly';
+  const soloDriftTracker = createQuotaReservationTracker({
+    loadState: () => ({
+      version: 2,
+      savedAt: new Date(T_BASE).toISOString(),
+      buckets: {
+        [soloDriftKey]: {
+          planTier: 'pro',
+          resetTimeMs: RW,
+          lastQuotaTs: T_BASE,
+          lastOfficialUsedPct: 27.85,
+          lastCycleCostUsd: 32.73,
+          lastCycleCalls: 140,
+          lastModelCostsUsd: { 'Gemini Neon': 32.73 },
+          lastUnpricedCalls: 0,
+          ratePctPerUsd: 0.833333,
+          rateSamples: 138,
+          rateWindow: Array(20).fill(0.833333),
+          modelRates: {
+            'Gemini Neon': { ratePctPerUsd: 0.833333, rateSamples: 138, rateWindow: Array(20).fill(0.833333), lastSeenMs: T_BASE },
+          },
+          activeLeases: [],
+          hasExternalUsage: false,
+          externalUsedPct: 0,
+        },
+      },
+      events: [],
+    }),
+  });
+  const pSoloDrift = mkWkPools(27.85);
+  soloDriftTracker.updatePools({
+    endpointId: 'local',
+    accountScope: 'solo-drift@example.com',
+    planTier: 'pro',
+    quotaPoolsMap: pSoloDrift,
+    poolCycleStats: mkWkStats(32.73, T_BASE, 1),
+    runningPoolKeys: new Set(['Gemini']),
+    quotaFetchedAtMs: T_BASE,
+    nowMs: T_BASE + 15_000,
+  });
+  assert.equal(pSoloDrift.get('Gemini').weeklyExternalUsedPct, 0, 'real solo 0.57% residual at 27.3% local spend stays 0%');
+
+  // 3. Post-refund stale-replica ping-pong (refund -> replica_flip +0.702% -> drop -0.702% x3)
+  //    must NEVER double-consume remaining active leases or erode externalUsedPct, and never ratchet external upward!
+  const bounceKey = 'local::bounce-ext@example.com::Gemini::weekly';
+  const bounceTracker = createQuotaReservationTracker({
+    loadState: () => ({
+      version: 2,
+      savedAt: new Date(T_BASE).toISOString(),
+      buckets: {
+        [bounceKey]: {
+          planTier: 'ultra-5x',
+          resetTimeMs: RW,
+          lastQuotaTs: T_BASE,
+          lastOfficialUsedPct: 25.193,
+          lastCycleCostUsd: 130.26,
+          lastCycleCalls: 1490,
+          lastModelCostsUsd: { 'Gemini Neon': 130.26 },
+          lastUnpricedCalls: 0,
+          ratePctPerUsd: 0.166667,
+          rateSamples: 130,
+          rateWindow: Array(20).fill(0.166667),
+          modelRates: {
+            'Gemini Neon': { ratePctPerUsd: 0.166667, rateSamples: 130, rateWindow: Array(20).fill(0.166667), lastSeenMs: T_BASE },
+          },
+          activeLeases: [
+            { amountPct: 0.702, remainingPct: 0.702, createdAtMs: T_BASE - 10 * 60_000, lastTouchedMs: T_BASE - 6 * 60_000, sessionCount: 1, confirmed: true, tentative: false },
+            { amountPct: 0.90, remainingPct: 0.90, createdAtMs: T_BASE - 8 * 60_000, lastTouchedMs: T_BASE - 6 * 60_000, sessionCount: 1, confirmed: true, tentative: false },
+          ],
+          hasExternalUsage: true,
+          lastExternalUsageAtMs: T_BASE - 2 * 3600_000,
+          externalUsedPct: 1.88,
+          externalEvents: 2,
+        },
+      },
+      events: [],
+    }),
+  });
+  let bt = T_BASE;
+  const lastActBounce = T_BASE - 6 * 60_000;
+  // Real idle refund (-0.702%): consumes first lease (0.702%), leaves second lease (0.90%) and externalUsedPct (1.88%) intact
+  bt += 15_000;
+  const pRef1 = mkWkPools(24.491);
+  bounceTracker.updatePools({
+    endpointId: 'local',
+    accountScope: 'bounce-ext@example.com',
+    quotaPoolsMap: pRef1,
+    poolCycleStats: mkWkStats(130.26, lastActBounce, 0),
+    runningPoolKeys: new Set(),
+    quotaFetchedAtMs: bt,
+    nowMs: bt,
+  });
+  assert.equal(pRef1.get('Gemini').weeklyReservedPct, 0.9, 'first real refund consumes only the refunded 0.702% lease');
+  assert.equal(pRef1.get('Gemini').weeklyExternalUsedPct, 1.9, 'externalUsedPct preserved on real lease refund');
+
+  // 3 repeated stale-replica bounces (24.491 -> 25.193 -> 24.491) while idle
+  for (let round = 0; round < 3; round += 1) {
+    bt += 20_000;
+    const pUp = mkWkPools(25.193);
+    bounceTracker.updatePools({
+      endpointId: 'local',
+      accountScope: 'bounce-ext@example.com',
+      quotaPoolsMap: pUp,
+      poolCycleStats: mkWkStats(130.26, lastActBounce, 0),
+      runningPoolKeys: new Set(),
+      quotaFetchedAtMs: bt,
+      nowMs: bt,
+    });
+    assert.equal(pUp.get('Gemini').weeklyReservedPct, 0.9, `round ${round + 1} bounce up keeps lease intact`);
+    assert.equal(pUp.get('Gemini').weeklyExternalUsedPct, 1.9, `round ${round + 1} bounce up must NOT ratchet externalUsedPct upward`);
+
+    bt += 20_000;
+    const pDown = mkWkPools(24.491);
+    bounceTracker.updatePools({
+      endpointId: 'local',
+      accountScope: 'bounce-ext@example.com',
+      quotaPoolsMap: pDown,
+      poolCycleStats: mkWkStats(130.26, lastActBounce, 0),
+      runningPoolKeys: new Set(),
+      quotaFetchedAtMs: bt,
+      nowMs: bt,
+    });
+    assert.equal(pDown.get('Gemini').weeklyReservedPct, 0.9, `round ${round + 1} bounce down must NOT double-consume remaining 0.9% lease`);
+    assert.equal(pDown.get('Gemini').weeklyExternalUsedPct, 1.9, `round ${round + 1} bounce down must NOT erode externalUsedPct`);
+  }
+
+  // 4. Bounce up (+0.702% to 25.193) followed by deeper drop (-1.602% to 23.591) cancels the 0.702% flip
+  //    and refunds ONLY the genuine -0.90% second lease, keeping externalUsedPct intact at 1.9%!
+  bt += 20_000;
+  bounceTracker.updatePools({
+    endpointId: 'local',
+    accountScope: 'bounce-ext@example.com',
+    quotaPoolsMap: mkWkPools(25.193),
+    poolCycleStats: mkWkStats(130.26, lastActBounce, 0),
+    runningPoolKeys: new Set(),
+    quotaFetchedAtMs: bt,
+    nowMs: bt,
+  });
+  bt += 20_000;
+  const pDeepDrop = mkWkPools(23.591);
+  bounceTracker.updatePools({
+    endpointId: 'local',
+    accountScope: 'bounce-ext@example.com',
+    quotaPoolsMap: pDeepDrop,
+    poolCycleStats: mkWkStats(130.26, lastActBounce, 0),
+    runningPoolKeys: new Set(),
+    quotaFetchedAtMs: bt,
+    nowMs: bt,
+  });
+  assert.equal(pDeepDrop.get('Gemini').weeklyReservedPct, 0, 'deeper drop refunds the genuine remaining 0.90% lease cleanly');
+  assert.equal(pDeepDrop.get('Gemini').weeklyExternalUsedPct, 1.9, 'canceling 0.702% flip before refunding 0.90% leaves externalUsedPct untouched at 1.9%');
+  assert.equal(bounceTracker._buckets.get(bounceKey).replicaFlipSpikePct, 0);
+  void R5;
+});
+
+
+test('quota-reservation: learns uncalibrated 3x Carbon on 2D ray despite active leases, interleaved models, and recent external activity while catching >6x spikes', () => {
+  let t = T0;
+  const k5 = 'local::carbon-learn@example.com::Gemini::5h';
+  const kw = 'local::carbon-learn@example.com::Gemini::weekly';
+  const makeInitialState = ({ withExternal = false, externalPct5h = 0, externalPctWk = 0 } = {}) => ({
+    version: 2,
+    savedAt: new Date(t).toISOString(),
+    buckets: {
+      [k5]: {
+        planTier: 'ultra-5x',
+        resetTimeMs: RESET_5H,
+        lastQuotaTs: t,
+        lastOfficialUsedPct: 50.0,
+        lastCycleCostUsd: 31.8,
+        lastCycleCalls: 260,
+        lastUnpricedCalls: 0,
+        lastModelCostsUsd: { 'Gemini Neon': 9.52, 'Gemini Carbon': 22.28 },
+        ratePctPerUsd: 0.66667,
+        rateSamples: 40,
+        rateWindow: [0.6667, 0.6666, 0.6667, 0.6667, 0.6667],
+        modelRates: {
+          'Gemini Neon': {
+            ratePctPerUsd: 0.66667,
+            rateSamples: 40,
+            rateWindow: [0.6667, 0.6666, 0.6667, 0.6667, 0.6667],
+            lastSeenMs: t - 30_000,
+          },
+        },
+        activeLeases: [
+          { amountPct: 0.65, remainingPct: 0.58, createdAtMs: t - 120_000, lastTouchedMs: t - 60_000, sessionCount: 4, confirmed: true, tentative: false },
+          { amountPct: 0.62, remainingPct: 0.62, createdAtMs: t - 90_000, lastTouchedMs: t - 90_000, sessionCount: 4, confirmed: false, tentative: false },
+        ],
+        hasExternalUsage: withExternal,
+        lastExternalUsageAtMs: withExternal ? t - 60_000 : 0,
+        externalUsedPct: externalPct5h,
+        externalEvents: withExternal ? 3 : 0,
+      },
+      [kw]: {
+        planTier: 'ultra-5x',
+        resetTimeMs: RESET_WK,
+        lastQuotaTs: t,
+        lastOfficialUsedPct: 44.9,
+        lastCycleCostUsd: 221.63,
+        lastCycleCalls: 2400,
+        lastUnpricedCalls: 0,
+        lastModelCostsUsd: { 'Gemini Neon': 199.35, 'Gemini Carbon': 22.28 },
+        ratePctPerUsd: 0.16667,
+        rateSamples: 40,
+        rateWindow: [0.1667, 0.1666, 0.1667, 0.1667, 0.1667],
+        modelRates: {
+          'Gemini Neon': {
+            ratePctPerUsd: 0.16667,
+            rateSamples: 40,
+            rateWindow: [0.1667, 0.1666, 0.1667, 0.1667, 0.1667],
+            lastSeenMs: t - 30_000,
+          },
+        },
+        activeLeases: [
+          { amountPct: 0.60, remainingPct: 0.55, createdAtMs: t - 120_000, lastTouchedMs: t - 60_000, sessionCount: 4, confirmed: false, tentative: false },
+        ],
+        hasExternalUsage: withExternal,
+        lastExternalUsageAtMs: withExternal ? t - 60_000 : 0,
+        externalUsedPct: externalPctWk,
+        externalEvents: withExternal ? 3 : 0,
+      },
+    },
+    events: [],
+  });
+
+  // A. Active leases + recent false external activity + interleaved Neon tick still learns 3x Carbon and self-heals externalUsedPct
+  const tracker = createQuotaReservationTracker({
+    loadState: () => makeInitialState({ withExternal: true, externalPct5h: 10.5, externalPctWk: 7.4 }),
+  });
+  let u5 = 50.0;
+  let uw = 44.9;
+  const m5 = { 'Gemini Neon': 9.52, 'Gemini Carbon': 22.28 };
+  const mw = { 'Gemini Neon': 199.35, 'Gemini Carbon': 22.28 };
+  let calls5 = 260;
+  let callsW = 2400;
+  const push = ({ du5 = 0, duw = 0, model = '', dc = 0, dtMs = 15_000 } = {}) => {
+    t += dtMs;
+    u5 = +(u5 + du5).toFixed(6);
+    uw = +(uw + duw).toFixed(6);
+    if (model && dc > 0) {
+      m5[model] = +((m5[model] || 0) + dc).toFixed(6);
+      mw[model] = +((mw[model] || 0) + dc).toFixed(6);
+      calls5 += 1;
+      callsW += 1;
+    }
+    const c5 = +Object.values(m5).reduce((a, b) => a + b, 0).toFixed(6);
+    const cw = +Object.values(mw).reduce((a, b) => a + b, 0).toFixed(6);
+    const pools = new Map([
+      [
+        'Gemini',
+        {
+          poolKey: 'Gemini',
+          poolLabel: 'Gemini',
+          family: 'Gemini',
+          has5h: true,
+          hasWeekly: true,
+          remainingFraction: (100 - u5) / 100,
+          usedPct: +u5.toFixed(1),
+          resetTime: new Date(RESET_5H).toISOString(),
+          weeklyRemainingFraction: (100 - uw) / 100,
+          weeklyUsedPct: +uw.toFixed(1),
+          weeklyResetTime: new Date(RESET_WK).toISOString(),
+        },
+      ],
+    ]);
+    const stats = new Map([
+      [
+        'Gemini',
+        {
+          cycle5h: { costUsd: c5, calls: calls5, unpricedCalls: 0 },
+          cycleWeekly: { costUsd: cw, calls: callsW, unpricedCalls: 0 },
+          exactCost5hUsd: c5,
+          exactCostWeeklyUsd: cw,
+          modelCosts5h: { ...m5 },
+          modelCostsWeekly: { ...mw },
+          recent10m: { lastActivityMs: t, activeSessionCount: 3, costUsd: 1.5 },
+        },
+      ],
+    ]);
+    tracker.updatePools({
+      endpointId: 'local',
+      accountScope: 'carbon-learn@example.com',
+      planTier: 'ultra-5x',
+      quotaPoolsMap: pools,
+      poolCycleStats: stats,
+      runningPoolKeys: new Set(['Gemini']),
+      quotaFetchedAtMs: t,
+      nowMs: t,
+    });
+    return pools.get('Gemini');
+  };
+
+  // Tick 1: pure Carbon ($0.12 -> +0.24% 5h, +0.06% wk) must NOT be hijacked as external_usage
+  push({ du5: 0.24, duw: 0.06, model: 'Gemini Carbon', dc: 0.12, dtMs: 15_000 });
+  const lastEv1 = tracker.getLogSnapshot().events.at(-1);
+  assert.notEqual(lastEv1?.event, 'external_usage', 'plausible 3x uncalibrated Carbon step must not be hijacked as external_usage');
+
+  // Tick 2: interleaved Neon step ($0.09 -> +0.06% 5h, +0.015% wk) must not wipe Carbon r0 memory
+  push({ du5: 0.06, duw: 0.015, model: 'Gemini Neon', dc: 0.09, dtMs: 12_000 });
+
+  // Tick 3: pure Carbon ($0.18 -> +0.36% 5h, +0.09% wk) matches Tick 1 within 8%, learns Carbon (2 samples) and self-heals false external usage
+  const g3 = push({ du5: 0.36, duw: 0.09, model: 'Gemini Carbon', dc: 0.18, dtMs: 18_000 });
+  const st5 = tracker._buckets.get(k5);
+  const stw = tracker._buckets.get(kw);
+  assert.equal(st5.modelRates['Gemini Carbon']?.rateSamples, 2);
+  assert.ok(Math.abs(st5.modelRates['Gemini Carbon'].ratePctPerUsd - 2.0) < 0.02);
+  assert.equal(stw.modelRates['Gemini Carbon']?.rateSamples, 2);
+  assert.ok(Math.abs(stw.modelRates['Gemini Carbon'].ratePctPerUsd - 0.5) < 0.01);
+  assert.ok(Math.abs(st5.ratePctPerUsd - 0.66667) < 0.01, 'modelOnly ray calibration preserves pool Neon baseline');
+  assert.equal(g3.externalUsedPct, 0, '5h false external usage self-heals immediately once Carbon 3x rate is learned');
+  assert.equal(g3.weeklyExternalUsedPct, 0, 'weekly false external usage self-heals immediately once Carbon 3x rate is learned');
+
+  // Tick 4: 3rd pure Carbon tick reaches UI threshold (3 samples) and exposes 3x/1x multipliers
+  const g4 = push({ du5: 0.30, duw: 0.075, model: 'Gemini Carbon', dc: 0.15, dtMs: 15_000 });
+  const carbonUi = g4.rateEstimate?.models?.find((m) => m.model === 'Gemini Carbon');
+  const neonUi = g4.rateEstimate?.models?.find((m) => m.model === 'Gemini Neon');
+  assert.ok(carbonUi && neonUi, 'rateEstimate exposes both Carbon and Neon');
+  assert.equal(carbonUi.multiplier, 3);
+  assert.equal(neonUi.multiplier, 1);
+
+  // B. Adversarial guard: during externalActiveRecently, a giant >6x spike paired with a tiny uncalibrated model step is STILL caught as external_usage
+  let t2 = T0 + 600_000;
+  const spikeTracker = createQuotaReservationTracker({
+    loadState: () => {
+      const s = makeInitialState({ withExternal: true, externalPct5h: 5.0, externalPctWk: 2.0 });
+      s.buckets[k5].lastQuotaTs = t2;
+      s.buckets[k5].lastExternalUsageAtMs = t2 - 30_000;
+      s.buckets[kw].lastQuotaTs = t2;
+      s.buckets[kw].lastExternalUsageAtMs = t2 - 30_000;
+      return s;
+    },
+  });
+  t2 += 15_000;
+  const spikePools = new Map([
+    [
+      'Gemini',
+      {
+        poolKey: 'Gemini',
+        poolLabel: 'Gemini',
+        family: 'Gemini',
+        has5h: true,
+        hasWeekly: true,
+        remainingFraction: (100 - 54.0) / 100,
+        usedPct: 54.0,
+        resetTime: new Date(RESET_5H).toISOString(),
+        weeklyRemainingFraction: (100 - 45.9) / 100,
+        weeklyUsedPct: 45.9,
+        weeklyResetTime: new Date(RESET_WK).toISOString(),
+      },
+    ],
+  ]);
+  const spikeStats = new Map([
+    [
+      'Gemini',
+      {
+        cycle5h: { costUsd: 31.83, calls: 261, unpricedCalls: 0 },
+        cycleWeekly: { costUsd: 221.66, calls: 2401, unpricedCalls: 0 },
+        exactCost5hUsd: 31.83,
+        exactCostWeeklyUsd: 221.66,
+        modelCosts5h: { 'Gemini Neon': 9.52, 'Gemini Carbon': 22.28, 'Gemini Argon': 0.03 },
+        modelCostsWeekly: { 'Gemini Neon': 199.35, 'Gemini Carbon': 22.28, 'Gemini Argon': 0.03 },
+        recent10m: { lastActivityMs: t2, activeSessionCount: 1, costUsd: 0.03 },
+      },
+    ],
+  ]);
+  spikeTracker.updatePools({
+    endpointId: 'local',
+    accountScope: 'carbon-learn@example.com',
+    planTier: 'ultra-5x',
+    quotaPoolsMap: spikePools,
+    poolCycleStats: spikeStats,
+    runningPoolKeys: new Set(['Gemini']),
+    quotaFetchedAtMs: t2,
+    nowMs: t2,
+  });
+  assert.ok(spikeTracker._buckets.get(k5).externalUsedPct > 8.0, 'giant >6x external spike during tiny uncalibrated step is still caught as external_usage');
+  assert.equal(spikeTracker._buckets.get(k5).modelRates['Gemini Argon'], undefined, 'giant external spike never contaminates uncalibrated model rate');
+
+  // C. Expiring tentative lease under large uncalibrated 3x Carbon spend respects modelUncertPct and does not falsely flag external usage
+  let t3 = T0 + 1_200_000;
+  const tentTracker = createQuotaReservationTracker({
+    loadState: () => {
+      const s = makeInitialState({ withExternal: false, externalPct5h: 0, externalPctWk: 0 });
+      s.buckets[k5].lastQuotaTs = t3;
+      s.buckets[k5].activeLeases = [
+        { amountPct: 0.8, remainingPct: 0.8, createdAtMs: t3 - 200_000, lastTouchedMs: t3 - 200_000, sessionCount: 1, confirmed: false, tentative: true },
+      ];
+      s.buckets[kw].lastQuotaTs = t3;
+      s.buckets[kw].activeLeases = [];
+      return s;
+    },
+  });
+  const tentPools = new Map([
+    [
+      'Gemini',
+      {
+        poolKey: 'Gemini',
+        poolLabel: 'Gemini',
+        family: 'Gemini',
+        has5h: true,
+        hasWeekly: true,
+        remainingFraction: (100 - 50.0) / 100,
+        usedPct: 50.0,
+        resetTime: new Date(RESET_5H).toISOString(),
+        weeklyRemainingFraction: (100 - 44.9) / 100,
+        weeklyUsedPct: 44.9,
+        weeklyResetTime: new Date(RESET_WK).toISOString(),
+      },
+    ],
+  ]);
+  const tentStats = new Map([
+    [
+      'Gemini',
+      {
+        cycle5h: { costUsd: 31.8, calls: 260, unpricedCalls: 0 },
+        cycleWeekly: { costUsd: 221.63, calls: 2400, unpricedCalls: 0 },
+        exactCost5hUsd: 31.8,
+        exactCostWeeklyUsd: 221.63,
+        modelCosts5h: { 'Gemini Neon': 9.52, 'Gemini Carbon': 22.28 },
+        modelCostsWeekly: { 'Gemini Neon': 199.35, 'Gemini Carbon': 22.28 },
+        recent10m: { lastActivityMs: t3 - 120_000, activeSessionCount: 1, costUsd: 0.5 },
+      },
+    ],
+  ]);
+  tentTracker.updatePools({
+    endpointId: 'local',
+    accountScope: 'carbon-learn@example.com',
+    planTier: 'ultra-5x',
+    quotaPoolsMap: tentPools,
+    poolCycleStats: tentStats,
+    runningPoolKeys: new Set(),
+    quotaFetchedAtMs: t3,
+    nowMs: t3,
+  });
+  assert.equal(tentTracker._buckets.get(k5).hasExternalUsage, false, 'expired tentative lease does not falsely attribute uncalibrated 3x Carbon spend as external usage');
+  assert.equal(tentTracker._buckets.get(k5).externalUsedPct, 0);
+});
+
+
+test('quota-reservation: in-place official reset with unchanged resetTimeMs excludes pre-reset local cost so weekly external usage stays visible', () => {
+  const reset5h = Date.parse('2026-12-25T10:00:00Z');
+  const resetWk = Date.parse('2026-12-29T02:00:00Z');
+  let ts = Date.parse('2026-12-25T06:00:00Z');
+  const acct = 'family@example.com';
+  const model = 'Gemini Helium';
+  const key5h = `local::${acct}::Gemini::5h`;
+  const keyWk = `local::${acct}::Gemini::weekly`;
+  const calibrated = (rate) => ({
+    ratePctPerUsd: rate, rateSamples: 90, rateWindow: Array(20).fill(rate),
+    modelRates: { [model]: { ratePctPerUsd: rate, rateSamples: 90, rateWindow: Array(20).fill(rate), lastSeenMs: ts } },
+    activeLeases: [],
+  });
+  const seed = {
+    version: 2,
+    savedAt: new Date(ts).toISOString(),
+    buckets: {
+      [key5h]: {
+        planTier: 'ultra-5x', resetTimeMs: reset5h, lastQuotaTs: ts, lastOfficialUsedPct: 0,
+        lastCycleCostUsd: 0, lastCycleCalls: 0, lastModelCostsUsd: {}, ...calibrated(3.3329),
+      },
+      [keyWk]: {
+        planTier: 'ultra-5x', resetTimeMs: resetWk, lastQuotaTs: ts, lastOfficialUsedPct: 41.36,
+        lastCycleCostUsd: 49.64, lastCycleCalls: 600, lastModelCostsUsd: { [model]: 49.64 }, ...calibrated(0.8333),
+      },
+    },
+    events: [],
+  };
+  let storedPayload = null;
+  const saveState = (payload) => {
+    storedPayload = JSON.parse(JSON.stringify(payload));
+  };
+  let tracker = createQuotaReservationTracker({ loadState: () => seed, saveState, persistMinIntervalMs: 0 });
+  const push = ({ used5h, usedWk, cost5h, costWk, calls5h, callsWk, running = false, r5h = reset5h, rWk = resetWk }) => {
+    const pools = new Map([
+      [
+        'Gemini',
+        {
+          family: 'gemini', has5h: true, hasWeekly: true,
+          remainingFraction: 1 - used5h / 100, usedPct: used5h, resetTime: new Date(r5h).toISOString(),
+          weeklyRemainingFraction: 1 - usedWk / 100, weeklyUsedPct: usedWk, weeklyResetTime: new Date(rWk).toISOString(),
+        },
+      ],
+    ]);
+    const stats = new Map([
+      [
+        'Gemini',
+        {
+          exactCost5hUsd: cost5h,
+          exactCostWeeklyUsd: costWk,
+          modelCosts5h: cost5h > 0 ? { [model]: cost5h } : {},
+          modelCostsWeekly: costWk > 0 ? { [model]: costWk } : {},
+          cycle5h: { costUsd: cost5h, calls: calls5h, tokens: calls5h * 300_000, unpricedCalls: 0 },
+          cycleWeekly: { costUsd: costWk, calls: callsWk, tokens: callsWk * 300_000, unpricedCalls: 0 },
+          recent10m: { lastActivityMs: running ? ts : 0, activeSessionCount: running ? 1 : 0, costUsd: 0 },
+        },
+      ],
+    ]);
+    tracker.updatePools({
+      endpointId: 'local', accountScope: acct, planTier: 'ultra-5x', quotaPoolsMap: pools, poolCycleStats: stats,
+      runningPoolKeys: running ? new Set(['Gemini']) : new Set(), quotaFetchedAtMs: ts, nowMs: ts,
+    });
+    return pools.get('Gemini');
+  };
+
+  // Official holiday reset: weekly 41.36% -> 0.2% while resetTimeMs stays put, so the local weekly window still holds $49.64.
+  ts += 120_000;
+  push({ used5h: 0, usedWk: 0.2, cost5h: 0, costWk: 49.64, calls5h: 0, callsWk: 600 });
+  assert.equal(tracker._buckets.get(keyWk).lastCycleCostUsd, 0, 'in-place reset starts the weekly cycle cost from zero');
+  assert.equal(storedPayload.buckets[keyWk].cycleBaseline.costUsd, 49.64, 'pre-reset weekly cost is persisted as the cycle baseline');
+  assert.equal(storedPayload.buckets[keyWk].cycleBaseline.calls, 600);
+
+  // Restart: the persisted baseline keeps netting the unchanged local window.
+  const persisted = storedPayload;
+  tracker = createQuotaReservationTracker({ loadState: () => persisted, saveState, persistMinIntervalMs: 0 });
+
+  // $12 of local work after the reset at 0.8333 %/$ weekly and 3.3329 %/$ 5h.
+  let usedWk = 0.2;
+  let costWk = 49.64;
+  let callsWk = 600;
+  let used5h = 0;
+  let cost5h = 0;
+  let calls5h = 0;
+  for (let i = 0; i < 12; i += 1) {
+    ts += 60_000;
+    costWk = +(costWk + 1).toFixed(4);
+    usedWk = +(usedWk + 0.8333).toFixed(4);
+    callsWk += 1;
+    cost5h = +(cost5h + 1).toFixed(4);
+    used5h = +(used5h + 3.3329).toFixed(4);
+    calls5h += 1;
+    push({ used5h, usedWk, cost5h, costWk, calls5h, callsWk, running: true });
+  }
+  push({ used5h, usedWk, cost5h, costWk, calls5h, callsWk });
+  assert.ok(Math.abs(tracker._buckets.get(keyWk).lastCycleCostUsd - 12) < 1e-6, 'weekly cycle cost only counts post-reset local spend');
+  assert.equal(tracker._buckets.get(keyWk).hasExternalUsage, false, 'post-reset local spend alone is not external usage');
+
+  // A family member on another device: weekly +0.774%, 5h +3.039%, no local cost.
+  ts += 10 * 60_000;
+  const gExt = push({ used5h: +(used5h + 3.039).toFixed(4), usedWk: +(usedWk + 0.774).toFixed(4), cost5h, costWk, calls5h, callsWk });
+  assert.ok(gExt.externalUsedPct >= 2.9, `5h window captures external usage (${gExt.externalUsedPct})`);
+  assert.equal(tracker._buckets.get(keyWk).hasExternalUsage, true, 'weekly window keeps external usage instead of clamping it to zero');
+  assert.ok(
+    Math.abs(tracker._buckets.get(keyWk).externalUsedPct - 0.974) < 0.05,
+    `weekly external usage reconciles the full post-reset unexplained gap (0.2% initial + 0.774% external = 0.974%, got ${tracker._buckets.get(keyWk).externalUsedPct})`
+  );
+
+  // Real weekly rollover moves resetTimeMs: the baseline is dropped and the new window's cost is used as-is.
+  ts = resetWk + 60_000;
+  push({ used5h: 1.6665, usedWk: 0.4167, cost5h: 0.5, costWk: 0.5, calls5h: 1, callsWk: 1, running: true, r5h: ts + 5 * 3600_000, rWk: resetWk + 7 * 24 * 3600_000 });
+  assert.equal(tracker._buckets.get(keyWk).cycleBaseline, null, 'rollover clears the in-place reset baseline');
+  assert.equal(tracker._buckets.get(keyWk).lastCycleCostUsd, 0.5, 'new cycle cost is not reduced by the old baseline');
+});

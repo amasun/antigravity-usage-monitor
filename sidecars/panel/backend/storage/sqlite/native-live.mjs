@@ -16,6 +16,7 @@ import { UUID_FILE_RE, pickReadOnlySqliteOpts } from './native-summary.mjs';
 import { toUint8Array } from '../proto-wire.mjs';
 import { decodeProtoGeneratorMeta, decodeProtoTrajectoryMetadataSlice } from './native-metadata.mjs';
 import { extractActiveBackgroundTasks } from '../../metrics/activity.mjs';
+import { inspectLiveTailOwnRunState } from '../../metrics/measurement.mjs';
 
 export const ACTIVE_TASK_STEP_STATUS_NUMS = new Set([1, 2, 8, 9, 11]);
 
@@ -546,4 +547,412 @@ export function readLocalSqliteActiveTasks(dbFilePath) {
   } catch {
     return [];
   }
+}
+
+/**
+ * 轻量探测本地 SQLite 旁路/支线提问库（无 `conversation_summaries` 独立行）的末尾自有步骤运行态：
+ * 仅查询末尾 8 步并严格跳过从父会话克隆的历史步骤（`originCid !== normCid`）和常驻守护任务。
+ *
+ * @param {string} dbFilePath
+ * @param {{ cascadeId?: string, busyTimeoutMs?: number, maxAttempts?: number }} [options={}]
+ * @returns {{ state: 'active' | 'pending_user_input' | 'idle', lastOwnStepIdx: number, createdAtMs: number }}
+ */
+export function readLocalSqliteSideQuestionRunningState(dbFilePath, options = {}) {
+  const idleResult = { state: 'idle', lastOwnStepIdx: -1, createdAtMs: 0 };
+  const unavailableResult = { state: 'unavailable', lastOwnStepIdx: -1, createdAtMs: 0 };
+  if (!dbFilePath || !existsSync(dbFilePath)) return unavailableResult;
+  const DatabaseSync = getNodeSqliteDatabaseSync();
+  if (!DatabaseSync) return unavailableResult;
+
+  let normCid = String(options?.cascadeId || '')
+    .trim()
+    .toLowerCase();
+  if (!normCid) {
+    const stem = basename(dbFilePath).replace(/\.db$/i, '').trim().toLowerCase();
+    if (UUID_FILE_RE.test(stem)) {
+      normCid = stem;
+    }
+  }
+  const sqliteOpts = pickReadOnlySqliteOpts(options);
+
+  try {
+    const res = withReadOnlySqliteDb(dbFilePath, (db) => {
+      if (!normCid) {
+        try {
+          const metaRow = db.prepare('SELECT cascade_id FROM trajectory_meta LIMIT 1').get();
+          if (metaRow?.cascade_id) {
+            normCid = String(metaRow.cascade_id).trim().toLowerCase();
+          }
+        } catch {
+          // 忽略无 trajectory_meta 的库
+        }
+      }
+
+      const descRows = db
+        .prepare('SELECT idx, step_type, status, metadata FROM steps ORDER BY idx DESC LIMIT 8')
+        .all();
+      if (!Array.isArray(descRows) || descRows.length === 0) return idleResult;
+
+      for (const row of descRows) {
+        const idx = Number(row?.idx);
+        if (!Number.isFinite(idx)) continue;
+        const stepTypeNum = Number(row?.step_type || 0);
+        const statusNum = Number(row?.status || 0);
+        let metadata = { sourceTrajectoryStepInfo: { stepIndex: idx } };
+        if (row?.metadata && row.metadata.byteLength > 0) {
+          try {
+            metadata = decodeProtoStepMeta(row.metadata, idx);
+          } catch {
+            // 忽略单步元数据解码异常
+          }
+        }
+        const originCid = String(metadata?.sourceTrajectoryStepInfo?.cascadeId || '')
+          .trim()
+          .toLowerCase();
+        if (originCid && normCid && originCid !== normCid) continue;
+
+        const isActiveStatus = ACTIVE_TASK_STEP_STATUS_NUMS.has(statusNum);
+        const stepTypeName = decodeProtoStepTypeEnum(stepTypeNum);
+        if (
+          !isActiveStatus &&
+          (stepTypeName.includes('MEMENTO') || stepTypeName.includes('EPHEMERAL'))
+        ) {
+          continue;
+        }
+
+        const parsedCreated = Date.parse(String(metadata?.createdAt || ''));
+        const createdAtMs =
+          Number.isFinite(parsedCreated) && parsedCreated > 0 ? Math.floor(parsedCreated) : 0;
+
+        if (isActiveStatus) {
+          const tcName = String(metadata?.toolCall?.name || '').trim().toLowerCase();
+          if (isDaemonBackgroundTaskCall(metadata?.toolCall) || tcName === 'swarm_wait') {
+            return { state: 'idle', lastOwnStepIdx: idx, createdAtMs };
+          }
+          return { state: 'active', lastOwnStepIdx: idx, createdAtMs };
+        }
+        if (stepTypeNum === 14 && statusNum === 3) {
+          return { state: 'pending_user_input', lastOwnStepIdx: idx, createdAtMs };
+        }
+        return { state: 'idle', lastOwnStepIdx: idx, createdAtMs };
+      }
+      return idleResult;
+    }, sqliteOpts);
+    return res && typeof res === 'object' ? res : unavailableResult;
+  } catch {
+    return unavailableResult;
+  }
+}
+
+export const SIDE_QUESTION_PENDING_USER_INPUT_MAX_AGE_MS = 90_000;
+export const SIDE_QUESTION_LIVE_TAIL_PENDING_GRACE_MS = 45_000;
+export const SIDE_QUESTION_STALE_RUNNING_MAX_AGE_MS = 10 * 60 * 1000;
+const MAX_SIDE_QUESTION_LIVE_MEMO = 64;
+const sideQuestionRunningMemo = new Map();
+const sideQuestionTerminalDemoteMemo = new Map();
+const rpcPromotedSideQuestionMap = new Map();
+
+export function clearSideQuestionLiveStateMemos() {
+  sideQuestionRunningMemo.clear();
+  sideQuestionTerminalDemoteMemo.clear();
+  rpcPromotedSideQuestionMap.clear();
+}
+
+export function cacheLocalSideQuestionRunningProbe(cidLower, dbPath, diskFileSig, probe) {
+  if (!cidLower || !dbPath || !diskFileSig || !probe || probe.state === 'unavailable') return;
+  sideQuestionRunningMemo.delete(cidLower);
+  if (sideQuestionRunningMemo.size >= MAX_SIDE_QUESTION_LIVE_MEMO) {
+    const oldest = sideQuestionRunningMemo.keys().next().value;
+    if (oldest !== undefined) sideQuestionRunningMemo.delete(oldest);
+  }
+  sideQuestionRunningMemo.set(cidLower, { dbPath, diskFileSig: String(diskFileSig), probe });
+}
+
+export function readCachedLocalSideQuestionRunningState(cidLower, dbPath, diskFileSig) {
+  if (!cidLower || !dbPath) return { state: 'unavailable', lastOwnStepIdx: -1, createdAtMs: 0 };
+  const sig = String(diskFileSig || '');
+  const cached = sideQuestionRunningMemo.get(cidLower);
+  if (cached && cached.dbPath === dbPath && sig && cached.diskFileSig === sig) {
+    return cached.probe;
+  }
+  const probe = readLocalSqliteSideQuestionRunningState(dbPath, { cascadeId: cidLower });
+  if (probe.state !== 'unavailable') {
+    cacheLocalSideQuestionRunningProbe(cidLower, dbPath, sig, probe);
+  }
+  return probe;
+}
+
+export function recordSideQuestionTerminalDemotion(cidLower, dbPath, diskFileSig, lastOwnStepIdx) {
+  if (!cidLower || !dbPath || !diskFileSig) return;
+  sideQuestionTerminalDemoteMemo.delete(cidLower);
+  if (sideQuestionTerminalDemoteMemo.size >= MAX_SIDE_QUESTION_LIVE_MEMO) {
+    const oldest = sideQuestionTerminalDemoteMemo.keys().next().value;
+    if (oldest !== undefined) sideQuestionTerminalDemoteMemo.delete(oldest);
+  }
+  sideQuestionTerminalDemoteMemo.set(cidLower, {
+    dbPath,
+    diskFileSig: String(diskFileSig),
+    lastOwnStepIdx: Number.isFinite(Number(lastOwnStepIdx)) ? Number(lastOwnStepIdx) : -1,
+  });
+}
+
+export function clearSideQuestionTerminalDemotion(cidLower) {
+  if (cidLower) sideQuestionTerminalDemoteMemo.delete(cidLower);
+}
+
+export function isSideQuestionSqlProbeSuppressed(cidLower, dbPath, diskFileSig, lastOwnStepIdx) {
+  if (!cidLower || !dbPath || !diskFileSig) return false;
+  const rec = sideQuestionTerminalDemoteMemo.get(cidLower);
+  if (!rec) return false;
+  if (rec.dbPath !== dbPath || rec.diskFileSig !== String(diskFileSig)) {
+    sideQuestionTerminalDemoteMemo.delete(cidLower);
+    return false;
+  }
+  const idx = Number.isFinite(Number(lastOwnStepIdx)) ? Number(lastOwnStepIdx) : -1;
+  return rec.lastOwnStepIdx < 0 || idx <= rec.lastOwnStepIdx;
+}
+
+export function markRpcPromotedSideQuestion(cidLower, nowMs = Date.now()) {
+  if (!cidLower) return;
+  rpcPromotedSideQuestionMap.delete(cidLower);
+  if (rpcPromotedSideQuestionMap.size >= MAX_SIDE_QUESTION_LIVE_MEMO) {
+    const oldest = rpcPromotedSideQuestionMap.keys().next().value;
+    if (oldest !== undefined) rpcPromotedSideQuestionMap.delete(oldest);
+  }
+  rpcPromotedSideQuestionMap.set(cidLower, Number(nowMs) || Date.now());
+}
+
+export function clearRpcPromotedSideQuestion(cidLower) {
+  if (cidLower) rpcPromotedSideQuestionMap.delete(cidLower);
+}
+
+export function isRpcPromotedSideQuestion(cidLower, nowMs = Date.now(), maxAgeMs = 10 * 60 * 1000) {
+  if (!cidLower) return false;
+  const ts = rpcPromotedSideQuestionMap.get(cidLower);
+  if (!ts) return false;
+  if (nowMs - ts > maxAgeMs) {
+    rpcPromotedSideQuestionMap.delete(cidLower);
+    return false;
+  }
+  return true;
+}
+
+export function resolveLocalSideQuestionSqliteRunProbe({
+  cidLower,
+  dbPath,
+  diskFileSig,
+  latestLocalTouchMs,
+  nowSweepMs,
+  maxActiveAgeMs,
+}) {
+  if (!cidLower || !dbPath || !(latestLocalTouchMs > 0) || nowSweepMs - latestLocalTouchMs > maxActiveAgeMs) {
+    return null;
+  }
+  const sqProbe = readCachedLocalSideQuestionRunningState(cidLower, dbPath, diskFileSig);
+  const inputTsMs = sqProbe.createdAtMs > 0 ? sqProbe.createdAtMs : latestLocalTouchMs;
+  const inputAgeMs = nowSweepMs - inputTsMs;
+  const isFreshPending =
+    (sqProbe.state === 'pending_user_input' || sqProbe.state === 'pending_tool') &&
+    inputAgeMs >= -5000 &&
+    inputAgeMs <= SIDE_QUESTION_PENDING_USER_INPUT_MAX_AGE_MS;
+  if (
+    (sqProbe.state === 'active' || isFreshPending) &&
+    !isSideQuestionSqlProbeSuppressed(cidLower, dbPath, diskFileSig, sqProbe.lastOwnStepIdx)
+  ) {
+    return sqProbe;
+  }
+  return null;
+}
+
+export function detectSideQuestionScanMeta({
+  cidLower,
+  sqParentInfo,
+  item,
+  localSum,
+  cached,
+  reqLower,
+  nowSweepMs,
+}) {
+  const isSideQuestion = Boolean(
+    sqParentInfo ||
+      item?.isSideQuestion ||
+      Number(item?.trajectoryType) === 22 ||
+      item?.trajectoryType === 'CORTEX_TRAJECTORY_TYPE_SIDE_QUESTION' ||
+      localSum?.isSideQuestion ||
+      Number(localSum?.trajectoryType) === 22 ||
+      cached?.isSideQuestion ||
+      cached?.subagentSpec?.typeName === 'side_question'
+  );
+  const sqParentLower = isSideQuestion
+    ? String(
+        sqParentInfo?.parentConversationId ||
+          cached?.rootConversationId ||
+          cached?.parentConversationId ||
+          ''
+      )
+        .trim()
+        .toLowerCase()
+    : '';
+  const needsSideQuestionFreshDisk = Boolean(
+    isSideQuestion &&
+      (!cached ||
+        (reqLower && sqParentLower === reqLower) ||
+        isRpcPromotedSideQuestion(cidLower, nowSweepMs))
+  );
+  return { isSideQuestion, needsSideQuestionFreshDisk };
+}
+
+export function applyFirstPassSideQuestionRunningState(
+  conv,
+  cidLower,
+  rawSteps,
+  resolvedLastModMs,
+  isRemote
+) {
+  if (
+    isRemote ||
+    conv.killed ||
+    conv.inSummaries ||
+    !conv.isSideQuestion ||
+    conv.status === 'CASCADE_RUN_STATUS_RUNNING'
+  ) {
+    return;
+  }
+  const nowEvalMs = Date.now();
+  const latestTouchMs = Math.max(conv.diskMtimeMs || 0, resolvedLastModMs || 0);
+  if (!(latestTouchMs > 0) || nowEvalMs - latestTouchMs > SIDE_QUESTION_STALE_RUNNING_MAX_AGE_MS) {
+    return;
+  }
+  const sqTail = inspectLiveTailOwnRunState(rawSteps, {
+    nowMs: nowEvalMs,
+    pendingGraceMs: SIDE_QUESTION_PENDING_USER_INPUT_MAX_AGE_MS,
+  });
+  if (
+    (sqTail.state === 'active' ||
+      sqTail.state === 'pending_user_input' ||
+      sqTail.state === 'pending_tool') &&
+    !isSideQuestionSqlProbeSuppressed(cidLower, conv.dbPath, conv.diskFileSig, sqTail.lastIdx)
+  ) {
+    if (sqTail.state === 'pending_tool' && conv.dbPath && conv.diskFileSig) {
+      cacheLocalSideQuestionRunningProbe(cidLower, conv.dbPath, conv.diskFileSig, {
+        state: 'pending_tool',
+        lastOwnStepIdx: sqTail.lastIdx,
+        createdAtMs: sqTail.refMs || latestTouchMs,
+      });
+    }
+    conv.status = 'CASCADE_RUN_STATUS_RUNNING';
+    conv.sideQuestionInferredRunning = true;
+    conv.sideQuestionInferredStepIdx = sqTail.lastIdx;
+  }
+}
+
+export function selectLocalLiveTailCandidates({
+  rawConversations,
+  getEntry,
+  reqLower,
+  nowMs,
+  isInCooldown,
+  maxConvs,
+  maxSpeculativeSide,
+  maxTailSteps,
+}) {
+  const targetReqLower = String(reqLower || '').trim().toLowerCase();
+  const parentRawStepCountByLower = new Map();
+  const rootGroupModMsByLower = new Map();
+  for (let i = 0; i < rawConversations.length; i += 1) {
+    const c = rawConversations[i];
+    if (!c) continue;
+    const lower = String(c.cascadeId || '').trim().toLowerCase();
+    if (!lower) continue;
+    const modMs = Number(c.lastModifiedMs || 0);
+    if (!c.isSubagent && !c.isSideQuestion) {
+      const cachedRoot = typeof getEntry === 'function' ? getEntry(c.cascadeId) : null;
+      parentRawStepCountByLower.set(
+        lower,
+        Math.max(
+          0,
+          Math.floor(Number(c.rawStepCount || 0)),
+          Math.floor(Number(cachedRoot?.rawStepCount || 0))
+        )
+      );
+      if (!c.killed) {
+        const prevMod = rootGroupModMsByLower.get(lower) ?? -1;
+        if (modMs > prevMod) rootGroupModMsByLower.set(lower, modMs);
+      }
+    } else if (!c.killed) {
+      const rootKey = String(c.rootConversationId || c.parentConversationId || '')
+        .trim()
+        .toLowerCase();
+      if (rootKey && rootKey !== lower) {
+        const prevMod = rootGroupModMsByLower.get(rootKey) ?? -1;
+        if (modMs > prevMod) rootGroupModMsByLower.set(rootKey, modMs);
+      }
+    }
+  }
+  let autoFocusRootLower = '';
+  let autoFocusRootModMs = -1;
+  for (const [rootLower, groupModMs] of rootGroupModMsByLower.entries()) {
+    if (!parentRawStepCountByLower.has(rootLower)) continue;
+    if (groupModMs >= autoFocusRootModMs) {
+      autoFocusRootModMs = groupModMs;
+      autoFocusRootLower = rootLower;
+    }
+  }
+  const effectiveFocusLower = targetReqLower || autoFocusRootLower;
+
+  const candidates = [];
+  const speculativeSideCandidates = [];
+  for (let i = 0; i < rawConversations.length; i += 1) {
+    const conv = rawConversations[i];
+    if (!conv || conv.killed) continue;
+    if (conv.isBackgroundTaskOnly || conv.isCloud) continue;
+    if (conv.appSource === 'cli' && !conv.inSummaries) continue;
+    const cid = String(conv.cascadeId || '').trim();
+    if (!cid) continue;
+    const cidLower = cid.toLowerCase();
+    if (typeof isInCooldown === 'function' && isInCooldown(cidLower, nowMs)) continue;
+    const parentOrRoot = String(conv.rootConversationId || conv.parentConversationId || '')
+      .trim()
+      .toLowerCase();
+    const isTrackedRpcSide = Boolean(conv.isSideQuestion && isRpcPromotedSideQuestion(cidLower, nowMs));
+    if (conv.status === 'CASCADE_RUN_STATUS_RUNNING' || isTrackedRpcSide) {
+      const priority =
+        effectiveFocusLower && cidLower === effectiveFocusLower
+          ? 0
+          : effectiveFocusLower && parentOrRoot === effectiveFocusLower
+            ? 1
+            : 2;
+      candidates.push({ conv, cid, cidLower, priority, isSpeculative: false });
+    } else if (
+      conv.isSideQuestion &&
+      !conv.inSummaries &&
+      effectiveFocusLower &&
+      (cidLower === effectiveFocusLower || parentOrRoot === effectiveFocusLower)
+    ) {
+      const cached = typeof getEntry === 'function' ? getEntry(cid) : null;
+      const baseStepCount = Math.max(
+        0,
+        Math.floor(Number(conv.rawStepCount || 0)),
+        Math.floor(Number(cached?.rawStepCount || 0))
+      );
+      const parentRawSteps = parentRawStepCountByLower.get(parentOrRoot) ?? Infinity;
+      if (baseStepCount > 0 || parentRawSteps <= maxTailSteps) {
+        speculativeSideCandidates.push({ conv, cid, cidLower, priority: 3, isSpeculative: true });
+      }
+    }
+  }
+  if (candidates.length === 0 && speculativeSideCandidates.length === 0) return [];
+  candidates.sort((a, b) => {
+    if (a.priority !== b.priority) return a.priority - b.priority;
+    return Number(b.conv.lastModifiedMs || 0) - Number(a.conv.lastModifiedMs || 0);
+  });
+  const selected = candidates.slice(0, maxConvs);
+  const remainingSlots = Math.min(maxSpeculativeSide, maxConvs - selected.length);
+  if (remainingSlots > 0 && speculativeSideCandidates.length > 0) {
+    speculativeSideCandidates.sort(
+      (a, b) => Number(b.conv.lastModifiedMs || 0) - Number(a.conv.lastModifiedMs || 0)
+    );
+    selected.push(...speculativeSideCandidates.slice(0, remainingSlots));
+  }
+  return selected;
 }

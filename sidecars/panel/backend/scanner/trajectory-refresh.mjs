@@ -13,6 +13,12 @@ import {
   resolveTurnTaskStepsFromRaw,
 } from './trajectory-steps.mjs';
 import {
+  fetchCloudTrajectoryViaStepsRpc,
+  getCloudRawStepsLatestTimestampMs,
+  inferCloudUnsummarizedRunningState,
+  isCloudProxyGetTrajectoryUnsupportedError,
+} from './cloud-trajectory.mjs';
+import {
   buildRemoteIncrementalCursor,
   buildSeedRemoteIncrementalCursorFromCachedEntry,
   buildSqliteIncrementalCursor,
@@ -29,7 +35,7 @@ import { callLsRpc } from '../upstream/rpc.mjs';
 import {
   enrichSqliteStepsFromTranscriptIfNeeded,
   loadOfflineTranscriptConversation,
-  readTranscriptTailSteps,
+  readTranscriptParkedState,
 } from './transcript-recovery.mjs';
 import {
   externalDeepStatsMemo,
@@ -41,6 +47,7 @@ import {
   extractSwarmMetaFromSteps,
   isParkedOnSwarmWait,
 } from '../metrics/activity.mjs';
+import { applyFirstPassSideQuestionRunningState } from '../storage/sqlite/native-live.mjs';
 import { extractModelSteps } from '../metrics/model-steps.mjs';
 import {
   findTranscriptPath,
@@ -107,6 +114,7 @@ export function readStepFieldChecks(steps) {
 
 export function createTrajectoryBatchFetcher({
   isRemote,
+  brainDirsByCascadeId,
   remoteFetchBudget,
   attemptedFetchIds,
   maxConcurrentRpc,
@@ -220,7 +228,7 @@ export function createTrajectoryBatchFetcher({
                     const tailEnriched = enrichSqliteStepsFromTranscriptIfNeeded(
                       cidLower,
                       incRes.trajectory.steps,
-                      { hasHumanUserStep: candCursor.hasHumanUserTurn }
+                      { hasHumanUserStep: candCursor.hasHumanUserTurn, brainDirsByCascadeId }
                     );
                     const tailSwarm = extractSwarmMetaFromSteps(incRes.trajectory.steps);
                     if (!tailSwarm) {
@@ -260,7 +268,8 @@ export function createTrajectoryBatchFetcher({
                     loadedViaSqlite = true;
                     const enriched = enrichSqliteStepsFromTranscriptIfNeeded(
                       cidLower,
-                      trajRes.trajectory.steps
+                      trajRes.trajectory.steps,
+                      { brainDirsByCascadeId }
                     );
                     transcriptFirstTitle = enriched.firstUserTitle || '';
                   } else {
@@ -270,7 +279,7 @@ export function createTrajectoryBatchFetcher({
                       !isRunning &&
                       Number(conv.rawStepCount || 0) === 0 &&
                       !hasLocalPbFile(diskFilesForEmptyCheck) &&
-                      !findTranscriptPath(cidLower)
+                      !findTranscriptPath(cidLower, brainDirsByCascadeId)
                     ) {
                       // 已初始化但确实为 0 步（无 .pb 降级文件、摘要 0 步且无 transcript）的空本地会话，直接归档空缓存避免无意义 RPC 超时
                       trajRes = {
@@ -289,7 +298,33 @@ export function createTrajectoryBatchFetcher({
             }
             let usedIncrementalRemote = false;
             let incrementalKeepPrevSteps = false;
-            const remoteCursorKey = isRemote ? `${String(endpoint?.id || 'remote')}::${cidLower}` : '';
+            const remoteCursorKey = isRemote
+              ? `${String(endpoint?.id || 'remote')}::${cidLower}`
+              : conv.isCloud
+                ? `cloud::${cidLower}`
+                : '';
+            const runCloudFetch = async (activeSig) => {
+              const cloudRes = await fetchCloudTrajectoryViaStepsRpc({
+                conv, prev, cidLower, sig: activeSig, isRunning, forceRefresh, shouldAbort,
+                callRpc: (method, payload) => callLsRpc(method, payload, 8000, endpoint),
+                hasMissingStepFieldsFn: hasMissingStepFields,
+                cursorMap: remoteIncrementalCursorMap,
+                buildSeedCursorFn: buildSeedRemoteIncrementalCursorFromCachedEntry,
+              });
+              if (!cloudRes || cloudRes.aborted) return false;
+              trajRes = cloudRes.trajRes;
+              if (cloudRes.usedIncremental) {
+                usedIncrementalSqlite = true;
+                usedIncrementalRemote = true;
+                prevCursorForInc = cloudRes.prevCursor;
+                incrementalTailModelSteps = cloudRes.incrementalTailModelSteps;
+                incrementalKeepPrevSteps = cloudRes.incrementalKeepPrevSteps;
+              }
+              return true;
+            };
+            if (!trajRes && !isRemote && conv.isCloud) {
+              if (!(await runCloudFetch(sig))) return;
+            }
             if (!trajRes && isRemote && !endpoint?._remoteIncrementalUnsupported) {
               let candCursor = remoteIncrementalCursorMap.get(remoteCursorKey) || null;
               if ((!candCursor || !prev || prev.steps !== candCursor.stepsRef.deref()) && prev) {
@@ -464,12 +499,22 @@ export function createTrajectoryBatchFetcher({
                     Math.max(REMOTE_MIN_REMAINING_BUDGET_MS, getRemoteRemainingBudgetMs())
                   )
                 : 5000;
-              trajRes = await callLsRpc(
-                'GetCascadeTrajectory',
-                { cascadeId: conv.cascadeId },
-                rpcTimeoutMs,
-                endpoint
-              );
+              try {
+                trajRes = await callLsRpc(
+                  'GetCascadeTrajectory',
+                  { cascadeId: conv.cascadeId },
+                  rpcTimeoutMs,
+                  endpoint
+                );
+              } catch (trajErr) {
+                if (!isRemote && isCloudProxyGetTrajectoryUnsupportedError(trajErr)) {
+                  conv.isCloud = true;
+                  conv.appSource = 'cloud';
+                  if (!(await runCloudFetch(buildConvSig(conv)))) return;
+                } else {
+                  throw trajErr;
+                }
+              }
               if (shouldAbort?.()) return;
             }
             if (isRemote) {
@@ -514,7 +559,7 @@ export function createTrajectoryBatchFetcher({
             const { steps: rawSteps, generatorMeta } = loadedViaSqlite || usedIncrementalRemote
               ? { steps: rawStepsUnfiltered, generatorMeta: rawGenMeta }
               : filterClonedTrajectorySteps(rawStepsUnfiltered, rawGenMeta, cidLower);
-            if (!isRemote && !loadedViaSqlite) {
+            if (!isRemote && !loadedViaSqlite && !conv.isCloud) {
               for (const rawSt of rawSteps) {
                 const gi = rawSt?.generateImage;
                 const mediaUri = gi?.generatedMedia?.uri;
@@ -628,8 +673,10 @@ export function createTrajectoryBatchFetcher({
               !isRemote && loadedViaSqlite && !conv.inSummaries && conv.dbPath
                 ? buildConvSig(conv)
                 : '';
-            if (loadedViaSqlite && Number.isFinite(trajRes?.rawTableStepCount) && !conv.inSummaries) {
-              conv.rawStepCount = trajRes.rawTableStepCount;
+            if ((loadedViaSqlite || trajRes?.isCloudTrajectory) && Number.isFinite(trajRes?.rawTableStepCount)) {
+              if (trajRes?.isCloudTrajectory || !conv.inSummaries) {
+                conv.rawStepCount = trajRes.rawTableStepCount;
+              }
             }
 
             const tailSubagentRefs = extractSubagentRefsFromSteps(rawSteps);
@@ -648,7 +695,7 @@ export function createTrajectoryBatchFetcher({
             }
             const rpcSwarmMeta = usedIncrementalSqlite ? null : extractSwarmMetaFromSteps(rawSteps);
             const ownSwarmManifest =
-              !isRemote && !conv.isSubagent ? getPollSwarmManifest(cidLower) : null;
+              !isRemote && !conv.isCloud && !conv.isSubagent ? getPollSwarmManifest(cidLower) : null;
             if (ownSwarmManifest?.workerRefs?.length) {
               const seenRefCids = new Set(subagentRefs.map((r) => r.cascadeId));
               for (const wRef of ownSwarmManifest.workerRefs) {
@@ -667,13 +714,10 @@ export function createTrajectoryBatchFetcher({
             conv.subagentRefs = subagentRefs;
 
             const lastStepMs = nextLast?.createdAtMs || 0;
-            const resolvedLastModMs = Math.max(conv.lastModifiedMs || 0, lastStepMs);
+            const lastCloudRawMs = conv.isCloud ? getCloudRawStepsLatestTimestampMs(rawSteps) : 0;
+            const resolvedLastModMs = Math.max(conv.lastModifiedMs || 0, lastStepMs, lastCloudRawMs);
             conv.lastModifiedMs = resolvedLastModMs;
             conv.stepCount = steps.length;
-            const finalSig = buildConvSig(conv);
-            if (preRawCountInputSig) {
-              recordSqliteReconciledInputSig(cidLower, conv.dbPath, preRawCountInputSig, finalSig);
-            }
 
             const liveStepsForActivity = mergeLiveStepsWithActiveBackgroundTasks(
               rawSteps,
@@ -685,12 +729,23 @@ export function createTrajectoryBatchFetcher({
               conv.isBackgroundTaskOnly = true;
               conv.activeBackgroundTasks = detectedBgTasks.map((t) => t.step);
             }
-            const isRunningAfterBg = conv.status === 'CASCADE_RUN_STATUS_RUNNING';
+            applyFirstPassSideQuestionRunningState(conv, cidLower, rawSteps, resolvedLastModMs, isRemote);
             const hasActiveBgTasks =
               detectedBgTasks.length > 0 ||
               (Array.isArray(conv.activeBackgroundTasks) && conv.activeBackgroundTasks.length > 0);
             const isParkedSwarm = !hasActiveBgTasks && isParkedOnSwarmWait(rawSteps);
-            const effectiveIsRunning = isRunningAfterBg && !isParkedSwarm;
+            if (!isRemote && conv.isCloud && !conv.inSummaries && !conv.dbPath) {
+              const inferredCloudRunning = inferCloudUnsummarizedRunningState(rawSteps, {
+                parentRunning: Boolean(conv.parentIsRunning),
+                isKilled: Boolean(conv.killed),
+                isParkedSwarm,
+                hasActiveBgTasks,
+                prevWasRunning: Boolean(prev?.wasRunning),
+              });
+              conv.status = inferredCloudRunning ? 'CASCADE_RUN_STATUS_RUNNING' : 'IDLE';
+            }
+            const effectiveIsRunning =
+              conv.status === 'CASCADE_RUN_STATUS_RUNNING' && !isParkedSwarm;
             if (!effectiveIsRunning && conv.status === 'CASCADE_RUN_STATUS_RUNNING') {
               conv.status = 'IDLE';
             }
@@ -706,7 +761,8 @@ export function createTrajectoryBatchFetcher({
               effectiveIsRunning,
               resolvedLastModMs || conv.createdTimeMs || 0,
               {
-                isRemote,
+                isRemote: isRemote || Boolean(conv.isCloud),
+                brainDirsByCascadeId,
                 liveActivityMemoMap: activeLiveActivityMemo,
                 fallbackTaskSteps,
               }
@@ -720,6 +776,10 @@ export function createTrajectoryBatchFetcher({
               }
               conv.liveActivity = null;
               activeLiveActivityMemo.delete(cidLower);
+            }
+            const finalSig = buildConvSig(conv);
+            if (preRawCountInputSig) {
+              recordSqliteReconciledInputSig(cidLower, conv.dbPath, preRawCountInputSig, finalSig);
             }
 
             const entryAccountName = prev?.accountName || currentAccountName || '';
@@ -769,6 +829,12 @@ export function createTrajectoryBatchFetcher({
             if (conv.appSource && conv.appSource !== 'standalone') {
               cacheEntry.appSource = conv.appSource;
             }
+            if (conv.isCloud) {
+              cacheEntry.isCloud = true;
+            }
+            if (conv.killed) {
+              cacheEntry.killed = true;
+            }
             if (conv.isSideQuestion) {
               cacheEntry.isSideQuestion = true;
             }
@@ -794,6 +860,9 @@ export function createTrajectoryBatchFetcher({
               (prev?.rootConversationId || '') !== (cacheEntry.rootConversationId || '') ||
               Boolean(prev?.parentCascadeId) ||
               Boolean(prev?.isSubagent) ||
+              Boolean(prev?.isCloud) !== Boolean(cacheEntry.isCloud) ||
+              Boolean(prev?.killed) !== Boolean(cacheEntry.killed) ||
+              (prev?.appSource || '') !== (cacheEntry.appSource || '') ||
               Boolean(prev?.isSideQuestion) !== Boolean(cacheEntry.isSideQuestion);
             const stepsContentChanged =
               !prev || !isDeepStrictEqual(prev.steps, mergedSteps);
@@ -812,8 +881,10 @@ export function createTrajectoryBatchFetcher({
               metaChanged;
 
             if (!stepsContentChanged) cacheEntry.steps = prev.steps;
+            const useRemoteCursor = isRemote || Boolean(conv.isCloud);
+            const effectiveRemoteCursorKey = remoteCursorKey || (conv.isCloud ? `cloud::${cidLower}` : '');
             let nextRemoteCursor = null;
-            if (isRemote) {
+            if (useRemoteCursor) {
               nextRemoteCursor = buildRemoteIncrementalCursor({
                 trajRes,
                 rawSteps,
@@ -830,7 +901,7 @@ export function createTrajectoryBatchFetcher({
               }
             }
             const remoteIncMetaChanged =
-              isRemote &&
+              useRemoteCursor &&
               Boolean(cacheEntry.remoteIncMeta) &&
               (!prev?.remoteIncMeta ||
                 prev.remoteIncMeta.stableGenMetaOffset !== cacheEntry.remoteIncMeta.stableGenMetaOffset ||
@@ -854,23 +925,22 @@ export function createTrajectoryBatchFetcher({
               }
               return true;
             };
-            if (!isNoopEntryUpdate()) {
-              setEntry(conv.cascadeId, cacheEntry);
-            }
+            const noop = isNoopEntryUpdate();
+            if (!noop) setEntry(conv.cascadeId, cacheEntry);
             if (!isRemote && loadedViaSqlite) {
               const nextCursor = buildSqliteIncrementalCursor({
                 trajRes,
                 rawSteps,
                 generatorMeta,
                 extractedSteps: steps,
-                mergedSteps: cacheEntry.steps,
+                mergedSteps: noop ? prev.steps : cacheEntry.steps,
                 subagentRefs,
                 rpcSwarmMeta,
                 prevCursor: usedIncrementalSqlite ? prevCursorForInc : null,
               });
-              setSqliteIncrementalCursor(cidLower, nextCursor);
-            } else if (isRemote) {
-              setRemoteIncrementalCursor(remoteCursorKey, nextRemoteCursor);
+              setSqliteIncrementalCursor(cidLower, nextCursor, cacheStore, cacheWriteState.background);
+            } else if (useRemoteCursor && effectiveRemoteCursorKey) {
+              setRemoteIncrementalCursor(effectiveRemoteCursorKey, nextRemoteCursor);
             } else {
               sqliteIncrementalCursorMap.delete(cidLower);
             }
@@ -880,8 +950,8 @@ export function createTrajectoryBatchFetcher({
           } catch (err) {
             let offlineRecovered = false;
             const cidLower = conv.cascadeId.toLowerCase();
-            const diskFiles = isRemote ? [] : diskConvMap.get(cidLower) || [];
-            if (!isRemote && (!prev || prev.offlineTranscriptFallback)) {
+            const diskFiles = isRemote || conv.isCloud ? [] : diskConvMap.get(cidLower) || [];
+            if (!isRemote && !conv.isCloud && (!prev || prev.offlineTranscriptFallback)) {
               if (!lazyExternalByLower) {
                 lazyExternalByLower = new Map();
                 const liveCoverageMap = new Map();
@@ -926,7 +996,7 @@ export function createTrajectoryBatchFetcher({
                 diskFiles,
                 lazyExternalByLower,
                 localSummaryByLower.get(cidLower) || null,
-                { skipSqlite: sqliteProbedEmpty || sqliteNotReady }
+                { skipSqlite: sqliteProbedEmpty || sqliteNotReady, brainDirsByCascadeId, getPollSwarmManifest }
               );
               if (offlineFallback && deferDetails && prev) {
                 prev = getHydratedEntry(conv.cascadeId) || prev;
@@ -1066,12 +1136,10 @@ export function createTrajectoryBatchFetcher({
             }
             let parkedOnErr = false;
             if (isRunning && !offlineRecovered) {
-              const tailStepsOnErr = partialTailSteps.length > 0 || isRemote
-                ? partialTailSteps
-                : readTranscriptTailSteps(conv.cascadeId);
-              parkedOnErr = tailStepsOnErr.length > 0
-                ? isParkedOnSwarmWait(tailStepsOnErr)
-                : Boolean(prev?.parkedOnSwarmWait) && prev.signature === sig;
+              const parked = partialTailSteps.length > 0
+                ? isParkedOnSwarmWait(partialTailSteps)
+                : isRemote || conv.isCloud ? null : readTranscriptParkedState(conv.cascadeId, brainDirsByCascadeId);
+              parkedOnErr = parked ?? (Boolean(prev?.parkedOnSwarmWait) && prev.signature === sig);
             }
             if (!isRunning || parkedOnErr) {
               if (isRunning) {
@@ -1085,7 +1153,7 @@ export function createTrajectoryBatchFetcher({
                 partialTailSteps,
                 true,
                 conv.lastModifiedMs || conv.createdTimeMs || 0,
-                { isRemote, liveActivityMemoMap: activeLiveActivityMemo }
+                { isRemote, liveActivityMemoMap: activeLiveActivityMemo, brainDirsByCascadeId }
               );
               conv.liveActivity = fallbackLive;
               if (fallbackLive) {

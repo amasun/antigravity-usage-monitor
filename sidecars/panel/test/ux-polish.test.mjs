@@ -517,9 +517,53 @@ test('UX polish invariants: 608px popover, embedded FX select with auto-refresh,
     'Default settings auto-match Default layout preset'
   );
   assert.equal(
-    genTab.el.querySelectorAll('.settings-inline-info > .settings-action-desc').length,
+    genTab.el.children[0].querySelectorAll('.settings-inline-info > .settings-action-desc').length,
     6,
     'All 6 rows inside Interface & Appearance render descriptive subtitles'
+  );
+  assert.equal(
+    genTab.refs.cloudPanel.querySelectorAll('.settings-inline-info > .settings-action-desc').length,
+    1,
+    'Update Channel row inside Version Update panel renders a descriptive subtitle'
+  );
+  genTab.refs.renderCloudStatus({
+    currentPluginVersion: '1.6.7',
+    latestPluginVersion: '1.6.8-beta.1',
+    updateAvailable: true,
+    updateChannel: 'prerelease',
+    latestReleaseChannel: 'prerelease',
+    isPrereleaseInstalled: false,
+    installMode: 'zip',
+    source: 'remote',
+    modelCount: 50,
+  });
+  assert.match(genTab.refs.versionCellEl.textContent, /1\.6\.8-beta\.1.*预览版 · ZIP/);
+  genTab.refs.renderCloudStatus({
+    currentPluginVersion: '1.6.8-beta.1',
+    latestPluginVersion: '1.6.8-beta.1',
+    updateAvailable: false,
+    updateChannel: 'stable',
+    latestReleaseChannel: 'stable',
+    isPrereleaseInstalled: true,
+    installMode: 'zip',
+    source: 'remote',
+    modelCount: 50,
+  });
+  assert.match(genTab.refs.versionCellEl.textContent, /预览版运行中 · 等待正式版 \(ZIP\)/);
+  genTab.refs.renderCloudStatus({
+    currentPluginVersion: '1.6.7',
+    latestPluginVersion: '1.6.7',
+    updateAvailable: false,
+    updateChannel: 'prerelease',
+    latestReleaseChannel: 'stable',
+    isPrereleaseInstalled: false,
+    installMode: 'git',
+    source: 'remote',
+    modelCount: 50,
+  });
+  assert.match(
+    genTab.refs.cloudPanel.querySelector('.settings-inline-info > .settings-action-desc').textContent,
+    /Git 安装/
   );
 
   // 4. SettingsOtherTab places Developer Options at the bottom of Cache & Reset card with inline context rows and omits redundant proxy subtitle

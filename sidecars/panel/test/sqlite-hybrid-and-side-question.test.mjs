@@ -9,6 +9,16 @@ import { join } from 'node:path';
 import { computeSqliteWalSig, isSqliteDbReadyForRead, withReadOnlySqliteDb } from '../backend/storage/sqlite/client.mjs';
 import { readLocalImageDimensionsFromUri } from '../backend/storage/sqlite/native-step.mjs';
 import { readLocalSqliteTrajectory } from '../backend/storage/sqlite/native-trajectory.mjs';
+import {
+  isRpcPromotedSideQuestion,
+  isSideQuestionSqlProbeSuppressed,
+  readLocalSqliteSideQuestionRunningState,
+} from '../backend/storage/sqlite/native-live.mjs';
+import {
+  clearLocalLiveTailState,
+  probeLocalRunningLiveTailSteps,
+} from '../backend/scanner/live-tail-probe.mjs';
+import { finalizeScannerConversations } from '../backend/scanner/conversation-family.mjs';
 import { readTranscriptJsonlLines, resolveTranscriptPathInLogsDir } from '../backend/sources/transcript-fallback.mjs';
 import { resolveCliLocalSessionMetrics } from '../cli-statusline.mjs';
 import { extractModelSteps } from '../backend/metrics/model-steps.mjs';
@@ -295,6 +305,11 @@ test('Hybrid SQLite+WAL mode skips trajectory RPCs for local DBs, falls back to 
     });
     req.on('end', () => {
       const method = req.url.split('/').pop();
+      if (method === 'JetboxSubscribeToSummaries') {
+        res.statusCode = 501;
+        res.end(JSON.stringify({ code: 'unimplemented', message: 'cloud summaries disabled in local test' }));
+        return;
+      }
       const body = rawBody ? JSON.parse(rawBody) : {};
       rpcCalls.push({ method, cascadeId: body.cascadeId || '' });
 
@@ -1337,6 +1352,11 @@ test('Empty-shell .db + encrypted .pb fallback recovers CLI conversation steps, 
     });
     req.on('end', () => {
       const method = req.url.split('/').pop();
+      if (method === 'JetboxSubscribeToSummaries') {
+        res.statusCode = 501;
+        res.end(JSON.stringify({ code: 'unimplemented', message: 'cloud summaries disabled in CLI test' }));
+        return;
+      }
       const body = rawBody ? JSON.parse(rawBody) : {};
       rpcCalls.push({ method, cascadeId: body.cascadeId || '' });
 
@@ -1805,6 +1825,324 @@ test('readLocalSqliteTrajectoryIncremental matches full extraction bit-for-bit o
   db.close();
   const afterUndo = readLocalSqliteTrajectoryIncremental(dbPath, cursor, { cascadeId: cid, isRunning: false });
   assert.equal(afterUndo, null, 'incremental read returns null on prefix truncation so caller falls back to full scan');
+});
+
+test('buildSqliteIncrementalCursor and mergeRetainedRevertedSteps support frozen historical reverted steps without duplicating or re-scanning full DB', async () => {
+  const { buildSqliteIncrementalCursor } = await import('../backend/scanner/incremental-activity.mjs');
+  const { findLastExplicitDonorStep, mergeRetainedRevertedSteps } = await import('../backend/scanner/trajectory-steps.mjs');
+
+  const rawSteps = Array.from({ length: 72 }, (_, idx) => ({
+    idx,
+    type: idx % 8 === 0 ? 'CORTEX_STEP_TYPE_USER_INPUT' : 'CORTEX_STEP_TYPE_PLANNER_RESPONSE',
+    status: 'CORTEX_STEP_STATUS_DONE',
+    metadata: { sourceTrajectoryStepInfo: { stepIndex: idx } },
+  }));
+
+  const makeLiveStep = (i, stepIndex, ts) => ({
+    stepIndex,
+    createdAtMs: ts,
+    isComplete: true,
+    isCompactionStep: false,
+    isFailedAttemptStep: false,
+    turnIndex: Math.floor(i / 2) + 1,
+    modelKey: 'MODEL_PLACEHOLDER_M429',
+    modelSource: 'direct',
+    inputTokens: 1000 + i * 10,
+    cacheReadTokens: 2000,
+    outputTokens: 120,
+  });
+
+  // 10 live model steps at raw indices 10..64, plus 2 old reverted steps that share earlier stepIndex slots (10, 16)
+  const liveSteps = Array.from({ length: 10 }, (_, i) =>
+    makeLiveStep(i, 10 + i * 6, 1796000000000 + i * 5000)
+  );
+  const oldReverted = [
+    {
+      ...makeLiveStep(0, 10, 1795999900000),
+      inputTokens: 999,
+      isReverted: true,
+    },
+    {
+      ...makeLiveStep(1, 16, 1795999950000),
+      inputTokens: 888,
+      isReverted: true,
+    },
+  ];
+  const prevCache = {
+    contextLimitTelemetry: true,
+    speedClearedTelemetry: true,
+    turnRailTelemetry: true,
+    contextGroupsTelemetry: 3,
+    anomalyTelemetry: 2,
+    imageGenTelemetry: 1,
+    steps: [...oldReverted, ...liveSteps],
+  };
+
+  const mergedInitial = mergeRetainedRevertedSteps(liveSteps, prevCache);
+  assert.equal(mergedInitial.length, 12);
+  assert.equal(mergedInitial.filter((s) => s.isReverted).length, 2);
+
+  const cursor = buildSqliteIncrementalCursor({
+    trajRes: { maxGenIdx: 12, trajectory: { metadata: {} } },
+    rawSteps,
+    generatorMeta: [],
+    extractedSteps: liveSteps,
+    mergedSteps: mergedInitial,
+    subagentRefs: [],
+    rpcSwarmMeta: null,
+  });
+  assert.ok(cursor, 'cursor builds cleanly when reverted steps sit strictly before the cut point');
+  assert.equal(cursor.stableRawIdx, liveSteps[7].stepIndex);
+  assert.equal(cursor.stableModelStepsCount, 10, 'prefix count includes both 2 historical reverted steps and 8 live prefix steps');
+
+  // Next incremental append: prev.steps.slice(0, stableModelStepsCount) ALREADY carries the 2 old reverted steps
+  const appendedLiveStep = makeLiveStep(10, 70, 1796000000000 + 10 * 5000);
+  const incCombined = mergedInitial
+    .slice(0, cursor.stableModelStepsCount)
+    .concat(liveSteps.slice(8), [appendedLiveStep]);
+  const incMerged = mergeRetainedRevertedSteps(incCombined, { ...prevCache, steps: mergedInitial });
+  assert.equal(incMerged.length, 13, 'incremental merge keeps exact step count without duplicating reverted steps');
+  assert.equal(incMerged.filter((s) => s.isReverted).length, 2, 'historical reverted step count stays exactly 2');
+
+  const nextCursor = buildSqliteIncrementalCursor({
+    trajRes: { incremental: true, maxGenIdx: 14, trajectory: { metadata: {} } },
+    rawSteps: [
+      ...rawSteps.filter((r) => r.idx > cursor.stableRawIdx),
+      { idx: 70, type: 'CORTEX_STEP_TYPE_PLANNER_RESPONSE', status: 'CORTEX_STEP_STATUS_DONE', metadata: { sourceTrajectoryStepInfo: { stepIndex: 70 } } },
+    ],
+    generatorMeta: [],
+    extractedSteps: incCombined,
+    mergedSteps: incMerged,
+    subagentRefs: [],
+    rpcSwarmMeta: null,
+    prevCursor: cursor,
+  });
+  assert.ok(nextCursor, 'incremental cursor advances cleanly across subsequent polls with frozen reverted prefix');
+  assert.equal(nextCursor.stableRawIdx, liveSteps[8].stepIndex);
+  assert.equal(nextCursor.stableModelStepsCount, 11);
+
+  // Fresh undo near the tail (reverted step at/after cut point) MUST bail out cleanly to null
+  const tailReverted = {
+    ...makeLiveStep(9, 64, 1796000000000 + 11 * 5000),
+    isReverted: true,
+  };
+  const unsafeCursor = buildSqliteIncrementalCursor({
+    trajRes: { maxGenIdx: 12, trajectory: { metadata: {} } },
+    rawSteps,
+    generatorMeta: [],
+    extractedSteps: liveSteps,
+    mergedSteps: [...liveSteps, tailReverted],
+    subagentRefs: [],
+    rpcSwarmMeta: null,
+  });
+  assert.equal(unsafeCursor, null, 'reverted step in/after tail disables incremental cursor until 3+ live steps follow it');
+
+  // Donor lookup must skip reverted steps
+  const donor = findLastExplicitDonorStep(
+    [
+      makeLiveStep(0, 10, 1000),
+      { ...makeLiveStep(1, 16, 2000), modelKey: 'MODEL_REVERTED', isReverted: true },
+    ],
+    2
+  );
+  assert.equal(donor?.modelKey, 'MODEL_PLACEHOLDER_M429');
+});
+
+test('reverted steps preserve accountName/billingChannel, context breakdown compaction anchor, multiplicity, and tail alignment', async () => {
+  const { buildSqliteIncrementalCursor } = await import('../backend/scanner/incremental-activity.mjs');
+  const {
+    attachStepAccountOwners,
+    mergeRetainedRevertedSteps,
+    preserveCachedContextTelemetry,
+  } = await import('../backend/scanner/trajectory-steps.mjs');
+
+  const nowMs = Date.now();
+  const baseLive = Array.from({ length: 10 }, (_, i) => ({
+    stepIndex: 10 + i * 6,
+    createdAtMs: nowMs - (10 - i) * 5000,
+    isComplete: true,
+    isCompactionStep: false,
+    isFailedAttemptStep: false,
+    turnIndex: Math.floor(i / 2) + 1,
+    modelKey: 'MODEL_PLACEHOLDER_M429',
+    modelSource: 'direct',
+    inputTokens: 1000 + i * 10,
+    cacheReadTokens: 2000,
+    outputTokens: 120,
+  }));
+
+  // 1. attachStepAccountOwners must never strip accountName or mis-stamp billingChannel on historical isReverted steps
+  const revertedOtherAcct = {
+    ...baseLive[0],
+    createdAtMs: nowMs - 60_000,
+    inputTokens: 777,
+    accountName: 'old-owner@example.com',
+    isReverted: true,
+  };
+  const revertedZeroTsSharedIdx = {
+    ...baseLive[1],
+    createdAtMs: 0,
+    inputTokens: 666,
+    accountName: 'other-owner@example.com',
+    isReverted: true,
+  };
+  const prevWithReverts = {
+    accountName: 'entry@example.com',
+    steps: [revertedOtherAcct, revertedZeroTsSharedIdx, ...baseLive.slice(0, 9)],
+  };
+  const incStepsInput = [revertedOtherAcct, revertedZeroTsSharedIdx, ...baseLive];
+  const owned = attachStepAccountOwners(
+    incStepsInput,
+    prevWithReverts,
+    'active@example.com',
+    'entry@example.com',
+    'gemini_api'
+  );
+  assert.equal(owned[0], revertedOtherAcct, 'reverted step with own accountName must pass through untouched');
+  assert.equal(owned[0].accountName, 'old-owner@example.com');
+  assert.equal(owned[0].billingChannel, undefined);
+  assert.equal(owned[1], revertedZeroTsSharedIdx, 'zero-timestamp reverted step sharing live stepIndex must not be mis-stamped');
+  assert.equal(owned[1].accountName, 'other-owner@example.com');
+  assert.equal(owned[1].billingChannel, undefined);
+  assert.equal(owned[owned.length - 1].accountName, 'active@example.com', 'new live tail step still receives active owner');
+  assert.equal(owned[owned.length - 1].billingChannel, 'gemini_api', 'new live tail step still receives active billingChannel');
+
+  // 2. preserveCachedContextTelemetry must ignore reverted compaction steps when computing lastCompIdx
+  const cachedBd = {
+    totalTokens: 5000,
+    userInputTokens: 3000,
+    toolResultsTokens: 0,
+    systemPromptTokens: 2000,
+  };
+  const preRevertLiveStep = { ...baseLive[0], inputTokens: 2000, cacheReadTokens: 3000 };
+  const revertedCompactionStep = {
+    ...baseLive[2],
+    isCompactionStep: true,
+    isReverted: true,
+  };
+  const laterLiveStep = { ...baseLive[4], inputTokens: 2500, cacheReadTokens: 3500 };
+  const preserved = preserveCachedContextTelemetry(
+    [preRevertLiveStep, revertedCompactionStep, laterLiveStep],
+    {
+      steps: [
+        { ...preRevertLiveStep, contextBreakdown: cachedBd },
+        revertedCompactionStep,
+        laterLiveStep,
+      ],
+    }
+  );
+  assert.deepEqual(
+    preserved.steps[0].contextBreakdown,
+    cachedBd,
+    'reverted compaction step must not move lastCompIdx past earlier live steps'
+  );
+
+  // 3. mergeRetainedRevertedSteps preserves count-based multiplicity & distinguishes metadata-distinct zero-timestamp reverts
+  const zeroTsRevA1 = {
+    stepIndex: 10,
+    createdAtMs: 0,
+    inputTokens: 500,
+    cacheReadTokens: 0,
+    outputTokens: 100,
+    modelKey: 'MODEL_A',
+    accountName: 'a@example.com',
+    isCompactionStep: false,
+    isImageGenStep: false,
+    isReverted: true,
+  };
+  const zeroTsRevA2 = { ...zeroTsRevA1 };
+  const zeroTsRevComp = { ...zeroTsRevA1, isCompactionStep: true };
+  const zeroTsRevImg = { ...zeroTsRevA1, isImageGenStep: true };
+  const zeroTsRevModelB = { ...zeroTsRevA1, modelKey: 'MODEL_B' };
+  const zeroTsRevAcctB = { ...zeroTsRevA1, accountName: 'b@example.com' };
+
+  const prevMulti = {
+    contextLimitTelemetry: true,
+    speedClearedTelemetry: true,
+    turnRailTelemetry: true,
+    contextGroupsTelemetry: 3,
+    anomalyTelemetry: 2,
+    imageGenTelemetry: 1,
+    steps: [
+      zeroTsRevA1,
+      zeroTsRevA2,
+      zeroTsRevComp,
+      zeroTsRevImg,
+      zeroTsRevModelB,
+      zeroTsRevAcctB,
+      baseLive[0],
+    ],
+  };
+
+  // Live carries only 1 exact reference (zeroTsRevA2) — must retain the second identical copy AND all 4 distinct siblings
+  const mergedWithOneRef = mergeRetainedRevertedSteps([zeroTsRevA2, baseLive[0]], prevMulti);
+  assert.equal(mergedWithOneRef.filter((s) => s.isReverted).length, 6);
+
+  // Live carries 1 cloned copy of zeroTsRevA1 — must still retain the second identical copy (total 6 reverted)
+  const mergedWithOneClone = mergeRetainedRevertedSteps([{ ...zeroTsRevA1 }, baseLive[0]], prevMulti);
+  assert.equal(mergedWithOneClone.filter((s) => s.isReverted).length, 6);
+
+  // Live carries all 6 reverted steps (cloned) — must NOT duplicate any of them (stays 6)
+  const mergedWithAllClones = mergeRetainedRevertedSteps(
+    prevMulti.steps.map((s) => ({ ...s })),
+    prevMulti
+  );
+  assert.equal(mergedWithAllClones.filter((s) => s.isReverted).length, 6);
+
+  // 4. buildSqliteIncrementalCursor verifies element-by-element tail identity alignment (not just length equality)
+  const rawSteps = Array.from({ length: 72 }, (_, idx) => ({
+    idx,
+    type: idx % 8 === 0 ? 'CORTEX_STEP_TYPE_USER_INPUT' : 'CORTEX_STEP_TYPE_PLANNER_RESPONSE',
+    status: 'CORTEX_STEP_STATUS_DONE',
+    metadata: { sourceTrajectoryStepInfo: { stepIndex: idx } },
+  }));
+  const alignedMerged = [revertedOtherAcct, ...baseLive];
+  const validCursor = buildSqliteIncrementalCursor({
+    trajRes: { maxGenIdx: 12, trajectory: { metadata: {} } },
+    rawSteps,
+    generatorMeta: [],
+    extractedSteps: baseLive,
+    mergedSteps: alignedMerged,
+    subagentRefs: [],
+    rpcSwarmMeta: null,
+  });
+  assert.ok(validCursor, 'aligned tail builds incremental cursor cleanly');
+
+  // Same tail length, but last step has mismatched stepIndex -> must return null
+  const badStepIdxMerged = alignedMerged.map((s, i) =>
+    i === alignedMerged.length - 1 ? { ...s, stepIndex: s.stepIndex + 1 } : s
+  );
+  assert.equal(
+    buildSqliteIncrementalCursor({
+      trajRes: { maxGenIdx: 12, trajectory: { metadata: {} } },
+      rawSteps,
+      generatorMeta: [],
+      extractedSteps: baseLive,
+      mergedSteps: badStepIdxMerged,
+      subagentRefs: [],
+      rpcSwarmMeta: null,
+    }),
+    null,
+    'mismatched tail stepIndex must reject incremental cursor'
+  );
+
+  // Same tail length, but last step has mismatched createdAtMs -> must return null
+  const badTsMerged = alignedMerged.map((s, i) =>
+    i === alignedMerged.length - 1 ? { ...s, createdAtMs: s.createdAtMs + 500 } : s
+  );
+  assert.equal(
+    buildSqliteIncrementalCursor({
+      trajRes: { maxGenIdx: 12, trajectory: { metadata: {} } },
+      rawSteps,
+      generatorMeta: [],
+      extractedSteps: baseLive,
+      mergedSteps: badTsMerged,
+      subagentRefs: [],
+      rpcSwarmMeta: null,
+    }),
+    null,
+    'mismatched tail createdAtMs must reject incremental cursor'
+  );
 });
 
 function createForkTestSummaryDb(agDir, rows) {
@@ -2436,4 +2774,740 @@ test('signature-matched poisoned SQLite ledger entry for standalone /fork self-h
   assert.equal(Boolean(persistedAfterPoll2.meta?.isSubagent), false);
   assert.equal(persistedAfterPoll2.meta?.parentConversationId, undefined);
   assert.equal(persistedAfterPoll2.meta?.rootConversationId, undefined);
+});
+
+test('Local side question without conversation_summaries row detects SQLite running state, ignores cloned running parent steps, and drops cleanly on completion', async (t) => {
+  const sqliteMod =
+    typeof process.getBuiltinModule === 'function' ? process.getBuiltinModule('node:sqlite') : null;
+  if (!sqliteMod?.DatabaseSync) {
+    t.skip('node:sqlite DatabaseSync unavailable');
+    return;
+  }
+  const { DatabaseSync } = sqliteMod;
+  const tempRoot = mkdtempSync(join(tmpdir(), 'agy-sq-live-running-'));
+  t.after(() => rmSync(tempRoot, { recursive: true, force: true }));
+
+  const agDir = join(tempRoot, 'antigravity');
+  const convDir = join(agDir, 'conversations');
+  const sidecarDataDir = join(tempRoot, 'sidecar-data');
+  mkdirSync(convDir, { recursive: true });
+  mkdirSync(sidecarDataDir, { recursive: true });
+
+  const mainCid = '10101010-1111-4111-8111-111111111111';
+  const sqCid = '20202020-2222-4222-8222-222222222222';
+  const nowSec = Math.floor(Date.now() / 1000);
+  const nowIso = new Date(nowSec * 1000).toISOString();
+
+  // 1. Create conversation_summaries.db with ONLY mainCid (IDLE) + sideQuestion annotation + conversation_parents link
+  const sumDb = new DatabaseSync(join(agDir, 'conversation_summaries.db'));
+  sumDb.exec(`
+    PRAGMA journal_mode = WAL;
+    CREATE TABLE conversation_summaries (
+      conversation_id TEXT PRIMARY KEY,
+      title TEXT,
+      status TEXT,
+      parent_conversation_id TEXT,
+      agent_name TEXT,
+      not_fully_idle INTEGER,
+      killed INTEGER,
+      step_count INTEGER,
+      last_modified_time TEXT,
+      workspace_uris TEXT,
+      raw_summary BLOB,
+      app_data_dir TEXT
+    );
+    CREATE TABLE conversation_parents (
+      conversation_id TEXT PRIMARY KEY,
+      parent_id TEXT
+    );
+  `);
+  const mainSummaryBlob = encodeSummaryBlob({
+    title: 'Main Idle Session',
+    stepCount: 2,
+    lastModSec: nowSec - 60,
+    statusInt: 1,
+    sideQuestionIds: [sqCid],
+    sideQuestionTitles: { [sqCid]: 'Number 1 Meaning' },
+  });
+  sumDb
+    .prepare(
+      `INSERT INTO conversation_summaries VALUES (?, ?, 'CASCADE_RUN_STATUS_IDLE', '', '', 0, 0, 2, ?, '["file:///repo"]', ?, 'antigravity')`
+    )
+    .run(mainCid, 'Main Idle Session', nowIso, mainSummaryBlob);
+  sumDb.prepare(`INSERT INTO conversation_parents VALUES (?, ?)`).run(sqCid, mainCid);
+  sumDb.close();
+
+  const createTrajectoryDb = (filePath, { cid, trajectoryType, steps, gens = [] }) => {
+    const db = new DatabaseSync(filePath);
+    db.exec(`
+      PRAGMA journal_mode = WAL;
+      CREATE TABLE trajectory_meta (trajectory_id TEXT, cascade_id TEXT, trajectory_type INTEGER, source INTEGER);
+      CREATE TABLE steps (idx INTEGER PRIMARY KEY, step_type INTEGER, status INTEGER, metadata BLOB, step_payload BLOB, task_details BLOB);
+      CREATE TABLE gen_metadata (idx INTEGER PRIMARY KEY, data BLOB);
+    `);
+    db.prepare(`INSERT INTO trajectory_meta VALUES (?, ?, ?, 1)`).run(cid, cid, trajectoryType);
+    const insStep = db.prepare(`INSERT INTO steps VALUES (?, ?, ?, ?, ?, NULL)`);
+    for (const s of steps) {
+      insStep.run(s.idx, s.stepType, s.status, s.meta, s.payload || null);
+    }
+    const insGen = db.prepare(`INSERT INTO gen_metadata VALUES (?, ?)`);
+    for (const g of gens) {
+      insGen.run(g.idx, g.data);
+    }
+    db.close();
+  };
+
+  createTrajectoryDb(join(convDir, `${mainCid}.db`), {
+    cid: mainCid,
+    trajectoryType: 4,
+    steps: [
+      {
+        idx: 0,
+        stepType: 14,
+        status: 3,
+        meta: encodeStepMeta({ createdSec: nowSec - 90, stepIndex: 0, originCascadeId: mainCid }),
+        payload: encodeUserInputPayload('Main prompt'),
+      },
+      {
+        idx: 1,
+        stepType: 15,
+        status: 3,
+        meta: encodeStepMeta({
+          createdSec: nowSec - 88,
+          finishedSec: nowSec - 85,
+          stepIndex: 1,
+          originCascadeId: mainCid,
+          modelEnumInt: 535,
+          inputTokens: 1200,
+          outputTokens: 200,
+        }),
+        payload: encodePlannerResponsePayload('Main answer'),
+      },
+    ],
+    gens: [
+      {
+        idx: 0,
+        data: encodeGenMeta({
+          stepIndex: 1,
+          cascadeId: mainCid,
+          responseModel: 'gemini-4-neon',
+          modelDisplayName: 'Gemini Neon',
+        }),
+      },
+    ],
+  });
+
+  const sqDbPath = join(convDir, `${sqCid}.db`);
+  // Phase A: Cloned parent step in status=RUNNING (2) with NO own steps -> must be 'idle'
+  createTrajectoryDb(sqDbPath, {
+    cid: sqCid,
+    trajectoryType: 22,
+    steps: [
+      {
+        idx: 0,
+        stepType: 15,
+        status: 2,
+        meta: encodeStepMeta({ createdSec: nowSec - 10, stepIndex: 0, originCascadeId: mainCid }),
+        payload: encodePlannerResponsePayload('Cloned running parent step'),
+      },
+    ],
+  });
+  assert.equal(
+    readLocalSqliteSideQuestionRunningState(sqDbPath, { cascadeId: sqCid }).state,
+    'idle',
+    'cloned parent step in RUNNING status must never mark side question running'
+  );
+
+  // Phase B: Own USER_INPUT (DONE) written -> pending_user_input -> full telemetry poll surfaces runningConversations
+  const sqDb1 = new DatabaseSync(sqDbPath);
+  sqDb1
+    .prepare(`INSERT INTO steps VALUES (1, 14, 3, ?, ?, NULL)`)
+    .run(
+      encodeStepMeta({ createdSec: nowSec - 1, stepIndex: 1, originCascadeId: sqCid }),
+      encodeUserInputPayload('1')
+    );
+  sqDb1.close();
+  assert.equal(
+    readLocalSqliteSideQuestionRunningState(sqDbPath, { cascadeId: sqCid }).state,
+    'pending_user_input'
+  );
+
+  const builderUrl = new URL('../backend/telemetry/service.mjs', import.meta.url).href;
+  const runTelemetryPoll = async () => {
+    const { stdout } = await promisify(execFile)(
+      process.execPath,
+      [
+        '--input-type=module',
+        '-e',
+        `const { buildTelemetryPayload } = await import(${JSON.stringify(builderUrl)});
+         const res = await buildTelemetryPayload(${JSON.stringify(mainCid)}, false, { range: 'all' });
+         process.stdout.write(JSON.stringify(res));`,
+      ],
+      {
+        env: {
+          ...process.env,
+          ANTIGRAVITY_GEMINI_DIR: tempRoot,
+          ANTIGRAVITY_APP_DATA_DIR: '',
+          USAGE_MONITOR_APP_DATA_DIR: '',
+          ANTIGRAVITY_EXECUTABLE_DATA_DIR: '',
+          USAGE_MONITOR_DATA_DIR: sidecarDataDir,
+          ANTIGRAVITY_LS_ADDRESS: 'test.invalid',
+        },
+        encoding: 'utf8',
+        maxBuffer: 16 * 1024 * 1024,
+      }
+    );
+    return JSON.parse(stdout);
+  };
+
+  const pollPending = await runTelemetryPoll();
+  assert.equal(pollPending.runningConversations.length, 1);
+  assert.equal(pollPending.runningConversations[0].cascadeId, mainCid);
+  assert.equal(pollPending.runningConversations[0].isMainRunning, false);
+  assert.equal(pollPending.runningConversations[0].runningSubagentCount, 1);
+  assert.equal(pollPending.runningConversations[0].runningSideQuestionCount, 1);
+  assert.equal(
+    pollPending.runningConversations[0].mainActivity?.actionKey,
+    'running_side_question'
+  );
+  assert.equal(pollPending.runningConversations[0].subagents?.[0]?.isRunning, true);
+  assert.equal(pollPending.runningConversations[0].subagents?.[0]?.isSideQuestion, true);
+
+  // Phase C: Own PLANNER_RESPONSE in GENERATING (8) -> active
+  const sqDb2 = new DatabaseSync(sqDbPath);
+  sqDb2
+    .prepare(`INSERT INTO steps VALUES (2, 15, 8, ?, ?, NULL)`)
+    .run(
+      encodeStepMeta({ createdSec: nowSec, stepIndex: 2, originCascadeId: sqCid }),
+      encodePlannerResponsePayload('')
+    );
+  sqDb2.close();
+  assert.equal(readLocalSqliteSideQuestionRunningState(sqDbPath, { cascadeId: sqCid }).state, 'active');
+
+  const pollGenerating = await runTelemetryPoll();
+  assert.equal(pollGenerating.runningConversations.length, 1);
+  assert.equal(pollGenerating.runningConversations[0].runningSideQuestionCount, 1);
+  assert.equal(
+    pollGenerating.runningConversations[0].subagents?.[0]?.liveActivity?.actionKey,
+    'waiting_response'
+  );
+
+  // Phase D: Own PLANNER_RESPONSE finishes (DONE=3) -> idle, runningConversations empties, billable step recorded
+  const sqDb3 = new DatabaseSync(sqDbPath);
+  sqDb3
+    .prepare(`UPDATE steps SET status = 3, metadata = ?, step_payload = ? WHERE idx = 2`)
+    .run(
+      encodeStepMeta({
+        createdSec: nowSec,
+        finishedSec: nowSec + 2,
+        stepIndex: 2,
+        originCascadeId: sqCid,
+        modelEnumInt: 535,
+        inputTokens: 900,
+        outputTokens: 120,
+      }),
+      encodePlannerResponsePayload('Done answer')
+    );
+  sqDb3
+    .prepare(`INSERT INTO gen_metadata VALUES (0, ?)`)
+    .run(
+      encodeGenMeta({
+        stepIndex: 2,
+        cascadeId: sqCid,
+        responseModel: 'gemini-4-neon',
+        modelDisplayName: 'Gemini Neon',
+      })
+    );
+  sqDb3.close();
+  assert.equal(readLocalSqliteSideQuestionRunningState(sqDbPath, { cascadeId: sqCid }).state, 'idle');
+
+  const pollDone = await runTelemetryPoll();
+  assert.equal(pollDone.runningConversations.length, 0);
+  const sideAgent = (pollDone.activeConversation?.agents || []).find((a) => a.isSideQuestion);
+  assert.ok(sideAgent, 'completed side question must remain attached to parent family');
+  assert.equal(sideAgent.stepCount, 1);
+  assert.equal(sideAgent.inputTokens, 900);
+});
+
+test('probeLocalRunningLiveTailSteps handles rapid bursts, small-session growth, undo shrink, cloud skips, and bounded unsupported endpoint eviction without false poisoning', async () => {
+  clearLocalLiveTailState();
+  const baseMs = Date.parse('2026-12-26T10:00:00.000Z');
+  const ep = { baseUrl: 'http://127.0.0.1:43101', addr: '127.0.0.1:43101' };
+
+  // 1. Small running session (baseStepCount=12, stepOffset=8) advancing rapidly by 12 steps WITHOUT explicit indices
+  //    must NOT be dropped or cooled down as an offset violation
+  const smallConv = {
+    cascadeId: 'small-growth-1',
+    status: 'CASCADE_RUN_STATUS_RUNNING',
+    rawStepCount: 12,
+    inSummaries: true,
+    appSource: 'desktop',
+  };
+  let smallCalls = 0;
+  const smallBurst = Array.from({ length: 12 }, (_, i) => ({
+    type: 'CORTEX_STEP_TYPE_PLANNER_RESPONSE',
+    status: i === 11 ? 'CORTEX_STEP_STATUS_GENERATING' : 'CORTEX_STEP_STATUS_DONE',
+    metadata: { createdAt: '2026-12-26T10:00:00.000Z' },
+  }));
+  const smallRes1 = await probeLocalRunningLiveTailSteps({
+    rawConversations: [smallConv],
+    lsEndpoint: ep,
+    nowMs: baseMs,
+    callLsRpcFn: async () => {
+      smallCalls += 1;
+      return { steps: smallBurst };
+    },
+  });
+  assert.equal(smallRes1.get('small-growth-1')?.length, 12, 'small session growth without explicit stepIndex must be accepted');
+  assert.equal(smallRes1.get('small-growth-1')?.[0]?.stepIndex, 8);
+  assert.equal(smallRes1.get('small-growth-1')?.[11]?.stepIndex, 19);
+  const smallRes2 = await probeLocalRunningLiveTailSteps({
+    rawConversations: [smallConv],
+    lsEndpoint: ep,
+    nowMs: baseMs + 1000,
+    callLsRpcFn: async () => {
+      smallCalls += 1;
+      return { steps: smallBurst };
+    },
+  });
+  assert.equal(smallCalls, 2, 'small session must not enter 30s cooldown');
+  assert.equal(smallRes2.get('small-growth-1')?.length, 12);
+
+  // 2. Rapid parallel tool burst (>64 steps) WITHOUT explicit indices skips & short-cools ONLY that conversation,
+  //    never permanently disabling the endpoint for sibling conversations
+  const burstConv = {
+    cascadeId: 'burst-conv-1',
+    status: 'CASCADE_RUN_STATUS_RUNNING',
+    rawStepCount: 40,
+    inSummaries: true,
+    appSource: 'desktop',
+  };
+  const siblingConv = {
+    cascadeId: 'healthy-sibling-1',
+    status: 'CASCADE_RUN_STATUS_RUNNING',
+    rawStepCount: 40,
+    inSummaries: true,
+    appSource: 'desktop',
+  };
+  const oversizedUnindexed = Array.from({ length: 70 }, () => ({
+    type: 'CORTEX_STEP_TYPE_GENERIC',
+    status: 'CORTEX_STEP_STATUS_DONE',
+  }));
+  const burstRes = await probeLocalRunningLiveTailSteps({
+    rawConversations: [burstConv],
+    lsEndpoint: ep,
+    nowMs: baseMs,
+    callLsRpcFn: async () => ({ steps: oversizedUnindexed }),
+  });
+  assert.equal(burstRes.size, 0, 'oversized unindexed burst skips without emitting guessed indices');
+  let siblingCalls = 0;
+  let burstRetryCalls = 0;
+  await probeLocalRunningLiveTailSteps({
+    rawConversations: [burstConv, siblingConv],
+    lsEndpoint: ep,
+    nowMs: baseMs + 2_000,
+    callLsRpcFn: async (_m, body) => {
+      if (body.cascadeId === 'healthy-sibling-1') siblingCalls += 1;
+      if (body.cascadeId === 'burst-conv-1') burstRetryCalls += 1;
+      return { steps: [] };
+    },
+  });
+  assert.equal(siblingCalls, 1, 'oversized burst must NOT poison endpoint for sibling sessions');
+  assert.equal(burstRetryCalls, 0, 'burst session stays on short cooldown at +2s');
+  await probeLocalRunningLiveTailSteps({
+    rawConversations: [burstConv],
+    lsEndpoint: ep,
+    nowMs: baseMs + 7_000,
+    callLsRpcFn: async () => {
+      burstRetryCalls += 1;
+      return { steps: [] };
+    },
+  });
+  assert.equal(burstRetryCalls, 1, 'burst session recovers after short cooldown (<30s)');
+
+  // 3. Per-conversation Undo/Revert step shrink (explicit idx < stepOffset - 1 with length < baseStepCount)
+  //    must NOT poison the endpoint
+  const revertConv = {
+    cascadeId: 'revert-conv-1',
+    status: 'CASCADE_RUN_STATUS_RUNNING',
+    rawStepCount: 50,
+    inSummaries: true,
+    appSource: 'desktop',
+  };
+  const revertedSteps = Array.from({ length: 10 }, (_, idx) => ({
+    type: 'CORTEX_STEP_TYPE_GENERIC',
+    status: 'CORTEX_STEP_STATUS_DONE',
+    metadata: { sourceTrajectoryStepInfo: { cascadeId: 'revert-conv-1', stepIndex: idx } },
+  }));
+  const revertRes = await probeLocalRunningLiveTailSteps({
+    rawConversations: [revertConv],
+    lsEndpoint: ep,
+    nowMs: baseMs + 10_000,
+    callLsRpcFn: async () => ({ steps: revertedSteps }),
+  });
+  assert.equal(revertRes.size, 0);
+  await probeLocalRunningLiveTailSteps({
+    rawConversations: [siblingConv],
+    lsEndpoint: ep,
+    nowMs: baseMs + 11_000,
+    callLsRpcFn: async () => {
+      siblingCalls += 1;
+      return { steps: [] };
+    },
+  });
+  assert.equal(siblingCalls, 2, 'undo/revert shrink must NOT poison endpoint');
+
+  // 4. Cloud conversations (conv.isCloud or conv.appSource === 'cloud') are always skipped
+  const probedCloudCheck = [];
+  await probeLocalRunningLiveTailSteps({
+    rawConversations: [
+      { cascadeId: 'cloud-flag-1', status: 'CASCADE_RUN_STATUS_RUNNING', isCloud: true, rawStepCount: 10, inSummaries: true },
+      { cascadeId: 'cloud-source-1', status: 'CASCADE_RUN_STATUS_RUNNING', appSource: 'cloud', rawStepCount: 10, inSummaries: true },
+      { cascadeId: 'local-desktop-1', status: 'CASCADE_RUN_STATUS_RUNNING', appSource: 'desktop', rawStepCount: 10, inSummaries: true },
+    ],
+    lsEndpoint: ep,
+    nowMs: baseMs + 12_000,
+    callLsRpcFn: async (_m, body) => {
+      probedCloudCheck.push(body.cascadeId);
+      return { steps: [] };
+    },
+  });
+  assert.deepEqual(probedCloudCheck, ['local-desktop-1'], 'running cloud conversations must be skipped');
+
+  // 5. Unsupported endpoint circuit-breaker Set is bounded to 32 entries with FIFO eviction
+  clearLocalLiveTailState();
+  const makeIgnoredSteps = () =>
+    Array.from({ length: 20 }, (_, idx) => ({
+      type: 'CORTEX_STEP_TYPE_GENERIC',
+      status: 'CORTEX_STEP_STATUS_DONE',
+      metadata: { sourceTrajectoryStepInfo: { cascadeId: 'ep-test-conv', stepIndex: idx } },
+    }));
+  const epConv = [{ cascadeId: 'ep-test-conv', status: 'CASCADE_RUN_STATUS_RUNNING', rawStepCount: 20, inSummaries: true }];
+  for (let i = 0; i < 33; i += 1) {
+    await probeLocalRunningLiveTailSteps({
+      rawConversations: epConv,
+      lsEndpoint: { baseUrl: `http://127.0.0.1:${45000 + i}`, addr: `127.0.0.1:${45000 + i}` },
+      nowMs: baseMs + i,
+      callLsRpcFn: async () => ({ steps: makeIgnoredSteps() }),
+    });
+  }
+  let evictedEndpointProbed = 0;
+  let recentEndpointProbed = 0;
+  await probeLocalRunningLiveTailSteps({
+    rawConversations: epConv,
+    lsEndpoint: { baseUrl: 'http://127.0.0.1:45000', addr: '127.0.0.1:45000' },
+    nowMs: baseMs + 100,
+    callLsRpcFn: async () => {
+      evictedEndpointProbed += 1;
+      return { steps: [] };
+    },
+  });
+  await probeLocalRunningLiveTailSteps({
+    rawConversations: epConv,
+    lsEndpoint: { baseUrl: 'http://127.0.0.1:45032', addr: '127.0.0.1:45032' },
+    nowMs: baseMs + 101,
+    callLsRpcFn: async () => {
+      recentEndpointProbed += 1;
+      return { steps: [] };
+    },
+  });
+  assert.equal(evictedEndpointProbed, 1, 'oldest unsupported endpoint #0 must be FIFO-evicted once set exceeds 32');
+  assert.equal(recentEndpointProbed, 0, 'most recent unsupported endpoint #32 remains blocked');
+  clearLocalLiveTailState();
+});
+
+test('local VS Code lsEndpoint is forwarded to rpcInvoker 4th arg and enumerateAndSyncConversations probes the VS Code LS server', async (t) => {
+  clearLocalLiveTailState();
+  const vsEndpoint = {
+    id: 'remote:vscode-local-http-49123',
+    isRemote: true,
+    isLocalVsCode: true,
+    origin: 'http://127.0.0.1:49123',
+    baseUrl: 'http://127.0.0.1:49123',
+    csrfToken: 'vsc-csrf',
+  };
+  let forwardedEndpoint = undefined;
+  await probeLocalRunningLiveTailSteps({
+    rawConversations: [
+      { cascadeId: 'vsc-live-1', status: 'CASCADE_RUN_STATUS_RUNNING', rawStepCount: 8, inSummaries: true },
+    ],
+    lsEndpoint: vsEndpoint,
+    callLsRpcFn: async (_method, _body, _timeoutMs, epArg) => {
+      forwardedEndpoint = epArg;
+      return { steps: [] };
+    },
+  });
+  assert.strictEqual(forwardedEndpoint, vsEndpoint, 'probeLocalRunningLiveTailSteps must pass lsEndpoint as 4th arg to rpcInvoker');
+
+  // End-to-end check: enumerateAndSyncConversations with local VS Code endpoint probes VS Code LS HTTP server even when Desktop LS is test.invalid
+  const tempRoot = mkdtempSync(join(tmpdir(), 'agy-vscode-live-tail-'));
+  t.after(() => rmSync(tempRoot, { recursive: true, force: true }));
+  const vscCid = '99999999-1111-4111-8111-111111111111';
+  const rpcHits = [];
+  const vscServer = http.createServer((req, res) => {
+    let raw = '';
+    req.on('data', (chunk) => {
+      raw += chunk;
+    });
+    req.on('end', () => {
+      const method = req.url.split('/').pop();
+      const body = raw ? JSON.parse(raw) : {};
+      rpcHits.push({ method, body, csrf: req.headers['x-codeium-csrf-token'] });
+      res.setHeader('Content-Type', 'application/json');
+      if (method === 'GetCascadeTrajectorySteps') {
+        res.end(
+          JSON.stringify({
+            steps: [
+              {
+                type: 'CORTEX_STEP_TYPE_PLANNER_RESPONSE',
+                status: 'CORTEX_STEP_STATUS_GENERATING',
+                metadata: {
+                  createdAt: new Date().toISOString(),
+                  sourceTrajectoryStepInfo: { cascadeId: vscCid, stepIndex: 1 },
+                },
+                plannerResponse: { thinking: 'Streaming from VS Code local LS' },
+              },
+            ],
+          })
+        );
+        return;
+      }
+      if (method === 'GetCascadeTrajectory') {
+        res.end(
+          JSON.stringify({
+            numTotalSteps: 1,
+            trajectory: {
+              steps: [
+                {
+                  type: 'CORTEX_STEP_TYPE_USER_INPUT',
+                  status: 'CORTEX_STEP_STATUS_DONE',
+                  metadata: {
+                    createdAt: new Date().toISOString(),
+                    sourceTrajectoryStepInfo: { cascadeId: vscCid, stepIndex: 0 },
+                  },
+                },
+              ],
+            },
+          })
+        );
+        return;
+      }
+      res.end(JSON.stringify({}));
+    });
+  });
+  await new Promise((resolve) => vscServer.listen(0, '127.0.0.1', resolve));
+  t.after(() => new Promise((resolve) => vscServer.close(resolve)));
+  const vscPort = vscServer.address().port;
+
+  const scannerUrl = new URL('../backend/scanner/scan-conversations.mjs', import.meta.url).href;
+  const endpointsUrl = new URL('../backend/upstream/endpoints.mjs', import.meta.url).href;
+  const script = `
+    import { enumerateAndSyncConversations } from ${JSON.stringify(scannerUrl)};
+    import { registerRemoteEndpoint } from ${JSON.stringify(endpointsUrl)};
+    const ep = registerRemoteEndpoint({
+      id: 'remote:vscode-local-http-${vscPort}',
+      origin: 'http://127.0.0.1:${vscPort}',
+      baseUrl: 'http://127.0.0.1:${vscPort}',
+      csrfToken: 'vsc-token-e2e',
+      label: 'VS Code',
+      isLocalVsCode: true,
+      tier1Verified: true,
+      tier1Only: true,
+    });
+    const out = await enumerateAndSyncConversations({
+      summariesObj: {
+        ${JSON.stringify(vscCid)}: {
+          summary: 'VS Code Live Task',
+          status: 'CASCADE_RUN_STATUS_RUNNING',
+          stepCount: 1,
+          lastModifiedTime: new Date().toISOString(),
+        },
+      },
+      summariesAvailable: true,
+      requestedConvId: ${JSON.stringify(vscCid)},
+      endpoint: ep,
+    });
+    process.stdout.write(JSON.stringify(out.conversations[0]?.liveActivity || null));
+  `;
+  const { stdout } = await promisify(execFile)(process.execPath, ['--input-type=module', '-e', script], {
+    env: {
+      ...process.env,
+      ANTIGRAVITY_GEMINI_DIR: tempRoot,
+      ANTIGRAVITY_APP_DATA_DIR: '',
+      USAGE_MONITOR_APP_DATA_DIR: '',
+      ANTIGRAVITY_EXECUTABLE_DATA_DIR: '',
+      USAGE_MONITOR_DATA_DIR: join(tempRoot, 'sidecar-data'),
+      ANTIGRAVITY_LS_ADDRESS: 'test.invalid',
+      ANTIGRAVITY_CSRF_TOKEN: 'desktop-unused',
+    },
+    encoding: 'utf8',
+    maxBuffer: 4 * 1024 * 1024,
+  });
+  const liveActivity = JSON.parse(stdout);
+  assert.equal(liveActivity?.actionKey, 'thinking');
+  assert.equal(liveActivity?.detail, 'Streaming from VS Code local LS');
+  const tailHit = rpcHits.find((h) => h.method === 'GetCascadeTrajectorySteps');
+  assert.ok(tailHit, 'local VS Code endpoint must call GetCascadeTrajectorySteps on its own LS server');
+  assert.equal(tailHit.body.cascadeId, vscCid);
+  assert.equal(tailHit.csrf, 'vsc-token-e2e');
+});
+
+test('side-question grace alignment prevents 16s slow-TTFT flicker, demotes canceled SQLite-inferred sessions before 90s, and marks cacheDirty on wasRunning clear', async () => {
+  clearLocalLiveTailState();
+  const baseMs = Date.parse('2026-12-26T12:00:00.000Z');
+  const lsEndpoint = { baseUrl: 'http://127.0.0.1:43200', addr: '127.0.0.1:43200' };
+  const mainId = 'aaaa1111-1111-4111-8111-111111111111';
+  const sqId = 'bbbb2222-2222-4222-8222-222222222222';
+  const mainConv = {
+    cascadeId: mainId,
+    title: 'Main',
+    status: 'IDLE',
+    rawStepCount: 10,
+    stepCount: 5,
+    lastModifiedMs: baseMs - 60_000,
+    inSummaries: true,
+  };
+
+  const makeArgs = ({ sqConv, entries, cacheWriteState, persistCalls, localSummaryByLower = new Map(), steps }) => ({
+    rawConversations: [mainConv, sqConv],
+    getEntry: (id) => entries.get(id) || null,
+    setEntry: (id, val) => entries.set(id, val),
+    isRemote: false,
+    buildConvSig: () => 'sig-sq-align',
+    activeLiveActivityMemo: new Map(),
+    canonicalIdByLower: new Map([[mainId, mainId], [sqId, sqId]]),
+    diskScan: { brainCascadeIdsByDir: new Map() },
+    sliceYielder: { maybeYield: () => null },
+    snapshotDeferredCascadeIds: () => [],
+    cacheWriteState,
+    persistCacheIfNeeded: (opts) => persistCalls.push(opts),
+    byId: new Map([[mainId, mainConv], [sqId, sqConv]]),
+    deferredCidSet: new Set(),
+    endpoint: null,
+    getHydratedEntry: () => null,
+    getPollSwarmManifest: () => null,
+    localSummaryByLower,
+    reqLower: mainId,
+    requestedConvId: mainId,
+    hiddenArchivedIds: new Set(),
+    nowMs: baseMs,
+    lsEndpoint,
+    callLsRpcFn: async () => ({ steps }),
+  });
+
+  // 1. Slow-TTFT reasoning model at 25s (>15s old, <=45s grace): RPC-promoted side question does NOT flicker IDLE
+  const sqSlowTtft = {
+    cascadeId: sqId,
+    title: 'Slow Reasoning Side Q',
+    status: 'IDLE',
+    isSubagent: true,
+    isSideQuestion: true,
+    parentConversationId: mainId,
+    rootConversationId: mainId,
+    rawStepCount: 5,
+    stepCount: 1,
+    lastModifiedMs: baseMs - 25_000,
+    inSummaries: false,
+  };
+  const entries1 = new Map([[sqId, { rawStepCount: 5, steps: [], isSideQuestion: true }]]);
+  await finalizeScannerConversations(
+    makeArgs({
+      sqConv: sqSlowTtft,
+      entries: entries1,
+      cacheWriteState: { cacheDirty: false },
+      persistCalls: [],
+      steps: [
+        {
+          type: 'CORTEX_STEP_TYPE_USER_INPUT',
+          status: 'CORTEX_STEP_STATUS_DONE',
+          metadata: {
+            createdAt: new Date(baseMs - 25_000).toISOString(),
+            sourceTrajectoryStepInfo: { cascadeId: sqId, stepIndex: 5 },
+          },
+        },
+      ],
+    })
+  );
+  assert.equal(sqSlowTtft.status, 'CASCADE_RUN_STATUS_RUNNING', '25s slow-TTFT side question must not flicker IDLE at 16s');
+  assert.equal(isRpcPromotedSideQuestion(sqId, baseMs), true, 'rpcPromotedSideQuestionMap stays consistent while pending');
+
+  // 2. Canceled SQLite-inferred side question aged past live-tail grace (50s, well before 90s) with no generating step
+  //    demotes cleanly, suppresses stale SQLite signature, clears wasRunning, and persists cacheDirty
+  const sqCanceledAged = {
+    ...sqSlowTtft,
+    dbPath: '/fake/sq-canceled.db',
+    diskFileSig: '1700010:200|1700010:64',
+    status: 'CASCADE_RUN_STATUS_RUNNING',
+    sideQuestionInferredRunning: true,
+    sideQuestionInferredStepIdx: 5,
+    liveActivity: { phase: 'thinking', actionKey: 'thinking', signature: 'stale-1' },
+  };
+  const entries2 = new Map([[sqId, { rawStepCount: 6, steps: [], isSideQuestion: true, wasRunning: true }]]);
+  const cacheWriteState2 = { cacheDirty: false };
+  const persistCalls2 = [];
+  await finalizeScannerConversations(
+    makeArgs({
+      sqConv: sqCanceledAged,
+      entries: entries2,
+      cacheWriteState: cacheWriteState2,
+      persistCalls: persistCalls2,
+      steps: [
+        {
+          type: 'CORTEX_STEP_TYPE_USER_INPUT',
+          status: 'CORTEX_STEP_STATUS_DONE',
+          metadata: {
+            createdAt: new Date(baseMs - 50_000).toISOString(),
+            sourceTrajectoryStepInfo: { cascadeId: sqId, stepIndex: 5 },
+          },
+        },
+      ],
+    })
+  );
+  assert.equal(sqCanceledAged.status, 'IDLE', 'canceled side question without generating step demotes at 50s instead of sticking 90s');
+  assert.equal(sqCanceledAged.liveActivity, null);
+  assert.equal(isRpcPromotedSideQuestion(sqId, baseMs), false, 'expired pending clears rpcPromotedSideQuestionMap');
+  assert.equal(isSideQuestionSqlProbeSuppressed(sqId, '/fake/sq-canceled.db', '1700010:200|1700010:64', 5), true);
+  assert.equal(entries2.get(sqId)?.wasRunning, false);
+  assert.equal(persistCalls2.length, 1, 'terminal demotion clearing wasRunning must trigger cache persistence');
+  assert.equal(persistCalls2[0]?.hasRunningSessions, false);
+  assert.equal(cacheWriteState2.cacheDirty, false, 'cacheDirty resets cleanly after flush');
+
+  // 3. Canceled SQLite-inferred side question with authoritative IDLE summary demotes immediately even at 5s
+  clearLocalLiveTailState();
+  const sqSummaryIdle = {
+    ...sqSlowTtft,
+    dbPath: '/fake/sq-summary-idle.db',
+    diskFileSig: '1700020:200|1700020:64',
+    status: 'CASCADE_RUN_STATUS_RUNNING',
+    sideQuestionInferredRunning: true,
+    sideQuestionInferredStepIdx: 5,
+    liveActivity: { phase: 'thinking', actionKey: 'thinking', signature: 'stale-2' },
+  };
+  const entries3 = new Map([[sqId, { rawStepCount: 6, steps: [], isSideQuestion: true, wasRunning: true }]]);
+  const persistCalls3 = [];
+  await finalizeScannerConversations(
+    makeArgs({
+      sqConv: sqSummaryIdle,
+      entries: entries3,
+      cacheWriteState: { cacheDirty: false },
+      persistCalls: persistCalls3,
+      localSummaryByLower: new Map([
+        [sqId, { status: 'CASCADE_RUN_STATUS_IDLE', notFullyIdle: false, stepCount: 6 }],
+      ]),
+      steps: [
+        {
+          type: 'CORTEX_STEP_TYPE_USER_INPUT',
+          status: 'CORTEX_STEP_STATUS_DONE',
+          metadata: {
+            createdAt: new Date(baseMs - 5_000).toISOString(),
+            sourceTrajectoryStepInfo: { cascadeId: sqId, stepIndex: 5 },
+          },
+        },
+      ],
+    })
+  );
+  assert.equal(sqSummaryIdle.status, 'IDLE', 'authoritative IDLE summary with no active generating step demotes immediately');
+  assert.equal(entries3.get(sqId)?.wasRunning, false);
+  assert.equal(persistCalls3.length, 1);
+  clearLocalLiveTailState();
 });

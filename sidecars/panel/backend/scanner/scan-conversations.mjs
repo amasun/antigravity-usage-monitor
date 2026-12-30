@@ -10,7 +10,7 @@
 
 
 import { CACHE_SCHEMA_VERSION } from '../storage/cache/local-store.mjs';
-import { CONVERSATIONS_DIR, CONVERSATION_DIRS } from '../core/environment.mjs';
+import { CONVERSATIONS_DIR, CONVERSATION_DIRS, getActiveConversationDirs } from '../core/environment.mjs';
 import {
   FAILED_RPC_COOLDOWN_MS,
   MAX_CONCURRENT_RPC,
@@ -31,9 +31,12 @@ import {
   lsScanCanYieldMacrotask,
   lsScanCreateTimeSliceYielder,
   lsScanYieldMacrotask,
+  partitionProgressiveLocalQueue,
+  promoteDeferredAncestors,
   resetLocalCacheRebuildState,
   scheduleScannerBackgroundDrain,
 } from './background-drain.mjs';
+import { clearLocalLiveTailState } from './live-tail-probe.mjs';
 import {
   activeTasksMemo,
   liveActivityMemo,
@@ -43,6 +46,10 @@ import {
   sqliteIncrementalCursorMap,
   sqliteReconciledInputSigMap,
 } from './incremental-activity.mjs';
+import {
+  detectSideQuestionScanMeta,
+  resolveLocalSideQuestionSqliteRunProbe,
+} from '../storage/sqlite/native-live.mjs';
 import {
   clearLocalDirListingMemos,
   clearScannerLiveCascadeIds,
@@ -62,6 +69,7 @@ import {
   scanLocalConversationFiles,
   stepTitleProbeMemo,
   swarmManifestMemo,
+  withBrainScanIndex,
 } from './local-sources.mjs';
 import {
   createParentSubagentReconciler,
@@ -70,6 +78,8 @@ import {
 } from './conversation-family.mjs';
 import { existsSync } from 'node:fs';
 import { getEndpointCacheStore, getRegisteredRemoteEndpoint, isTrueRemoteEndpoint } from '../upstream/endpoints.mjs';
+import { hasLocalCloudSummariesAuthority, peekLocalCloudSummariesSnapshot } from '../upstream/cloud-summaries-stream.mjs';
+import { applyCloudUnsummarizedSubagentContext } from './cloud-trajectory.mjs';
 import { hasBuiltinNodeSqlite } from '../storage/sqlite/client.mjs';
 import {
   hasDroppedContextGroups,
@@ -82,9 +92,13 @@ import {
   sanitizeStandaloneForkCacheEntry,
 } from './trajectory-steps.mjs';
 import { localSummaryMemo, readLocalSummarySnapshot } from '../storage/sqlite/native-summary.mjs';
-import { isParkedOnSwarmWait } from '../metrics/activity.mjs';
 import { parseIsoMs } from '../metrics/measurement.mjs';
-import { readTranscriptTailSteps, transcriptBackfillMemo, transcriptTailMemo } from './transcript-recovery.mjs';
+import {
+  parkedSwarmMemo,
+  readTranscriptParkedState,
+  transcriptBackfillMemo,
+  transcriptTailMemo,
+} from './transcript-recovery.mjs';
 
 const LEGACY_MIGRATION_BATCH_SIZE = 8;
 /**
@@ -113,11 +127,10 @@ export function collectAuthoritativeLiveCascadeIds(endpoint = null) {
       ? new Set(endpoint.lastKnownLiveCascadeIds)
       : null;
   }
-  const convDirs =
-    Array.isArray(CONVERSATION_DIRS) && CONVERSATION_DIRS.length > 0
-      ? CONVERSATION_DIRS
-      : [CONVERSATIONS_DIR];
-  const hasAnyLocalConvDir = convDirs.some((d) => Boolean(d && existsSync(d)));
+  const convDirs = getActiveConversationDirs();
+  const hasAnyLocalConvDir = (convDirs.length > 0 ? convDirs : CONVERSATION_DIRS).some((d) =>
+    Boolean(d && existsSync(d))
+  );
   localSummaryMemo.sig = '';
   localSummaryMemo.byRootsKey.clear();
   localSummaryMemo.byDbPath.clear();
@@ -133,6 +146,10 @@ export function collectAuthoritativeLiveCascadeIds(endpoint = null) {
   const liveIds = new Set();
   for (const id of diskConvMap.keys()) liveIds.add(String(id).toLowerCase());
   for (const id of localSnap.byId.keys()) liveIds.add(String(id).toLowerCase());
+  const cloudSnap = peekLocalCloudSummariesSnapshot();
+  if (cloudSnap && typeof cloudSnap === 'object') {
+    for (const id of Object.keys(cloudSnap)) liveIds.add(String(id).toLowerCase());
+  }
   const localStore = getEndpointCacheStore(null);
   const cachedEntries = localStore.listCachedTrajectoryEntries();
   let expanded = true;
@@ -184,7 +201,9 @@ export function clearScannerRuntimeMemos(endpointId = null, { totalHint = 0, arm
   resetLocalCacheRebuildState({ totalHint, armed });
   failedFetchCooldownMap.clear();
   liveActivityMemo.clear();
+  clearLocalLiveTailState();
   transcriptTailMemo.clear();
+  parkedSwarmMemo.clear();
   transcriptBackfillMemo.clear();
   stepTitleProbeMemo.clear();
   sqliteIncrementalCursorMap.clear();
@@ -297,7 +316,7 @@ export async function enumerateAndSyncConversations({
     : scanLocalConversationFiles();
   if (!isRemote) {
     const hasActiveWatchers = localConversationFileSnapshot.updateDirectories(
-      diskScan.readableConversationDirs
+      diskScan.watchableConversationDirs || diskScan.readableConversationDirs
     );
     // 先处理已就绪的文件监听事件，再使用历史会话的文件元数据。
     if (!forceRefresh && hasActiveWatchers) await lsScanYieldMacrotask();
@@ -334,9 +353,20 @@ export async function enumerateAndSyncConversations({
     const localSum = localSummaryByLower.get(cidLower) || null;
     let cached = getEntry(cascadeId);
     const diskFiles = diskConvMap.get(cidLower) || [];
+    const sqParentInfo = mergedSideQuestionParents[cidLower] || null;
+    const { isSideQuestion, needsSideQuestionFreshDisk } = detectSideQuestionScanMeta({
+      cidLower,
+      sqParentInfo,
+      item,
+      localSum,
+      cached,
+      reqLower,
+      nowSweepMs,
+    });
     const needsFreshDiskInfo =
       forceRefresh ||
       cidLower === reqLower ||
+      needsSideQuestionFreshDisk ||
       Boolean(cached?.wasRunning || item?.notFullyIdle || localSum?.notFullyIdle) ||
       item?.status === 'CASCADE_RUN_STATUS_RUNNING' ||
       localSum?.status === 'CASCADE_RUN_STATUS_RUNNING';
@@ -367,25 +397,29 @@ export async function enumerateAndSyncConversations({
     const diskMtimeMs = fallbackDiskInfo
       ? Math.max(baseDiskMtimeMs || 0, fallbackDiskInfo.mtimeMs || 0)
       : baseDiskMtimeMs;
+    const hasLocalNonCloudDb = Boolean(dbPath && item?.cloud !== true);
+    const isCloud = Boolean(
+      !isRemote &&
+        !hasLocalNonCloudDb &&
+        (item?.cloud === true || (item?.cloud !== false && cached?.isCloud === true))
+    );
     const appSource = isRemote
       ? 'ssh'
-      : inferAppSourceFromSummary(
-          item?.source || '',
-          diskFiles,
-          cached?.appSource || 'standalone'
-        );
-
-    const sqParentInfo = mergedSideQuestionParents[cidLower] || null;
-    const isSideQuestion = Boolean(
-      sqParentInfo ||
-        item?.isSideQuestion ||
-        Number(item?.trajectoryType) === 22 ||
-        item?.trajectoryType === 'CORTEX_TRAJECTORY_TYPE_SIDE_QUESTION' ||
-        localSum?.isSideQuestion ||
-        Number(localSum?.trajectoryType) === 22 ||
-        cached?.isSideQuestion ||
-        cached?.subagentSpec?.typeName === 'side_question'
-    );
+      : isCloud
+        ? 'cloud'
+        : inferAppSourceFromSummary(
+            item?.source || '',
+            diskFiles,
+            cached?.appSource || 'standalone'
+          );
+    const cloudFields = isCloud
+      ? {
+          isCloud: true,
+          ...(item?.trajectoryMetadata && typeof item.trajectoryMetadata === 'object'
+            ? { cloudTrajectoryMetadata: item.trajectoryMetadata }
+            : {}),
+        }
+      : null;
 
     const {
       rawMeta,
@@ -441,7 +475,24 @@ export async function enumerateAndSyncConversations({
         : 'IDLE';
     const localRunning = !isRemote && summariesFromLocalDb && localSum &&
       item?.status === 'CASCADE_RUN_STATUS_RUNNING';
-    const baseConvStatus = !item || localRunning ? localStatus : isKilled ? 'IDLE' : item.status || '';
+    let baseConvStatus = !item || localRunning ? localStatus : isKilled ? 'IDLE' : item.status || '';
+    let sideQuestionInferredRunning = false;
+    let sideQuestionInferredStepIdx = -1;
+    if (!isRemote && !isKilled && isSideQuestion && !item && !localSum && sqliteAvailable && baseConvStatus !== 'CASCADE_RUN_STATUS_RUNNING') {
+      const sqProbe = resolveLocalSideQuestionSqliteRunProbe({
+        cidLower,
+        dbPath,
+        diskFileSig,
+        latestLocalTouchMs,
+        nowSweepMs,
+        maxActiveAgeMs: STALE_LOCAL_RUNNING_MAX_AGE_MS,
+      });
+      if (sqProbe) {
+        baseConvStatus = 'CASCADE_RUN_STATUS_RUNNING';
+        sideQuestionInferredRunning = true;
+        sideQuestionInferredStepIdx = sqProbe.lastOwnStepIdx;
+      }
+    }
     let activeBackgroundTasks = [];
     let isBackgroundTaskOnly = false;
     if (
@@ -498,7 +549,12 @@ export async function enumerateAndSyncConversations({
           rootConversationId || parentConversationId || ''
         ).toLowerCase();
         const linkedToLiveParent = Boolean(parentRefLower && observedLiveIds.has(parentRefLower));
-        if (hasConfirmedLocalAuthority && sameOrUnknownAccount && !linkedToLiveParent) {
+        const canArchiveMissing =
+          hasConfirmedLocalAuthority &&
+          (!cached.isCloud || hasLocalCloudSummariesAuthority()) &&
+          sameOrUnknownAccount &&
+          !linkedToLiveParent;
+        if (canArchiveMissing) {
           if ((cached.steps?.length || 0) > 0) {
             setEntry(cascadeId, { ...cached, archived: true });
           } else {
@@ -511,17 +567,35 @@ export async function enumerateAndSyncConversations({
       }
     }
 
+    const baseConv = {
+      cascadeId,
+      status: resolvedConvStatus,
+      ...(sideQuestionInferredRunning
+        ? { sideQuestionInferredRunning: true, sideQuestionInferredStepIdx }
+        : {}),
+      ...(isBackgroundTaskOnly ? { isBackgroundTaskOnly: true } : {}),
+      ...(activeBackgroundTasks.length > 0 ? { activeBackgroundTasks } : {}),
+      killed: isKilled,
+      diskMtimeMs,
+      dbPath,
+      diskFileSig,
+      fallbackDiskSig,
+      appSource,
+      ...(cloudFields || {}),
+      ...(workspaceUri ? { workspaceUri } : {}),
+      isSubagent,
+      isSideQuestion,
+      parentConversationId,
+      rootConversationId,
+      subagentSpec,
+      agentScriptName,
+      createdTimeMs,
+    };
+    const fallbackTitle = isSideQuestion ? '旁路提问' : cascadeId.slice(0, 8);
     if (item) {
-      const lastModifiedMs =
-        summaryMtimeMs || diskMtimeMs || cached?.lastModifiedMs || 0;
       const rawSummaryStepCount = Number(item?.stepCount || 0);
-      const modelStepCount = Array.isArray(cached?.steps)
-        ? cached.steps.length
-        : isSideQuestion
-          ? 0
-          : rawSummaryStepCount;
       rawConversations.push({
-        cascadeId,
+        ...baseConv,
         title:
           pickFirstMeaningfulTitle(cidLower, [
             sqParentInfo?.title,
@@ -529,29 +603,16 @@ export async function enumerateAndSyncConversations({
             item?.summary,
             localSum?.title,
             cached?.title,
-          ]) || (isSideQuestion ? '旁路提问' : cascadeId.slice(0, 8)),
-        stepCount: modelStepCount,
+          ]) || fallbackTitle,
+        stepCount: Array.isArray(cached?.steps)
+          ? cached.steps.length
+          : isSideQuestion
+            ? 0
+            : rawSummaryStepCount,
         rawStepCount: rawSummaryStepCount,
-        status: resolvedConvStatus,
-        ...(isBackgroundTaskOnly ? { isBackgroundTaskOnly: true } : {}),
-        ...(activeBackgroundTasks.length > 0 ? { activeBackgroundTasks } : {}),
-        killed: isKilled,
         lastModifiedTime,
-        lastModifiedMs,
-        diskMtimeMs,
-        dbPath,
-        diskFileSig,
-        fallbackDiskSig,
-        appSource,
-        ...(workspaceUri ? { workspaceUri } : {}),
+        lastModifiedMs: summaryMtimeMs || diskMtimeMs || cached?.lastModifiedMs || 0,
         inSummaries: true,
-        isSubagent,
-        isSideQuestion,
-        parentConversationId,
-        rootConversationId,
-        subagentSpec,
-        agentScriptName,
-        createdTimeMs,
         spawnOrder,
         subagentRefs,
       });
@@ -559,19 +620,12 @@ export async function enumerateAndSyncConversations({
       const lastStepMs = cached.steps?.[cached.steps.length - 1]?.createdAtMs || 0;
       const cachedStepCount = Number(cached.steps?.length || 0);
       rawConversations.push({
-        cascadeId,
+        ...baseConv,
         title:
-          pickFirstMeaningfulTitle(cidLower, [
-            sqParentInfo?.title,
-            localSum?.title,
-            cached.title,
-          ]) || (isSideQuestion ? '旁路提问' : cascadeId.slice(0, 8)),
+          pickFirstMeaningfulTitle(cidLower, [sqParentInfo?.title, localSum?.title, cached.title]) ||
+          fallbackTitle,
         stepCount: cachedStepCount,
         rawStepCount: localSum?.stepCount || cached.rawStepCount || cachedStepCount,
-        status: resolvedConvStatus,
-        ...(isBackgroundTaskOnly ? { isBackgroundTaskOnly: true } : {}),
-        ...(activeBackgroundTasks.length > 0 ? { activeBackgroundTasks } : {}),
-        killed: isKilled,
         lastModifiedTime: localSum?.lastModifiedTime || '',
         lastModifiedMs: Math.max(
           cached.lastModifiedMs || 0,
@@ -579,55 +633,23 @@ export async function enumerateAndSyncConversations({
           diskMtimeMs || 0,
           localSum?.lastModifiedMs || 0
         ),
-        diskMtimeMs,
-        dbPath,
-        diskFileSig,
-        fallbackDiskSig,
-        appSource,
-        ...(workspaceUri ? { workspaceUri } : {}),
         inSummaries: false,
-        isSubagent,
-        isSideQuestion,
-        parentConversationId,
-        rootConversationId,
-        subagentSpec,
-        agentScriptName,
-        createdTimeMs,
         spawnOrder,
         subagentRefs,
       });
     } else {
       rawConversations.push({
-        cascadeId,
+        ...baseConv,
         title:
-          pickFirstMeaningfulTitle(cidLower, [
-            sqParentInfo?.title,
-            localSum?.title,
-          ]) || (isSideQuestion ? '旁路提问' : cascadeId.slice(0, 8)),
+          pickFirstMeaningfulTitle(cidLower, [sqParentInfo?.title, localSum?.title]) ||
+          fallbackTitle,
         stepCount: 0,
         rawStepCount: localSum?.stepCount || 0,
-        status: resolvedConvStatus,
-        ...(isBackgroundTaskOnly ? { isBackgroundTaskOnly: true } : {}),
-        ...(activeBackgroundTasks.length > 0 ? { activeBackgroundTasks } : {}),
-        killed: isKilled,
         lastModifiedTime: localSum?.lastModifiedTime || '',
         lastModifiedMs: Math.max(diskMtimeMs || 0, localSum?.lastModifiedMs || 0),
-        diskMtimeMs,
-        dbPath,
-        diskFileSig,
-        fallbackDiskSig,
-        appSource,
-        ...(workspaceUri ? { workspaceUri } : {}),
         inSummaries: false,
         needsInitialLoad: true,
         ...(cidLower === probedRequestedCidLower ? { probedRequestedOnly: true } : {}),
-        isSubagent,
-        isSideQuestion,
-        parentConversationId,
-        rootConversationId,
-        subagentSpec,
-        agentScriptName,
-        createdTimeMs,
         spawnOrder: null,
         subagentRefs: null,
       });
@@ -638,8 +660,19 @@ export async function enumerateAndSyncConversations({
 
   const attemptedFetchIds = new Set();
   const nowPollMs = Date.now();
+  if (!isRemote) {
+    applyCloudUnsummarizedSubagentContext(
+      rawConversations,
+      getEntry,
+      nowPollMs,
+      STALE_LOCAL_RUNNING_MAX_AGE_MS
+    );
+  }
 
   function buildConvSig(conv) {
+    if (conv.isCloud) {
+      return `${CACHE_SCHEMA_VERSION}:cloud2:${conv.lastModifiedTime || Math.floor(conv.lastModifiedMs || 0)}:${conv.status || ''}`;
+    }
     const fbSuffix = conv.fallbackDiskSig ? `~fb:${conv.fallbackDiskSig}` : '';
     if (conv.dbPath && conv.diskFileSig && sqliteAvailable) {
       return `${CACHE_SCHEMA_VERSION}:sqlite:${conv.rawStepCount ?? conv.stepCount}:${conv.lastModifiedTime || ''}:${conv.diskFileSig}${fbSuffix}`;
@@ -664,26 +697,19 @@ export async function enumerateAndSyncConversations({
     return true;
   }
 
-  /**
-   * 检查缓存条目是否缺少最新分解字段（含 10 通道上下文细分字段 `toolResultsTokens`）。
-   */
-
-
-
-
-
   const pollSwarmManifestByCid = new Map();
   const getPollSwarmManifest = (cascadeId) => {
     if (isRemote || !cascadeId) return null;
     const key = String(cascadeId).trim().toLowerCase();
     if (pollSwarmManifestByCid.has(key)) return pollSwarmManifestByCid.get(key);
-    const val = readSwarmManifestForCascade(key, diskScan.brainCascadeIdsByDir);
+    const val = readSwarmManifestForCascade(key, diskScan.brainCascadeIdsByDir, diskScan.brainDirsByCascadeId);
     pollSwarmManifestByCid.set(key, val);
     return val;
   };
 
   const fetchTrajectoryBatch = createTrajectoryBatchFetcher({
     isRemote,
+    brainDirsByCascadeId: diskScan.brainDirsByCascadeId,
     remoteFetchBudget,
     attemptedFetchIds,
     maxConcurrentRpc,
@@ -719,10 +745,6 @@ export async function enumerateAndSyncConversations({
     (c) => c.cascadeId.toLowerCase() === contextTelemetryCascadeId
   )?.rootConversationId || contextTelemetryCascadeId;
 
-
-
-
-
   let remainingTimingRefreshes = LEGACY_MIGRATION_BATCH_SIZE;
   const toFetch = rawConversations.filter((conv) => {
     const sig = buildConvSig(conv);
@@ -751,7 +773,7 @@ export async function enumerateAndSyncConversations({
       if (cached.archived) {
         return false;
       }
-      if (hasAuthoritativeSourceSnapshot) {
+      if (hasAuthoritativeSourceSnapshot && (!cached.isCloud || hasLocalCloudSummariesAuthority())) {
         const cachedOwner = normalizeScannerOwnerAccount(cached.accountName);
         const sameOrUnknownAccount =
           !normalizedPollAccount || !cachedOwner || cachedOwner === normalizedPollAccount;
@@ -786,11 +808,11 @@ export async function enumerateAndSyncConversations({
     const needsAnomalyUpgrade =
       Number(cached.anomalyTelemetry || 0) < 2 &&
       (Boolean(reqLower) || cached.rawStepCount != null || conv.inSummaries);
+    const coldStaticBdFlag = cached._coldSteps ? cached._stepFlags?.hasStaticContextBreakdownWithoutDetails : undefined;
     const needsContextDetailsUpgrade =
-      Number(cached.contextDetailsTelemetry || 0) < 1 &&
-      !cached.offlineTranscriptFallback &&
-      hasLiveBacking &&
-      hasStaticContextBreakdownWithoutDetails(cached);
+      isSelectedFamily && Number(cached.contextDetailsTelemetry || 0) < 1 && !cached.offlineTranscriptFallback && hasLiveBacking &&
+      (typeof coldStaticBdFlag === 'boolean' ? coldStaticBdFlag : hasStaticContextBreakdownWithoutDetails(
+        cached._coldSteps && cached._stepFlags?.hasAnyContextBreakdown ? getHydratedEntry(conv.cascadeId) || cached : cached));
     if (
       (!cached.turnRailTelemetry ||
         !cached.anomalyTelemetry ||
@@ -844,8 +866,7 @@ export async function enumerateAndSyncConversations({
       if (Array.isArray(conv.activeBackgroundTasks) && conv.activeBackgroundTasks.length > 0) {
         return false;
       }
-      const tailSteps = readTranscriptTailSteps(conv.cascadeId);
-      if (tailSteps.length > 0 && !isParkedOnSwarmWait(tailSteps)) {
+      if (readTranscriptParkedState(lowerCid, diskScan.brainDirsByCascadeId) === false) {
         return false;
       }
       conv.status = 'IDLE';
@@ -965,74 +986,27 @@ export async function enumerateAndSyncConversations({
     }
     fetchQueue = [...priorityConvs, ...backgroundConvs];
   } else if (useProgressiveLocal && toFetch.length > 0) {
-    const priorityConvs = [];
-    const nonPriorityConvs = [];
-    for (const conv of toFetch) {
-      const lowerCid = conv.cascadeId.toLowerCase();
-      const parentLower = String(conv.parentConversationId || '').toLowerCase();
-      const rootLower = String(conv.rootConversationId || '').toLowerCase();
-      const isPriority =
-        conv.status === 'CASCADE_RUN_STATUS_RUNNING' ||
-        lowerCid === reqLower ||
-        lowerCid === contextTelemetryCascadeId ||
-        lowerCid === selectedRootId ||
-        Boolean(parentLower && parentLower === selectedRootId) ||
-        Boolean(rootLower && rootLower === selectedRootId);
-      if (isPriority) {
-        priorityConvs.push(conv);
-      } else {
-        nonPriorityConvs.push(conv);
-      }
-    }
-    const drainAlreadyRunning =
-      Boolean(activeLocalBackgroundDrain) && localRebuildState.generation === scanGeneration;
-    if (drainAlreadyRunning) {
-      fetchQueue = priorityConvs;
-      deferredConvs = nonPriorityConvs;
-    } else if (nonPriorityConvs.length > LS_SCAN_FOREGROUND_BUDGET) {
-      fetchQueue = [
-        ...priorityConvs,
-        ...nonPriorityConvs.slice(0, LS_SCAN_FOREGROUND_BUDGET),
-      ];
-      deferredConvs = nonPriorityConvs.slice(LS_SCAN_FOREGROUND_BUDGET);
-    } else {
-      fetchQueue = toFetch;
-    }
-    for (const dc of deferredConvs) {
-      deferredCidSet.add(dc.cascadeId.toLowerCase());
-    }
+    ({ fetchQueue, deferredConvs } = partitionProgressiveLocalQueue({
+      toFetch,
+      reqLower,
+      contextTelemetryCascadeId,
+      selectedRootId,
+      scanGeneration,
+      foregroundBudget: LS_SCAN_FOREGROUND_BUDGET,
+      deferredCidSet,
+    }));
   }
 
   await fetchTrajectoryBatch(fetchQueue, { shouldAbort: fgShouldAbort });
 
-  if (deferredCidSet.size > 0 && reqLower && !isStaleLocalGeneration()) {
-    const rawByLower = new Map(rawConversations.map((c) => [c.cascadeId.toLowerCase(), c]));
-    const visitedAnc = new Set([reqLower]);
-    let frontier = [rawByLower.get(reqLower)].filter(Boolean);
-    for (let hop = 0; hop < 8 && frontier.length > 0 && deferredCidSet.size > 0; hop++) {
-      if (isStaleLocalGeneration()) break;
-      const promotedBatch = [];
-      const nextFrontier = [];
-      for (const cur of frontier) {
-        for (const rawAnc of [cur.parentConversationId, cur.rootConversationId]) {
-          const cleanAnc = String(rawAnc || '').trim().toLowerCase();
-          if (!cleanAnc || visitedAnc.has(cleanAnc)) continue;
-          visitedAnc.add(cleanAnc);
-          const ancConv = rawByLower.get(cleanAnc);
-          if (!ancConv) continue;
-          nextFrontier.push(ancConv);
-          if (deferredCidSet.has(cleanAnc)) {
-            deferredCidSet.delete(cleanAnc);
-            promotedBatch.push(ancConv);
-          }
-        }
-      }
-      if (promotedBatch.length > 0) {
-        await fetchTrajectoryBatch(promotedBatch, { shouldAbort: fgShouldAbort });
-      }
-      frontier = nextFrontier;
-    }
-  }
+  await promoteDeferredAncestors({
+    rawConversations,
+    deferredCidSet,
+    reqLower,
+    isStaleLocalGeneration,
+    fetchTrajectoryBatch,
+    shouldAbort: fgShouldAbort,
+  });
 
   const reconcileParentSubagentRefs = createParentSubagentReconciler({
     rawConversations,
@@ -1169,7 +1143,7 @@ export async function enumerateAndSyncConversations({
     cacheStore,
   });
 
-    return finalizeScannerConversations({
+    return withBrainScanIndex(diskScan.brainDirsByCascadeId, finalizeScannerConversations, {
       rawConversations,
       getEntry,
       setEntry,
@@ -1185,6 +1159,7 @@ export async function enumerateAndSyncConversations({
       byId,
       deferredCidSet,
       endpoint,
+      lsEndpoint: !isRemote && endpoint?.isLocalVsCode ? endpoint : null,
       getHydratedEntry,
       getPollSwarmManifest,
       localSummaryByLower,

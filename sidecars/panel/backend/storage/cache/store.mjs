@@ -168,7 +168,11 @@ export function createTrajectoryCacheStore({
       return true;
     }
     const curSteps = Array.isArray(entry.steps) ? entry.steps : [];
-    const flags = entry._stepFlags || computePrecomputedStepFlags(curSteps);
+    const flags =
+      entry._stepFlags &&
+      typeof entry._stepFlags.hasStaticContextBreakdownWithoutDetails === 'boolean'
+        ? entry._stepFlags
+        : computePrecomputedStepFlags(curSteps);
     const slimSteps = tcsMarkColdSlimSteps(curSteps.map((s) => sqliteLedger.dehydrateStep(s)));
     entry.steps = slimSteps;
     tcsDefineHiddenProp(entry, '_coldSteps', true);
@@ -396,7 +400,11 @@ export function createTrajectoryCacheStore({
     }
     const fullSteps = sqliteLedger.loadHydratedStepsForConversation(canonId, entry);
     if (Array.isArray(fullSteps)) {
-      const flags = entry._stepFlags || computePrecomputedStepFlags(fullSteps);
+      const flags =
+        entry._stepFlags &&
+        typeof entry._stepFlags.hasStaticContextBreakdownWithoutDetails === 'boolean'
+          ? entry._stepFlags
+          : computePrecomputedStepFlags(fullSteps);
       entry.steps = fullSteps;
       tcsDefineHiddenProp(entry, '_coldSteps', false);
       tcsDefineHiddenProp(entry, '_stepFlags', flags);
@@ -589,6 +597,15 @@ export function createTrajectoryCacheStore({
         maxHotSessions = target;
       }
       return maxHotSessions;
+    },
+    touchHotEntry(cascadeId) {
+      if (!useSqlite || !loadedOnce || !cascadeId) return false;
+      const lower = String(cascadeId).toLowerCase();
+      const canon = byLower.get(lower);
+      const entry = canon ? cacheObj[canon] : cacheObj[cascadeId];
+      if (!entry || tcsIsColdEntry(entry)) return false;
+      touchHotSession(lower);
+      return true;
     },
     getDirtySessionCount() {
       return dirtyUpserts.size;

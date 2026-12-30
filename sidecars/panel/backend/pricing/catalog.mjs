@@ -13,6 +13,7 @@ import { existsSync, readdirSync, readFileSync, rmSync, statSync } from 'node:fs
 import { join } from 'node:path';
 import { threadId } from 'node:worker_threads';
 import { parseIsoMs } from '../metrics/measurement.mjs';
+import { normalizePluginUpdateChannel } from '../../shared/settings-normalization.mjs';
 import { loadJson } from '../storage/cache/json-files.mjs';
 import {
   LOCAL_CATALOG_FILE,
@@ -104,6 +105,9 @@ export const cloudSyncState = {
   releaseUrl: DEFAULT_RELEASE_URL,
   downloadUrl: DEFAULT_DOWNLOAD_URL,
   archiveFallbackUrl: DEFAULT_ARCHIVE_FALLBACK_URL,
+  latestPrereleaseVersion: null,
+  prereleaseUrl: '',
+  prereleaseDownloadUrl: '',
   isSyncing: false,
   lastError: null,
   inFlight: null,
@@ -326,7 +330,11 @@ export function isGitUpdateClaimActiveOnDisk(pluginRoot = PLUGIN_ROOT, opts = un
 export const MODEL_PRICING = {};
 export const PLACEHOLDER_MAP = {};
 export let pricingCatalogRevision = 0;
+let activeModelCount = 0;
+let activePlaceholderCount = 0;
+const pricingModelsByBoundary = new Map();
 let pricingPhaseBoundariesMs = [];
+let nextPricingChangeCache = null;
 
 /**
  * 返回给定时刻已跨过的全局价格阶段边界计数，供遥测与聚合快照在跨越优惠截止时间点时自动失效重算。
@@ -346,6 +354,62 @@ export function getPricingPhaseEpoch(atMs = Date.now()) {
 }
 
 /**
+ * 与 resolvePricingAt 一致，按目录顺序取首个命中的阶段，空档回退至基础价。
+ * 预告只比较三项 Token 单价，独立继承或覆盖的 imageOutput 不替代 output。
+ */
+function catalogRateTripletAt(entry, atMs) {
+  const rate = entry.phases.find(({ fromMs = -Infinity, untilMs = Infinity }) =>
+    atMs >= fromMs && atMs < untilMs
+  ) ?? entry;
+  return [rate.input, rate.cache, rate.output];
+}
+
+function findNextPricingChange(epoch) {
+  for (let i = epoch; i < pricingPhaseBoundariesMs.length; i++) {
+    const atMs = pricingPhaseBoundariesMs[i];
+    const groups = new Map();
+    let affectedCount = 0;
+    for (const key of [...pricingModelsByBoundary.get(atMs)].sort()) {
+      const entry = MODEL_PRICING[key];
+      const before = catalogRateTripletAt(entry, atMs - 1);
+      const after = catalogRateTripletAt(entry, atMs);
+      if (before.every((rate, index) => rate === after[index])) continue;
+
+      const pair = JSON.stringify([before, after]);
+      if (!groups.has(pair)) groups.set(pair, { modelKeys: [], before, after });
+      groups.get(pair).modelKeys.push(key);
+      affectedCount++;
+    }
+    if (affectedCount > 0) {
+      return { effectiveAt: new Date(atMs).toISOString(), affectedCount, groups: [...groups.values()] };
+    }
+  }
+  return null;
+}
+
+/**
+ * 返回当前目录中下一次实际变价，按目录修订号与价格阶段缓存（含无后续变价的情况）。
+ *
+ * @param {number} [nowMs=Date.now()]
+ * @returns {object|null}
+ */
+export function computeNextPricingChange(nowMs = Date.now()) {
+  const cached = nextPricingChangeCache;
+  // 轮询时只需检查缓存阶段的左右边界，无需重新遍历已过期的阶段。
+  if (
+    cached?.revision === pricingCatalogRevision &&
+    nowMs >= (pricingPhaseBoundariesMs[cached.epoch - 1] ?? -Infinity) &&
+    nowMs < (pricingPhaseBoundariesMs[cached.epoch] ?? Infinity)
+  ) {
+    return cached.value;
+  }
+  const epoch = getPricingPhaseEpoch(nowMs);
+  const value = findNextPricingChange(epoch);
+  nextPricingChangeCache = { revision: pricingCatalogRevision, epoch, value };
+  return value;
+}
+
+/**
  * 校验字符串是否为合法的 SemVer 2.0 语义化版本号格式（支持 `-prerelease` 与 `+build` 元数据）。
  *
  * @param {*} v
@@ -356,6 +420,18 @@ export function isValidSemver(v) {
     typeof v === 'string' &&
     /^v?\d+\.\d+\.\d+(?:-[0-9A-Za-z.-]+)?(?:\+[0-9A-Za-z.-]+)?$/.test(v.trim())
   );
+}
+
+/**
+ * 判断合法 SemVer 版本号是否包含预发布标签（如 `1.6.8-beta.1`、`1.6.8-rc.1`）。
+ *
+ * @param {*} v
+ * @returns {boolean}
+ */
+export function isPrereleaseSemver(v) {
+  if (!isValidSemver(v)) return false;
+  const cleaned = String(v).trim().replace(/^v/i, '').replace(/\+.*$/, '');
+  return cleaned.includes('-');
 }
 
 const OFFICIAL_REPO_PATH_PREFIX = `/${OFFICIAL_GITHUB_REPO.toLowerCase()}`;
@@ -636,6 +712,11 @@ export function sanitizeCatalogPayload(raw) {
   const latestPluginVersion = isValidSemver(rawLatestVer)
     ? rawLatestVer.replace(/^v/i, '')
     : null;
+  const rawPrereleaseVer =
+    typeof raw.latestPrereleaseVersion === 'string' ? raw.latestPrereleaseVersion.trim() : '';
+  const latestPrereleaseVersion = isPrereleaseSemver(rawPrereleaseVer)
+    ? rawPrereleaseVer.replace(/^v/i, '')
+    : null;
   if (validPricingCount === 0 && validPlaceholderCount === 0 && !latestPluginVersion) {
     return null;
   }
@@ -643,6 +724,8 @@ export function sanitizeCatalogPayload(raw) {
   const explicitReleaseUrl = sanitizeTrustedGithubUrl(raw.releaseUrl, '');
   const explicitDownloadUrl = sanitizeTrustedGithubUrl(raw.downloadUrl, '');
   const explicitArchiveUrl = sanitizeTrustedGithubUrl(raw.archiveFallbackUrl, '');
+  const explicitPrereleaseUrl = sanitizeTrustedGithubUrl(raw.prereleaseUrl, '');
+  const explicitPrereleaseDownloadUrl = sanitizeTrustedGithubUrl(raw.prereleaseDownloadUrl, '');
   const rawSourceUrl = typeof raw.sourceUrl === 'string' ? raw.sourceUrl.trim() : '';
   const isLegacySource = isLegacyGithubRepoUrl(rawSourceUrl);
 
@@ -661,6 +744,9 @@ export function sanitizeCatalogPayload(raw) {
     hasReleaseUrl: Boolean(explicitReleaseUrl),
     hasDownloadUrl: Boolean(explicitDownloadUrl),
     hasArchiveFallbackUrl: Boolean(explicitArchiveUrl),
+    latestPrereleaseVersion,
+    prereleaseUrl: explicitPrereleaseUrl,
+    prereleaseDownloadUrl: explicitPrereleaseDownloadUrl,
     fetchedAtMs: isLegacySource ? 0 : Number(raw.fetchedAtMs || 0),
     sourceUrl: isLegacySource ? '' : rawSourceUrl,
     pricing,
@@ -699,10 +785,15 @@ export function rebuildActiveCatalog() {
   let catalogVersion = 'builtin';
   let updatedAt = null;
   const installedVersion = readInstalledPluginVersion();
+  const customForkRepo = detectCustomGitForkRepo();
+  const customForkPrefix = customForkRepo ? `/${customForkRepo.toLowerCase()}` : '';
   let latestPluginVersion = installedVersion;
   let releaseUrl = DEFAULT_RELEASE_URL;
   let downloadUrl = DEFAULT_DOWNLOAD_URL;
   let archiveFallbackUrl = DEFAULT_ARCHIVE_FALLBACK_URL;
+  let latestPrereleaseVersion = null;
+  let prereleaseUrl = '';
+  let prereleaseDownloadUrl = '';
 
   for (const { kind, cat } of layers) {
     for (const [pk, pv] of Object.entries(cat.pricing)) {
@@ -718,6 +809,12 @@ export function rebuildActiveCatalog() {
     }
     if (cat.catalogVersion) catalogVersion = cat.catalogVersion;
     if (cat.updatedAt) updatedAt = cat.updatedAt;
+    const isFromCustomFork = Boolean(
+      customForkPrefix &&
+        typeof cat.sourceUrl === 'string' &&
+        cat.sourceUrl.toLowerCase().includes(customForkPrefix)
+    );
+    const shouldAcceptCatalogReleaseMeta = !customForkRepo || isFromCustomFork;
     if (cat.latestPluginVersion) {
       // 以当前更高优先级层的 latestPluginVersion 为准，但永不低于本地已安装版本
       latestPluginVersion =
@@ -728,24 +825,38 @@ export function rebuildActiveCatalog() {
     if (cat.hasReleaseUrl) releaseUrl = cat.releaseUrl;
     if (cat.hasDownloadUrl) downloadUrl = cat.downloadUrl;
     if (cat.hasArchiveFallbackUrl) archiveFallbackUrl = cat.archiveFallbackUrl;
+    if (shouldAcceptCatalogReleaseMeta) {
+      // 高优先级目录层决定当前有效的预览版元信息（清空字段时可即时撤回预览版推送）
+      latestPrereleaseVersion = cat.latestPrereleaseVersion || null;
+      prereleaseUrl = cat.prereleaseUrl || '';
+      prereleaseDownloadUrl = cat.prereleaseDownloadUrl || '';
+    }
   }
 
   for (const k of Object.keys(MODEL_PRICING)) delete MODEL_PRICING[k];
   Object.assign(MODEL_PRICING, nextPricing);
 
-  const boundarySet = new Set();
-  for (const entry of Object.values(nextPricing)) {
-    if (!Array.isArray(entry?.phases)) continue;
-    for (const ph of entry.phases) {
-      if (Number.isFinite(ph.fromMs) && ph.fromMs > 0) boundarySet.add(ph.fromMs);
-      if (Number.isFinite(ph.untilMs) && ph.untilMs > 0) boundarySet.add(ph.untilMs);
+  const modelKeys = Object.keys(MODEL_PRICING);
+  activeModelCount = modelKeys.length;
+  pricingModelsByBoundary.clear();
+  for (const key of modelKeys) {
+    const phases = MODEL_PRICING[key].phases;
+    if (!phases) continue;
+    for (const { fromMs, untilMs } of phases) {
+      for (const ms of [fromMs, untilMs]) {
+        if (!Number.isFinite(ms) || ms <= 0) continue;
+        if (!pricingModelsByBoundary.has(ms)) pricingModelsByBoundary.set(ms, new Set());
+        pricingModelsByBoundary.get(ms).add(key);
+      }
     }
   }
-  pricingPhaseBoundariesMs = Array.from(boundarySet).sort((a, b) => a - b);
+  pricingPhaseBoundariesMs = [...pricingModelsByBoundary.keys()].sort((a, b) => a - b);
 
   for (const k of Object.keys(PLACEHOLDER_MAP)) delete PLACEHOLDER_MAP[k];
   Object.assign(PLACEHOLDER_MAP, nextPlaceholders);
+  activePlaceholderCount = Object.keys(PLACEHOLDER_MAP).length;
   pricingCatalogRevision += 1;
+  nextPricingChangeCache = null;
 
   cloudSyncState.source = activeSource;
   cloudSyncState.catalogVersion = catalogVersion;
@@ -756,36 +867,101 @@ export function rebuildActiveCatalog() {
   cloudSyncState.releaseUrl = releaseUrl;
   cloudSyncState.downloadUrl = downloadUrl;
   cloudSyncState.archiveFallbackUrl = archiveFallbackUrl;
+  cloudSyncState.latestPrereleaseVersion = latestPrereleaseVersion;
+  cloudSyncState.prereleaseUrl = prereleaseUrl;
+  cloudSyncState.prereleaseDownloadUrl = prereleaseDownloadUrl;
 }
 
 // 模块初始化时立即构建一次当前生效的价格目录
 rebuildActiveCatalog();
 
 /**
- * 获取供前端展示的云端价格目录状态与插件更新状态快照。
+ * 按当前更新通道和安装方式裁决有效目标版本和下载地址。
+ * - `stable` 通道仅跟踪正式版 `latestPluginVersion`；
+ * - `prerelease` 通道仅对 ZIP 发行包生效：仅当预发布版本存在有效可信 ZIP 下载地址且严格高于正式版时才启用，
+ *   正式版版本号追平或超过预发布版后自动无缝切回正式版；
+ * - 预览版严禁回退到 `main` 分支源码归档（`archiveFallbackUrl` 置空），防止误拉未打包或版本不一致的主干快照。
+ *
+ * @param {unknown} [updateChannel='stable']
+ * @param {string} [currentPluginVersion]
  */
-export function getCloudStatus() {
-  const currentPluginVersion = readInstalledPluginVersion();
-  const rawLatest = cloudSyncState.latestPluginVersion || currentPluginVersion;
+export function resolveEffectiveReleaseTarget(
+  updateChannel = 'stable',
+  currentPluginVersion = readInstalledPluginVersion()
+) {
+  const channel = normalizePluginUpdateChannel(updateChannel);
+  const installMode = existsSync(join(PLUGIN_ROOT, '.git')) ? 'git' : 'zip';
+  const stableVersion = cloudSyncState.latestPluginVersion || currentPluginVersion;
+  const rawPrerelease =
+    cloudSyncState.latestPrereleaseVersion && isPrereleaseSemver(cloudSyncState.latestPrereleaseVersion)
+      ? cloudSyncState.latestPrereleaseVersion
+      : null;
+  const prereleaseDownloadUrl = cloudSyncState.prereleaseDownloadUrl || '';
+  const usePrerelease = Boolean(
+    channel === 'prerelease' &&
+      installMode === 'zip' &&
+      rawPrerelease &&
+      prereleaseDownloadUrl &&
+      compareSemver(rawPrerelease, stableVersion) > 0
+  );
+  const effectiveRawLatest = usePrerelease ? rawPrerelease : stableVersion;
   const latestPluginVersion =
-    compareSemver(rawLatest, currentPluginVersion) > 0 ? rawLatest : currentPluginVersion;
+    compareSemver(effectiveRawLatest, currentPluginVersion) > 0
+      ? effectiveRawLatest
+      : currentPluginVersion;
   const updateAvailable = compareSemver(latestPluginVersion, currentPluginVersion) > 0;
   const customForkRepo = detectCustomGitForkRepo();
   return {
+    updateChannel: channel,
+    installMode,
     currentPluginVersion,
+    isPrereleaseInstalled: isPrereleaseSemver(currentPluginVersion),
+    stablePluginVersion: stableVersion,
+    latestPrereleaseVersion: rawPrerelease,
     latestPluginVersion,
+    latestReleaseChannel: usePrerelease ? 'prerelease' : 'stable',
     updateAvailable,
     upstreamNotifyOnly: Boolean(customForkRepo),
     customForkRepo: customForkRepo || null,
-    installMode: existsSync(join(PLUGIN_ROOT, '.git')) ? 'git' : 'zip',
-    releaseUrl: cloudSyncState.releaseUrl || DEFAULT_RELEASE_URL,
-    downloadUrl: cloudSyncState.downloadUrl || DEFAULT_DOWNLOAD_URL,
+    releaseUrl: usePrerelease
+      ? cloudSyncState.prereleaseUrl || cloudSyncState.releaseUrl || DEFAULT_RELEASE_URL
+      : cloudSyncState.releaseUrl || DEFAULT_RELEASE_URL,
+    downloadUrl: usePrerelease
+      ? prereleaseDownloadUrl
+      : cloudSyncState.downloadUrl || DEFAULT_DOWNLOAD_URL,
+    archiveFallbackUrl: usePrerelease
+      ? ''
+      : cloudSyncState.archiveFallbackUrl || DEFAULT_ARCHIVE_FALLBACK_URL,
+  };
+}
+
+/**
+ * 获取供前端展示的云端价格目录状态与插件更新状态快照。
+ *
+ * @param {{ updateChannel?: string }} [options]
+ */
+export function getCloudStatus(options = {}) {
+  const target = resolveEffectiveReleaseTarget(options?.updateChannel);
+  return {
+    currentPluginVersion: target.currentPluginVersion,
+    latestPluginVersion: target.latestPluginVersion,
+    updateAvailable: target.updateAvailable,
+    updateChannel: target.updateChannel,
+    latestReleaseChannel: target.latestReleaseChannel,
+    isPrereleaseInstalled: target.isPrereleaseInstalled,
+    latestPrereleaseVersion: target.latestPrereleaseVersion,
+    upstreamNotifyOnly: target.upstreamNotifyOnly,
+    customForkRepo: target.customForkRepo,
+    installMode: target.installMode,
+    releaseUrl: target.releaseUrl,
+    downloadUrl: target.downloadUrl,
     catalogVersion: cloudSyncState.catalogVersion || 'builtin',
     catalogUpdatedAt: cloudSyncState.updatedAt || null,
     lastSyncedAtMs: cloudSyncState.fetchedAtMs || 0,
     source: cloudSyncState.source || 'builtin',
-    modelCount: Object.keys(MODEL_PRICING).length,
-    placeholderCount: Object.keys(PLACEHOLDER_MAP).length,
+    modelCount: activeModelCount,
+    placeholderCount: activePlaceholderCount,
+    nextPricingChange: computeNextPricingChange(),
     isSyncing: Boolean(cloudSyncState.isSyncing),
     lastSyncError: cloudSyncState.lastError || null,
     isUpdating: Boolean(pluginUpdateState.isUpdating || isGitUpdateClaimActiveOnDisk(PLUGIN_ROOT)),

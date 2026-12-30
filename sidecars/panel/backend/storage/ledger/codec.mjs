@@ -223,6 +223,7 @@ export function computePrecomputedStepFlags(steps) {
       hasMissingTurnRailFields: false,
       hasAnyTurnIndex: false,
       hasAnyContextBreakdown: false,
+      hasStaticContextBreakdownWithoutDetails: false,
       hasIncompleteTiming: false,
       modelLimits: [],
     };
@@ -239,6 +240,7 @@ export function computePrecomputedStepFlags(steps) {
   let checkedLastBd = false;
   let hasAnyTurnIndex = false;
   let hasAnyContextBreakdown = false;
+  let staticBdWithoutDetails = false;
   let hasIncompleteTiming = false;
   const limitsMap = new Map();
 
@@ -249,10 +251,20 @@ export function computePrecomputedStepFlags(steps) {
       hasAnyContextBreakdown = true;
       if (!checkedLastBd) {
         checkedLastBd = true;
+        const cb = st.contextBreakdown;
         missingToolResultsTokens = !Object.prototype.hasOwnProperty.call(
-          st.contextBreakdown,
+          cb,
           'toolResultsTokens'
         );
+        if (!cb.details || typeof cb.details !== 'object') {
+          const staticSum =
+            Number(cb.systemToolsTokens || 0) +
+            Number(cb.mcpToolsTokens || 0) +
+            Number(cb.skillsTokens || 0) +
+            Number(cb.systemPromptTokens || 0) +
+            Number(cb.userRulesTokens || 0);
+          staticBdWithoutDetails = staticSum > 0;
+        }
       }
     }
     if (!Object.prototype.hasOwnProperty.call(st, 'responseModel')) {
@@ -293,6 +305,7 @@ export function computePrecomputedStepFlags(steps) {
     hasMissingTurnRailFields: !lastHasTurnIdxProp,
     hasAnyTurnIndex,
     hasAnyContextBreakdown,
+    hasStaticContextBreakdownWithoutDetails: staticBdWithoutDetails,
     hasIncompleteTiming,
     modelLimits,
   };

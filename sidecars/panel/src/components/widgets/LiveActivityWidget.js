@@ -12,10 +12,21 @@ import {
   patchAttr,
   patchClasses,
   patchKeyedList,
+  patchStyleVar,
   patchText,
 } from '../../core/domPatch.js';
-import { formatAgentBadgeText, formatLiveActivityDetail, formatLiveActivityLabel, formatLiveTaskStepsProgress, getAgentBadgeClass, getTaskStepsSignature } from '../../domain/agentPresentation.js';
-import { formatElapsedSec, resolveMetricStageStyle } from '../../core/formatters.js';
+import {
+  formatAgentBadgeText,
+  formatLiveActivityDetail,
+  formatLiveActivityLabel,
+  formatLiveTaskStepsProgress,
+  formatLiveUploadBadge,
+  formatLiveUploadTooltip,
+  getAgentBadgeClass,
+  getLatestUploadSignature,
+  getTaskStepsSignature,
+} from '../../domain/agentPresentation.js';
+import { formatElapsedSec, formatSpeedMetric, resolveMetricStageStyle } from '../../core/formatters.js';
 import { createSvgIcon, SVG_NS } from '../../icons/SvgIcon.js';
 import { getEffectiveLocale, t } from '../../i18n/index.js';
 import { extractHostRouteCascadeId } from '../../core/hostRoute.js';
@@ -85,6 +96,28 @@ function patchLiveMiniContextRing(ringRefs, rawPct, settings = null) {
   );
 }
 
+function patchLiveSpeedDot(
+  dotWrap,
+  rawTps,
+  { isWaiting = false, isCompacting = false, settings = null } = {}
+) {
+  if (!dotWrap) return;
+  const tps = Number(rawTps);
+  const hasTps = rawTps != null && Number.isFinite(tps) && tps > 0;
+  const stage =
+    hasTps && !isWaiting && !isCompacting
+      ? resolveMetricStageStyle('speed', tps, settings)
+      : null;
+  const toneCls = stage?.toneClass || '';
+  patchAttr(dotWrap, 'class', `live-activity-dot${toneCls ? ` ${toneCls}` : ''}`);
+  applyStageColorVars(dotWrap, stage?.customHex || '');
+  patchAttr(
+    dotWrap,
+    'title',
+    hasTps ? `${t('ovMetric.tps')} ${formatSpeedMetric(tps, ' tok/s')}` : null
+  );
+}
+
 export function buildFallbackRunningConversations(
   data,
   { agents = [], aggregated = null, latestTokPerSec = undefined, contextUsedPct = undefined } = {}
@@ -100,8 +133,54 @@ export function buildFallbackRunningConversations(
     resolveAgentContextUsedPct(mainAgent) ??
     resolveAgentContextUsedPct(activeConv) ??
     contextUsedPct;
+  const resolvedMainTps =
+    latestTokPerSec !== undefined
+      ? latestTokPerSec
+      : (aggregated?.latestTokPerSec ?? activeConv.latestTokPerSec);
   const childAgents = (agents || []).filter((a) => !a.isMain);
   const swarmChildren = childAgents.filter((a) => a.agentKind === 'swarm_worker');
+  const sideChildren = childAgents.filter(
+    (a) => a.agentKind === 'side_question' || a.isSideQuestion
+  );
+  const runningChildren = childAgents.filter((a) => a.isRunning);
+  const runningSwarmCount = swarmChildren.filter((a) => a.isRunning).length;
+  const runningSideQuestionCount = sideChildren.filter((a) => a.isRunning).length;
+  let fallbackMainActivity = activeConv.liveActivity || aggregated?.liveActivity || null;
+  if (!activeConv.isRunning && runningChildren.length > 0) {
+    const allSwarm = runningSwarmCount === runningChildren.length;
+    const allSide = runningSideQuestionCount === runningChildren.length;
+    const detail = runningChildren.map((s) => s.customRole || s.role || s.shortLabel || '').filter(Boolean).join(', ');
+    const startedAtMs =
+      runningChildren[0]?.liveActivity?.startedAtMs || runningChildren[0]?.lastModifiedMs || 0;
+    if (allSide) {
+      const phase = runningChildren.some((s) => s?.liveActivity?.phase === 'waiting')
+        ? 'waiting'
+        : runningChildren[0]?.liveActivity?.phase || 'thinking';
+      fallbackMainActivity = {
+        phase,
+        actionKey: 'running_side_question',
+        waitingApproval: runningChildren.some((s) => Boolean(s?.liveActivity?.waitingApproval)),
+        detailKey: '',
+        label: t('live.act.running_side_question'),
+        detail,
+        stepProgress: '',
+        startedAtMs,
+        signature: `run-side:${runningChildren.length}:${runningChildren[0]?.cascadeId || runningChildren[0]?.agentId || ''}:${phase}`,
+      };
+    } else {
+      fallbackMainActivity = {
+        phase: 'waiting',
+        actionKey: allSwarm ? 'waiting_swarm' : 'waiting_subagent',
+        waitingApproval: false,
+        detailKey: '',
+        label: t(allSwarm ? 'live.act.waiting_swarm' : 'live.act.waiting_subagent'),
+        detail,
+        stepProgress: '',
+        startedAtMs,
+        signature: `wait-subs:${runningChildren.length}:${runningChildren[0]?.cascadeId || runningChildren[0]?.agentId || ''}`,
+      };
+    }
+  }
   return [
     {
       cascadeId: activeConv.cascadeId || 'current',
@@ -112,12 +191,17 @@ export function buildFallbackRunningConversations(
       isRunning: true,
       stepCount: Number(activeConv.stepCount || 0),
       totalStepCount: Number(activeConv.totalStepCount || activeConv.stepCount || 0),
-      mainActivity: activeConv.liveActivity || aggregated?.liveActivity || null,
+      mainActivity: fallbackMainActivity,
+      ...(activeConv.latestUpload || aggregated?.latestUpload
+        ? { latestUpload: activeConv.latestUpload || aggregated?.latestUpload }
+        : {}),
       subagentCount: childAgents.length,
       swarmCount: swarmChildren.length,
-      runningSubagentCount: childAgents.filter((a) => a.isRunning).length,
-      runningSwarmCount: swarmChildren.filter((a) => a.isRunning).length,
-      ...(latestTokPerSec !== undefined ? { latestTokPerSec } : {}),
+      sideQuestionCount: sideChildren.length,
+      runningSubagentCount: runningChildren.length,
+      runningSwarmCount,
+      runningSideQuestionCount,
+      ...(resolvedMainTps !== undefined ? { latestTokPerSec: resolvedMainTps } : {}),
       ...(resolvedMainCtxPct !== undefined ? { contextUsedPct: resolvedMainCtxPct } : {}),
       subagents: childAgents.map((s, idx) => {
         const isSwarmW = s.agentKind === 'swarm_worker';
@@ -142,6 +226,7 @@ export function buildFallbackRunningConversations(
           isRunning: Boolean(s.isRunning),
           stepCount: Number(s.stepCount || 0),
           ...(subCtxPct !== undefined ? { contextUsedPct: subCtxPct } : {}),
+          ...(s.latestUpload ? { latestUpload: s.latestUpload } : {}),
           lastModifiedMs: s.lastModifiedMs || 0,
           liveActivity: s.liveActivity || {
             phase: s.isRunning ? 'thinking' : isSwarmW && !isKilled ? 'waiting' : 'done',
@@ -319,6 +404,25 @@ export const LiveActivityWidget = defineComponent({
       }
     }
 
+    function clearStepsExpandAnim(refs) {
+      if (!refs) return;
+      if (refs.stepsAnimTimer) {
+        clearTimeout(refs.stepsAnimTimer);
+        refs.stepsAnimTimer = null;
+      }
+      refs.isCollapsingSteps = false;
+      const list = refs.stepsListEl;
+      if (list) {
+        list.ontransitionend = null;
+        list.style.height = '';
+        list.style.paddingTop = '';
+        list.style.paddingBottom = '';
+        list.style.opacity = '';
+        list.style.overflow = '';
+        list.style.transition = '';
+      }
+    }
+
     function createLiveTaskCard() {
       const dotIcon = createSvgIcon('dot', { size: 11 });
       patchClasses(dotIcon, { 'is-pulsing': true });
@@ -332,13 +436,6 @@ export const LiveActivityWidget = defineComponent({
             className: 'wm-session-tag is-here',
             hidden: true,
             text: t('multi.hereTag'),
-          })
-        : null;
-      const metricsEl = showSessionExtras
-        ? h('span', {
-            className: 'wm-task-metrics text-mono',
-            hidden: true,
-            text: '',
           })
         : null;
       const subToggleLabel = h('span', {
@@ -358,6 +455,11 @@ export const LiveActivityWidget = defineComponent({
         },
         [subToggleLabel, subToggleChevron]
       );
+      const mainUploadBadge = h('span', {
+        className: 'live-upload-badge text-mono',
+        hidden: true,
+        text: '',
+      });
       const elapsedEl = h('span', {
         className: 'live-activity-elapsed text-mono',
         text: '0s',
@@ -370,19 +472,8 @@ export const LiveActivityWidget = defineComponent({
       ]);
       const headerEl = h('div', { className: 'live-task-header' }, [
         titleWrapEl,
-        h(
-          'div',
-          { className: 'live-task-header-right' },
-          showSessionExtras ? [elapsedEl] : [subToggleBtn, elapsedEl]
-        ),
+        h('div', { className: 'live-task-header-right' }, [subToggleBtn, mainUploadBadge, elapsedEl]),
       ]);
-
-      const metaRowEl = showSessionExtras
-        ? h('div', { className: 'live-task-meta-row', hidden: true }, [
-            metricsEl,
-            subToggleBtn,
-          ])
-        : null;
 
       const mainCtxRing = createLiveMiniContextRing();
       const mainBadge = h('span', {
@@ -415,29 +506,54 @@ export const LiveActivityWidget = defineComponent({
         mainDetail,
       ]);
 
-      const stepsCountBadge = h('span', {
-        className: 'live-steps-count text-mono',
-        text: '',
+      const stepsActiveFillEl = h('span', {
+        className: 'live-steps-progress-active',
+        'aria-hidden': 'true',
       });
+      const stepsPulseEl = h('span', {
+        className: 'live-steps-progress-pulse',
+        'aria-hidden': 'true',
+      });
+      const stepsDoneFillEl = h('span', {
+        className: 'live-steps-progress-fill',
+        'aria-hidden': 'true',
+      });
+      const stepsTrackEl = h(
+        'div',
+        {
+          className: 'live-steps-track',
+          'aria-hidden': 'true',
+        },
+        [stepsActiveFillEl, stepsPulseEl, stepsDoneFillEl]
+      );
       const stepsCurrentEl = h('span', {
         className: 'live-steps-current',
         hidden: true,
+        text: '',
+      });
+      const stepsCountBadge = h('span', {
+        className: 'live-steps-count text-mono',
         text: '',
       });
       const stepsChevron = createSvgIcon('chevron-down', {
         size: 10,
         className: 'live-steps-chevron',
       });
+      const stepsMetaEl = h('span', { className: 'live-steps-meta' }, [
+        stepsCountBadge,
+        stepsChevron,
+      ]);
       const stepsSummaryBtn = h(
         'button',
         {
           type: 'button',
           className: 'live-steps-summary',
         },
-        [stepsCountBadge, stepsCurrentEl, stepsChevron]
+        [stepsCurrentEl, stepsMetaEl]
       );
       const stepsListEl = h('div', { className: 'live-steps-list', hidden: true });
       const stepsBoxEl = h('div', { className: 'live-steps-box', hidden: true }, [
+        stepsTrackEl,
         stepsSummaryBtn,
         stepsListEl,
       ]);
@@ -456,7 +572,6 @@ export const LiveActivityWidget = defineComponent({
         headerEl,
         mainRowEl,
         stepsBoxEl,
-        ...(metaRowEl ? [metaRowEl] : []),
         subScroll.el,
       ]);
 
@@ -467,14 +582,14 @@ export const LiveActivityWidget = defineComponent({
           headerEl,
           titleWrapEl,
           mainRowEl,
+          dotWrap,
           dotIcon,
           titleEl,
           hereTagEl,
-          metricsEl,
-          metaRowEl,
           subToggleBtn,
           subToggleLabel,
           subToggleChevron,
+          mainUploadBadge,
           elapsedEl,
           mainCtxRing,
           mainBadge,
@@ -483,11 +598,17 @@ export const LiveActivityWidget = defineComponent({
           mainSep,
           mainDetail,
           stepsBoxEl,
+          stepsTrackEl,
+          stepsActiveFillEl,
+          stepsPulseEl,
+          stepsDoneFillEl,
           stepsSummaryBtn,
           stepsCountBadge,
           stepsCurrentEl,
           stepsChevron,
           stepsListEl,
+          stepsAnimTimer: null,
+          isCollapsingSteps: false,
           subListEl,
           subScroll,
           subAnimTimer: null,
@@ -498,11 +619,12 @@ export const LiveActivityWidget = defineComponent({
 
     function createLiveStepItemRow() {
       const dotEl = h('span', { className: 'live-step-dot', 'aria-hidden': 'true' });
+      const statusEl = h('span', { className: 'live-step-status', 'aria-hidden': 'true' }, [dotEl]);
       const titleEl = h('span', { className: 'live-step-title', text: '' });
-      const rowEl = h('div', { className: 'live-step-item' }, [dotEl, titleEl]);
+      const rowEl = h('div', { className: 'live-step-item' }, [statusEl, titleEl]);
       return {
         el: rowEl,
-        refs: { rowEl, dotEl, titleEl },
+        refs: { rowEl, statusEl, dotEl, titleEl },
       };
     }
 
@@ -514,11 +636,16 @@ export const LiveActivityWidget = defineComponent({
       });
       const subRole = h('span', { className: 'live-sub-role', text: t('fmt.subAgent') });
       const subSummary = h('span', { className: 'live-sub-summary', text: '' });
+      const subUploadBadge = h('span', {
+        className: 'live-sub-upload text-mono',
+        hidden: true,
+        text: '',
+      });
       const subElapsed = h('span', { className: 'live-sub-elapsed text-mono', text: '0s' });
 
       const rowEl = h('div', { className: 'live-sub-row' }, [
         h('div', { className: 'live-sub-left' }, [subCtxRing.wrapEl, subBadge, subRole, subSummary]),
-        subElapsed,
+        h('div', { className: 'live-sub-right' }, [subUploadBadge, subElapsed]),
       ]);
 
       return {
@@ -529,6 +656,7 @@ export const LiveActivityWidget = defineComponent({
           subBadge,
           subRole,
           subSummary,
+          subUploadBadge,
           subElapsed,
         },
       };
@@ -573,6 +701,7 @@ export const LiveActivityWidget = defineComponent({
         stopLiveTicker();
         patchKeyedList(cardsContainer, [], {
           destroyRow: (refs) => {
+            clearStepsExpandAnim(refs);
             clearSubExpandAnim(refs);
             refs?.subScroll?.destroy?.();
           },
@@ -595,7 +724,10 @@ export const LiveActivityWidget = defineComponent({
           }
         : resolveEffectiveModuleConfigs(widgetMode, effSettings).live_tasks;
       const stageSig = effSettings?.metricStageRules
-        ? JSON.stringify(effSettings.metricStageRules.context || '')
+        ? JSON.stringify([
+            effSettings.metricStageRules.context || '',
+            effSettings.metricStageRules.speed || '',
+          ])
         : '';
       const liveCfgSig = `${liveCfg.showTitle !== false}:${liveCfg.showTimer !== false}:${liveCfg.showMainAction !== false}:${liveCfg.showTaskSteps !== false}:${liveCfg.showSubagents !== false}`;
 
@@ -631,13 +763,16 @@ export const LiveActivityWidget = defineComponent({
               ));
           const stepsSig = getTaskStepsSignature(item.mainActivity?.taskSteps);
           const isStepsExp = Boolean(manualStepsExpandMap.get(item.cascadeId));
-          const subSig = (item.subagents || [])
-            .map(
-              (s) =>
-                `${s.cascadeId}:${s.isRunning}:${s.swarmState || ''}:${s.stepCount}:${s.contextUsedPct ?? ''}:${s.liveActivity?.signature || ''}:${s.liveActivity?.startedAtMs || 0}`
-            )
-            .join('|');
-          return `${locale}:${liveCfgSig}:${stageSig}:${item.cascadeId}:${item.title}:${isHere}:${item.isMainRunning}:${item.subagentCount}:${item.swarmCount || 0}:${item.runningSubagentCount}:${isExp}:${isStepsExp}:${stepsSig}:${item.latestTokPerSec ?? ''}:${item.contextUsedPct ?? ''}:${item.mainActivity?.signature || ''}:${item.mainActivity?.startedAtMs || 0}:${subSig}`;
+          const subSig =
+            isExp && liveCfg.showSubagents !== false
+              ? (item.subagents || [])
+                  .map(
+                    (s) =>
+                      `${s.cascadeId}:${s.agentKind || ''}:${s.isSideQuestion ? 1 : 0}:${s.customRole || s.role || ''}:${s.isRunning}:${s.swarmState || ''}:${s.stepCount}:${s.contextUsedPct ?? ''}:${s.liveActivity?.signature || ''}:${s.liveActivity?.startedAtMs || 0}:${getLatestUploadSignature(s.latestUpload)}`
+                  )
+                  .join('|')
+              : '';
+          return `${locale}:${liveCfgSig}:${stageSig}:${item.cascadeId}:${item.title}:${isHere}:${item.isMainRunning}:${item.subagentCount}:${item.swarmCount || 0}:${item.sideQuestionCount || 0}:${item.runningSubagentCount}:${item.runningSideQuestionCount || 0}:${isExp}:${isStepsExp}:${stepsSig}:${item.latestTokPerSec ?? ''}:${item.contextUsedPct ?? ''}:${item.mainActivity?.signature || ''}:${item.mainActivity?.startedAtMs || 0}:${getLatestUploadSignature(item.latestUpload)}:${subSig}`;
         },
         createRow: createLiveTaskCard,
         updateRow: (refs, item) => {
@@ -658,6 +793,11 @@ export const LiveActivityWidget = defineComponent({
             'is-compacting': isCompacting,
           });
           patchClasses(refs.dotIcon, { 'is-pulsing': true });
+          patchLiveSpeedDot(refs.dotWrap, item.latestTokPerSec, {
+            isWaiting,
+            isCompacting,
+            settings: effSettings,
+          });
 
           const showTitle = liveCfg.showTitle !== false;
           const showTimer = liveCfg.showTimer !== false;
@@ -689,8 +829,7 @@ export const LiveActivityWidget = defineComponent({
             };
           }
 
-          let hasExtrasMetrics = false;
-          if (showSessionExtras && refs.hereTagEl && refs.metricsEl) {
+          if (showSessionExtras && refs.hereTagEl) {
             const isHere =
               Boolean(hostRouteLower) &&
               (String(item.cascadeId || '').toLowerCase() === hostRouteLower ||
@@ -699,50 +838,64 @@ export const LiveActivityWidget = defineComponent({
                 ));
             patchText(refs.hereTagEl, t('multi.hereTag'));
             patchAttr(refs.hereTagEl, 'hidden', !isHere);
-
-            const metricParts = [];
-            if (Number.isFinite(item.latestTokPerSec) && item.latestTokPerSec > 0) {
-              metricParts.push(
-                `${item.latestTokPerSec >= 100 ? Math.round(item.latestTokPerSec) : item.latestTokPerSec.toFixed(1)} t/s`
-              );
-            }
-            if (item.contextUsedPct != null && Number.isFinite(Number(item.contextUsedPct))) {
-              metricParts.push(`${Math.round(Number(item.contextUsedPct))}%`);
-            }
-            const metricsStr = metricParts.join(' · ');
-            hasExtrasMetrics = Boolean(metricsStr);
-            patchAttr(refs.metricsEl, 'hidden', !metricsStr);
-            if (metricsStr) {
-              patchText(refs.metricsEl, metricsStr);
-            }
           }
 
           const subCount = Number(item.subagentCount || item.subagents?.length || 0);
-          if (refs.metaRowEl) {
-            patchAttr(refs.metaRowEl, 'hidden', !hasExtrasMetrics && subCount === 0);
-          }
           const swarmCount = Number(
             item.swarmCount ??
               (item.subagents || []).filter((s) => s?.agentKind === 'swarm_worker').length
           );
+          const sideQuestionCount = Number(
+            item.sideQuestionCount ??
+              (item.subagents || []).filter(
+                (s) => s?.agentKind === 'side_question' || s?.isSideQuestion
+              ).length
+          );
           const isPureSwarm = subCount > 0 && swarmCount === subCount;
+          const isPureSide = subCount > 0 && sideQuestionCount === subCount;
           const runSubCount = Number(item.runningSubagentCount || 0);
           const isExpanded = resolveIsExpanded(item);
           patchText(refs.mainBadge, t('fmt.mainBadge'));
           patchAttr(refs.mainBadge, 'hidden', subCount === 0);
           const showSubToggle = subCount > 0 && showSubagents;
+          const mainUploadText = formatLiveUploadBadge(item.latestUpload, { includeSpeed: true });
+          const hasMainUpload = Boolean(mainUploadText);
+          patchAttr(refs.mainUploadBadge, 'hidden', !hasMainUpload);
+          if (hasMainUpload) {
+            patchText(refs.mainUploadBadge, mainUploadText);
+            patchClasses(refs.mainUploadBadge, {
+              'is-uploading': item.latestUpload?.phase === 'uploading',
+            });
+            patchAttr(refs.mainUploadBadge, 'title', formatLiveUploadTooltip(item.latestUpload) || null);
+          } else {
+            patchAttr(refs.mainUploadBadge, 'title', null);
+          }
           patchAttr(refs.subToggleBtn, 'hidden', !showSubToggle);
-          patchAttr(refs.headerEl, 'hidden', !showTitle && !showTimer && !showSubToggle);
+          patchAttr(refs.headerEl, 'hidden', !showTitle && !showTimer && !showSubToggle && !hasMainUpload);
           if (showSubToggle) {
             const toggleText =
               runSubCount > 0
-                ? t(isPureSwarm ? 'live.swarmToggleRunning' : 'live.subToggleRunning', {
-                    run: runSubCount,
-                    total: subCount,
-                  })
-                : t(isPureSwarm ? 'live.swarmToggleIdle' : 'live.subToggleIdle', {
-                    total: subCount,
-                  });
+                ? t(
+                    isPureSwarm
+                      ? 'live.swarmToggleRunning'
+                      : isPureSide
+                        ? 'live.sideToggleRunning'
+                        : 'live.subToggleRunning',
+                    {
+                      run: runSubCount,
+                      total: subCount,
+                    }
+                  )
+                : t(
+                    isPureSwarm
+                      ? 'live.swarmToggleIdle'
+                      : isPureSide
+                        ? 'live.sideToggleIdle'
+                        : 'live.subToggleIdle',
+                    {
+                      total: subCount,
+                    }
+                  );
             patchText(refs.subToggleLabel, toggleText);
             patchClasses(refs.subToggleBtn, { 'is-expanded': isExpanded });
             if (interactive) {
@@ -888,14 +1041,35 @@ export const LiveActivityWidget = defineComponent({
           patchAttr(refs.stepsBoxEl, 'hidden', !taskSteps);
           if (taskSteps) {
             const stepsDone = Math.max(0, Number(taskSteps.done || 0));
+            const stepsInProgress = Math.max(0, Number(taskSteps.inProgress || 0));
             const stepsTotal = Math.max(1, Number(taskSteps.total || 0));
             const allDone = stepsDone >= stepsTotal && Number(taskSteps.failed || 0) === 0;
             const hasFailed = Number(taskSteps.failed || 0) > 0;
+            const donePct = Math.min(100, +((stepsDone / stepsTotal) * 100).toFixed(2));
+            const activePct = Math.min(
+              100,
+              +(((stepsDone + stepsInProgress) / stepsTotal) * 100).toFixed(2)
+            );
+            const hasActiveTail = stepsInProgress > 0 && activePct > donePct;
+            const pulseSpanPct = hasActiveTail ? Math.max(0, +(activePct - donePct).toFixed(2)) : 0;
             const stepItems = Array.isArray(taskSteps.items) ? taskSteps.items : [];
             const canExpandSteps = interactive && stepItems.length > 0;
             const stepsExpanded = canExpandSteps && Boolean(manualStepsExpandMap.get(item.cascadeId));
 
-            patchText(refs.stepsCountBadge, formatLiveTaskStepsProgress(taskSteps));
+            patchStyleVar(refs.stepsDoneFillEl, '--steps-done-pct', `${donePct}%`);
+            patchStyleVar(
+              refs.stepsActiveFillEl,
+              '--steps-active-pct',
+              `${hasActiveTail ? activePct : donePct}%`
+            );
+            patchStyleVar(refs.stepsPulseEl, '--steps-done-pct', `${donePct}%`);
+            patchStyleVar(refs.stepsPulseEl, '--steps-pulse-pct', `${pulseSpanPct}%`);
+            patchClasses(refs.stepsTrackEl, {
+              'is-done': allDone,
+              'is-failed': hasFailed,
+              'has-active': hasActiveTail,
+            });
+            patchText(refs.stepsCountBadge, `${stepsDone}/${stepsTotal}`);
             patchClasses(refs.stepsCountBadge, {
               'is-done': allDone,
               'is-failed': hasFailed,
@@ -910,6 +1084,8 @@ export const LiveActivityWidget = defineComponent({
             patchClasses(refs.stepsSummaryBtn, {
               'is-expanded': stepsExpanded,
               'is-static': !canExpandSteps,
+              'is-done': allDone,
+              'is-failed': hasFailed,
             });
             patchAttr(
               refs.stepsSummaryBtn,
@@ -928,17 +1104,104 @@ export const LiveActivityWidget = defineComponent({
             refs.stepsSummaryBtn.onclick = canExpandSteps
               ? (e) => {
                   e?.stopPropagation?.();
-                  manualStepsExpandMap.set(
-                    item.cascadeId,
-                    !Boolean(manualStepsExpandMap.get(item.cascadeId))
+                  const nextExpanded = !Boolean(manualStepsExpandMap.get(item.cascadeId));
+                  const list = refs.stepsListEl;
+                  const curH = Number(list.offsetHeight || 0);
+                  const curPadTop = readComputedPx(list, 'paddingTop', 4);
+                  const curPadBottom = readComputedPx(list, 'paddingBottom', 2);
+                  const curOpacity = readComputedPx(list, 'opacity', 1);
+                  const wasMidAnim = Boolean(refs.stepsAnimTimer);
+                  const deferToOuterMorph = Boolean(
+                    list.closest?.('.wm-multi-panel.is-above, .wm-hover-tip.is-above')
                   );
-                  if (latestUpdateArgs) update(latestUpdateArgs);
-                  onLayoutChange?.();
+                  clearStepsExpandAnim(refs);
+                  manualStepsExpandMap.set(item.cascadeId, nextExpanded);
+
+                  if (nextExpanded) {
+                    if (latestUpdateArgs) update(latestUpdateArgs);
+                    const endH = Number(list.offsetHeight || list.scrollHeight || 0);
+                    const endPadTop = readComputedPx(list, 'paddingTop', 4);
+                    const endPadBottom = readComputedPx(list, 'paddingBottom', 2);
+                    const fromH = wasMidAnim && curH > 0 ? curH : 0;
+                    const fromPadTop = wasMidAnim && curH > 0 ? curPadTop : 0;
+                    const fromPadBottom = wasMidAnim && curH > 0 ? curPadBottom : 0;
+                    const fromOpacity = wasMidAnim && curH > 0 ? curOpacity : 0;
+                    if (!deferToOuterMorph && endH > 0) {
+                      onLayoutChange?.({ innerAnimStart: true });
+                      list.style.height = `${fromH}px`;
+                      list.style.paddingTop = `${fromPadTop}px`;
+                      list.style.paddingBottom = `${fromPadBottom}px`;
+                      list.style.opacity = `${fromOpacity}`;
+                      list.style.overflow = 'hidden';
+                      void list.offsetHeight;
+                      list.style.transition =
+                        'height 200ms cubic-bezier(0.16, 1, 0.3, 1), padding-top 200ms cubic-bezier(0.16, 1, 0.3, 1), padding-bottom 200ms cubic-bezier(0.16, 1, 0.3, 1), opacity 160ms ease-out';
+                      list.style.height = `${endH}px`;
+                      list.style.paddingTop = `${endPadTop}px`;
+                      list.style.paddingBottom = `${endPadBottom}px`;
+                      list.style.opacity = '1';
+                      const finishExpand = () => {
+                        clearStepsExpandAnim(refs);
+                        onLayoutChange?.({ alreadyAnimated: true });
+                      };
+                      list.ontransitionend = (ev) => {
+                        if (
+                          ev?.target === list &&
+                          (!ev.propertyName || ev.propertyName === 'height')
+                        ) {
+                          finishExpand();
+                        }
+                      };
+                      refs.stepsAnimTimer = setTimeout(finishExpand, 240);
+                    } else {
+                      onLayoutChange?.();
+                    }
+                  } else {
+                    patchClasses(refs.stepsSummaryBtn, { 'is-expanded': false });
+                    patchAttr(refs.stepsSummaryBtn, 'aria-expanded', 'false');
+                    patchAttr(refs.stepsSummaryBtn, 'title', t('live.stepsExpandTitle'));
+                    if (!deferToOuterMorph && curH > 0) {
+                      onLayoutChange?.({ innerAnimStart: true });
+                      refs.isCollapsingSteps = true;
+                      list.style.height = `${curH}px`;
+                      list.style.paddingTop = `${curPadTop}px`;
+                      list.style.paddingBottom = `${curPadBottom}px`;
+                      list.style.opacity = `${curOpacity}`;
+                      list.style.overflow = 'hidden';
+                      void list.offsetHeight;
+                      list.style.transition =
+                        'height 180ms cubic-bezier(0.16, 1, 0.3, 1), padding-top 180ms cubic-bezier(0.16, 1, 0.3, 1), padding-bottom 180ms cubic-bezier(0.16, 1, 0.3, 1), opacity 140ms ease-out';
+                      list.style.height = '0px';
+                      list.style.paddingTop = '0px';
+                      list.style.paddingBottom = '0px';
+                      list.style.opacity = '0';
+                      const finishCollapse = () => {
+                        clearStepsExpandAnim(refs);
+                        patchAttr(list, 'hidden', true);
+                        if (latestUpdateArgs) update(latestUpdateArgs);
+                        onLayoutChange?.({ alreadyAnimated: true });
+                      };
+                      list.ontransitionend = (ev) => {
+                        if (
+                          ev?.target === list &&
+                          (!ev.propertyName || ev.propertyName === 'height')
+                        ) {
+                          finishCollapse();
+                        }
+                      };
+                      refs.stepsAnimTimer = setTimeout(finishCollapse, 220);
+                    } else {
+                      if (latestUpdateArgs) update(latestUpdateArgs);
+                      onLayoutChange?.();
+                    }
+                  }
                 }
               : null;
 
             const showStepsList = canExpandSteps && stepsExpanded;
-            patchAttr(refs.stepsListEl, 'hidden', !showStepsList);
+            if (!refs.isCollapsingSteps) {
+              patchAttr(refs.stepsListEl, 'hidden', !showStepsList);
+            }
             if (showStepsList) {
               patchKeyedList(refs.stepsListEl, stepItems, {
                 keyFn: (st, idx) => `${idx}:${st.title}`,
@@ -946,22 +1209,28 @@ export const LiveActivityWidget = defineComponent({
                 createRow: createLiveStepItemRow,
                 updateRow: (stepRefs, st) => {
                   const status = String(st?.status || 'pending');
+                  const normStatus =
+                    status === 'done' ||
+                    status === 'in_progress' ||
+                    status === 'failed' ||
+                    status === 'skipped'
+                      ? status
+                      : 'pending';
                   patchClasses(stepRefs.rowEl, {
-                    'is-done': status === 'done',
-                    'is-in-progress': status === 'in_progress',
-                    'is-failed': status === 'failed',
-                    'is-skipped': status === 'skipped',
-                    'is-pending':
-                      status !== 'done' &&
-                      status !== 'in_progress' &&
-                      status !== 'failed' &&
-                      status !== 'skipped',
+                    'is-done': normStatus === 'done',
+                    'is-in-progress': normStatus === 'in_progress',
+                    'is-failed': normStatus === 'failed',
+                    'is-skipped': normStatus === 'skipped',
+                    'is-pending': normStatus === 'pending',
                   });
                   patchText(stepRefs.titleEl, st?.title || '');
                 },
               });
             }
           } else {
+            if (refs.isCollapsingSteps) {
+              clearStepsExpandAnim(refs);
+            }
             refs.stepsSummaryBtn.onclick = null;
           }
 
@@ -997,113 +1266,228 @@ export const LiveActivityWidget = defineComponent({
                         Number(a?.index || 0) - Number(b?.index || 0)
                     )
                 : rawSubItems;
-            patchKeyedList(refs.subListEl, subItems, {
-              keyFn: (sub) => sub.cascadeId,
-              sigFn: (sub) =>
-                `${locale}:${stageSig}:${sub.cascadeId}:${sub.agentKind || ''}:${sub.swarmState || ''}:${sub.role}:${sub.isRunning}:${sub.stepCount}:${sub.contextUsedPct ?? ''}:${sub.liveActivity?.signature || ''}:${sub.isRunning ? activityTimersMap.has(`sub:${sub.cascadeId}`) : true}`,
-              createRow: createLiveSubRow,
-              updateRow: (subRefs, sub) => {
-                patchLiveMiniContextRing(subRefs.subCtxRing, sub.contextUsedPct, effSettings);
-                const subAct = sub.liveActivity || {
-                  phase: sub.isRunning ? 'thinking' : 'done',
-                  actionKey: sub.isRunning ? 'thinking' : 'done',
-                  label: sub.isRunning ? t('live.thinking') : t('live.done'),
-                  detail: '',
-                  stepProgress: '',
-                  startedAtMs: sub.lastModifiedMs || 0,
+            const SUB_WINDOW_THRESHOLD = 24;
+            const SUB_ROW_H = 26;
+            const SUB_OVERSCAN = 3;
+            const renderSubSlice = ({ fromScroll = false } = {}) => {
+              const list = refs._latestSubItems || [];
+              const useSubWindow = list.length > SUB_WINDOW_THRESHOLD;
+              let visibleSubs = list;
+              let topH = 0;
+              let bottomH = 0;
+              if (useSubWindow) {
+                const viewH = Math.max(SUB_ROW_H * 4, Number(refs.subListEl.clientHeight || 0) || 196);
+                const scrollTop = Math.max(0, Number(refs.subListEl.scrollTop || 0));
+                const firstVis = Math.max(0, Math.floor(scrollTop / SUB_ROW_H));
+                const visCount = Math.ceil(viewH / SUB_ROW_H) + 1;
+                const start = Math.max(0, firstVis - SUB_OVERSCAN);
+                const end = Math.min(list.length, firstVis + visCount + SUB_OVERSCAN);
+                if (
+                  fromScroll &&
+                  refs._subWinRange &&
+                  refs._subWinRange.start === start &&
+                  refs._subWinRange.end === end &&
+                  refs._subWinRange.len === list.length
+                ) {
+                  return;
+                }
+                refs._subWinRange = { start, end, len: list.length };
+                topH = start * SUB_ROW_H;
+                bottomH = Math.max(0, (list.length - end) * SUB_ROW_H);
+                visibleSubs = list.slice(start, end);
+                if (refs._subTopSpacer?.parentNode === refs.subListEl) {
+                  refs.subListEl.removeChild(refs._subTopSpacer);
+                }
+                if (refs._subBottomSpacer?.parentNode === refs.subListEl) {
+                  refs.subListEl.removeChild(refs._subBottomSpacer);
+                }
+              } else {
+                refs._subWinRange = null;
+                if (refs._subTopSpacer?.parentNode === refs.subListEl) {
+                  refs.subListEl.removeChild(refs._subTopSpacer);
+                }
+                if (refs._subBottomSpacer?.parentNode === refs.subListEl) {
+                  refs.subListEl.removeChild(refs._subBottomSpacer);
+                }
+              }
+              const mountedRunningKeys = useSubWindow ? new Set() : null;
+              patchKeyedList(refs.subListEl, visibleSubs, {
+                keyFn: (sub) => sub.cascadeId,
+                sigFn: (sub) =>
+                  `${locale}:${stageSig}:${sub.cascadeId}:${sub.agentKind || ''}:${sub.swarmState || ''}:${sub.role}:${sub.isRunning}:${sub.stepCount}:${sub.contextUsedPct ?? ''}:${sub.liveActivity?.signature || ''}:${getLatestUploadSignature(sub.latestUpload)}:${sub.isRunning ? activityTimersMap.has(`sub:${sub.cascadeId}`) : true}`,
+                createRow: createLiveSubRow,
+                updateRow: (subRefs, sub) => {
+                  patchLiveMiniContextRing(subRefs.subCtxRing, sub.contextUsedPct, effSettings);
+                  const subAct = sub.liveActivity || {
+                    phase: sub.isRunning ? 'thinking' : 'done',
+                    actionKey: sub.isRunning ? 'thinking' : 'done',
+                    label: sub.isRunning ? t('live.thinking') : t('live.done'),
+                    detail: '',
+                    stepProgress: '',
+                    startedAtMs: sub.lastModifiedMs || 0,
+                  };
+                  const isWaitingSub =
+                    !sub.isRunning &&
+                    (sub.swarmState === 'waiting' || subAct.actionKey === 'swarm_waiting');
+                  const isKilledSub =
+                    !sub.isRunning &&
+                    (sub.swarmState === 'killed' || subAct.actionKey === 'swarm_killed');
+                  patchClasses(subRefs.rowEl, {
+                    'is-done': !sub.isRunning && !isWaitingSub,
+                    'is-waiting-sub': isWaitingSub,
+                    'is-killed-sub': isKilledSub,
+                  });
+
+                  const badgeCls = getAgentBadgeClass(sub.index || 1, false);
+                  const subBadgeText = formatAgentBadgeText({
+                    ...sub,
+                    isMain: false,
+                    index: sub.index || 1,
+                  });
+                  patchAttr(subRefs.subBadge, 'class', `agent-badge ${badgeCls}`);
+                  patchText(subRefs.subBadge, subBadgeText);
+
+                  const fallbackRole =
+                    sub.agentKind === 'side_question' || sub.isSideQuestion
+                      ? `${t('fmt.sideQuestion')}${sub.agentOrdinal || sub.sideIndex ? ` #${sub.agentOrdinal || sub.sideIndex}` : ''}`
+                      : sub.agentKind === 'swarm_worker'
+                        ? `${t('fmt.swarmAgent')}${sub.agentOrdinal || sub.index ? ` #${sub.agentOrdinal || sub.index}` : ''}`
+                        : `${t('fmt.subAgent')}${sub.agentOrdinal || sub.index ? ` #${sub.agentOrdinal || sub.index}` : ''}`;
+                  const rawFallbackRole = String(sub.role || sub.shortLabel || '').trim();
+                  const isGenericBackendRole =
+                    !rawFallbackRole ||
+                    /^(?:主代理|子代理(?:\s*#\d+)?|蜂群(?:\s*#\d+)?|旁路提问(?:\s*#\d+)?|Main Agent|Subagent(?:\s*#\d+)?|Swarm(?:\s*#\d+)?|Side Question(?:\s*#\d+)?)$/i.test(
+                      rawFallbackRole
+                    );
+                  const roleText =
+                    sub.customRole !== undefined
+                      ? sub.customRole || fallbackRole
+                      : isGenericBackendRole
+                        ? fallbackRole
+                        : rawFallbackRole;
+                  patchText(subRefs.subRole, roleText);
+
+                  const idleFallbackKey = isKilledSub
+                    ? 'live.killed'
+                    : isWaitingSub
+                      ? 'live.waiting'
+                      : 'live.done';
+                  const subLabel = sub.isRunning
+                    ? formatLiveActivityLabel(subAct, 'live.running')
+                    : t(idleFallbackKey);
+                  const subDetail = formatLiveActivityDetail(subAct);
+                  const subProgClean = subAct.stepProgress
+                    ? String(subAct.stepProgress).replace(/^\[|\]$/g, '').trim()
+                    : '';
+                  const subProg = subProgClean ? ` ${subProgClean}` : '';
+                  const summaryStr = sub.isRunning
+                    ? showSessionExtras
+                      ? `${subLabel}${subProg}${subDetail ? ` · ${subDetail}` : ''}`
+                      : [`${subLabel}${subProg}`.trim(), subDetail].filter(Boolean).join(' ')
+                    : subLabel;
+                  patchAttr(subRefs.subSummary, 'hidden', !summaryStr);
+                  patchText(subRefs.subSummary, summaryStr);
+
+                  if (interactive && !showSessionExtras) {
+                    patchAttr(
+                      subRefs.rowEl,
+                      'title',
+                      `[${subBadgeText}] ${roleText}${summaryStr ? ` ${summaryStr}` : ''}`
+                    );
+                  }
+
+                  const subUploadText = sub.isRunning ? formatLiveUploadBadge(sub.latestUpload) : '';
+                  patchAttr(subRefs.subUploadBadge, 'hidden', !subUploadText);
+                  if (subUploadText) {
+                    patchText(subRefs.subUploadBadge, subUploadText);
+                    patchClasses(subRefs.subUploadBadge, {
+                      'is-uploading': sub.latestUpload?.phase === 'uploading',
+                    });
+                    patchAttr(
+                      subRefs.subUploadBadge,
+                      'title',
+                      formatLiveUploadTooltip(sub.latestUpload) || null
+                    );
+                  } else {
+                    patchAttr(subRefs.subUploadBadge, 'title', null);
+                  }
+
+                  if (sub.isRunning) {
+                    const subTimerKey = `sub:${sub.cascadeId}`;
+                    activeTimerKeys.add(subTimerKey);
+                    if (mountedRunningKeys) mountedRunningKeys.add(subTimerKey);
+                    bindLiveElapsedTimer(
+                      subTimerKey,
+                      `${sub.cascadeId}:${subAct.signature || subLabel}`,
+                      subAct.startedAtMs || sub.lastModifiedMs,
+                      subRefs.subElapsed
+                    );
+                  } else {
+                    activityTimersMap.delete(`sub:${sub.cascadeId}`);
+                    patchText(
+                      subRefs.subElapsed,
+                      t('header.convMetaSteps', { count: sub.stepCount || 0 })
+                    );
+                  }
+                },
+              });
+              if (useSubWindow) {
+                if (!refs._subTopSpacer) {
+                  refs._subTopSpacer = h('div', { className: 'live-sub-vspacer', 'aria-hidden': 'true' });
+                }
+                if (!refs._subBottomSpacer) {
+                  refs._subBottomSpacer = h('div', { className: 'live-sub-vspacer', 'aria-hidden': 'true' });
+                }
+                if (topH > 0) {
+                  refs._subTopSpacer.style.height = `${topH}px`;
+                  refs.subListEl.insertBefore(refs._subTopSpacer, refs.subListEl.firstChild || null);
+                }
+                if (bottomH > 0) {
+                  refs._subBottomSpacer.style.height = `${bottomH}px`;
+                  refs.subListEl.appendChild(refs._subBottomSpacer);
+                }
+                if (fromScroll) {
+                  for (const sub of list) {
+                    if (!sub?.isRunning) continue;
+                    const k = `sub:${sub.cascadeId}`;
+                    if (!mountedRunningKeys.has(k)) activityTimersMap.delete(k);
+                  }
+                  updateLiveElapsedDisplay();
+                }
+              }
+            };
+            refs._latestSubItems = subItems;
+            refs._renderSubSlice = renderSubSlice;
+            if (!refs._subScrollBound && typeof refs.subListEl.addEventListener === 'function') {
+              refs._subScrollBound = true;
+              refs._onSubScroll = () => {
+                if (refs._subScrollRafId || !(refs._latestSubItems?.length > SUB_WINDOW_THRESHOLD)) return;
+                const run = () => {
+                  refs._subScrollRafId = 0;
+                  refs._renderSubSlice?.({ fromScroll: true });
                 };
-                const isWaitingSub =
-                  !sub.isRunning &&
-                  (sub.swarmState === 'waiting' || subAct.actionKey === 'swarm_waiting');
-                const isKilledSub =
-                  !sub.isRunning &&
-                  (sub.swarmState === 'killed' || subAct.actionKey === 'swarm_killed');
-                patchClasses(subRefs.rowEl, {
-                  'is-done': !sub.isRunning && !isWaitingSub,
-                  'is-waiting-sub': isWaitingSub,
-                  'is-killed-sub': isKilledSub,
-                });
-
-                const badgeCls = getAgentBadgeClass(sub.index || 1, false);
-                const subBadgeText = formatAgentBadgeText({
-                  ...sub,
-                  isMain: false,
-                  index: sub.index || 1,
-                });
-                patchAttr(subRefs.subBadge, 'class', `agent-badge ${badgeCls}`);
-                patchText(subRefs.subBadge, subBadgeText);
-
-                const fallbackRole =
-                  sub.agentKind === 'side_question' || sub.isSideQuestion
-                    ? `${t('fmt.sideQuestion')}${sub.agentOrdinal || sub.sideIndex ? ` #${sub.agentOrdinal || sub.sideIndex}` : ''}`
-                    : sub.agentKind === 'swarm_worker'
-                      ? `${t('fmt.swarmAgent')}${sub.agentOrdinal || sub.index ? ` #${sub.agentOrdinal || sub.index}` : ''}`
-                      : `${t('fmt.subAgent')}${sub.agentOrdinal || sub.index ? ` #${sub.agentOrdinal || sub.index}` : ''}`;
-                const rawFallbackRole = String(sub.role || sub.shortLabel || '').trim();
-                const isGenericBackendRole =
-                  !rawFallbackRole ||
-                  /^(?:主代理|子代理(?:\s*#\d+)?|蜂群(?:\s*#\d+)?|旁路提问(?:\s*#\d+)?|Main Agent|Subagent(?:\s*#\d+)?|Swarm(?:\s*#\d+)?|Side Question(?:\s*#\d+)?)$/i.test(
-                    rawFallbackRole
-                  );
-                const roleText =
-                  sub.customRole !== undefined
-                    ? sub.customRole || fallbackRole
-                    : isGenericBackendRole
-                      ? fallbackRole
-                      : rawFallbackRole;
-                patchText(subRefs.subRole, roleText);
-
-                const idleFallbackKey = isKilledSub
-                  ? 'live.killed'
-                  : isWaitingSub
-                    ? 'live.waiting'
-                    : 'live.done';
-                const subLabel = sub.isRunning
-                  ? formatLiveActivityLabel(subAct, 'live.running')
-                  : t(idleFallbackKey);
-                const subDetail = formatLiveActivityDetail(subAct);
-                const subProgClean = subAct.stepProgress
-                  ? String(subAct.stepProgress).replace(/^\[|\]$/g, '').trim()
-                  : '';
-                const subProg = subProgClean ? ` ${subProgClean}` : '';
-                const summaryStr = sub.isRunning
-                  ? showSessionExtras
-                    ? `${subLabel}${subProg}${subDetail ? ` · ${subDetail}` : ''}`
-                    : [`${subLabel}${subProg}`.trim(), subDetail].filter(Boolean).join(' ')
-                  : subLabel;
-                patchAttr(subRefs.subSummary, 'hidden', !summaryStr);
-                patchText(subRefs.subSummary, summaryStr);
-
-                if (interactive && !showSessionExtras) {
-                  patchAttr(
-                    subRefs.rowEl,
-                    'title',
-                    `[${subBadgeText}] ${roleText}${summaryStr ? ` ${summaryStr}` : ''}`
-                  );
-                }
-
-                if (sub.isRunning) {
-                  const subTimerKey = `sub:${sub.cascadeId}`;
-                  activeTimerKeys.add(subTimerKey);
-                  bindLiveElapsedTimer(
-                    subTimerKey,
-                    `${sub.cascadeId}:${subAct.signature || subLabel}`,
-                    subAct.startedAtMs || sub.lastModifiedMs,
-                    subRefs.subElapsed
-                  );
+                if (typeof requestAnimationFrame === 'function') {
+                  refs._subScrollRafId = requestAnimationFrame(run);
                 } else {
-                  activityTimersMap.delete(`sub:${sub.cascadeId}`);
-                  patchText(
-                    subRefs.subElapsed,
-                    t('header.convMetaSteps', { count: sub.stepCount || 0 })
-                  );
+                  run();
                 }
-              },
-            });
+              };
+              refs.subListEl.addEventListener('scroll', refs._onSubScroll, { passive: true });
+            }
+            renderSubSlice({ fromScroll: false });
             refs.subScroll.refresh();
           }
         },
         destroyRow: (refs) => {
+          if (refs?._subScrollRafId && typeof cancelAnimationFrame === 'function') {
+            cancelAnimationFrame(refs._subScrollRafId);
+            refs._subScrollRafId = 0;
+          }
+          if (refs?._subScrollBound && refs?._onSubScroll) {
+            refs.subListEl?.removeEventListener?.('scroll', refs._onSubScroll);
+            refs._subScrollBound = false;
+          }
+          clearStepsExpandAnim(refs);
           clearSubExpandAnim(refs);
           refs?.subScroll?.destroy?.();
         },
@@ -1170,6 +1554,7 @@ export const LiveActivityWidget = defineComponent({
       stopLiveTicker();
       patchKeyedList(cardsContainer, [], {
         destroyRow: (refs) => {
+          clearStepsExpandAnim(refs);
           clearSubExpandAnim(refs);
           refs?.subScroll?.destroy?.();
         },
